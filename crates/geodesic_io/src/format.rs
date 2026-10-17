@@ -45,7 +45,54 @@ pub fn save(project: &Project) -> String {
         let _ = write!(output, " (style_category {category} {preset})");
     }
     output.push(')');
-    output
+    pretty_document(&output)
+}
+
+fn pretty_document(document: &str) -> String {
+    let mut forms = Vec::new();
+    let mut depth = 0_usize;
+    let mut string = false;
+    let mut escaped = false;
+    let mut form_start = None;
+    for (index, character) in document.char_indices() {
+        if string {
+            if escaped {
+                escaped = false;
+            } else if character == '\\' {
+                escaped = true;
+            } else if character == '"' {
+                string = false;
+            }
+            continue;
+        }
+        match character {
+            '"' => string = true,
+            '(' => {
+                if depth == 1 {
+                    form_start = Some(index);
+                }
+                depth += 1;
+            }
+            ')' => {
+                depth -= 1;
+                if depth == 1
+                    && let Some(start) = form_start.take()
+                {
+                    forms.push(&document[start..=index]);
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(first_form) = forms.first() else {
+        return document.to_owned();
+    };
+    let header_end = first_form.as_ptr() as usize - document.as_ptr() as usize;
+    format!(
+        "{}\n  {}\n)",
+        document[..header_end].trim_end(),
+        forms.join("\n  ")
+    )
 }
 
 /// Parses data only; it never evaluates project scripts.

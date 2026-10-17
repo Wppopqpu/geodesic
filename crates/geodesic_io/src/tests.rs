@@ -25,6 +25,17 @@ fn round_trips_without_executing_scripts() {
 }
 
 #[test]
+fn serializes_top_level_forms_on_indented_lines_without_reformatting_script_text() {
+    let project =
+        load("(geodesic 1 (point point_a 0 0) (script \"on_open\" \"(geo::point late 4 2)\"))")
+            .expect("project");
+    assert_eq!(
+        save(&project),
+        "(geodesic 1\n  (point point_a 0 0)\n  (script \"on_open\" \"(geo::point late 4 2)\")\n)"
+    );
+}
+
+#[test]
 fn preserves_non_real_projective_coordinates() {
     let project = load("(geodesic 1 (point_complex complex_point 1 2 3 4 1 0))")
         .expect("valid complex point");
