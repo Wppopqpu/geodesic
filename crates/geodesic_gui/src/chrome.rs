@@ -117,6 +117,55 @@ fn toolbar_icon(texture_id: egui::TextureId) -> egui::Image<'static> {
         .fit_to_exact_size(egui::Vec2::splat(22.0))
 }
 
+fn toolbar_symbol_button(ui: &mut egui::Ui, symbol: ToolbarSymbol) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(24.0), egui::Sense::click());
+    let visuals = ui.style().interact(&response);
+    ui.painter().rect_filled(rect, 4.0, visuals.bg_fill);
+    let stroke = egui::Stroke::new(1.5, visuals.fg_stroke.color);
+    match symbol {
+        ToolbarSymbol::ChevronDown => {
+            let center = rect.center();
+            ui.painter().line_segment(
+                [
+                    center + egui::vec2(-4.0, -2.0),
+                    center + egui::vec2(0.0, 2.0),
+                ],
+                stroke,
+            );
+            ui.painter().line_segment(
+                [
+                    center + egui::vec2(0.0, 2.0),
+                    center + egui::vec2(4.0, -2.0),
+                ],
+                stroke,
+            );
+        }
+        ToolbarSymbol::Info => {
+            let center = rect.center();
+            ui.painter().circle_stroke(center, 7.0, stroke);
+            ui.painter().line_segment(
+                [
+                    center + egui::vec2(0.0, -1.0),
+                    center + egui::vec2(0.0, 4.0),
+                ],
+                stroke,
+            );
+            ui.painter().circle_filled(
+                center + egui::vec2(0.0, -4.0),
+                1.0,
+                visuals.fg_stroke.color,
+            );
+        }
+    }
+    response
+}
+
+#[derive(Clone, Copy)]
+enum ToolbarSymbol {
+    ChevronDown,
+    Info,
+}
+
 fn select_tool(state: &mut GuiState, tool: ActiveTool) {
     state.active_tool = tool;
     state.tool_inputs.clear();
@@ -144,7 +193,8 @@ fn tool_stack(
         select_tool(state, active);
     }
     if tools.len() > 1 {
-        ui.menu_button("▾", |ui| {
+        let menu = toolbar_symbol_button(ui, ToolbarSymbol::ChevronDown);
+        egui::Popup::menu(&menu).show(|ui| {
             for &tool in tools {
                 let button =
                     egui::Button::image_and_text(toolbar_icon(icons.for_tool(tool)), tool.name())
@@ -183,8 +233,7 @@ fn toolbar_contents(
         }
     }
     ui.separator();
-    if ui
-        .button("ⓘ")
+    if toolbar_symbol_button(ui, ToolbarSymbol::Info)
         .on_hover_text("About and asset attribution")
         .clicked()
     {
