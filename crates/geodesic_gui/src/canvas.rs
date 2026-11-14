@@ -1737,9 +1737,87 @@ pub(crate) fn clipped_line(
 
 #[cfg(test)]
 mod circular_selection_tests {
-    use super::{arc_is_hit, canvas_candidates, select_canvas_object};
+    use super::{apply_tool_click, arc_is_hit, canvas_candidates, select_canvas_object};
+    use crate::state::{ActiveTool, GuiState};
     use bevy::prelude::Vec2;
-    use geodesic_core::Label;
+    use geodesic_core::{GeometricObject, Label};
+
+    #[test]
+    fn circular_toolbar_tools_create_single_undoable_constructions() {
+        let cases = [
+            (ActiveTool::CircleCenterPoint, "circle_1", 2),
+            (ActiveTool::CircleThreePoints, "circle_three_points_1", 3),
+            (ActiveTool::CircularArc, "circular_arc_1", 3),
+            (ActiveTool::CircularSector, "circular_sector_1", 3),
+            (ActiveTool::Semicircle, "semicircle_1", 2),
+        ];
+        for (tool, name, count) in cases {
+            let project =
+                geodesic_io::load("(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10))")
+                    .expect("project");
+            let mut state = GuiState::default();
+            state.replace_project(project);
+            state.active_tool = tool;
+            let label = Label::parse(name).expect("label");
+            let points = [Vec2::ZERO, Vec2::new(10.0, 0.0), Vec2::new(0.0, 10.0)];
+            for (index, point) in points[..count].iter().enumerate() {
+                apply_tool_click(&mut state, *point, 0.01);
+                if index + 1 < count {
+                    assert_eq!(state.tool_inputs.len(), index + 1, "{tool:?}");
+                    assert!(
+                        state
+                            .project
+                            .construction
+                            .evaluate()
+                            .expect("snapshot")
+                            .object(&label)
+                            .is_none(),
+                        "{tool:?} created an object too early"
+                    );
+                }
+            }
+            assert!(state.tool_inputs.is_empty(), "{tool:?}");
+            assert_eq!(
+                state.selected.as_ref(),
+                Some(&label),
+                "{tool:?}: {}",
+                state.message
+            );
+            let snapshot = state.project.construction.evaluate().expect("snapshot");
+            let object = snapshot.object(&label).expect("created object");
+            assert!(
+                match tool {
+                    ActiveTool::CircleCenterPoint | ActiveTool::CircleThreePoints =>
+                        matches!(object, GeometricObject::Conic(_)),
+                    ActiveTool::CircularArc | ActiveTool::Semicircle =>
+                        matches!(object, GeometricObject::CircularArc(_)),
+                    ActiveTool::CircularSector =>
+                        matches!(object, GeometricObject::CircularSector(_)),
+                    _ => false,
+                },
+                "unexpected object for {tool:?}: {object:?}"
+            );
+            crate::command::execute_command(&mut state.project.construction, ":undo")
+                .expect("undo");
+            let undone = state.project.construction.evaluate().expect("snapshot");
+            assert!(
+                undone.object(&label).is_none(),
+                "{tool:?} must be removed by one undo"
+            );
+            for point in ["O", "A", "B"] {
+                assert!(
+                    undone
+                        .object(&Label::parse(point).expect("point label"))
+                        .is_some(),
+                    "{tool:?} removed input {point}"
+                );
+            }
+            crate::command::execute_command(&mut state.project.construction, ":redo")
+                .expect("redo");
+            let redone = state.project.construction.evaluate().expect("snapshot");
+            assert_eq!(redone.object(&label), Some(object), "{tool:?}");
+        }
+    }
 
     #[test]
     fn sector_interior_and_radial_edges_are_selectable() {
