@@ -121,6 +121,42 @@ fn imports_supported_objects_and_reports_unsupported_ones() {
 }
 
 #[test]
+fn imports_circle_commands_and_preserves_unsupported_radius_references() {
+    let xml = r#"<geogebra><construction>
+        <element type="point" label="A"><coords x="0" y="0" z="1"/></element>
+        <element type="point" label="B"><coords x="2" y="0" z="1"/></element>
+        <element type="point" label="C"><coords x="0" y="2" z="1"/></element>
+        <command name="Circle"><input a0="A" a1="B"/><output a0="c"/></command><element type="conic" label="c"/>
+        <command name="Circle"><input a0="A" a1="3"/><output a0="d"/></command><element type="conic" label="d"/>
+        <command name="Circle"><input a0="A" a1="B" a2="C"/><output a0="e"/></command><element type="conic" label="e"/>
+        <command name="Circle"><input a0="A" a1="unknown"/><output a0="f"/></command><element type="conic" label="f"/>
+    </construction></geogebra>"#;
+    let mut bytes = Cursor::new(Vec::new());
+    {
+        let mut archive = zip::ZipWriter::new(&mut bytes);
+        archive
+            .start_file("geogebra.xml", zip::write::SimpleFileOptions::default())
+            .expect("entry");
+        archive.write_all(xml.as_bytes()).expect("xml");
+        archive.finish().expect("archive");
+    }
+    let (project, report) = import_ggb(bytes.get_ref()).expect("import");
+    assert_eq!(report.converted, 6);
+    assert_eq!(report.placeholders.len(), 1);
+    assert_eq!(report.placeholders[0].label, "f");
+    let snapshot = project.construction.evaluate().expect("evaluation");
+    for label in ["c", "d", "e"] {
+        assert!(
+            matches!(
+                snapshot.object(&Label::parse(label).expect("label")),
+                Some(geodesic_core::GeometricObject::Conic(_))
+            ),
+            "{label}"
+        );
+    }
+}
+
+#[test]
 fn imports_bounded_constructions_from_geogebra_commands() {
     let xml = r#"<geogebra><construction><element type="point" label="A"><coords x="0" y="0" z="1"/></element><element type="point" label="B"><coords x="2" y="0" z="1"/></element><element type="segment" label="s"/><command name="Segment"><input a0="A" a1="B"/><output a0="s"/></command></construction></geogebra>"#;
     let mut bytes = Cursor::new(Vec::new());

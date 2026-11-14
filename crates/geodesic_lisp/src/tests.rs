@@ -110,3 +110,41 @@ fn retains_complex_points_outside_the_canvas_chart() {
         matches!(point, geodesic_core::GeometricObject::Point(point) if matches!(point.renderability(), geodesic_core::Renderability::NonReal))
     );
 }
+
+#[test]
+fn dispatches_all_circular_construction_primitives() {
+    let mut construction = Construction::new();
+    let source = "(geo::point o 0 0) (geo::point a 2 0) (geo::point b 0 2) \
+        (geo::point c -2 0) (geo::circle_center_point circle o a) \
+        (geo::circle_center_radius radius_circle o 2) \
+        (geo::circle_three_points three a b c) \
+        (geo::circular_arc arc o a b) (geo::circular_sector sector o a b) \
+        (geo::semicircle semi a c)";
+    assert_eq!(
+        dispatch(source, &mut construction, ScriptLimits::default()).expect("circular commands"),
+        10
+    );
+    let snapshot = construction.evaluate().expect("evaluation");
+    for (name, expected) in [
+        ("circle", "conic"),
+        ("radius_circle", "conic"),
+        ("three", "conic"),
+        ("arc", "arc"),
+        ("sector", "sector"),
+        ("semi", "arc"),
+    ] {
+        let object = snapshot.object(&Label::parse(name).expect("label"));
+        assert!(
+            matches!(
+                (object, expected),
+                (Some(geodesic_core::GeometricObject::Conic(_)), "conic")
+                    | (Some(geodesic_core::GeometricObject::CircularArc(_)), "arc")
+                    | (
+                        Some(geodesic_core::GeometricObject::CircularSector(_)),
+                        "sector"
+                    )
+            ),
+            "unexpected result for {name}: {object:?}"
+        );
+    }
+}

@@ -4,7 +4,7 @@ use geodesic_core::{GeoCommand, Label, ProjectiveLine, ProjectivePoint};
 
 use crate::{CompatibilityPlaceholder, CompatibilityReport, Project, ProjectError};
 
-/// Imports point-and-line data from a read-only `.ggb` archive.
+/// Imports supported geometric constructions from a read-only `.ggb` archive.
 ///
 /// Unsupported objects become [`CompatibilityPlaceholder`] values. Legacy
 /// `GGBScript` is detected but never executed or retained.
@@ -82,7 +82,7 @@ pub fn import_ggb(bytes: &[u8]) -> Result<(Project, CompatibilityReport), Projec
         .descendants()
         .filter(|node| node.has_tag_name("command"))
     {
-        if let Some((label, command)) = bounded_command(&command)
+        if let Some((label, command)) = import_command(&command)
             && project.construction.apply(command).is_ok()
         {
             report.converted += 1;
@@ -94,12 +94,39 @@ pub fn import_ggb(bytes: &[u8]) -> Result<(Project, CompatibilityReport), Projec
     Ok((project, report))
 }
 
-fn bounded_command(node: &roxmltree::Node<'_, '_>) -> Option<(Label, GeoCommand)> {
+fn import_command(node: &roxmltree::Node<'_, '_>) -> Option<(Label, GeoCommand)> {
     let input = node.children().find(|child| child.has_tag_name("input"))?;
     let output = node.children().find(|child| child.has_tag_name("output"))?;
     let label = xml_label(output.attribute("a0")?)?;
     let first = xml_label(input.attribute("a0")?)?;
-    let second = xml_label(input.attribute("a1")?)?;
+    let second_input = input.attribute("a1")?;
+    if node.attribute("name")? == "Circle" {
+        if input.attribute("a3").is_some() {
+            return None;
+        }
+        let command = if let Some(third) = input.attribute("a2") {
+            GeoCommand::AddCircleThreePoints {
+                label: label.clone(),
+                first,
+                second: xml_label(second_input)?,
+                third: xml_label(third)?,
+            }
+        } else if let Ok(radius) = second_input.parse::<f64>() {
+            GeoCommand::AddCircleCenterRadius {
+                label: label.clone(),
+                center: first,
+                radius,
+            }
+        } else {
+            GeoCommand::AddCircleCenterPoint {
+                label: label.clone(),
+                center: first,
+                point: xml_label(second_input)?,
+            }
+        };
+        return Some((label, command));
+    }
+    let second = xml_label(second_input)?;
     let command = match node.attribute("name")? {
         "Segment" => GeoCommand::AddSegment {
             label: label.clone(),

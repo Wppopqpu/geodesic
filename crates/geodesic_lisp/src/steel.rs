@@ -10,6 +10,7 @@ pub(super) fn validate_with_steel(source: &str) -> Result<(), ScriptError> {
     fn geo_point_complex(_: String, _: f64, _: f64, _: f64, _: f64, _: f64, _: f64) {}
     fn geo_relation(_: String, _: String, _: String) {}
     fn geo_angle_bisector(_: String, _: String, _: String, _: String) {}
+    fn geo_circle_radius(_: String, _: String, _: f64) {}
     fn geo_line_angle_bisectors(_: String, _: String, _: String, _: String) {}
     fn geo_move_line(_: String, _: f64, _: f64) {}
     let mut engine = Engine::new();
@@ -26,10 +27,20 @@ pub(super) fn validate_with_steel(source: &str) -> Result<(), ScriptError> {
         "geo::vector",
         "geo::midpoint",
         "geo::perpendicular_bisector",
+        "geo::circle_center_point",
+        "geo::semicircle",
     ] {
         engine.register_fn(name, geo_relation);
     }
     engine.register_fn("geo::angle_bisector", geo_angle_bisector);
+    engine.register_fn("geo::circle_center_radius", geo_circle_radius);
+    for name in [
+        "geo::circle_three_points",
+        "geo::circular_arc",
+        "geo::circular_sector",
+    ] {
+        engine.register_fn(name, geo_angle_bisector);
+    }
     engine.register_fn("geo::line_angle_bisectors", geo_line_angle_bisectors);
     engine
         .compile_and_run_raw_program(source.to_owned())

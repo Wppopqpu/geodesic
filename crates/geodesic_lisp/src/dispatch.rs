@@ -275,18 +275,25 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
             | "geo::midpoint"
             | "geo::perpendicular_bisector"
             | "geo::circle_center_point"
-            | "geo::circle_center_radius"
-            | "geo::circular_arc"
-            | "geo::circular_sector"),
+            | "geo::semicircle"),
             object,
             first,
             second,
         ] => Ok(format!("({name} \"{object}\" \"{first}\" \"{second}\")")),
-        ["geo::circle_three_points", object, first, second, third] => Ok(format!(
-            "(geo::circle_three_points \"{object}\" \"{first}\" \"{second}\" \"{third}\")"
-        )),
-        ["geo::semicircle", object, start, end] => Ok(format!(
-            "(geo::semicircle \"{object}\" \"{start}\" \"{end}\")"
+        ["geo::circle_center_radius", object, center, radius] => {
+            let radius = parse_number(radius, "number")?;
+            Ok(format!(
+                "(geo::circle_center_radius \"{object}\" \"{center}\" {radius:?})"
+            ))
+        }
+        [
+            name @ ("geo::circle_three_points" | "geo::circular_arc" | "geo::circular_sector"),
+            object,
+            first,
+            second,
+            third,
+        ] => Ok(format!(
+            "({name} \"{object}\" \"{first}\" \"{second}\" \"{third}\")"
         )),
         ["geo::angle_bisector", object, first, vertex, second] => Ok(format!(
             "(geo::angle_bisector \"{object}\" \"{first}\" \"{vertex}\" \"{second}\")"
