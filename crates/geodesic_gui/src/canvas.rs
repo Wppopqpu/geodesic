@@ -480,7 +480,7 @@ fn select_canvas_object(
                     Some(label.clone())
                 }
                 GeometricObject::CircularSector(sector)
-                    if arc_is_hit(sector.center, sector.start, sector.end, world, camera_scale) =>
+                    if sector_is_hit(sector, world, camera_scale) =>
                 {
                     Some(label.clone())
                 }
@@ -537,9 +537,7 @@ fn canvas_candidates(
             GeometricObject::CircularArc(arc) => {
                 arc_is_hit(arc.center, arc.start, arc.end, world, camera_scale)
             }
-            GeometricObject::CircularSector(sector) => {
-                arc_is_hit(sector.center, sector.start, sector.end, world, camera_scale)
-            }
+            GeometricObject::CircularSector(sector) => sector_is_hit(sector, world, camera_scale),
         };
         if hit {
             candidates.push(label.clone());
@@ -900,6 +898,39 @@ fn arc_is_hit(
     on_arc
         && (center_vec.distance(cursor) - radius).abs()
             <= LINE_SELECTION_RADIUS_PIXELS * camera_scale
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Canvas hit testing uses Bevy f32 world coordinates."
+)]
+fn sector_is_hit(
+    sector: &geodesic_core::AffineCircularSector,
+    cursor: Vec2,
+    camera_scale: f32,
+) -> bool {
+    if arc_is_hit(
+        sector.center,
+        sector.start,
+        sector.end,
+        cursor,
+        camera_scale,
+    ) || bounded_is_hit(sector.center, sector.start, cursor, camera_scale)
+        || bounded_is_hit(sector.center, sector.end, cursor, camera_scale)
+    {
+        return true;
+    }
+    let center = Vec2::new(sector.center.x as f32, sector.center.y as f32);
+    let start = Vec2::new(sector.start.x as f32, sector.start.y as f32) - center;
+    let end = Vec2::new(sector.end.x as f32, sector.end.y as f32) - center;
+    let offset = cursor - center;
+    if offset.length_squared() > start.length_squared() {
+        return false;
+    }
+    let start_angle = start.y.atan2(start.x);
+    let sweep = (end.y.atan2(end.x) - start_angle).rem_euclid(std::f32::consts::TAU);
+    let offset_angle = (offset.y.atan2(offset.x) - start_angle).rem_euclid(std::f32::consts::TAU);
+    offset_angle <= sweep
 }
 
 #[allow(
@@ -1563,4 +1594,35 @@ pub(crate) fn clipped_line(
         }
     }
     points.first().copied().zip(points.get(1).copied())
+}
+
+#[cfg(test)]
+mod circular_selection_tests {
+    use super::{canvas_candidates, select_canvas_object};
+    use bevy::prelude::Vec2;
+    use geodesic_core::Label;
+
+    #[test]
+    fn sector_interior_and_radial_edges_are_selectable() {
+        let project = geodesic_io::load("(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10) (circular_sector sector O A B))").expect("project");
+        let sector = Label::parse("sector").expect("label");
+        for cursor in [
+            Vec2::new(4.0, 4.0),
+            Vec2::new(5.0, -0.02),
+            Vec2::new(-0.02, 5.0),
+        ] {
+            assert_eq!(
+                select_canvas_object(&project, cursor, 0.01),
+                Some(sector.clone()),
+                "cursor {cursor:?}"
+            );
+            assert!(canvas_candidates(&project, cursor, 0.01).contains(&sector));
+        }
+        for cursor in [Vec2::new(-3.0, 3.0), Vec2::new(8.0, 8.0)] {
+            assert!(
+                !canvas_candidates(&project, cursor, 0.01).contains(&sector),
+                "cursor {cursor:?}"
+            );
+        }
+    }
 }
