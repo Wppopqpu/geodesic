@@ -1766,6 +1766,27 @@ mod circular_selection_tests {
     }
 
     #[test]
+    fn circle_and_arc_selection_respects_stroke_and_sweep() {
+        let project = geodesic_io::load("(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10) (circle_center_point circle O A) (circular_arc arc O A B))").expect("project");
+        let circle = Label::parse("circle").expect("label");
+        let arc = Label::parse("arc").expect("label");
+        for (cursor, circle_hit, arc_hit) in [
+            (Vec2::new(6.0, 8.0), true, true),
+            (Vec2::new(-6.0, 8.0), true, false),
+            (Vec2::new(3.0, 4.0), false, false),
+            (Vec2::new(6.06, 8.08), false, false),
+        ] {
+            let candidates = canvas_candidates(&project, cursor, 0.01);
+            assert_eq!(
+                candidates.contains(&circle),
+                circle_hit,
+                "circle at {cursor:?}"
+            );
+            assert_eq!(candidates.contains(&arc), arc_hit, "arc at {cursor:?}");
+        }
+    }
+
+    #[test]
     fn arc_hit_tolerance_uses_the_arc_radius() {
         let center = geodesic_core::RealAffinePoint { x: 0.0, y: 0.0 };
         let start = geodesic_core::RealAffinePoint { x: 10.0, y: 0.0 };

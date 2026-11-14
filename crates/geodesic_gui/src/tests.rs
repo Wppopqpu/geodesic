@@ -33,6 +33,45 @@ mod tests {
     }
 
     #[test]
+    fn circular_commands_undo_and_redo_independently() {
+        let mut construction = Construction::new();
+        for command in [
+            ":point O 0 0",
+            ":point A 2 0",
+            ":point B 0 2",
+            ":circle_center_point circle O A",
+            ":circular_arc arc O A B",
+            ":circular_sector sector O A B",
+            ":semicircle semi A B",
+        ] {
+            execute_command(&mut construction, command).expect(command);
+        }
+        for label in ["semi", "sector", "arc", "circle"] {
+            execute_command(&mut construction, ":undo").expect("undo");
+            let label = geodesic_core::Label::parse(label).expect("label");
+            assert!(
+                construction
+                    .evaluate()
+                    .expect("evaluation")
+                    .object(&label)
+                    .is_none(),
+                "{label} should be removed by undo"
+            );
+        }
+        for label in ["circle", "arc", "sector", "semi"] {
+            execute_command(&mut construction, ":redo").expect("redo");
+            let label = geodesic_core::Label::parse(label).expect("label");
+            assert!(
+                construction
+                    .evaluate()
+                    .expect("evaluation")
+                    .object(&label)
+                    .is_some()
+            );
+        }
+    }
+
+    #[test]
     fn ex_move_translates_a_free_line_without_changing_its_direction() {
         let mut construction = Construction::new();
         construction
