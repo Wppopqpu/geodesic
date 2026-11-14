@@ -32,6 +32,8 @@ pub(crate) struct GuiState {
     pub(crate) style_width: f32,
     pub(crate) selected: Option<Label>,
     pub(crate) context_menu: Option<CanvasContextMenu>,
+    /// Canvas position where a potential context-menu click began.
+    pub(crate) context_click_origin: Option<Vec2>,
     pub(crate) dragging: Option<DragTarget>,
     pub(crate) preview: Option<DragPreview>,
     pub(crate) pan_cursor: Option<Vec2>,
@@ -48,11 +50,14 @@ pub(crate) struct GuiState {
     pub(crate) tool_inputs: Vec<Label>,
 }
 
-/// Canvas-local nearby-object actions opened with the secondary mouse button.
+/// Canvas-local object actions opened with the secondary mouse button.
 #[derive(Clone, Debug)]
 pub(crate) struct CanvasContextMenu {
     pub(crate) screen_position: Vec2,
-    pub(crate) candidates: Vec<Label>,
+    /// The selected object whose actions this menu controls.
+    pub(crate) target: Label,
+    /// Other objects hit at the same location, available through Select Another.
+    pub(crate) alternatives: Vec<Label>,
 }
 
 /// A visible product-attribution surface.
@@ -109,6 +114,8 @@ impl GuiState {
             Ok(project) => {
                 self.project = project;
                 self.selected = None;
+                self.context_menu = None;
+                self.context_click_origin = None;
                 self.dragging = None;
                 self.preview = None;
                 self.tool_inputs.clear();
@@ -123,6 +130,8 @@ impl GuiState {
     pub(crate) fn replace_project(&mut self, project: Project) {
         self.project = project;
         self.selected = None;
+        self.context_menu = None;
+        self.context_click_origin = None;
         self.dragging = None;
         self.preview = None;
         self.tool_inputs.clear();

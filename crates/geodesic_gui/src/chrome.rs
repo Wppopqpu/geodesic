@@ -46,6 +46,27 @@ const TOOL_STACKS: [&[ActiveTool]; 4] = [
 const TOOLBAR_SCROLL_STEP: f32 = 180.0;
 const TOOLBAR_SCROLL_BUTTON_WIDTH: f32 = 28.0;
 
+/// Whether a canvas context menu must close because it no longer owns input.
+pub(crate) fn context_menu_lost_focus(
+    menu_rect: egui::Rect,
+    pointer_press_origin: Option<egui::Pos2>,
+    is_scrolling: bool,
+) -> bool {
+    is_scrolling || pointer_press_origin.is_some_and(|position| !menu_rect.contains(position))
+}
+
+fn context_menu_pointer_press_origin(input: &egui::InputState) -> Option<egui::Pos2> {
+    [
+        egui::PointerButton::Primary,
+        egui::PointerButton::Secondary,
+        egui::PointerButton::Middle,
+    ]
+    .into_iter()
+    .any(|button| input.pointer.button_pressed(button))
+    .then(|| input.pointer.press_origin())
+    .flatten()
+}
+
 fn toolbar_scroll_limit(content_width: f32, viewport_width: f32) -> f32 {
     (content_width - viewport_width).max(0.0)
 }
@@ -485,45 +506,70 @@ pub(crate) fn application_chrome(
             });
         });
     show_attribution_window(context, &mut state.about_dialog);
+    if state.context_menu.is_some()
+        && context.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
+        state.context_menu = None;
+    }
     if let Some(menu) = state.context_menu.clone() {
         let mut close = false;
-        egui::Area::new("canvas_context_menu".into())
+        let response = egui::Area::new("canvas_context_menu".into())
             .fixed_pos(egui::pos2(menu.screen_position.x, menu.screen_position.y))
             .order(egui::Order::Foreground)
             .show(context, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.label("Nearby objects");
-                    for label in &menu.candidates {
-                        if ui.button(format!("Select {label}")).clicked() {
-                            state.selected = Some(label.clone());
-                            close = true;
-                        }
-                        if ui.button(format!("Delete {label}")).clicked() {
-                            if state.project_is_editable() {
-                                state.message = geodesic_io::apply_command(
-                                    &mut state.project,
-                                    geodesic_core::GeoCommand::Remove {
-                                        label: label.clone(),
-                                    },
-                                )
-                                .map_or_else(
-                                    |error| format!("error: {error}"),
-                                    |()| format!("deleted {label} and dependents"),
-                                );
-                                if !state.message.starts_with("error:") {
-                                    state.selected = None;
-                                    state.sync_lisp_draft();
+                    ui.strong(menu.target.to_string());
+                    if !menu.alternatives.is_empty() {
+                        ui.menu_button("Select Another", |ui| {
+                            for label in &menu.alternatives {
+                                if ui.button(label.to_string()).clicked() {
+                                    state.selected = Some(label.clone());
+                                    close = true;
                                 }
-                            } else {
-                                "resolve or discard the Lisp draft before deleting objects"
-                                    .clone_into(&mut state.message);
                             }
-                            close = true;
+                        });
+                        ui.separator();
+                    }
+                    if ui.button("Properties").clicked() {
+                        state.selected = Some(menu.target.clone());
+                        state.message = format!(
+                            "selected {}; edit its style in the Style panel",
+                            menu.target
+                        );
+                        close = true;
+                    }
+                    if ui.button(format!("Delete {}", menu.target)).clicked() {
+                        if state.project_is_editable() {
+                            state.message = geodesic_io::apply_command(
+                                &mut state.project,
+                                geodesic_core::GeoCommand::Remove {
+                                    label: menu.target.clone(),
+                                },
+                            )
+                            .map_or_else(
+                                |error| format!("error: {error}"),
+                                |()| format!("deleted {} and dependents", menu.target),
+                            );
+                            if !state.message.starts_with("error:") {
+                                state.selected = None;
+                                state.sync_lisp_draft();
+                            }
+                        } else {
+                            "resolve or discard the Lisp draft before deleting objects"
+                                .clone_into(&mut state.message);
                         }
+                        close = true;
                     }
                 });
             });
-        if close {
+        let lost_focus = context.input(|input| {
+            context_menu_lost_focus(
+                response.response.rect,
+                context_menu_pointer_press_origin(input),
+                input.is_scrolling(),
+            )
+        });
+        if close || lost_focus {
             state.context_menu = None;
         }
     }

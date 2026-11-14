@@ -4,6 +4,7 @@ use bevy::{
     input::mouse::{MouseMotion, MouseWheel},
     window::PrimaryWindow,
 };
+use bevy_egui::EguiContexts;
 use geodesic_core::{
     GeoCommand, GeometricObject, ObjectDefinition, ProjectiveLine, ProjectivePoint,
     parallel_through,
@@ -28,6 +29,9 @@ const MIN_POINT_RADIUS_PIXELS: f32 = 1.0;
 const MAX_POINT_RADIUS_PIXELS: f32 = 9.0;
 const POINT_SELECTION_RADIUS_PIXELS: f32 = 15.0;
 const LINE_SELECTION_RADIUS_PIXELS: f32 = 3.0;
+/// Movement beyond this distance turns a secondary-button gesture into a drag,
+/// matching `GeoGebra`'s distinction between a context click and a selection gesture.
+const CONTEXT_MENU_DRAG_THRESHOLD_PIXELS: f32 = 4.0;
 /// Keep panel resize strips and panel borders owned by the chrome, not the canvas.
 const CANVAS_CHROME_GUTTER: f32 = 4.0;
 
@@ -40,6 +44,7 @@ const CANVAS_CHROME_GUTTER: f32 = 4.0;
 pub(crate) fn canvas_input(
     mut mouse_wheel: MessageReader<MouseWheel>,
     mut mouse_motion: MessageReader<MouseMotion>,
+    mut egui_contexts: EguiContexts,
     windows: Query<&Window, With<PrimaryWindow>>,
     mouse_buttons: Res<ButtonInput<MouseButton>>,
     mut camera: Query<(&mut Transform, &mut Projection), With<Camera2d>>,
@@ -49,6 +54,9 @@ pub(crate) fn canvas_input(
     // a sidebar can be applied later when the cursor returns to the canvas.
     let wheel_events: Vec<_> = mouse_wheel.read().copied().collect();
     let motion_events: Vec<_> = mouse_motion.read().copied().collect();
+    let egui_wants_pointer_input = egui_contexts
+        .ctx_mut()
+        .is_ok_and(|context| context.egui_wants_pointer_input());
     let Ok(window) = windows.single() else {
         return;
     };
@@ -58,6 +66,12 @@ pub(crate) fn canvas_input(
     let cursor_is_on_canvas = canvas_contains(cursor, window, state.as_ref());
     let canvas_gesture_active =
         state.dragging.is_some() || state.pan_cursor.is_some() || state.middle_pan_cursor.is_some();
+    // The context menu is an egui overlay on top of the canvas. Let its buttons
+    // consume pointer input instead of also selecting or dragging the geometry
+    // behind them.
+    if egui_wants_pointer_input && !canvas_gesture_active {
+        return;
+    }
     if !cursor_is_on_canvas && !canvas_gesture_active {
         state.dragging = None;
         state.preview = None;
@@ -72,6 +86,9 @@ pub(crate) fn canvas_input(
         return;
     };
     if cursor_is_on_canvas {
+        if !wheel_events.is_empty() {
+            state.context_menu = None;
+        }
         let anchor = screen_to_world(cursor, window, transform.translation, orthographic.scale);
         for event in wheel_events {
             let Some(next_scale) = next_zoom_scale(orthographic.scale, 1.0 - event.y * 0.1) else {
@@ -97,15 +114,33 @@ pub(crate) fn canvas_input(
         state.middle_pan_cursor = None;
     }
 
-    let world = screen_to_world(cursor, window, transform.translation, orthographic.scale);
-    if cursor_is_on_canvas && mouse_buttons.just_pressed(MouseButton::Right) {
+    if mouse_buttons.just_pressed(MouseButton::Right) && cursor_is_on_canvas {
+        state.context_click_origin = Some(cursor);
+        return;
+    }
+    if mouse_buttons.just_released(MouseButton::Right) {
+        let Some(origin) = state.context_click_origin.take() else {
+            return;
+        };
+        if !cursor_is_on_canvas || !context_menu_is_click(origin, cursor) {
+            return;
+        }
+        let world = screen_to_world(cursor, window, transform.translation, orthographic.scale);
         let candidates = canvas_candidates(&state.project, world, orthographic.scale);
-        state.context_menu = (!candidates.is_empty()).then_some(CanvasContextMenu {
+        let Some(target) = context_menu_target(state.selected.as_ref(), &candidates) else {
+            state.context_menu = None;
+            return;
+        };
+        state.selected = Some(target.clone());
+        state.context_menu = Some(CanvasContextMenu {
             screen_position: cursor,
-            candidates,
+            alternatives: context_menu_alternatives(&candidates, &target),
+            target,
         });
         return;
     }
+
+    let world = screen_to_world(cursor, window, transform.translation, orthographic.scale);
     if cursor_is_on_canvas && mouse_buttons.just_pressed(MouseButton::Left) {
         if state.active_tool != ActiveTool::Move {
             if !state.project_is_editable() {
@@ -442,7 +477,39 @@ fn canvas_candidates(
             candidates.push(label.clone());
         }
     }
+    if let Some(primary) = select_canvas_object(project, world, camera_scale)
+        && let Some(position) = candidates
+            .iter()
+            .position(|candidate| candidate == &primary)
+    {
+        candidates.swap(0, position);
+    }
     candidates
+}
+
+pub(crate) fn context_menu_is_click(origin: Vec2, cursor: Vec2) -> bool {
+    origin.distance(cursor) <= CONTEXT_MENU_DRAG_THRESHOLD_PIXELS
+}
+
+pub(crate) fn context_menu_target(
+    selected: Option<&geodesic_core::Label>,
+    candidates: &[geodesic_core::Label],
+) -> Option<geodesic_core::Label> {
+    selected
+        .filter(|selected| candidates.contains(selected))
+        .cloned()
+        .or_else(|| candidates.first().cloned())
+}
+
+pub(crate) fn context_menu_alternatives(
+    candidates: &[geodesic_core::Label],
+    target: &geodesic_core::Label,
+) -> Vec<geodesic_core::Label> {
+    candidates
+        .iter()
+        .filter(|candidate| *candidate != target)
+        .cloned()
+        .collect()
 }
 
 #[allow(

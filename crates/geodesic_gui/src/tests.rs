@@ -392,6 +392,59 @@ mod tests {
     }
 
     #[test]
+    fn context_menu_closes_when_input_moves_outside_or_scrolls() {
+        let menu_rect = egui::Rect::from_min_size(egui::pos2(20.0, 30.0), egui::vec2(80.0, 60.0));
+
+        assert!(!crate::chrome::context_menu_lost_focus(
+            menu_rect,
+            Some(egui::pos2(40.0, 50.0)),
+            false,
+        ));
+        assert!(crate::chrome::context_menu_lost_focus(
+            menu_rect,
+            Some(egui::pos2(10.0, 50.0)),
+            false,
+        ));
+        assert!(crate::chrome::context_menu_lost_focus(
+            menu_rect, None, true
+        ));
+    }
+
+    #[test]
+    fn context_menu_keeps_the_selected_hit_and_lists_other_hits() {
+        let point_a = geodesic_core::Label::parse("point_a").expect("label");
+        let point_b = geodesic_core::Label::parse("point_b").expect("label");
+        let line = geodesic_core::Label::parse("line").expect("label");
+        let candidates = vec![point_a.clone(), point_b.clone(), line.clone()];
+
+        assert_eq!(
+            crate::canvas::context_menu_target(Some(&line), &candidates),
+            Some(line.clone())
+        );
+        assert_eq!(
+            crate::canvas::context_menu_target(None, &candidates),
+            Some(point_a.clone())
+        );
+        assert_eq!(
+            crate::canvas::context_menu_alternatives(&candidates, &line),
+            vec![point_a, point_b]
+        );
+    }
+
+    #[test]
+    fn secondary_drag_is_not_a_context_menu_click() {
+        let origin = bevy::prelude::Vec2::new(20.0, 30.0);
+        assert!(crate::canvas::context_menu_is_click(
+            origin,
+            bevy::prelude::Vec2::new(24.0, 30.0),
+        ));
+        assert!(!crate::canvas::context_menu_is_click(
+            origin,
+            bevy::prelude::Vec2::new(24.1, 30.0),
+        ));
+    }
+
+    #[test]
     fn lisp_draft_only_replaces_the_formal_project_after_valid_debounce() {
         let mut state = GuiState::default();
         state.lisp_draft.source = "(geodesic 1 (point point_a 1 2))".to_owned();
