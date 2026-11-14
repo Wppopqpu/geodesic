@@ -69,6 +69,66 @@ pub(crate) fn execute_command(
             },
             "vector",
         ),
+        "circle_center_point" if fields.len() == 4 => apply_relation(
+            construction,
+            GeoCommand::AddCircleCenterPoint {
+                label: parse_label(fields[1])?,
+                center: parse_label(fields[2])?,
+                point: parse_label(fields[3])?,
+            },
+            "circle",
+        ),
+        "circle_center_radius" if fields.len() == 4 => {
+            let radius = parse_coordinate(fields[3])?;
+            apply_relation(
+                construction,
+                GeoCommand::AddCircleCenterRadius {
+                    label: parse_label(fields[1])?,
+                    center: parse_label(fields[2])?,
+                    radius,
+                },
+                "circle",
+            )
+        }
+        "circle_three_points" if fields.len() == 5 => apply_relation(
+            construction,
+            GeoCommand::AddCircleThreePoints {
+                label: parse_label(fields[1])?,
+                first: parse_label(fields[2])?,
+                second: parse_label(fields[3])?,
+                third: parse_label(fields[4])?,
+            },
+            "circle",
+        ),
+        "circular_arc" if fields.len() == 5 => apply_relation(
+            construction,
+            GeoCommand::AddCircularArc {
+                label: parse_label(fields[1])?,
+                center: parse_label(fields[2])?,
+                start: parse_label(fields[3])?,
+                end: parse_label(fields[4])?,
+            },
+            "circular arc",
+        ),
+        "circular_sector" if fields.len() == 5 => apply_relation(
+            construction,
+            GeoCommand::AddCircularSector {
+                label: parse_label(fields[1])?,
+                center: parse_label(fields[2])?,
+                start: parse_label(fields[3])?,
+                end: parse_label(fields[4])?,
+            },
+            "circular sector",
+        ),
+        "semicircle" if fields.len() == 4 => apply_relation(
+            construction,
+            GeoCommand::AddSemicircle {
+                label: parse_label(fields[1])?,
+                start: parse_label(fields[2])?,
+                end: parse_label(fields[3])?,
+            },
+            "semicircle",
+        ),
         "midpoint" if fields.len() == 4 => apply_relation(
             construction,
             GeoCommand::AddMidpoint {
@@ -152,12 +212,18 @@ pub(crate) fn execute_command(
     }
 }
 
-const COMMAND_NAMES: [&str; 12] = [
+const COMMAND_NAMES: [&str; 18] = [
     "point",
     "line",
     "segment",
     "ray",
     "vector",
+    "circle_center_point",
+    "circle_center_radius",
+    "circle_three_points",
+    "circular_arc",
+    "circular_sector",
+    "semicircle",
     "midpoint",
     "perpendicular_bisector",
     "angle_bisector",
@@ -212,6 +278,12 @@ fn labels_for_position(construction: &Construction, command: &str, position: usi
             | "segment"
             | "ray"
             | "vector"
+            | "circle_center_point"
+            | "circle_center_radius"
+            | "circle_three_points"
+            | "circular_arc"
+            | "circular_sector"
+            | "semicircle"
             | "midpoint"
             | "perpendicular_bisector"
             | "angle_bisector"
@@ -227,11 +299,19 @@ fn labels_for_position(construction: &Construction, command: &str, position: usi
             | "segment"
             | "ray"
             | "vector"
+            | "circle_center_point"
+            | "circle_three_points"
+            | "circular_arc"
+            | "circular_sector"
+            | "semicircle"
             | "midpoint"
             | "perpendicular_bisector"
             | "angle_bisector"
                 if position >= 2 =>
             {
+                matches!(object, GeometricObject::Point(_))
+            }
+            "circle_center_radius" if position == 2 => {
                 matches!(object, GeometricObject::Point(_))
             }
             "line_angle_bisectors" if position >= 3 => matches!(
@@ -264,13 +344,19 @@ pub(crate) fn command_hint(source: &str) -> &'static str {
         .collect();
     match fields.first().copied() {
         None => {
-            "commands: :point | :line | :segment | :ray | :vector | :midpoint | :perpendicular_bisector | :angle_bisector | :line_angle_bisectors | :move | :undo | :redo"
+            "commands: :point | :line | :segment | :ray | :vector | :circle_center_point | :circle_center_radius | :circle_three_points | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :angle_bisector | :line_angle_bisectors | :move | :undo | :redo"
         }
         Some("point") => "usage: :point label x y",
         Some("line") => "usage: :line label point_a point_b",
         Some("segment") => "usage: :segment label start end",
         Some("ray") => "usage: :ray label origin through",
         Some("vector") => "usage: :vector label start end",
+        Some("circle_center_point") => "usage: :circle_center_point label center point",
+        Some("circle_center_radius") => "usage: :circle_center_radius label center radius",
+        Some("circle_three_points") => "usage: :circle_three_points label first second third",
+        Some("circular_arc") => "usage: :circular_arc label center start end",
+        Some("circular_sector") => "usage: :circular_sector label center start end",
+        Some("semicircle") => "usage: :semicircle label start end",
         Some("midpoint") => "usage: :midpoint label first second",
         Some("perpendicular_bisector") => "usage: :perpendicular_bisector label first second",
         Some("angle_bisector") => "usage: :angle_bisector label first vertex second",

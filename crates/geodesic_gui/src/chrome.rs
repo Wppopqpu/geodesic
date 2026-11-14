@@ -392,6 +392,21 @@ fn show_attribution_window(context: &egui::Context, about_dialog: &mut Option<Ab
     }
 }
 
+fn conic_renderability_hint(
+    classification: geodesic_core::ConicRenderability,
+) -> Option<&'static str> {
+    use geodesic_core::ConicRenderability;
+    match classification {
+        ConicRenderability::Renderable(_) => None,
+        ConicRenderability::NonReal => Some("Hidden: no supported real affine representation"),
+        ConicRenderability::NoRealPoints => Some("Hidden: no real affine points"),
+        ConicRenderability::AtInfinity => Some("Hidden: at infinity"),
+        ConicRenderability::NumericallyUncertain => {
+            Some("Hidden: numerically uncertain real affine projection")
+        }
+    }
+}
+
 fn renderability_hint<T: Copy>(
     classification: geodesic_core::Renderability<T>,
 ) -> Option<&'static str> {
@@ -648,10 +663,12 @@ pub(crate) fn application_chrome(
                                     geodesic_core::GeometricObject::Line(line) => {
                                         renderability_hint(line.renderability())
                                     }
+                                    geodesic_core::GeometricObject::Conic(conic) => {
+                                        conic_renderability_hint(conic.circle_renderability())
+                                    }
                                     geodesic_core::GeometricObject::Segment(_)
                                     | geodesic_core::GeometricObject::Ray(_)
                                     | geodesic_core::GeometricObject::Vector(_)
-                                    | geodesic_core::GeometricObject::Conic(_)
                                     | geodesic_core::GeometricObject::CircularArc(_)
                                     | geodesic_core::GeometricObject::CircularSector(_) => None,
                                 };
@@ -862,7 +879,7 @@ pub(crate) fn application_chrome(
                             }
                         }
                     } else {
-                        ui.label("Select a point or line to edit its style.");
+                        ui.label("Select a point, line, or circular object to edit its style.");
                     }
                 });
         });

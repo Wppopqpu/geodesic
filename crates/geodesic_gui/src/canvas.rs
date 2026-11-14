@@ -894,7 +894,13 @@ fn arc_is_hit(
     let tau = std::f32::consts::TAU;
     let sweep = (end_angle - start_angle).rem_euclid(tau);
     let cursor_sweep = (cursor_angle - start_angle).rem_euclid(tau);
-    let on_arc = cursor_sweep <= sweep + 0.01;
+    let angular_tolerance = if radius > f32::EPSILON {
+        (LINE_SELECTION_RADIUS_PIXELS * camera_scale / radius).min(1.0)
+    } else {
+        0.0
+    };
+    let on_arc = cursor_sweep <= sweep + angular_tolerance
+        || (sweep < tau && cursor_sweep >= tau - angular_tolerance);
     on_arc
         && (center_vec.distance(cursor) - radius).abs()
             <= LINE_SELECTION_RADIUS_PIXELS * camera_scale
@@ -1215,26 +1221,112 @@ fn paint_styled_line(
     color: Color,
     pattern: LinePattern,
 ) {
-    let direction = end - start;
-    let length = direction.length();
-    let (stroke, gap) = match pattern {
-        LinePattern::Solid => {
-            painter.line(start, end, width, color);
-            return;
-        }
-        LinePattern::Dashed => (8.0, 5.0),
-        LinePattern::Dotted => (1.0, 4.0),
+    paint_styled_stroke(painter, &[start, end], width, color, pattern);
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "The segment count is clamped before conversion to an index."
+)]
+fn arc_points(center: Vec2, radius: f32, start_angle: f32, sweep: f32) -> Vec<Vec2> {
+    let tau = std::f32::consts::TAU;
+    let clamped_sweep = sweep.clamp(0.0, tau);
+    let segments = ((clamped_sweep * radius / 0.1).sqrt() * 2.0)
+        .ceil()
+        .clamp(8.0, 512.0) as usize;
+    (0..=segments)
+        .map(|index| {
+            let angle = start_angle + clamped_sweep * index as f32 / segments as f32;
+            center + Vec2::new(angle.cos(), angle.sin()) * radius
+        })
+        .collect()
+}
+
+fn flattened_arc_points(center: Vec2, start: Vec2, end: Vec2) -> Vec<Vec2> {
+    let radius = start.distance(center);
+    let start_angle = (start.y - center.y).atan2(start.x - center.x);
+    let tau = std::f32::consts::TAU;
+    let mut sweep = (end.y - center.y).atan2(end.x - center.x) - start_angle;
+    while sweep <= 0.0 {
+        sweep += tau;
+    }
+    arc_points(center, radius, start_angle, sweep)
+}
+
+fn flattened_circle_points(center: Vec2, radius: f32) -> Vec<Vec2> {
+    arc_points(center, radius, 0.0, std::f32::consts::TAU)
+}
+
+fn paint_styled_stroke(
+    painter: &mut PathPainter,
+    points: &[Vec2],
+    width: f32,
+    color: Color,
+    pattern: LinePattern,
+) {
+    let Some((&first, rest)) = points.split_first() else {
+        return;
     };
-    let unit = direction / length.max(f32::MIN_POSITIVE);
-    let mut offset = 0.0;
-    while offset < length {
-        painter.line(
-            start + unit * offset,
-            start + unit * (offset + stroke).min(length),
-            width,
-            color,
-        );
-        offset += stroke + gap;
+    match pattern {
+        LinePattern::Solid => {
+            let mut from = first;
+            for &to in rest {
+                painter.line(from, to, width, color);
+                from = to;
+            }
+        }
+        LinePattern::Dashed => paint_dashed_stroke(painter, first, rest, width, color, 8.0, 5.0),
+        LinePattern::Dotted => paint_dashed_stroke(painter, first, rest, width, color, 1.0, 4.0),
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "The dash state is local and passing the unchanged endpoints keeps the accumulator obvious."
+)]
+fn paint_dashed_stroke(
+    painter: &mut PathPainter,
+    first: Vec2,
+    rest: &[Vec2],
+    width: f32,
+    color: Color,
+    dash: f32,
+    gap: f32,
+) {
+    let mut draw = true;
+    let mut remaining = dash;
+    let mut segment_start = first;
+    for &segment_end in rest {
+        let segment = segment_end - segment_start;
+        let length = segment.length();
+        if length <= f32::EPSILON {
+            continue;
+        }
+        let unit = segment / length;
+        let mut drawn_from = segment_start;
+        let mut position = 0.0;
+        while position < length {
+            let left = length - position;
+            if remaining <= left {
+                let drawn_to = drawn_from + unit * remaining;
+                if draw {
+                    painter.line(drawn_from, drawn_to, width, color);
+                }
+                position += remaining;
+                drawn_from = drawn_to;
+                draw = !draw;
+                remaining = if draw { dash } else { gap };
+            } else {
+                if draw {
+                    painter.line(drawn_from, segment_end, width, color);
+                }
+                remaining -= left;
+                position = length;
+            }
+        }
+        segment_start = segment_end;
     }
 }
 
@@ -1323,12 +1415,21 @@ fn paint_conic(
                 selected_canvas_color(&style),
             );
         }
-        painter.circle(
-            center,
-            radius,
-            line_width_pixels(style.size),
-            canvas_color(&style),
-        );
+        match style.line_pattern {
+            LinePattern::Solid => painter.circle(
+                center,
+                radius,
+                line_width_pixels(style.size),
+                canvas_color(&style),
+            ),
+            LinePattern::Dashed | LinePattern::Dotted => paint_styled_stroke(
+                painter,
+                &flattened_circle_points(center, radius),
+                line_width_pixels(style.size),
+                canvas_color(&style),
+                style.line_pattern,
+            ),
+        }
     }
 }
 
@@ -1353,13 +1454,22 @@ fn paint_arc(
             selected_canvas_color(&style),
         );
     }
-    painter.arc(
-        center,
-        start,
-        end,
-        line_width_pixels(style.size),
-        canvas_color(&style),
-    );
+    match style.line_pattern {
+        LinePattern::Solid => painter.arc(
+            center,
+            start,
+            end,
+            line_width_pixels(style.size),
+            canvas_color(&style),
+        ),
+        LinePattern::Dashed | LinePattern::Dotted => paint_styled_stroke(
+            painter,
+            &flattened_arc_points(center, start, end),
+            line_width_pixels(style.size),
+            canvas_color(&style),
+            style.line_pattern,
+        ),
+    }
 }
 
 fn paint_sector(
@@ -1379,9 +1489,38 @@ fn paint_sector(
         painter.sector(center, start, end, selected_canvas_color(&style));
     }
     painter.sector(center, start, end, color.with_alpha(color.alpha() * 0.25));
-    painter.arc(center, start, end, line_width_pixels(style.size), color);
-    painter.line(center, start, line_width_pixels(style.size), color);
-    painter.line(center, end, line_width_pixels(style.size), color);
+    match style.line_pattern {
+        LinePattern::Solid => {
+            painter.arc(center, start, end, line_width_pixels(style.size), color);
+            painter.line(center, start, line_width_pixels(style.size), color);
+            painter.line(center, end, line_width_pixels(style.size), color);
+        }
+        LinePattern::Dashed | LinePattern::Dotted => {
+            paint_styled_stroke(
+                painter,
+                &flattened_arc_points(center, start, end),
+                line_width_pixels(style.size),
+                color,
+                style.line_pattern,
+            );
+            paint_styled_line(
+                painter,
+                center,
+                start,
+                line_width_pixels(style.size),
+                color,
+                style.line_pattern,
+            );
+            paint_styled_line(
+                painter,
+                center,
+                end,
+                line_width_pixels(style.size),
+                color,
+                style.line_pattern,
+            );
+        }
+    }
 }
 
 fn clipped_ray(origin: Vec2, through: Vec2, half: Vec2) -> Option<Vec2> {
@@ -1598,7 +1737,7 @@ pub(crate) fn clipped_line(
 
 #[cfg(test)]
 mod circular_selection_tests {
-    use super::{canvas_candidates, select_canvas_object};
+    use super::{arc_is_hit, canvas_candidates, select_canvas_object};
     use bevy::prelude::Vec2;
     use geodesic_core::Label;
 
@@ -1624,5 +1763,23 @@ mod circular_selection_tests {
                 "cursor {cursor:?}"
             );
         }
+    }
+
+    #[test]
+    fn arc_hit_tolerance_uses_the_arc_radius() {
+        let center = geodesic_core::RealAffinePoint { x: 0.0, y: 0.0 };
+        let start = geodesic_core::RealAffinePoint { x: 10.0, y: 0.0 };
+        let end = geodesic_core::RealAffinePoint { x: 0.0, y: 10.0 };
+        let radius = 10.0_f32;
+        let angle = std::f32::consts::FRAC_PI_2 + 0.002;
+        let near_end = Vec2::new(angle.cos() * radius, angle.sin() * radius);
+        let outside_end = Vec2::new(
+            (std::f32::consts::FRAC_PI_2 + 0.02).cos() * radius,
+            (std::f32::consts::FRAC_PI_2 + 0.02).sin() * radius,
+        );
+        let before_start = Vec2::new(radius * 0.0_f32.cos(), -0.002_f32);
+        assert!(arc_is_hit(center, start, end, near_end, 0.01));
+        assert!(!arc_is_hit(center, start, end, outside_end, 0.01));
+        assert!(arc_is_hit(center, start, end, before_start, 0.01));
     }
 }

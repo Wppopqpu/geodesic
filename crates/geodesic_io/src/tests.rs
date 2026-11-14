@@ -196,6 +196,46 @@ fn imports_circle_commands_and_preserves_unsupported_radius_references() {
 }
 
 #[test]
+fn imports_circular_commands_from_geogebra_aliases() {
+    let xml = r#"<geogebra><construction>
+        <element type="point" label="A"><coords x="0" y="0" z="1"/></element>
+        <element type="point" label="B"><coords x="2" y="0" z="1"/></element>
+        <element type="point" label="C"><coords x="0" y="2" z="1"/></element>
+        <command name="CircleArc"><input a0="A" a1="B" a2="C"/><output a0="arc"/></command><element type="arc" label="arc"/>
+        <command name="CircularSector"><input a0="A" a1="B" a2="C"/><output a0="sector"/></command><element type="sector" label="sector"/>
+        <command name="Semicircle"><input a0="A" a1="B"/><output a0="semi"/></command><element type="arc" label="semi"/>
+        <command name="CircularArc"><input a0="A" a1="B"/><output a0="bad"/></command><element type="arc" label="bad"/>
+    </construction></geogebra>"#;
+    let mut bytes = Cursor::new(Vec::new());
+    {
+        let mut archive = zip::ZipWriter::new(&mut bytes);
+        archive
+            .start_file("geogebra.xml", zip::write::SimpleFileOptions::default())
+            .expect("entry");
+        archive.write_all(xml.as_bytes()).expect("xml");
+        archive.finish().expect("archive");
+    }
+    let (project, report) = import_ggb(bytes.get_ref()).expect("import");
+    assert_eq!(report.converted, 6);
+    assert_eq!(report.placeholders.len(), 1);
+    assert_eq!(report.placeholders[0].label, "bad");
+    assert_eq!(report.placeholders[0].dependencies, ["A", "B"]);
+    let snapshot = project.construction.evaluate().expect("evaluation");
+    assert!(matches!(
+        snapshot.object(&Label::parse("arc").expect("label")),
+        Some(geodesic_core::GeometricObject::CircularArc(_))
+    ));
+    assert!(matches!(
+        snapshot.object(&Label::parse("sector").expect("label")),
+        Some(geodesic_core::GeometricObject::CircularSector(_))
+    ));
+    assert!(matches!(
+        snapshot.object(&Label::parse("semi").expect("label")),
+        Some(geodesic_core::GeometricObject::CircularArc(_))
+    ));
+}
+
+#[test]
 fn imports_bounded_constructions_from_geogebra_commands() {
     let xml = r#"<geogebra><construction><element type="point" label="A"><coords x="0" y="0" z="1"/></element><element type="point" label="B"><coords x="2" y="0" z="1"/></element><element type="segment" label="s"/><command name="Segment"><input a0="A" a1="B"/><output a0="s"/></command></construction></geogebra>"#;
     let mut bytes = Cursor::new(Vec::new());

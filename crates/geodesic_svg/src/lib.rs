@@ -127,9 +127,10 @@ fn write_arc(
     let large_arc = u8::from(sweep > std::f64::consts::PI);
     let style = style_for(project, label);
     let fill = if filled { style.color.as_str() } else { "none" };
+    let fill_opacity = if filled { style.opacity * 0.25 } else { 0.0 };
     let _ = write!(
         svg,
-        "<path id=\"{label}\" d=\"M {} {} A {} {} 0 {} 0 {} {}{}\" fill=\"{fill}\" fill-opacity=\"{}\" stroke=\"{}\" stroke-width=\"{}\" stroke-opacity=\"{}\"{} />",
+        "<path id=\"{label}\" d=\"M {} {} A {} {} 0 {} 0 {} {}{}\" fill=\"{fill}\" fill-opacity=\"{fill_opacity}\" stroke=\"{}\" stroke-width=\"{}\" stroke-opacity=\"{}\"{} />",
         start.x,
         -start.y,
         radius,
@@ -142,7 +143,6 @@ fn write_arc(
         } else {
             String::new()
         },
-        style.opacity,
         style.color,
         style.size,
         style.opacity,

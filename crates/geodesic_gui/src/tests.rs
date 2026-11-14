@@ -70,6 +70,12 @@ mod tests {
                 "segment",
                 "ray",
                 "vector",
+                "circle_center_point",
+                "circle_center_radius",
+                "circle_three_points",
+                "circular_arc",
+                "circular_sector",
+                "semicircle",
                 "midpoint",
                 "perpendicular_bisector",
                 "angle_bisector",
@@ -132,7 +138,7 @@ mod tests {
     fn command_hints_describe_the_expected_arguments() {
         assert_eq!(
             command_hint(":"),
-            "commands: :point | :line | :segment | :ray | :vector | :midpoint | :perpendicular_bisector | :angle_bisector | :line_angle_bisectors | :move | :undo | :redo"
+            "commands: :point | :line | :segment | :ray | :vector | :circle_center_point | :circle_center_radius | :circle_three_points | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :angle_bisector | :line_angle_bisectors | :move | :undo | :redo"
         );
         assert_eq!(
             command_hint(":line diagonal"),
@@ -168,6 +174,39 @@ mod tests {
             construction.evaluate().expect("evaluation").iter().count(),
             9
         );
+    }
+
+    #[test]
+    fn ex_commands_create_circular_objects() {
+        let mut construction = Construction::new();
+        for command in [":point center 0 0", ":point start 3 0", ":point end 0 3"] {
+            execute_command(&mut construction, command).expect("point");
+        }
+        for command in [
+            ":circle_center_point circle center start",
+            ":circle_center_radius radius_circle center 3",
+            ":circle_three_points three_point_circle center start end",
+            ":circular_arc arc center start end",
+            ":circular_sector sector center start end",
+            ":semicircle semicircle center end",
+        ] {
+            execute_command(&mut construction, command).expect("circular object");
+        }
+
+        let evaluation = construction.evaluate().expect("evaluation");
+        assert_eq!(evaluation.iter().count(), 9);
+        assert!(matches!(
+            evaluation.object(&geodesic_core::Label::parse("circle").expect("label")),
+            Some(GeometricObject::Conic(_))
+        ));
+        assert!(matches!(
+            evaluation.object(&geodesic_core::Label::parse("arc").expect("label")),
+            Some(GeometricObject::CircularArc(_))
+        ));
+        assert!(matches!(
+            evaluation.object(&geodesic_core::Label::parse("sector").expect("label")),
+            Some(GeometricObject::CircularSector(_))
+        ));
     }
 
     #[test]

@@ -103,7 +103,43 @@ fn import_command(node: &roxmltree::Node<'_, '_>) -> Option<(Label, GeoCommand)>
     let label = xml_label(output.attribute("a0")?)?;
     let first = xml_label(input.attribute("a0")?)?;
     let second_input = input.attribute("a1")?;
-    if node.attribute("name")? == "Circle" {
+    let command_name = node.attribute("name")?;
+    match command_name {
+        "Semicircle" if input.attribute("a2").is_none() => {
+            return Some((
+                label.clone(),
+                GeoCommand::AddSemicircle {
+                    label,
+                    start: first,
+                    end: xml_label(second_input)?,
+                },
+            ));
+        }
+        "CircleArc" | "CircularArc" if input.attribute("a3").is_none() => {
+            return Some((
+                label.clone(),
+                GeoCommand::AddCircularArc {
+                    label,
+                    center: first,
+                    start: xml_label(second_input)?,
+                    end: xml_label(input.attribute("a2")?)?,
+                },
+            ));
+        }
+        "CircleSector" | "CircularSector" if input.attribute("a3").is_none() => {
+            return Some((
+                label.clone(),
+                GeoCommand::AddCircularSector {
+                    label,
+                    center: first,
+                    start: xml_label(second_input)?,
+                    end: xml_label(input.attribute("a2")?)?,
+                },
+            ));
+        }
+        _ => {}
+    }
+    if command_name == "Circle" {
         if input.attribute("a3").is_some() {
             return None;
         }
@@ -130,7 +166,7 @@ fn import_command(node: &roxmltree::Node<'_, '_>) -> Option<(Label, GeoCommand)>
         return Some((label, command));
     }
     let second = xml_label(second_input)?;
-    let command = match node.attribute("name")? {
+    let command = match command_name {
         "Segment" => GeoCommand::AddSegment {
             label: label.clone(),
             start: first,
