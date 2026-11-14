@@ -167,8 +167,12 @@ impl ComplexProjectiveConic {
     )]
     #[must_use]
     pub fn is_incident_with(&self, point: ProjectivePoint) -> bool {
-        let [x, y, z] = point.coordinates();
-        let [a, b, c, d, e, f] = self.coefficients;
+        let Ok([x, y, z]) = crate::projective::normalized(point.coordinates()) else {
+            return false;
+        };
+        let Some([a, b, c, d, e, f]) = normalized_real_coefficients(self.coefficients) else {
+            return false;
+        };
         let value = a * x * x + b * x * y + c * y * y + d * x * z + e * y * z + f * z * z;
         value.norm() <= STANDARD_PRECISION
     }
@@ -187,7 +191,7 @@ impl ComplexProjectiveConic {
             .iter()
             .map(|value| value.im.abs())
             .fold(0.0_f64, f64::max);
-        if residual > 1e-5 {
+        if residual > crate::projective::REALITY_AMBIGUITY_LIMIT {
             return ConicRenderability::NonReal;
         }
         if residual > STANDARD_PRECISION {
@@ -221,7 +225,7 @@ impl ComplexProjectiveConic {
 fn complex_affine_coordinates(
     point: ProjectivePoint,
 ) -> Result<(ComplexCoordinate, ComplexCoordinate), crate::ProjectiveError> {
-    let [x, y, z] = point.coordinates();
+    let [x, y, z] = crate::projective::normalized(point.coordinates())?;
     (z.norm() > STANDARD_PRECISION)
         .then_some((x / z, y / z))
         .ok_or(crate::ProjectiveError::NonFiniteConicCenter)

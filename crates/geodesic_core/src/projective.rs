@@ -9,7 +9,7 @@ pub const STANDARD_PRECISION: f64 = 1e-8;
 pub const STANDARD_PRECISION_F32: f32 = 1e-8;
 
 /// Upper boundary of the conservative reality-classification ambiguity band.
-const REALITY_AMBIGUITY_LIMIT: f64 = 1e-5;
+pub(crate) const REALITY_AMBIGUITY_LIMIT: f64 = 1e-5;
 
 /// A complex coordinate used by homogeneous projective values.
 pub type ComplexCoordinate = Complex64;
@@ -422,7 +422,9 @@ fn cross_product(
 
 // Divide by a real component scale before complex division to avoid overflow
 // and underflow in the complex denominator. The largest pivot fixes phase.
-fn normalized(values: [ComplexCoordinate; 3]) -> Result<[ComplexCoordinate; 3], ProjectiveError> {
+pub(crate) fn normalized(
+    values: [ComplexCoordinate; 3],
+) -> Result<[ComplexCoordinate; 3], ProjectiveError> {
     if values
         .iter()
         .any(|value| !value.re.is_finite() || !value.im.is_finite())

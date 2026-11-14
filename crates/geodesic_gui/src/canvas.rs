@@ -1737,10 +1737,96 @@ pub(crate) fn clipped_line(
 
 #[cfg(test)]
 mod circular_selection_tests {
-    use super::{apply_tool_click, arc_is_hit, canvas_candidates, select_canvas_object};
+    use super::{
+        apply_tool_click, arc_is_hit, canvas_candidates, paint_arc, paint_conic, paint_sector,
+        select_canvas_object,
+    };
+    use crate::path_renderer::PathPainter;
     use crate::state::{ActiveTool, GuiState};
     use bevy::prelude::Vec2;
+    use bevy::render::mesh::{Indices, Mesh, VertexAttributeValues};
     use geodesic_core::{GeometricObject, Label};
+
+    fn stroke_area(mesh: &Mesh, opacity: f32) -> f32 {
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("position attribute");
+        };
+        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!("color attribute");
+        };
+        let Some(Indices::U32(indices)) = mesh.indices() else {
+            panic!("indices");
+        };
+        indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter_map(|triangle| {
+                let indices = [
+                    triangle[0] as usize,
+                    triangle[1] as usize,
+                    triangle[2] as usize,
+                ];
+                if (colors[indices[0]][3] - opacity).abs() > 0.0001 {
+                    return None;
+                }
+                let [a, b, c] =
+                    indices.map(|index| Vec2::new(positions[index][0], positions[index][1]));
+                Some((b - a).perp_dot(c - a).abs() * 0.5)
+            })
+            .sum()
+    }
+
+    #[test]
+    fn circular_canvas_strokes_apply_patterns_and_sector_opacity() {
+        for object_name in ["circle", "arc", "sector"] {
+            let mut areas = Vec::new();
+            for pattern in ["solid", "dashed", "dotted"] {
+                let source = format!(
+                    "(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10) (circle_center_point circle O A) (circular_arc arc O A B) (circular_sector sector O A B) (style {object_name} \"#ff0000\" 0.15 0.8 circle {pattern}))"
+                );
+                let mut state = GuiState::default();
+                state.replace_project(geodesic_io::load(&source).expect("project"));
+                let label = Label::parse(object_name).expect("label");
+                let object = state
+                    .project
+                    .construction
+                    .evaluate()
+                    .expect("snapshot")
+                    .object(&label)
+                    .expect("object");
+                let mut painter = PathPainter::default();
+                match object {
+                    GeometricObject::Conic(conic) => {
+                        paint_conic(&mut painter, &state, &label, conic, Vec2::ZERO, 0.1);
+                    }
+                    GeometricObject::CircularArc(arc) => {
+                        paint_arc(&mut painter, &state, &label, arc, Vec2::ZERO, 0.1);
+                    }
+                    GeometricObject::CircularSector(sector) => {
+                        paint_sector(&mut painter, &state, &label, sector, Vec2::ZERO, 0.1);
+                    }
+                    _ => panic!("unexpected object"),
+                }
+                assert!(painter.error().is_none(), "{object_name} {pattern}");
+                let mesh = painter.mesh();
+                areas.push(stroke_area(&mesh, 0.8));
+                if object_name == "sector" {
+                    assert!(
+                        stroke_area(&mesh, 0.2) > 7000.0,
+                        "sector fill missing for {pattern}"
+                    );
+                }
+            }
+            assert!(
+                areas[0] > areas[1] && areas[1] > areas[2] && areas[2] > 0.0,
+                "{object_name}: {areas:?}"
+            );
+        }
+    }
 
     #[test]
     fn circular_toolbar_tools_create_single_undoable_constructions() {

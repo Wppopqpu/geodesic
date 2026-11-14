@@ -349,6 +349,55 @@ fn constructs_circles_with_complex_projective_invariants() {
 }
 
 #[test]
+fn circle_construction_and_incidence_are_invariant_under_point_scaling() {
+    use num_complex::Complex64;
+
+    for scale in [Complex64::new(1e-12, 2e-12), Complex64::new(1e12, -2e12)] {
+        let point = |x: f64, y: f64| {
+            ProjectivePoint::new(scale * x, scale * y, scale).expect("scaled point")
+        };
+        let mut construction = Construction::new();
+        for (name, x, y) in [("o", 0.0, 0.0), ("a", 2.0, 0.0), ("b", 0.0, 2.0)] {
+            construction
+                .apply(GeoCommand::AddPoint {
+                    label: label(name),
+                    point: point(x, y),
+                })
+                .expect("point");
+        }
+        construction
+            .apply(GeoCommand::AddCircleCenterPoint {
+                label: label("circle"),
+                center: label("o"),
+                point: label("a"),
+            })
+            .expect("circle");
+        construction
+            .apply(GeoCommand::AddCircleThreePoints {
+                label: label("three"),
+                first: label("o"),
+                second: label("a"),
+                third: label("b"),
+            })
+            .expect("circle");
+        let snapshot = construction.evaluate().expect("evaluation");
+        for name in ["circle", "three"] {
+            let Some(GeometricObject::Conic(circle)) = snapshot.object(&label(name)) else {
+                panic!("{name} undefined for {scale}");
+            };
+            assert!(
+                circle.is_incident_with(point(2.0, 0.0)),
+                "{name}: scaled incident point"
+            );
+            assert!(
+                !circle.is_incident_with(point(10.0, 10.0)),
+                "{name}: scaled non-incident point"
+            );
+        }
+    }
+}
+
+#[test]
 fn circular_arcs_reject_mismatched_radii_and_persist_valid_objects() {
     let mut construction = Construction::new();
     for (name, x, y) in [
