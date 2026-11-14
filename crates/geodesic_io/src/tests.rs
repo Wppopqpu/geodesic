@@ -67,6 +67,18 @@ fn round_trips_bounded_objects_and_affine_constructions() {
 }
 
 #[test]
+fn round_trips_circular_constructions() {
+    let project = load("(geodesic 1 (point O 0 0) (point A 2 0) (point B 0 2) (circle_center_point c O A) (circle_center_radius d O 3) (circle_three_points e O A B) (circular_arc arc O A B) (circular_sector sector O A B) (semicircle semi A B))").expect("project");
+    let saved = save(&project);
+    let restored = load(&saved).expect("round trip");
+    assert_eq!(save(&restored), saved);
+    assert_eq!(
+        restored.construction.evaluate().expect("restored"),
+        project.construction.evaluate().expect("original")
+    );
+}
+
+#[test]
 fn round_trips_both_line_angle_bisector_outputs_once() {
     let source = "(geodesic 1 (line horizontal 0 1 0) (line vertical 1 0 0) (line_angle_bisectors bisector_sum bisector_difference horizontal vertical))";
     let project = load(source).expect("project");

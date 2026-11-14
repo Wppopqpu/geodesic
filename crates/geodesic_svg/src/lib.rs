@@ -409,6 +409,17 @@ mod tests {
     }
 
     #[test]
+    fn renders_circular_paths_and_omits_complex_circles() {
+        let project = geodesic_io::load("(geodesic 1 (point O 0 0) (point A 2 0) (point B 0 2) (point_complex C 1 1 0 0 1 0) (circle_center_point circle O A) (circle_center_point hidden O C) (circular_arc small O A B) (circular_arc large O B A) (circular_sector sector O A B))").expect("project");
+        let svg = super::render_project(&project).expect("svg");
+        assert!(svg.contains("<circle id=\"circle\" cx=\"0\" cy=\"-0\" r=\"2\""));
+        assert!(!svg.contains("id=\"hidden\""));
+        assert!(svg.contains("id=\"small\" d=\"M 2 -0 A 2 2 0 0 0 0 -2\" fill=\"none\""));
+        assert!(svg.contains("id=\"large\" d=\"M 0 -2 A 2 2 0 1 0 2 -0\" fill=\"none\""));
+        assert!(svg.contains("id=\"sector\" d=\"M 2 -0 A 2 2 0 0 0 0 -2 L 0 -0 Z\""));
+    }
+
+    #[test]
     fn renders_bounded_lines_and_a_vector_head() {
         let project = geodesic_io::load(
             "(geodesic 1 (point point_a 0 0) (point point_b 2 0) (segment segment_ab point_a point_b) (ray ray_ab point_a point_b) (vector vector_ab point_a point_b))",
