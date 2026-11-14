@@ -12,7 +12,8 @@ mod label;
 mod projective;
 
 pub use construction::{
-    AffineRay, AffineSegment, AffineVector, Construction, GeoCommand, GeometricObject,
+    AffineCircle, AffineCircularArc, AffineCircularSector, AffineRay, AffineSegment, AffineVector,
+    ComplexProjectiveConic, ConicRenderability, Construction, GeoCommand, GeometricObject,
     GeometrySnapshot, LineAngleBisectorBranch, ObjectDefinition,
 };
 pub use error::{CommandError, EvaluationError, HistoryError, LabelError, ProjectiveError};

@@ -304,6 +304,34 @@ fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
             vertex: inputs[1].clone(),
             second: inputs[2].clone(),
         },
+        ActiveTool::CircleCenterPoint => GeoCommand::AddCircleCenterPoint {
+            label: label.clone(),
+            center: inputs[0].clone(),
+            point: inputs[1].clone(),
+        },
+        ActiveTool::CircleThreePoints => GeoCommand::AddCircleThreePoints {
+            label: label.clone(),
+            first: inputs[0].clone(),
+            second: inputs[1].clone(),
+            third: inputs[2].clone(),
+        },
+        ActiveTool::CircularArc => GeoCommand::AddCircularArc {
+            label: label.clone(),
+            center: inputs[0].clone(),
+            start: inputs[1].clone(),
+            end: inputs[2].clone(),
+        },
+        ActiveTool::CircularSector => GeoCommand::AddCircularSector {
+            label: label.clone(),
+            center: inputs[0].clone(),
+            start: inputs[1].clone(),
+            end: inputs[2].clone(),
+        },
+        ActiveTool::Semicircle => GeoCommand::AddSemicircle {
+            label: label.clone(),
+            start: inputs[0].clone(),
+            end: inputs[1].clone(),
+        },
         ActiveTool::Move | ActiveTool::Point => return,
     };
     match state.project.construction.apply(command) {
@@ -353,7 +381,11 @@ fn locus_parameter(
         GeometricObject::Ray(ray) => {
             Some(affine_locus_parameter(ray.origin, ray.through, world).max(0.0))
         }
-        GeometricObject::Point(_) | GeometricObject::Vector(_) => None,
+        GeometricObject::Point(_)
+        | GeometricObject::Vector(_)
+        | GeometricObject::Conic(_)
+        | GeometricObject::CircularArc(_)
+        | GeometricObject::CircularSector(_) => None,
     }
 }
 
@@ -410,7 +442,10 @@ fn select_canvas_object(
             GeometricObject::Line(_)
             | GeometricObject::Segment(_)
             | GeometricObject::Ray(_)
-            | GeometricObject::Vector(_) => None,
+            | GeometricObject::Vector(_)
+            | GeometricObject::Conic(_)
+            | GeometricObject::CircularArc(_)
+            | GeometricObject::CircularSector(_) => None,
         })
         .or_else(|| {
             snapshot.iter().find_map(|(label, object)| match object {
@@ -430,11 +465,33 @@ fn select_canvas_object(
                 GeometricObject::Ray(ray) if ray_is_hit(ray, world, camera_scale) => {
                     Some(label.clone())
                 }
+                GeometricObject::Conic(conic)
+                    if matches!(
+                        conic.circle_renderability(),
+                        geodesic_core::ConicRenderability::Renderable(circle)
+                            if circle_is_hit(circle.center, circle.radius, world, camera_scale)
+                    ) =>
+                {
+                    Some(label.clone())
+                }
+                GeometricObject::CircularArc(arc)
+                    if arc_is_hit(arc.center, arc.start, arc.end, world, camera_scale) =>
+                {
+                    Some(label.clone())
+                }
+                GeometricObject::CircularSector(sector)
+                    if arc_is_hit(sector.center, sector.start, sector.end, world, camera_scale) =>
+                {
+                    Some(label.clone())
+                }
                 GeometricObject::Point(_)
                 | GeometricObject::Line(_)
                 | GeometricObject::Segment(_)
                 | GeometricObject::Ray(_)
-                | GeometricObject::Vector(_) => None,
+                | GeometricObject::Vector(_)
+                | GeometricObject::Conic(_)
+                | GeometricObject::CircularArc(_)
+                | GeometricObject::CircularSector(_) => None,
             })
         })
 }
@@ -471,6 +528,17 @@ fn canvas_candidates(
             GeometricObject::Ray(ray) => ray_is_hit(ray, world, camera_scale),
             GeometricObject::Vector(vector) => {
                 bounded_is_hit(vector.start, vector.end, world, camera_scale)
+            }
+            GeometricObject::Conic(conic) => matches!(
+                conic.circle_renderability(),
+                geodesic_core::ConicRenderability::Renderable(circle)
+                    if circle_is_hit(circle.center, circle.radius, world, camera_scale)
+            ),
+            GeometricObject::CircularArc(arc) => {
+                arc_is_hit(arc.center, arc.start, arc.end, world, camera_scale)
+            }
+            GeometricObject::CircularSector(sector) => {
+                arc_is_hit(sector.center, sector.start, sector.end, world, camera_scale)
             }
         };
         if hit {
@@ -539,7 +607,10 @@ fn select_canvas_point(
         GeometricObject::Line(_)
         | GeometricObject::Segment(_)
         | GeometricObject::Ray(_)
-        | GeometricObject::Vector(_) => None,
+        | GeometricObject::Vector(_)
+        | GeometricObject::Conic(_)
+        | GeometricObject::CircularArc(_)
+        | GeometricObject::CircularSector(_) => None,
     })
 }
 
@@ -648,7 +719,13 @@ fn drag_target(
             | ObjectDefinition::Midpoint { .. }
             | ObjectDefinition::PerpendicularBisector { .. }
             | ObjectDefinition::AngleBisector { .. }
-            | ObjectDefinition::LineAngleBisector { .. } => None,
+            | ObjectDefinition::LineAngleBisector { .. }
+            | ObjectDefinition::CircleCenterPoint { .. }
+            | ObjectDefinition::CircleCenterRadius { .. }
+            | ObjectDefinition::CircleThreePoints { .. }
+            | ObjectDefinition::CircularArc { .. }
+            | ObjectDefinition::CircularSector { .. }
+            | ObjectDefinition::Semicircle { .. } => None,
         })
 }
 
@@ -725,7 +802,13 @@ pub(crate) fn point_radius_pixels(
                 | ObjectDefinition::PerpendicularBisector { .. }
                 | ObjectDefinition::AngleBisector { .. }
                 | ObjectDefinition::LineAngleBisector { .. }
-                | ObjectDefinition::PointOnLocus { .. } => default_point_radius_pixels(false),
+                | ObjectDefinition::PointOnLocus { .. }
+                | ObjectDefinition::CircleCenterPoint { .. }
+                | ObjectDefinition::CircleCenterRadius { .. }
+                | ObjectDefinition::CircleThreePoints { .. }
+                | ObjectDefinition::CircularArc { .. }
+                | ObjectDefinition::CircularSector { .. }
+                | ObjectDefinition::Semicircle { .. } => default_point_radius_pixels(false),
             },
         )
 }
@@ -775,6 +858,48 @@ fn ray_is_hit(ray: &geodesic_core::AffineRay, cursor: Vec2, camera_scale: f32) -
     let parameter = (cursor - origin).dot(direction) / direction.length_squared();
     let nearest = origin + direction * parameter.max(0.0);
     cursor.distance(nearest) <= LINE_SELECTION_RADIUS_PIXELS * camera_scale
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Canvas hit testing uses Bevy f32 world coordinates."
+)]
+fn circle_is_hit(
+    center: geodesic_core::RealAffinePoint,
+    radius: f64,
+    cursor: Vec2,
+    camera_scale: f32,
+) -> bool {
+    let center = Vec2::new(center.x as f32, center.y as f32);
+    let distance = center.distance(cursor);
+    (distance - radius as f32).abs() <= LINE_SELECTION_RADIUS_PIXELS * camera_scale
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Canvas hit testing uses Bevy f32 world coordinates."
+)]
+fn arc_is_hit(
+    center: geodesic_core::RealAffinePoint,
+    start: geodesic_core::RealAffinePoint,
+    end: geodesic_core::RealAffinePoint,
+    cursor: Vec2,
+    camera_scale: f32,
+) -> bool {
+    let center_vec = Vec2::new(center.x as f32, center.y as f32);
+    let start_vec = Vec2::new(start.x as f32, start.y as f32);
+    let end_vec = Vec2::new(end.x as f32, end.y as f32);
+    let radius = center_vec.distance(start_vec);
+    let cursor_angle = (cursor.y - center_vec.y).atan2(cursor.x - center_vec.x);
+    let start_angle = (start_vec.y - center_vec.y).atan2(start_vec.x - center_vec.x);
+    let end_angle = (end_vec.y - center_vec.y).atan2(end_vec.x - center_vec.x);
+    let tau = std::f32::consts::TAU;
+    let sweep = (end_angle - start_angle).rem_euclid(tau);
+    let cursor_sweep = (cursor_angle - start_angle).rem_euclid(tau);
+    let on_arc = cursor_sweep <= sweep + 0.01;
+    on_arc
+        && (center_vec.distance(cursor) - radius).abs()
+            <= LINE_SELECTION_RADIUS_PIXELS * camera_scale
 }
 
 #[allow(
@@ -964,6 +1089,15 @@ fn paint_scene(painter: &mut PathPainter, state: &GuiState, size: Vec2, origin: 
         if let GeometricObject::Vector(vector) = object {
             paint_vector(painter, state, label, *vector, origin, scale);
         }
+        if let GeometricObject::Conic(conic) = object {
+            paint_conic(painter, state, label, *conic, origin, scale);
+        }
+        if let GeometricObject::CircularArc(arc) = object {
+            paint_arc(painter, state, label, *arc, origin, scale);
+        }
+        if let GeometricObject::CircularSector(sector) = object {
+            paint_sector(painter, state, label, *sector, origin, scale);
+        }
     }
     for (label, object) in snapshot.iter() {
         if let GeometricObject::Point(point) = object {
@@ -1129,6 +1263,94 @@ fn paint_vector(
     let base = end - unit * head;
     let offset = unit.perp() * (head / 2.0);
     painter.triangle(end, base + offset, base - offset, canvas_color(&style));
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Canvas rendering uses Bevy f32 mesh coordinates."
+)]
+fn paint_conic(
+    painter: &mut PathPainter,
+    state: &GuiState,
+    label: &geodesic_core::Label,
+    conic: geodesic_core::ComplexProjectiveConic,
+    origin: Vec2,
+    scale: f32,
+) {
+    let geodesic_core::ConicRenderability::Renderable(circle) = conic.circle_renderability() else {
+        return;
+    };
+    let style = geodesic_io::effective_style(&state.project, label);
+    let center = affine_to_screen(circle.center, origin, scale);
+    let radius = circle.radius as f32 / scale;
+    if radius.is_finite() {
+        if state.selected.as_ref() == Some(label) {
+            painter.circle(
+                center,
+                radius,
+                line_width_pixels(style.size) + 4.0,
+                selected_canvas_color(&style),
+            );
+        }
+        painter.circle(
+            center,
+            radius,
+            line_width_pixels(style.size),
+            canvas_color(&style),
+        );
+    }
+}
+
+fn paint_arc(
+    painter: &mut PathPainter,
+    state: &GuiState,
+    label: &geodesic_core::Label,
+    arc: geodesic_core::AffineCircularArc,
+    origin: Vec2,
+    scale: f32,
+) {
+    let style = geodesic_io::effective_style(&state.project, label);
+    let center = affine_to_screen(arc.center, origin, scale);
+    let start = affine_to_screen(arc.start, origin, scale);
+    let end = affine_to_screen(arc.end, origin, scale);
+    if state.selected.as_ref() == Some(label) {
+        painter.arc(
+            center,
+            start,
+            end,
+            line_width_pixels(style.size) + 4.0,
+            selected_canvas_color(&style),
+        );
+    }
+    painter.arc(
+        center,
+        start,
+        end,
+        line_width_pixels(style.size),
+        canvas_color(&style),
+    );
+}
+
+fn paint_sector(
+    painter: &mut PathPainter,
+    state: &GuiState,
+    label: &geodesic_core::Label,
+    sector: geodesic_core::AffineCircularSector,
+    origin: Vec2,
+    scale: f32,
+) {
+    let style = geodesic_io::effective_style(&state.project, label);
+    let center = affine_to_screen(sector.center, origin, scale);
+    let start = affine_to_screen(sector.start, origin, scale);
+    let end = affine_to_screen(sector.end, origin, scale);
+    let color = canvas_color(&style);
+    if state.selected.as_ref() == Some(label) {
+        painter.sector(center, start, end, selected_canvas_color(&style));
+    }
+    painter.sector(center, start, end, color.with_alpha(color.alpha() * 0.25));
+    painter.arc(center, start, end, line_width_pixels(style.size), color);
+    painter.line(center, start, line_width_pixels(style.size), color);
+    painter.line(center, end, line_width_pixels(style.size), color);
 }
 
 fn clipped_ray(origin: Vec2, through: Vec2, half: Vec2) -> Option<Vec2> {

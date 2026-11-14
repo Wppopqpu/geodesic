@@ -97,7 +97,10 @@ fn parse_command(
                     geodesic_core::GeometricObject::Point(_)
                     | geodesic_core::GeometricObject::Segment(_)
                     | geodesic_core::GeometricObject::Ray(_)
-                    | geodesic_core::GeometricObject::Vector(_),
+                    | geodesic_core::GeometricObject::Vector(_)
+                    | geodesic_core::GeometricObject::Conic(_)
+                    | geodesic_core::GeometricObject::CircularArc(_)
+                    | geodesic_core::GeometricObject::CircularSector(_),
                 ) => {
                     return Err(ScriptError::Invalid(format!(
                         "object `{label}` is not a line"
@@ -149,6 +152,45 @@ fn parse_command(
             through: label(through)?,
         }),
         ["geo::vector", object, start, end] => Ok(GeoCommand::AddVector {
+            label: label(object)?,
+            start: label(start)?,
+            end: label(end)?,
+        }),
+        ["geo::circle_center_point", object, center, point] => {
+            Ok(GeoCommand::AddCircleCenterPoint {
+                label: label(object)?,
+                center: label(center)?,
+                point: label(point)?,
+            })
+        }
+        ["geo::circle_center_radius", object, center, radius] => {
+            Ok(GeoCommand::AddCircleCenterRadius {
+                label: label(object)?,
+                center: label(center)?,
+                radius: parse_number(radius, source)?,
+            })
+        }
+        ["geo::circle_three_points", object, first, second, third] => {
+            Ok(GeoCommand::AddCircleThreePoints {
+                label: label(object)?,
+                first: label(first)?,
+                second: label(second)?,
+                third: label(third)?,
+            })
+        }
+        ["geo::circular_arc", object, center, start, end] => Ok(GeoCommand::AddCircularArc {
+            label: label(object)?,
+            center: label(center)?,
+            start: label(start)?,
+            end: label(end)?,
+        }),
+        ["geo::circular_sector", object, center, start, end] => Ok(GeoCommand::AddCircularSector {
+            label: label(object)?,
+            center: label(center)?,
+            start: label(start)?,
+            end: label(end)?,
+        }),
+        ["geo::semicircle", object, start, end] => Ok(GeoCommand::AddSemicircle {
             label: label(object)?,
             start: label(start)?,
             end: label(end)?,
@@ -231,11 +273,21 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
             | "geo::ray"
             | "geo::vector"
             | "geo::midpoint"
-            | "geo::perpendicular_bisector"),
+            | "geo::perpendicular_bisector"
+            | "geo::circle_center_point"
+            | "geo::circle_center_radius"
+            | "geo::circular_arc"
+            | "geo::circular_sector"),
             object,
             first,
             second,
         ] => Ok(format!("({name} \"{object}\" \"{first}\" \"{second}\")")),
+        ["geo::circle_three_points", object, first, second, third] => Ok(format!(
+            "(geo::circle_three_points \"{object}\" \"{first}\" \"{second}\" \"{third}\")"
+        )),
+        ["geo::semicircle", object, start, end] => Ok(format!(
+            "(geo::semicircle \"{object}\" \"{start}\" \"{end}\")"
+        )),
         ["geo::angle_bisector", object, first, vertex, second] => Ok(format!(
             "(geo::angle_bisector \"{object}\" \"{first}\" \"{vertex}\" \"{second}\")"
         )),

@@ -59,6 +59,45 @@ pub enum GeoCommand {
         start: Label,
         end: Label,
     },
+    /// Adds a complex-projective circle defined by its center and a point.
+    AddCircleCenterPoint {
+        label: Label,
+        center: Label,
+        point: Label,
+    },
+    /// Adds a complex-projective circle defined by its center and a real radius.
+    AddCircleCenterRadius {
+        label: Label,
+        center: Label,
+        radius: f64,
+    },
+    /// Adds a complex-projective circle through three points.
+    AddCircleThreePoints {
+        label: Label,
+        first: Label,
+        second: Label,
+        third: Label,
+    },
+    /// Adds a real-affine circular arc, traversed counterclockwise.
+    AddCircularArc {
+        label: Label,
+        center: Label,
+        start: Label,
+        end: Label,
+    },
+    /// Adds a filled real-affine circular sector, traversed counterclockwise.
+    AddCircularSector {
+        label: Label,
+        center: Label,
+        start: Label,
+        end: Label,
+    },
+    /// Adds the counterclockwise semicircle from `start` to `end`.
+    AddSemicircle {
+        label: Label,
+        start: Label,
+        end: Label,
+    },
     /// Adds the midpoint of two real finite points.
     AddMidpoint {
         label: Label,

@@ -167,6 +167,11 @@ pub(crate) struct ToolbarIcons {
     pub(crate) parallel: Handle<Image>,
     pub(crate) perpendicular: Handle<Image>,
     pub(crate) point_on_locus: Handle<Image>,
+    pub(crate) circle: Handle<Image>,
+    pub(crate) circle_three_points: Handle<Image>,
+    pub(crate) circular_arc: Handle<Image>,
+    pub(crate) circular_sector: Handle<Image>,
+    pub(crate) semicircle: Handle<Image>,
 }
 
 #[derive(Clone)]
@@ -222,11 +227,21 @@ pub(crate) enum ActiveTool {
     PerpendicularBisector,
     /// Select three points in first-vertex-second order.
     AngleBisector,
+    /// Select a center and a point on the circle.
+    CircleCenterPoint,
+    /// Select three points on a circle.
+    CircleThreePoints,
+    /// Select a center and two points defining a counterclockwise arc.
+    CircularArc,
+    /// Select a center and two points defining a filled sector.
+    CircularSector,
+    /// Select the endpoints of a semicircle.
+    Semicircle,
 }
 
 impl ActiveTool {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 18] = [
         Self::Move,
         Self::Point,
         Self::PointOnLocus,
@@ -240,6 +255,11 @@ impl ActiveTool {
         Self::Midpoint,
         Self::PerpendicularBisector,
         Self::AngleBisector,
+        Self::CircleCenterPoint,
+        Self::CircleThreePoints,
+        Self::CircularArc,
+        Self::CircularSector,
+        Self::Semicircle,
     ];
 
     pub(crate) const fn name(self) -> &'static str {
@@ -257,6 +277,11 @@ impl ActiveTool {
             Self::Midpoint => "Midpoint",
             Self::PerpendicularBisector => "Perp bisector",
             Self::AngleBisector => "Angle bisector",
+            Self::CircleCenterPoint => "Circle",
+            Self::CircleThreePoints => "Circle through 3 points",
+            Self::CircularArc => "Circular arc",
+            Self::CircularSector => "Circular sector",
+            Self::Semicircle => "Semicircle",
         }
     }
 
@@ -272,8 +297,13 @@ impl ActiveTool {
             | Self::Parallel
             | Self::Perpendicular
             | Self::Midpoint
-            | Self::PerpendicularBisector => 2,
-            Self::AngleBisector => 3,
+            | Self::PerpendicularBisector
+            | Self::CircleCenterPoint
+            | Self::Semicircle => 2,
+            Self::AngleBisector
+            | Self::CircleThreePoints
+            | Self::CircularArc
+            | Self::CircularSector => 3,
         }
     }
 
@@ -291,6 +321,11 @@ impl ActiveTool {
             Self::Midpoint => "midpoint",
             Self::PerpendicularBisector => "perpendicular_bisector",
             Self::AngleBisector => "angle_bisector",
+            Self::CircleCenterPoint => "circle",
+            Self::CircleThreePoints => "circle_three_points",
+            Self::CircularArc => "circular_arc",
+            Self::CircularSector => "circular_sector",
+            Self::Semicircle => "semicircle",
         }
     }
 }

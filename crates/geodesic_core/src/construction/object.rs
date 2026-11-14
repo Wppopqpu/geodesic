@@ -1,4 +1,6 @@
-use crate::{Label, ProjectiveLine, ProjectivePoint, RealAffinePoint};
+use crate::{
+    ComplexCoordinate, Label, ProjectiveLine, ProjectivePoint, RealAffinePoint, STANDARD_PRECISION,
+};
 
 /// A closed bounded straight locus between two real finite points.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,6 +26,263 @@ pub struct AffineVector {
     /// The tail of the vector.
     pub start: RealAffinePoint,
     /// The head of the vector.
+    pub end: RealAffinePoint,
+}
+
+/// A complex projective conic written as
+/// `a*x² + b*x*y + c*y² + d*x*z + e*y*z + f*z² = 0`.
+///
+/// The first circle slice only constructs conics through the two circular
+/// points at infinity. The value intentionally retains complex coefficients
+/// even when its real affine locus is not drawable.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ComplexProjectiveConic {
+    coefficients: [ComplexCoordinate; 6],
+}
+
+/// A finite real circle available to canvas and export adapters.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AffineCircle {
+    /// Center in the initial real affine chart.
+    pub center: RealAffinePoint,
+    /// Positive Euclidean radius.
+    pub radius: f64,
+}
+
+/// Display classification for a conic's real affine locus.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ConicRenderability {
+    /// A circle that may be rendered in the initial canvas chart.
+    Renderable(AffineCircle),
+    /// Its complex coefficients have no stable real affine representative.
+    NonReal,
+    /// It is real but has no real affine points.
+    NoRealPoints,
+    /// Its projective locus is wholly at infinity in this chart.
+    AtInfinity,
+    /// Classification is close to a tolerance or conditioning boundary.
+    NumericallyUncertain,
+}
+
+impl ComplexProjectiveConic {
+    /// Returns the homogeneous conic coefficients exactly as stored.
+    #[must_use]
+    pub fn coefficients(&self) -> [ComplexCoordinate; 6] {
+        self.coefficients
+    }
+
+    /// Builds a circle from a finite complex-affine center and squared radius.
+    ///
+    /// The result is incident with both circular points at infinity, so the
+    /// circle invariant remains true over complex inputs.
+    pub(crate) fn circle(
+        center_x: ComplexCoordinate,
+        center_y: ComplexCoordinate,
+        radius_squared: ComplexCoordinate,
+    ) -> Self {
+        Self {
+            coefficients: [
+                ComplexCoordinate::new(1.0, 0.0),
+                ComplexCoordinate::new(0.0, 0.0),
+                ComplexCoordinate::new(1.0, 0.0),
+                -center_x * 2.0,
+                -center_y * 2.0,
+                center_x * center_x + center_y * center_y - radius_squared,
+            ],
+        }
+    }
+
+    /// Constructs a circle with a finite complex-affine center through a point.
+    pub(crate) fn circle_center_point(
+        center: ProjectivePoint,
+        point: ProjectivePoint,
+    ) -> Result<Self, crate::ProjectiveError> {
+        let (center_x, center_y) = complex_affine_coordinates(center)?;
+        let (point_x, point_y) = complex_affine_coordinates(point)?;
+        let radius_squared = (point_x - center_x) * (point_x - center_x)
+            + (point_y - center_y) * (point_y - center_y);
+        if radius_squared.norm() <= STANDARD_PRECISION {
+            return Err(crate::ProjectiveError::DegenerateConic);
+        }
+        Ok(Self::circle(center_x, center_y, radius_squared))
+    }
+
+    /// Constructs a circle with a finite complex-affine center and real radius.
+    pub(crate) fn circle_center_radius(
+        center: ProjectivePoint,
+        radius: f64,
+    ) -> Result<Self, crate::ProjectiveError> {
+        let (center_x, center_y) = complex_affine_coordinates(center)?;
+        if !radius.is_finite() || radius <= STANDARD_PRECISION {
+            return Err(crate::ProjectiveError::DegenerateConic);
+        }
+        Ok(Self::circle(center_x, center_y, (radius * radius).into()))
+    }
+
+    /// Constructs the unique circle through three non-degenerate projective points.
+    pub(crate) fn circle_three_points(
+        first: ProjectivePoint,
+        second: ProjectivePoint,
+        third: ProjectivePoint,
+    ) -> Result<Self, crate::ProjectiveError> {
+        let [(x1, y1), (x2, y2), (x3, y3)] = [first, second, third]
+            .map(complex_affine_coordinates)
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()?
+            .try_into()
+            .map_err(|_| crate::ProjectiveError::DegenerateConic)?;
+        let rhs = [
+            -(x1 * x1 + y1 * y1),
+            -(x2 * x2 + y2 * y2),
+            -(x3 * x3 + y3 * y3),
+        ];
+        let matrix = [
+            [x1, y1, ComplexCoordinate::new(1.0, 0.0)],
+            [x2, y2, ComplexCoordinate::new(1.0, 0.0)],
+            [x3, y3, ComplexCoordinate::new(1.0, 0.0)],
+        ];
+        let determinant = determinant3(matrix);
+        if determinant.norm() <= STANDARD_PRECISION {
+            return Err(crate::ProjectiveError::DegenerateConic);
+        }
+        let d = determinant3(replace_column(matrix, rhs, 0)) / determinant;
+        let e = determinant3(replace_column(matrix, rhs, 1)) / determinant;
+        let f = determinant3(replace_column(matrix, rhs, 2)) / determinant;
+        Ok(Self {
+            coefficients: [
+                ComplexCoordinate::new(1.0, 0.0),
+                ComplexCoordinate::new(0.0, 0.0),
+                ComplexCoordinate::new(1.0, 0.0),
+                d,
+                e,
+                f,
+            ],
+        })
+    }
+
+    /// Evaluates conic incidence using the centralized numeric precision.
+    #[allow(
+        clippy::many_single_char_names,
+        reason = "The coefficient names mirror the homogeneous conic equation."
+    )]
+    #[must_use]
+    pub fn is_incident_with(&self, point: ProjectivePoint) -> bool {
+        let [x, y, z] = point.coordinates();
+        let [a, b, c, d, e, f] = self.coefficients;
+        let value = a * x * x + b * x * y + c * y * y + d * x * z + e * y * z + f * z * z;
+        value.norm() <= STANDARD_PRECISION
+    }
+
+    /// Classifies the real affine circle represented by this conic.
+    #[allow(
+        clippy::many_single_char_names,
+        reason = "The coefficient names mirror the homogeneous conic equation."
+    )]
+    #[must_use]
+    pub fn circle_renderability(&self) -> ConicRenderability {
+        let Some(values) = normalized_real_coefficients(self.coefficients) else {
+            return ConicRenderability::NumericallyUncertain;
+        };
+        let residual = values
+            .iter()
+            .map(|value| value.im.abs())
+            .fold(0.0_f64, f64::max);
+        if residual > 1e-5 {
+            return ConicRenderability::NonReal;
+        }
+        if residual > STANDARD_PRECISION {
+            return ConicRenderability::NumericallyUncertain;
+        }
+        let [a, b, c, d, e, f] = values.map(|value| value.re);
+        if a.abs() <= STANDARD_PRECISION || c.abs() <= STANDARD_PRECISION {
+            return ConicRenderability::AtInfinity;
+        }
+        if b.abs() > STANDARD_PRECISION || (a - c).abs() > STANDARD_PRECISION {
+            return ConicRenderability::NonReal;
+        }
+        let center = RealAffinePoint {
+            x: -d / (2.0 * a),
+            y: -e / (2.0 * a),
+        };
+        let radius_squared = center.x.mul_add(center.x, center.y * center.y) - f / a;
+        if radius_squared < -STANDARD_PRECISION {
+            return ConicRenderability::NoRealPoints;
+        }
+        if radius_squared <= STANDARD_PRECISION {
+            return ConicRenderability::NumericallyUncertain;
+        }
+        ConicRenderability::Renderable(AffineCircle {
+            center,
+            radius: radius_squared.sqrt(),
+        })
+    }
+}
+
+fn complex_affine_coordinates(
+    point: ProjectivePoint,
+) -> Result<(ComplexCoordinate, ComplexCoordinate), crate::ProjectiveError> {
+    let [x, y, z] = point.coordinates();
+    (z.norm() > STANDARD_PRECISION)
+        .then_some((x / z, y / z))
+        .ok_or(crate::ProjectiveError::NonFiniteConicCenter)
+}
+
+fn determinant3(matrix: [[ComplexCoordinate; 3]; 3]) -> ComplexCoordinate {
+    matrix[0][0] * (matrix[1][1] * matrix[2][2] - matrix[1][2] * matrix[2][1])
+        - matrix[0][1] * (matrix[1][0] * matrix[2][2] - matrix[1][2] * matrix[2][0])
+        + matrix[0][2] * (matrix[1][0] * matrix[2][1] - matrix[1][1] * matrix[2][0])
+}
+
+fn replace_column(
+    mut matrix: [[ComplexCoordinate; 3]; 3],
+    values: [ComplexCoordinate; 3],
+    column: usize,
+) -> [[ComplexCoordinate; 3]; 3] {
+    for (row, value) in matrix.iter_mut().zip(values) {
+        row[column] = value;
+    }
+    matrix
+}
+
+fn normalized_real_coefficients(
+    coefficients: [ComplexCoordinate; 6],
+) -> Option<[ComplexCoordinate; 6]> {
+    let scale = coefficients.iter().fold(0.0_f64, |scale, value| {
+        scale.max(value.re.abs()).max(value.im.abs())
+    });
+    if !scale.is_finite() || scale == 0.0 {
+        return None;
+    }
+    let scaled = coefficients.map(|value| value / scale);
+    let pivot = scaled.iter().copied().reduce(|left, right| {
+        if left.norm_sqr() >= right.norm_sqr() {
+            left
+        } else {
+            right
+        }
+    })?;
+    (pivot.norm() > 0.0).then(|| scaled.map(|value| value / pivot))
+}
+
+/// A real-affine circular arc traversed counterclockwise from `start` to `end`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AffineCircularArc {
+    /// Circle center.
+    pub center: RealAffinePoint,
+    /// First point of the arc.
+    pub start: RealAffinePoint,
+    /// Final point of the arc.
+    pub end: RealAffinePoint,
+}
+
+/// A filled real-affine circular sector traversed counterclockwise.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AffineCircularSector {
+    /// Circle center.
+    pub center: RealAffinePoint,
+    /// First radial boundary point.
+    pub start: RealAffinePoint,
+    /// Final radial boundary point.
     pub end: RealAffinePoint,
 }
 
@@ -57,6 +316,30 @@ pub enum ObjectDefinition {
     Ray { origin: Label, through: Label },
     /// A vector between two real finite points.
     Vector { start: Label, end: Label },
+    /// A circle through the circular points at infinity, defined by center and point.
+    CircleCenterPoint { center: Label, point: Label },
+    /// A circle through the circular points at infinity, defined by center and radius.
+    CircleCenterRadius { center: Label, radius: f64 },
+    /// A circle through three projective points.
+    CircleThreePoints {
+        first: Label,
+        second: Label,
+        third: Label,
+    },
+    /// A real circular arc with center, start and end points.
+    CircularArc {
+        center: Label,
+        start: Label,
+        end: Label,
+    },
+    /// A filled real circular sector with center, start and end points.
+    CircularSector {
+        center: Label,
+        start: Label,
+        end: Label,
+    },
+    /// A real semicircular arc from `start` to `end`.
+    Semicircle { start: Label, end: Label },
     /// The midpoint of two real finite points.
     Midpoint { first: Label, second: Label },
     /// The perpendicular bisector of two real finite points.
@@ -92,4 +375,10 @@ pub enum GeometricObject {
     Ray(AffineRay),
     /// A directed real-affine vector.
     Vector(AffineVector),
+    /// A complex projective conic.
+    Conic(ComplexProjectiveConic),
+    /// A bounded real-affine circular arc.
+    CircularArc(AffineCircularArc),
+    /// A bounded filled real-affine circular sector.
+    CircularSector(AffineCircularSector),
 }

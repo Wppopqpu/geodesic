@@ -64,5 +64,10 @@ fn setup_ui_resources(
         parallel: asset_server.load("geogebra-toolbar/mode_parallelline.png"),
         perpendicular: asset_server.load("geogebra-toolbar/mode_perpendicularline.png"),
         point_on_locus: asset_server.load("geogebra-toolbar/mode_pointonobject.png"),
+        circle: asset_server.load("geogebra-toolbar/mode_circle2.png"),
+        circle_three_points: asset_server.load("geogebra-toolbar/mode_circle3.png"),
+        circular_arc: asset_server.load("geogebra-toolbar/mode_circulararc.png"),
+        circular_sector: asset_server.load("geogebra-toolbar/mode_circularsector.png"),
+        semicircle: asset_server.load("geogebra-toolbar/mode_semicircle.png"),
     });
 }

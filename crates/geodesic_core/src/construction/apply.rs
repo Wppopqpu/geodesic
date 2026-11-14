@@ -154,6 +154,77 @@ impl Construction {
                 self.require_real_affine_point(&end)?;
                 self.insert(label, ObjectDefinition::Vector { start, end })
             }
+            GeoCommand::AddCircleCenterPoint {
+                label,
+                center,
+                point,
+            } => {
+                self.require_point(&center)?;
+                self.require_point(&point)?;
+                self.insert(label, ObjectDefinition::CircleCenterPoint { center, point })
+            }
+            GeoCommand::AddCircleCenterRadius {
+                label,
+                center,
+                radius,
+            } => {
+                self.require_point(&center)?;
+                if !radius.is_finite() || radius <= crate::STANDARD_PRECISION {
+                    return Err(crate::CommandError::InvalidRadius { label });
+                }
+                self.insert(
+                    label,
+                    ObjectDefinition::CircleCenterRadius { center, radius },
+                )
+            }
+            GeoCommand::AddCircleThreePoints {
+                label,
+                first,
+                second,
+                third,
+            } => {
+                self.require_point(&first)?;
+                self.require_point(&second)?;
+                self.require_point(&third)?;
+                self.insert(
+                    label,
+                    ObjectDefinition::CircleThreePoints {
+                        first,
+                        second,
+                        third,
+                    },
+                )
+            }
+            GeoCommand::AddCircularArc {
+                label,
+                center,
+                start,
+                end,
+            } => {
+                self.require_real_affine_point(&center)?;
+                self.require_real_affine_point(&start)?;
+                self.require_real_affine_point(&end)?;
+                self.insert(label, ObjectDefinition::CircularArc { center, start, end })
+            }
+            GeoCommand::AddCircularSector {
+                label,
+                center,
+                start,
+                end,
+            } => {
+                self.require_real_affine_point(&center)?;
+                self.require_real_affine_point(&start)?;
+                self.require_real_affine_point(&end)?;
+                self.insert(
+                    label,
+                    ObjectDefinition::CircularSector { center, start, end },
+                )
+            }
+            GeoCommand::AddSemicircle { label, start, end } => {
+                self.require_real_affine_point(&start)?;
+                self.require_real_affine_point(&end)?;
+                self.insert(label, ObjectDefinition::Semicircle { start, end })
+            }
             GeoCommand::AddMidpoint {
                 label,
                 first,
@@ -320,7 +391,10 @@ impl Construction {
                 super::GeometricObject::Line(_)
                 | super::GeometricObject::Segment(_)
                 | super::GeometricObject::Ray(_)
-                | super::GeometricObject::Vector(_) => None,
+                | super::GeometricObject::Vector(_)
+                | super::GeometricObject::Conic(_)
+                | super::GeometricObject::CircularArc(_)
+                | super::GeometricObject::CircularSector(_) => None,
             });
         match point.and_then(|point| crate::real_affine_point(point).ok()) {
             Some(_) => Ok(()),
@@ -383,6 +457,18 @@ fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
         | ObjectDefinition::PerpendicularThrough { point, line } => vec![point, line],
         ObjectDefinition::PointOnLocus { locus, .. } => vec![locus],
         ObjectDefinition::Ray { origin, through } => vec![origin, through],
+        ObjectDefinition::CircleCenterPoint { center, point } => vec![center, point],
+        ObjectDefinition::CircleCenterRadius { center, .. } => vec![center],
+        ObjectDefinition::CircleThreePoints {
+            first,
+            second,
+            third,
+        } => vec![first, second, third],
+        ObjectDefinition::CircularArc { center, start, end }
+        | ObjectDefinition::CircularSector { center, start, end } => {
+            vec![center, start, end]
+        }
+        ObjectDefinition::Semicircle { start, end } => vec![start, end],
         ObjectDefinition::AngleBisector {
             first,
             vertex,

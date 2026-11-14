@@ -10,8 +10,8 @@ use crate::{
 };
 
 use super::{
-    AffineRay, AffineSegment, AffineVector, Construction, GeometricObject, GeometrySnapshot,
-    ObjectDefinition,
+    AffineCircularArc, AffineCircularSector, AffineRay, AffineSegment, AffineVector,
+    ComplexProjectiveConic, Construction, GeometricObject, GeometrySnapshot, ObjectDefinition,
 };
 
 impl Construction {
@@ -129,6 +129,53 @@ impl Construction {
                 let (start, end) = self.affine_pair(label, start, end, objects, undefined)?;
                 GeometricObject::Vector(AffineVector { start, end })
             }
+            ObjectDefinition::CircleCenterPoint { center, point } => GeometricObject::Conic(
+                ComplexProjectiveConic::circle_center_point(
+                    self.point_dependency(label, center, objects, undefined)?,
+                    self.point_dependency(label, point, objects, undefined)?,
+                )
+                .map_err(|source| projective_error(label, source))?,
+            ),
+            ObjectDefinition::CircleCenterRadius { center, radius } => GeometricObject::Conic(
+                ComplexProjectiveConic::circle_center_radius(
+                    self.point_dependency(label, center, objects, undefined)?,
+                    *radius,
+                )
+                .map_err(|source| projective_error(label, source))?,
+            ),
+            ObjectDefinition::CircleThreePoints {
+                first,
+                second,
+                third,
+            } => GeometricObject::Conic(
+                ComplexProjectiveConic::circle_three_points(
+                    self.point_dependency(label, first, objects, undefined)?,
+                    self.point_dependency(label, second, objects, undefined)?,
+                    self.point_dependency(label, third, objects, undefined)?,
+                )
+                .map_err(|source| projective_error(label, source))?,
+            ),
+            ObjectDefinition::CircularArc { center, start, end } => {
+                let (center, start, end) =
+                    self.affine_triple(label, center, start, end, objects, undefined)?;
+                GeometricObject::CircularArc(AffineCircularArc { center, start, end })
+            }
+            ObjectDefinition::CircularSector { center, start, end } => {
+                let (center, start, end) =
+                    self.affine_triple(label, center, start, end, objects, undefined)?;
+                GeometricObject::CircularSector(AffineCircularSector { center, start, end })
+            }
+            ObjectDefinition::Semicircle { start, end } => {
+                let (start, end) = self.affine_pair(label, start, end, objects, undefined)?;
+                GeometricObject::CircularArc(AffineCircularArc {
+                    center: crate::RealAffinePoint {
+                        x: start.x.midpoint(end.x),
+                        y: start.y.midpoint(end.y),
+                    },
+                    start,
+                    end,
+                })
+            }
             ObjectDefinition::Midpoint { first, second } => GeometricObject::Point(
                 midpoint(
                     self.point_dependency(label, first, objects, undefined)?,
@@ -198,7 +245,10 @@ impl Construction {
             GeometricObject::Line(_)
             | GeometricObject::Segment(_)
             | GeometricObject::Ray(_)
-            | GeometricObject::Vector(_) => Err(EvaluationError::WrongDependencyKind {
+            | GeometricObject::Vector(_)
+            | GeometricObject::Conic(_)
+            | GeometricObject::CircularArc(_)
+            | GeometricObject::CircularSector(_) => Err(EvaluationError::WrongDependencyKind {
                 label: label.clone(),
                 dependency: dependency.clone(),
                 expected: "point",
@@ -243,6 +293,39 @@ impl Construction {
         }
         Ok((first, second))
     }
+
+    fn affine_triple(
+        &self,
+        label: &Label,
+        center: &Label,
+        start: &Label,
+        end: &Label,
+        objects: &mut BTreeMap<Label, GeometricObject>,
+        undefined: &mut BTreeMap<Label, EvaluationError>,
+    ) -> Result<
+        (
+            crate::RealAffinePoint,
+            crate::RealAffinePoint,
+            crate::RealAffinePoint,
+        ),
+        EvaluationError,
+    > {
+        let center = real_affine_point(self.point_dependency(label, center, objects, undefined)?)
+            .map_err(|source| projective_error(label, source))?;
+        let start = real_affine_point(self.point_dependency(label, start, objects, undefined)?)
+            .map_err(|source| projective_error(label, source))?;
+        let end = real_affine_point(self.point_dependency(label, end, objects, undefined)?)
+            .map_err(|source| projective_error(label, source))?;
+        let start_radius = center.distance_to(start);
+        let end_radius = center.distance_to(end);
+        if start_radius <= STANDARD_PRECISION
+            || (start_radius - end_radius).abs() > STANDARD_PRECISION
+            || start.distance_to(end) <= STANDARD_PRECISION
+        {
+            return Err(projective_error(label, ProjectiveError::InvalidCircularArc));
+        }
+        Ok((center, start, end))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -258,7 +341,11 @@ impl SupportingLocus {
             GeometricObject::Line(line) => Some(Self::Line(line)),
             GeometricObject::Segment(segment) => Some(Self::Segment(segment)),
             GeometricObject::Ray(ray) => Some(Self::Ray(ray)),
-            GeometricObject::Point(_) | GeometricObject::Vector(_) => None,
+            GeometricObject::Point(_)
+            | GeometricObject::Vector(_)
+            | GeometricObject::Conic(_)
+            | GeometricObject::CircularArc(_)
+            | GeometricObject::CircularSector(_) => None,
         }
     }
 

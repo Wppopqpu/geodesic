@@ -97,6 +97,39 @@ enum Operation {
         start: String,
         end: String,
     },
+    AddCircleCenterPoint {
+        label: String,
+        center: String,
+        point: String,
+    },
+    AddCircleCenterRadius {
+        label: String,
+        center: String,
+        radius: f64,
+    },
+    AddCircleThreePoints {
+        label: String,
+        first: String,
+        second: String,
+        third: String,
+    },
+    AddCircularArc {
+        label: String,
+        center: String,
+        start: String,
+        end: String,
+    },
+    AddCircularSector {
+        label: String,
+        center: String,
+        start: String,
+        end: String,
+    },
+    AddSemicircle {
+        label: String,
+        start: String,
+        end: String,
+    },
     AddMidpoint {
         label: String,
         first: String,
@@ -294,6 +327,80 @@ fn apply_operation(project: &mut geodesic_io::Project, operation: Operation) -> 
                 end: parse_label(&end)?,
             },
         ),
+        Operation::AddCircleCenterPoint {
+            label,
+            center,
+            point,
+        } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddCircleCenterPoint {
+                label: parse_label(&label)?,
+                center: parse_label(&center)?,
+                point: parse_label(&point)?,
+            },
+        ),
+        Operation::AddCircleCenterRadius {
+            label,
+            center,
+            radius,
+        } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddCircleCenterRadius {
+                label: parse_label(&label)?,
+                center: parse_label(&center)?,
+                radius,
+            },
+        ),
+        Operation::AddCircleThreePoints {
+            label,
+            first,
+            second,
+            third,
+        } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddCircleThreePoints {
+                label: parse_label(&label)?,
+                first: parse_label(&first)?,
+                second: parse_label(&second)?,
+                third: parse_label(&third)?,
+            },
+        ),
+        Operation::AddCircularArc {
+            label,
+            center,
+            start,
+            end,
+        } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddCircularArc {
+                label: parse_label(&label)?,
+                center: parse_label(&center)?,
+                start: parse_label(&start)?,
+                end: parse_label(&end)?,
+            },
+        ),
+        Operation::AddCircularSector {
+            label,
+            center,
+            start,
+            end,
+        } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddCircularSector {
+                label: parse_label(&label)?,
+                center: parse_label(&center)?,
+                start: parse_label(&start)?,
+                end: parse_label(&end)?,
+            },
+        ),
+        Operation::AddSemicircle { label, start, end } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddSemicircle {
+                label: parse_label(&label)?,
+                start: parse_label(&start)?,
+                end: parse_label(&end)?,
+            },
+        ),
         Operation::AddMidpoint {
             label,
             first,
@@ -382,7 +489,10 @@ fn move_free_line(
             geodesic_core::GeometricObject::Point(_)
             | geodesic_core::GeometricObject::Segment(_)
             | geodesic_core::GeometricObject::Ray(_)
-            | geodesic_core::GeometricObject::Vector(_),
+            | geodesic_core::GeometricObject::Vector(_)
+            | geodesic_core::GeometricObject::Conic(_)
+            | geodesic_core::GeometricObject::CircularArc(_)
+            | geodesic_core::GeometricObject::CircularSector(_),
         ) => {
             return Err(format!("object `{label}` is not a line"));
         }

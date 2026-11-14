@@ -24,6 +24,8 @@ pub enum StyleCategory {
     Point,
     /// Lines and bounded straight loci.
     Line,
+    /// Circles and other projective conics.
+    Conic,
 }
 
 impl StyleCategory {
@@ -45,6 +47,12 @@ impl StyleCategory {
             | ObjectDefinition::PerpendicularBisector { .. }
             | ObjectDefinition::AngleBisector { .. }
             | ObjectDefinition::LineAngleBisector { .. } => Self::Line,
+            ObjectDefinition::CircleCenterPoint { .. }
+            | ObjectDefinition::CircleCenterRadius { .. }
+            | ObjectDefinition::CircleThreePoints { .. }
+            | ObjectDefinition::CircularArc { .. }
+            | ObjectDefinition::CircularSector { .. }
+            | ObjectDefinition::Semicircle { .. } => Self::Conic,
         }
     }
 }

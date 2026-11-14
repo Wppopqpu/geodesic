@@ -300,6 +300,104 @@ fn evaluates_bounded_objects_and_affine_constructions() {
 }
 
 #[test]
+fn constructs_circles_with_complex_projective_invariants() {
+    let mut construction = Construction::new();
+    for (name, x, y) in [
+        ("center", 1.0, 2.0),
+        ("point", 4.0, 2.0),
+        ("third", 1.0, 5.0),
+    ] {
+        construction
+            .apply(GeoCommand::AddPoint {
+                label: label(name),
+                point: ProjectivePoint::real_affine(x, y),
+            })
+            .expect("point");
+    }
+    construction
+        .apply(GeoCommand::AddCircleCenterPoint {
+            label: label("circle_by_center"),
+            center: label("center"),
+            point: label("point"),
+        })
+        .expect("circle");
+    construction
+        .apply(GeoCommand::AddCircleThreePoints {
+            label: label("circle_by_three"),
+            first: label("center"),
+            second: label("point"),
+            third: label("third"),
+        })
+        .expect("circle");
+    let snapshot = construction.evaluate().expect("evaluation");
+    for circle_label in ["circle_by_center", "circle_by_three"] {
+        let Some(GeometricObject::Conic(circle)) = snapshot.object(&label(circle_label)) else {
+            panic!("circle");
+        };
+        let crate::ConicRenderability::Renderable(circle_value) = circle.circle_renderability()
+        else {
+            panic!("real circle");
+        };
+        let expected_radius = if circle_label == "circle_by_center" {
+            3.0
+        } else {
+            4.5_f64.sqrt()
+        };
+        assert!((circle_value.radius - expected_radius).abs() < 1e-8);
+        assert!(circle.is_incident_with(ProjectivePoint::real_affine(4.0, 2.0)));
+    }
+}
+
+#[test]
+fn circular_arcs_reject_mismatched_radii_and_persist_valid_objects() {
+    let mut construction = Construction::new();
+    for (name, x, y) in [
+        ("o", 0.0, 0.0),
+        ("a", 2.0, 0.0),
+        ("b", 0.0, 2.0),
+        ("bad", 0.0, 3.0),
+    ] {
+        construction
+            .apply(GeoCommand::AddPoint {
+                label: label(name),
+                point: ProjectivePoint::real_affine(x, y),
+            })
+            .expect("point");
+    }
+    construction
+        .apply(GeoCommand::AddCircularArc {
+            label: label("arc"),
+            center: label("o"),
+            start: label("a"),
+            end: label("b"),
+        })
+        .expect("arc");
+    construction
+        .apply(GeoCommand::AddCircularArc {
+            label: label("invalid_arc"),
+            center: label("o"),
+            start: label("a"),
+            end: label("bad"),
+        })
+        .expect("definition remains structurally valid");
+    let snapshot = construction.evaluate().expect("evaluation");
+    assert!(matches!(
+        snapshot.object(&label("arc")),
+        Some(GeometricObject::CircularArc(_))
+    ));
+    assert!(snapshot.undefined().any(|(name, error)| {
+        name == &label("invalid_arc")
+            && matches!(
+                error,
+                crate::EvaluationError::Projective {
+                    source: crate::ProjectiveError::InvalidCircularArc,
+                    ..
+                }
+            )
+    }));
+}
+
+#[test]
 fn rejects_non_real_points_for_bounded_constructions() {
     let mut construction = Construction::new();
     construction

@@ -41,6 +41,7 @@ pub fn save(project: &Project) -> String {
         let category = match category {
             StyleCategory::Point => "point",
             StyleCategory::Line => "line",
+            StyleCategory::Conic => "conic",
         };
         let _ = write!(output, " (style_category {category} {preset})");
     }
@@ -228,6 +229,47 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
             locus: parse_label(form, 2)?,
             parameter: number(form, 3)?,
         })?,
+        "circle_center_point" => project
+            .construction
+            .apply(GeoCommand::AddCircleCenterPoint {
+                label: parse_label(form, 1)?,
+                center: parse_label(form, 2)?,
+                point: parse_label(form, 3)?,
+            })?,
+        "circle_center_radius" => {
+            project
+                .construction
+                .apply(GeoCommand::AddCircleCenterRadius {
+                    label: parse_label(form, 1)?,
+                    center: parse_label(form, 2)?,
+                    radius: number(form, 3)?,
+                })?;
+        }
+        "circle_three_points" => project
+            .construction
+            .apply(GeoCommand::AddCircleThreePoints {
+                label: parse_label(form, 1)?,
+                first: parse_label(form, 2)?,
+                second: parse_label(form, 3)?,
+                third: parse_label(form, 4)?,
+            })?,
+        "circular_arc" => project.construction.apply(GeoCommand::AddCircularArc {
+            label: parse_label(form, 1)?,
+            center: parse_label(form, 2)?,
+            start: parse_label(form, 3)?,
+            end: parse_label(form, 4)?,
+        })?,
+        "circular_sector" => project.construction.apply(GeoCommand::AddCircularSector {
+            label: parse_label(form, 1)?,
+            center: parse_label(form, 2)?,
+            start: parse_label(form, 3)?,
+            end: parse_label(form, 4)?,
+        })?,
+        "semicircle" => project.construction.apply(GeoCommand::AddSemicircle {
+            label: parse_label(form, 1)?,
+            start: parse_label(form, 2)?,
+            end: parse_label(form, 3)?,
+        })?,
         "script" if form.len() == 3 => project.scripts.push(Script {
             event: string(&form[1])?.to_owned(),
             source: string(&form[2])?.to_owned(),
@@ -260,6 +302,7 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
             let category = match symbol(&form[1])? {
                 "point" => StyleCategory::Point,
                 "line" => StyleCategory::Line,
+                "conic" => StyleCategory::Conic,
                 other => {
                     return Err(ProjectError::Invalid(format!(
                         "unknown style category `{other}`"
@@ -310,9 +353,29 @@ fn dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<Label>
             vertex,
             second,
         } => written.contains(first) && written.contains(vertex) && written.contains(second),
+        ObjectDefinition::CircleCenterPoint { center, point } => {
+            written.contains(center) && written.contains(point)
+        }
+        ObjectDefinition::CircleCenterRadius { center, .. } => written.contains(center),
+        ObjectDefinition::CircleThreePoints {
+            first,
+            second,
+            third,
+        } => written.contains(first) && written.contains(second) && written.contains(third),
+        ObjectDefinition::CircularArc { center, start, end }
+        | ObjectDefinition::CircularSector { center, start, end } => {
+            written.contains(center) && written.contains(start) && written.contains(end)
+        }
+        ObjectDefinition::Semicircle { start, end } => {
+            written.contains(start) && written.contains(end)
+        }
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "The serializer keeps every public construction form in one exhaustive match."
+)]
 fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefinition) {
     match definition {
         ObjectDefinition::FreePoint(point) => {
@@ -398,6 +461,31 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
         ObjectDefinition::LineAngleBisector { .. } => {}
         ObjectDefinition::PointOnLocus { locus, parameter } => {
             let _ = write!(output, " (point_on_locus {label} {locus} {parameter})");
+        }
+        ObjectDefinition::CircleCenterPoint { center, point } => {
+            let _ = write!(output, " (circle_center_point {label} {center} {point})");
+        }
+        ObjectDefinition::CircleCenterRadius { center, radius } => {
+            let _ = write!(output, " (circle_center_radius {label} {center} {radius})");
+        }
+        ObjectDefinition::CircleThreePoints {
+            first,
+            second,
+            third,
+        } => {
+            let _ = write!(
+                output,
+                " (circle_three_points {label} {first} {second} {third})"
+            );
+        }
+        ObjectDefinition::CircularArc { center, start, end } => {
+            let _ = write!(output, " (circular_arc {label} {center} {start} {end})");
+        }
+        ObjectDefinition::CircularSector { center, start, end } => {
+            let _ = write!(output, " (circular_sector {label} {center} {start} {end})");
+        }
+        ObjectDefinition::Semicircle { start, end } => {
+            let _ = write!(output, " (semicircle {label} {start} {end})");
         }
     }
 }

@@ -134,7 +134,10 @@ fn apply_request(
                     geodesic_core::GeometricObject::Point(_)
                     | geodesic_core::GeometricObject::Segment(_)
                     | geodesic_core::GeometricObject::Ray(_)
-                    | geodesic_core::GeometricObject::Vector(_),
+                    | geodesic_core::GeometricObject::Vector(_)
+                    | geodesic_core::GeometricObject::Conic(_)
+                    | geodesic_core::GeometricObject::CircularArc(_)
+                    | geodesic_core::GeometricObject::CircularSector(_),
                 ) => {
                     return Err(format!("object `{label}` is not a line"));
                 }
@@ -178,6 +181,39 @@ fn apply_request(
             through: json_label(command, "through")?,
         },
         "add_vector" => geodesic_core::GeoCommand::AddVector {
+            label: json_label(command, "label")?,
+            start: json_label(command, "start")?,
+            end: json_label(command, "end")?,
+        },
+        "add_circle_center_point" => geodesic_core::GeoCommand::AddCircleCenterPoint {
+            label: json_label(command, "label")?,
+            center: json_label(command, "center")?,
+            point: json_label(command, "point")?,
+        },
+        "add_circle_center_radius" => geodesic_core::GeoCommand::AddCircleCenterRadius {
+            label: json_label(command, "label")?,
+            center: json_label(command, "center")?,
+            radius: json_number(command, "radius")?,
+        },
+        "add_circle_three_points" => geodesic_core::GeoCommand::AddCircleThreePoints {
+            label: json_label(command, "label")?,
+            first: json_label(command, "first")?,
+            second: json_label(command, "second")?,
+            third: json_label(command, "third")?,
+        },
+        "add_circular_arc" => geodesic_core::GeoCommand::AddCircularArc {
+            label: json_label(command, "label")?,
+            center: json_label(command, "center")?,
+            start: json_label(command, "start")?,
+            end: json_label(command, "end")?,
+        },
+        "add_circular_sector" => geodesic_core::GeoCommand::AddCircularSector {
+            label: json_label(command, "label")?,
+            center: json_label(command, "center")?,
+            start: json_label(command, "start")?,
+            end: json_label(command, "end")?,
+        },
+        "add_semicircle" => geodesic_core::GeoCommand::AddSemicircle {
             label: json_label(command, "label")?,
             start: json_label(command, "start")?,
             end: json_label(command, "end")?,

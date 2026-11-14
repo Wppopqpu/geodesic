@@ -92,6 +92,16 @@ impl PathPainter {
         self.stroke_path(&builder.build(), width, color);
     }
 
+    pub(crate) fn arc(&mut self, center: Vec2, start: Vec2, end: Vec2, width: f32, color: Color) {
+        let path = circular_path(center, start, end, false);
+        self.stroke_path(&path, width, color);
+    }
+
+    pub(crate) fn sector(&mut self, center: Vec2, start: Vec2, end: Vec2, color: Color) {
+        let path = circular_path(center, start, end, true);
+        self.fill_path(&path, color);
+    }
+
     pub(crate) fn line(&mut self, start: Vec2, end: Vec2, width: f32, color: Color) {
         let mut builder = Path::builder();
         builder.begin(point(start.x, start.y));
@@ -147,6 +157,45 @@ impl PathPainter {
         }));
         mesh
     }
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "The bounded segment count is clamped before conversion to an index."
+)]
+fn circular_path(center: Vec2, start: Vec2, end: Vec2, close_to_center: bool) -> Path {
+    let radius = start.distance(center);
+    let start_angle = (start.y - center.y).atan2(start.x - center.x);
+    let mut sweep = (end.y - center.y).atan2(end.x - center.x) - start_angle;
+    let tau = std::f32::consts::TAU;
+    while sweep <= 0.0 {
+        sweep += tau;
+    }
+    let segments = ((sweep * radius / PATH_TOLERANCE.max(0.01)).sqrt() * 2.0)
+        .ceil()
+        .clamp(8.0, 512.0) as usize;
+    let mut builder = Path::builder();
+    if close_to_center {
+        builder.begin(point(center.x, center.y));
+        builder.line_to(point(start.x, start.y));
+    } else {
+        builder.begin(point(start.x, start.y));
+    }
+    for index in 1..=segments {
+        let angle = start_angle + sweep * index as f32 / segments as f32;
+        builder.line_to(point(
+            center.x + radius * angle.cos(),
+            center.y + radius * angle.sin(),
+        ));
+    }
+    if close_to_center {
+        builder.close();
+    } else {
+        builder.end(false);
+    }
+    builder.build()
 }
 
 #[derive(Default)]

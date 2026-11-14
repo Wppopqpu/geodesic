@@ -1,6 +1,8 @@
 //! Deterministic SVG rendering from immutable geometry snapshots.
 #![forbid(unsafe_code)]
-use geodesic_core::{GeometricObject, GeometrySnapshot, Renderability, STANDARD_PRECISION};
+use geodesic_core::{
+    ConicRenderability, GeometricObject, GeometrySnapshot, Renderability, STANDARD_PRECISION,
+};
 use geodesic_io::{LinePattern, ObjectStyle, PointShape, Project};
 use std::fmt::Write;
 /// Renders real finite points and real affine lines; non-real objects are omitted.
@@ -67,9 +69,85 @@ fn render_with_styles(snapshot: &GeometrySnapshot, project: Option<&Project>) ->
             write_bounded_line(&mut svg, label, vector.start, vector.end, project);
             write_vector_head(&mut svg, label, vector.start, vector.end, project);
         }
+        if let GeometricObject::Conic(conic) = object
+            && let ConicRenderability::Renderable(circle) = conic.circle_renderability()
+        {
+            let style = style_for(project, label);
+            let _ = write!(
+                svg,
+                "<circle id=\"{label}\" cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-opacity=\"{}\"{} />",
+                circle.center.x,
+                -circle.center.y,
+                circle.radius,
+                style.color,
+                style.size,
+                style.opacity,
+                dash_attributes(&style)
+            );
+        }
+        if let GeometricObject::CircularArc(arc) = object {
+            write_arc(
+                &mut svg, label, arc.center, arc.start, arc.end, false, project,
+            );
+        }
+        if let GeometricObject::CircularSector(sector) = object {
+            write_arc(
+                &mut svg,
+                label,
+                sector.center,
+                sector.start,
+                sector.end,
+                true,
+                project,
+            );
+        }
     }
     svg.push_str("</svg>");
     svg
+}
+
+fn write_arc(
+    svg: &mut String,
+    label: &geodesic_core::Label,
+    center: geodesic_core::RealAffinePoint,
+    start: geodesic_core::RealAffinePoint,
+    end: geodesic_core::RealAffinePoint,
+    filled: bool,
+    project: Option<&Project>,
+) {
+    let radius = center.distance_to(start);
+    if radius <= STANDARD_PRECISION {
+        return;
+    }
+    let start_angle = (start.y - center.y).atan2(start.x - center.x);
+    let mut sweep = (end.y - center.y).atan2(end.x - center.x) - start_angle;
+    while sweep <= 0.0 {
+        sweep += std::f64::consts::TAU;
+    }
+    let large_arc = u8::from(sweep > std::f64::consts::PI);
+    let style = style_for(project, label);
+    let fill = if filled { style.color.as_str() } else { "none" };
+    let _ = write!(
+        svg,
+        "<path id=\"{label}\" d=\"M {} {} A {} {} 0 {} 0 {} {}{}\" fill=\"{fill}\" fill-opacity=\"{}\" stroke=\"{}\" stroke-width=\"{}\" stroke-opacity=\"{}\"{} />",
+        start.x,
+        -start.y,
+        radius,
+        radius,
+        large_arc,
+        end.x,
+        -end.y,
+        if filled {
+            format!(" L {} {} Z", center.x, -center.y)
+        } else {
+            String::new()
+        },
+        style.opacity,
+        style.color,
+        style.size,
+        style.opacity,
+        dash_attributes(&style)
+    );
 }
 
 fn style_for(project: Option<&Project>, label: &geodesic_core::Label) -> ObjectStyle {

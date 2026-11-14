@@ -40,6 +40,15 @@ pub enum ProjectiveError {
     /// Supporting lines meet outside a bounded locus.
     #[error("intersection lies outside a bounded locus")]
     IntersectionOutsideLocus,
+    /// A circle needs a finite affine center, even when it is complex.
+    #[error("circle construction requires a finite affine center")]
+    NonFiniteConicCenter,
+    /// The supplied points do not determine a non-degenerate circle.
+    #[error("circle construction requires non-degenerate input points")]
+    DegenerateConic,
+    /// A circular arc or sector needs points at the same positive radius.
+    #[error("circular construction requires distinct points on one real circle")]
+    InvalidCircularArc,
 }
 
 /// Failure while applying a command to a construction.
@@ -60,6 +69,9 @@ pub enum CommandError {
     /// A bounded real-affine construction references a non-renderable point.
     #[error("object `{label}` must be a real finite point for this construction")]
     NotRealAffinePoint { label: Label },
+    /// A supplied scalar parameter is outside the construction's domain.
+    #[error("object `{label}` requires a finite positive radius")]
+    InvalidRadius { label: Label },
 }
 
 /// Failure while evaluating a construction definition.

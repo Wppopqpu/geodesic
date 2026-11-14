@@ -128,7 +128,10 @@ pub(crate) fn execute_command(
                 },
                 GeometricObject::Segment(_)
                 | GeometricObject::Ray(_)
-                | GeometricObject::Vector(_) => {
+                | GeometricObject::Vector(_)
+                | GeometricObject::Conic(_)
+                | GeometricObject::CircularArc(_)
+                | GeometricObject::CircularSector(_) => {
                     return Err("only free points and lines can be moved".to_owned());
                 }
             };

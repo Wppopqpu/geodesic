@@ -29,3 +29,8 @@ are used only by Geodesic's non-commercial desktop toolbar.
 | `geogebra-toolbar/mode_parallelline.png` | `mode_parallelline.png` | `b7db5feb0e0576c9a8854793b58c87267917b29f51b04396ba3c1702034639ff` | Parallel tool |
 | `geogebra-toolbar/mode_perpendicularline.png` | `mode_perpendicularline.png` | `7531bacd6d3d95c8ef72017dfe9582e7a25dc1b26f06ba513feeb8b7e7323912` | Perpendicular tool |
 | `geogebra-toolbar/mode_pointonobject.png` | `mode_pointonobject.png` | `531b260b675aa081f6fc88a5239e26ed2f2b91c458739693f552a26ca77f5dd5` | Point-on-locus tool |
+| `geogebra-toolbar/mode_circle2.png` | `mode_circle2.png` | `afc47a06089d105e1a0bde8588f50496f5e16fdd776f338caca6b095c9919a16` | Circle center-point tool |
+| `geogebra-toolbar/mode_circle3.png` | `mode_circle3.png` | `616d0fc7c02603c5e6bb9a3a5350976131145df5d00db3bc0e4a0ffe42d9328c` | Circle through three points tool |
+| `geogebra-toolbar/mode_circulararc.png` | `mode_circulararc.png` | `e0ff3eb0e9ddf64635a282bae32eaf947a4c14df398b3e4041da717cbecaca4c` | Circular-arc tool |
+| `geogebra-toolbar/mode_circularsector.png` | `mode_circularsector.png` | `624cac88e89eb35d9cc01fbae996c3e9452c0516cd2ca0f3a716721a44cfbedb` | Circular-sector tool |
+| `geogebra-toolbar/mode_semicircle.png` | `mode_semicircle.png` | `2fbfbb26419545220b36b46b8d3d0e25ed1d8a1091ae7c7d88d53161b3408f7b` | Semicircle tool |

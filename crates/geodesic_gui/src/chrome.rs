@@ -22,7 +22,7 @@ use crate::{
     },
 };
 
-const TOOL_STACKS: [&[ActiveTool]; 4] = [
+const TOOL_STACKS: [&[ActiveTool]; 5] = [
     &[ActiveTool::Move],
     &[
         ActiveTool::Point,
@@ -41,6 +41,13 @@ const TOOL_STACKS: [&[ActiveTool]; 4] = [
         ActiveTool::Perpendicular,
         ActiveTool::PerpendicularBisector,
         ActiveTool::AngleBisector,
+    ],
+    &[
+        ActiveTool::CircleCenterPoint,
+        ActiveTool::CircleThreePoints,
+        ActiveTool::CircularArc,
+        ActiveTool::CircularSector,
+        ActiveTool::Semicircle,
     ],
 ];
 const TOOLBAR_SCROLL_STEP: f32 = 180.0;
@@ -89,6 +96,11 @@ struct ToolbarIconIds {
     parallel: egui::TextureId,
     perpendicular: egui::TextureId,
     point_on_locus: egui::TextureId,
+    circle: egui::TextureId,
+    circle_three_points: egui::TextureId,
+    circular_arc: egui::TextureId,
+    circular_sector: egui::TextureId,
+    semicircle: egui::TextureId,
 }
 
 impl ToolbarIconIds {
@@ -107,6 +119,11 @@ impl ToolbarIconIds {
             parallel: add_toolbar_image(contexts, &icons.parallel),
             perpendicular: add_toolbar_image(contexts, &icons.perpendicular),
             point_on_locus: add_toolbar_image(contexts, &icons.point_on_locus),
+            circle: add_toolbar_image(contexts, &icons.circle),
+            circle_three_points: add_toolbar_image(contexts, &icons.circle_three_points),
+            circular_arc: add_toolbar_image(contexts, &icons.circular_arc),
+            circular_sector: add_toolbar_image(contexts, &icons.circular_sector),
+            semicircle: add_toolbar_image(contexts, &icons.semicircle),
         }
     }
 
@@ -114,6 +131,11 @@ impl ToolbarIconIds {
         match tool {
             ActiveTool::Move => self.move_tool,
             ActiveTool::Point => self.point,
+            ActiveTool::CircleCenterPoint => self.circle,
+            ActiveTool::CircleThreePoints => self.circle_three_points,
+            ActiveTool::CircularArc => self.circular_arc,
+            ActiveTool::CircularSector => self.circular_sector,
+            ActiveTool::Semicircle => self.semicircle,
             ActiveTool::PointOnLocus => self.point_on_locus,
             ActiveTool::Line => self.line,
             ActiveTool::Intersection => self.intersection,
@@ -628,7 +650,10 @@ pub(crate) fn application_chrome(
                                     }
                                     geodesic_core::GeometricObject::Segment(_)
                                     | geodesic_core::GeometricObject::Ray(_)
-                                    | geodesic_core::GeometricObject::Vector(_) => None,
+                                    | geodesic_core::GeometricObject::Vector(_)
+                                    | geodesic_core::GeometricObject::Conic(_)
+                                    | geodesic_core::GeometricObject::CircularArc(_)
+                                    | geodesic_core::GeometricObject::CircularSector(_) => None,
                                 };
                                 if let Some(hint) = hint {
                                     ui.small(hint);
@@ -709,6 +734,7 @@ pub(crate) fn application_chrome(
                             let category_name = match category {
                                 geodesic_io::StyleCategory::Point => "point",
                                 geodesic_io::StyleCategory::Line => "line",
+                                geodesic_io::StyleCategory::Conic => "conic",
                             };
                             if ui
                                 .button(format!("Use {preset} as {category_name} default"))
