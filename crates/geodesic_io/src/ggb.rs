@@ -82,13 +82,16 @@ pub fn import_ggb(bytes: &[u8]) -> Result<(Project, CompatibilityReport), Projec
         .descendants()
         .filter(|node| node.has_tag_name("command"))
     {
-        if let Some((label, command)) = import_command(&command)
-            && project.construction.apply(command).is_ok()
-        {
-            report.converted += 1;
-            report
-                .placeholders
-                .retain(|placeholder| placeholder.label != label.to_string());
+        let applied_label = import_command(&command)
+            .and_then(|(label, command)| project.construction.apply(command).ok().map(|()| label));
+        match applied_label {
+            Some(label) => {
+                report.converted += 1;
+                report
+                    .placeholders
+                    .retain(|placeholder| placeholder.label != label.to_string());
+            }
+            None => mark_unsupported_command(&mut report, command),
         }
     }
     Ok((project, report))
@@ -156,6 +159,50 @@ fn import_command(node: &roxmltree::Node<'_, '_>) -> Option<(Label, GeoCommand)>
         _ => return None,
     };
     Some((label, command))
+}
+
+fn mark_unsupported_command(report: &mut CompatibilityReport, node: roxmltree::Node<'_, '_>) {
+    let Some(output) = node.children().find(|child| child.has_tag_name("output")) else {
+        return;
+    };
+    let Some(label) = output.attribute("a0").map(str::to_owned) else {
+        return;
+    };
+    let definition_summary = node.attribute("name").unwrap_or("unsupported command");
+    let dependencies = node
+        .children()
+        .find(|child| child.has_tag_name("input"))
+        .map(command_dependencies)
+        .unwrap_or_default();
+    if let Some(existing) = report
+        .placeholders
+        .iter_mut()
+        .find(|placeholder| placeholder.label == label)
+    {
+        definition_summary.clone_into(&mut existing.definition_summary);
+        existing.dependencies = dependencies;
+    } else {
+        report.placeholders.push(CompatibilityPlaceholder {
+            label,
+            source_type: "command".to_owned(),
+            definition_summary: definition_summary.to_owned(),
+            dependencies,
+        });
+    }
+}
+
+fn command_dependencies(input: roxmltree::Node<'_, '_>) -> Vec<String> {
+    let mut dependencies = Vec::new();
+    for index in 0..16 {
+        let key = format!("a{index}");
+        let Some(value) = input.attribute(key.as_str()) else {
+            break;
+        };
+        if let Some(label) = xml_label(value) {
+            dependencies.push(label.to_string());
+        }
+    }
+    dependencies
 }
 
 fn xml_label(value: &str) -> Option<Label> {

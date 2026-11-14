@@ -133,6 +133,33 @@ fn imports_supported_objects_and_reports_unsupported_ones() {
 }
 
 #[test]
+fn reports_known_dependencies_for_unsupported_commands() {
+    let xml = r#"<geogebra><construction>
+      <element type="point" label="A"><coords x="0" y="0" z="1"/></element>
+      <element type="numeric" label="r"/>
+      <command name="Circle"><input a0="A" a1="r"/><output a0="c"/></command>
+      <element type="conic" label="c"/>
+    </construction></geogebra>"#;
+    let mut bytes = Cursor::new(Vec::new());
+    {
+        let mut archive = zip::ZipWriter::new(&mut bytes);
+        archive
+            .start_file("geogebra.xml", zip::write::SimpleFileOptions::default())
+            .expect("entry");
+        archive.write_all(xml.as_bytes()).expect("xml");
+        archive.finish().expect("archive");
+    }
+    let (_, report) = import_ggb(bytes.get_ref()).expect("import");
+    let circle = report
+        .placeholders
+        .iter()
+        .find(|item| item.label == "c")
+        .expect("circle placeholder");
+    assert_eq!(circle.definition_summary, "Circle");
+    assert_eq!(circle.dependencies, ["A", "r"]);
+}
+
+#[test]
 fn imports_circle_commands_and_preserves_unsupported_radius_references() {
     let xml = r#"<geogebra><construction>
         <element type="point" label="A"><coords x="0" y="0" z="1"/></element>
