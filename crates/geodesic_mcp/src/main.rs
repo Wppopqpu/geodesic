@@ -52,7 +52,9 @@ fn dispatch(
         "eval" => match project.construction.evaluate() {
             Ok(snapshot) => success_response(
                 id,
-                serde_json::json!({"objects": snapshot.iter().map(|(label, _)| label.to_string()).collect::<Vec<_>>() }),
+                serde_json::json!({"objects": snapshot.iter().map(|(label, _)| label.to_string()).collect::<Vec<_>>(),
+                    "measurements": snapshot.iter().filter_map(|(label, object)| match object { geodesic_core::GeometricObject::Measurement(value) => Some((label.to_string(), *value)), _ => None }).collect::<std::collections::BTreeMap<_, _>>(),
+                    "undefined": snapshot.undefined().map(|(label,error)| serde_json::json!({"label":label.to_string(), "error":error.to_string()})).collect::<Vec<_>>() }),
             ),
             Err(error) => error_response(id, -32002, error.to_string()),
         },
@@ -137,7 +139,9 @@ fn apply_request(
                     | geodesic_core::GeometricObject::Vector(_)
                     | geodesic_core::GeometricObject::Conic(_)
                     | geodesic_core::GeometricObject::CircularArc(_)
-                    | geodesic_core::GeometricObject::CircularSector(_),
+                    | geodesic_core::GeometricObject::CircularSector(_)
+                    | geodesic_core::GeometricObject::FilledPolygon(_)
+                    | geodesic_core::GeometricObject::Measurement(_),
                 ) => {
                     return Err(format!("object `{label}` is not a line"));
                 }
@@ -217,6 +221,48 @@ fn apply_request(
             label: json_label(command, "label")?,
             start: json_label(command, "start")?,
             end: json_label(command, "end")?,
+        },
+        "add_filled_polygon" => geodesic_core::GeoCommand::AddFilledPolygon {
+            label: json_label(command, "label")?,
+            vertices: command
+                .get("vertices")
+                .and_then(serde_json::Value::as_array)
+                .ok_or_else(|| "command.vertices must be an array of labels".to_owned())?
+                .iter()
+                .map(|value| {
+                    value
+                        .as_str()
+                        .ok_or_else(|| "polygon vertex must be a label string".to_owned())
+                        .and_then(|value| {
+                            geodesic_core::Label::parse(value).map_err(|error| error.to_string())
+                        })
+                })
+                .collect::<Result<_, _>>()?,
+        },
+        "add_polygon_area" => geodesic_core::GeoCommand::AddPolygonArea {
+            label: json_label(command, "label")?,
+            polygon: json_label(command, "polygon")?,
+        },
+        "add_translated_polygon" => geodesic_core::GeoCommand::AddTranslatedPolygon {
+            label: json_label(command, "label")?,
+            polygon: json_label(command, "polygon")?,
+            dx: json_number(command, "dx")?,
+            dy: json_number(command, "dy")?,
+        },
+        "translate_filled_polygon" => geodesic_core::GeoCommand::TranslateFilledPolygon {
+            label: json_label(command, "label")?,
+            dx: json_number(command, "dx")?,
+            dy: json_number(command, "dy")?,
+        },
+        "add_regular_polygon" => geodesic_core::GeoCommand::AddRegularPolygon {
+            label: json_label(command, "label")?,
+            first: json_label(command, "first")?,
+            second: json_label(command, "second")?,
+            sides: command
+                .get("sides")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|sides| u32::try_from(sides).ok())
+                .ok_or_else(|| "command.sides must be an unsigned integer".to_owned())?,
         },
         "add_midpoint" => geodesic_core::GeoCommand::AddMidpoint {
             label: json_label(command, "label")?,

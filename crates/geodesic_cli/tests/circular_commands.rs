@@ -21,6 +21,11 @@ fn applies_circular_commands_through_the_command_line() {
         vec!["add-circular-arc", "arc", "O", "A", "B"],
         vec!["add-circular-sector", "sector", "O", "A", "B"],
         vec!["add-semicircle", "semi", "A", "B"],
+        vec!["add-filled-polygon", "poly", "O", "A", "B"],
+        vec!["add-regular-polygon", "square", "O", "A", "4"],
+        vec!["add-polygon-area", "area", "poly"],
+        vec!["add-translated-polygon", "image", "poly", "2", "3"],
+        vec!["translate-filled-polygon", "poly", "1", "2"],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_geodesic_cli"))
             .args(["apply"])
@@ -51,9 +56,23 @@ fn applies_circular_commands_through_the_command_line() {
         "circular_arc arc O A B",
         "circular_sector sector O A B",
         "semicircle semi A B",
+        "filled_polygon poly O A B",
+        "regular_polygon square O A 4",
+        "polygon_area area poly",
+        "translated_polygon image poly 2 3",
     ] {
         assert!(final_project.contains(expected), "missing `{expected}`");
     }
+    let output = Command::new(env!("CARGO_BIN_EXE_geodesic_cli"))
+        .arg("eval")
+        .arg(&project)
+        .arg("--json")
+        .output()
+        .expect("eval");
+    assert!(output.status.success());
+    let result: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+    assert_eq!(result["measurements"]["area"], 2.0);
+    assert!(final_project.contains("(point O 1 2)"));
 }
 
 struct TestDirectory(PathBuf);

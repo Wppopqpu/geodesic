@@ -19,6 +19,27 @@ pub(crate) fn execute_command(
         .collect();
     let command = fields.first().ok_or("empty command")?;
     match *command {
+        "translated_polygon" if fields.len() == 5 => apply_relation(
+            construction,
+            GeoCommand::AddTranslatedPolygon {
+                label: parse_label(fields[1])?,
+                polygon: parse_label(fields[2])?,
+                dx: parse_coordinate(fields[3])?,
+                dy: parse_coordinate(fields[4])?,
+            },
+            "translated polygon",
+        ),
+        "translate_filled_polygon" if fields.len() == 4 => {
+            let label = parse_label(fields[1])?;
+            construction
+                .apply(GeoCommand::TranslateFilledPolygon {
+                    label: label.clone(),
+                    dx: parse_coordinate(fields[2])?,
+                    dy: parse_coordinate(fields[3])?,
+                })
+                .map_err(|error| error.to_string())?;
+            Ok(format!("translated polygon {label}"))
+        }
         "point" if fields.len() == 4 => {
             let label = parse_label(fields[1])?;
             let x = parse_coordinate(fields[2])?;
@@ -68,6 +89,37 @@ pub(crate) fn execute_command(
                 end: parse_label(fields[3])?,
             },
             "vector",
+        ),
+        "filled_polygon" if fields.len() >= 5 => apply_relation(
+            construction,
+            GeoCommand::AddFilledPolygon {
+                label: parse_label(fields[1])?,
+                vertices: fields[2..]
+                    .iter()
+                    .map(|field| parse_label(field))
+                    .collect::<Result<_, _>>()?,
+            },
+            "filled polygon",
+        ),
+        "polygon_area" if fields.len() == 3 => apply_relation(
+            construction,
+            GeoCommand::AddPolygonArea {
+                label: parse_label(fields[1])?,
+                polygon: parse_label(fields[2])?,
+            },
+            "polygon area",
+        ),
+        "regular_polygon" if fields.len() == 5 => apply_relation(
+            construction,
+            GeoCommand::AddRegularPolygon {
+                label: parse_label(fields[1])?,
+                first: parse_label(fields[2])?,
+                second: parse_label(fields[3])?,
+                sides: fields[4]
+                    .parse()
+                    .map_err(|_| "invalid polygon side count".to_owned())?,
+            },
+            "regular polygon",
         ),
         "circle_center_point" if fields.len() == 4 => apply_relation(
             construction,
@@ -191,7 +243,9 @@ pub(crate) fn execute_command(
                 | GeometricObject::Vector(_)
                 | GeometricObject::Conic(_)
                 | GeometricObject::CircularArc(_)
-                | GeometricObject::CircularSector(_) => {
+                | GeometricObject::CircularSector(_)
+                | GeometricObject::FilledPolygon(_)
+                | GeometricObject::Measurement(_) => {
                     return Err("only free points and lines can be moved".to_owned());
                 }
             };
@@ -212,12 +266,17 @@ pub(crate) fn execute_command(
     }
 }
 
-const COMMAND_NAMES: [&str; 18] = [
+const COMMAND_NAMES: [&str; 23] = [
     "point",
     "line",
     "segment",
     "ray",
     "vector",
+    "filled_polygon",
+    "regular_polygon",
+    "polygon_area",
+    "translate_filled_polygon",
+    "translated_polygon",
     "circle_center_point",
     "circle_center_radius",
     "circle_three_points",
@@ -278,6 +337,10 @@ fn labels_for_position(construction: &Construction, command: &str, position: usi
             | "segment"
             | "ray"
             | "vector"
+            | "filled_polygon"
+            | "regular_polygon"
+            | "polygon_area"
+            | "translated_polygon"
             | "circle_center_point"
             | "circle_center_radius"
             | "circle_three_points"
@@ -299,6 +362,7 @@ fn labels_for_position(construction: &Construction, command: &str, position: usi
             | "segment"
             | "ray"
             | "vector"
+            | "filled_polygon"
             | "circle_center_point"
             | "circle_three_points"
             | "circular_arc"
@@ -313,6 +377,16 @@ fn labels_for_position(construction: &Construction, command: &str, position: usi
             }
             "circle_center_radius" if position == 2 => {
                 matches!(object, GeometricObject::Point(_))
+            }
+            "regular_polygon" if position == 2 || position == 3 => {
+                matches!(object, GeometricObject::Point(_))
+            }
+            "polygon_area" if position == 2 => matches!(object, GeometricObject::FilledPolygon(_)),
+            "translated_polygon" if position == 2 => {
+                matches!(object, GeometricObject::FilledPolygon(_))
+            }
+            "translate_filled_polygon" if position == 1 => {
+                matches!(object, GeometricObject::FilledPolygon(_))
             }
             "line_angle_bisectors" if position >= 3 => matches!(
                 object,
@@ -344,13 +418,20 @@ pub(crate) fn command_hint(source: &str) -> &'static str {
         .collect();
     match fields.first().copied() {
         None => {
-            "commands: :point | :line | :segment | :ray | :vector | :circle_center_point | :circle_center_radius | :circle_three_points | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :angle_bisector | :line_angle_bisectors | :move | :undo | :redo"
+            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :circle_center_point | :circle_center_radius | :circle_three_points | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :angle_bisector | :line_angle_bisectors | :move | :undo | :redo"
         }
         Some("point") => "usage: :point label x y",
         Some("line") => "usage: :line label point_a point_b",
         Some("segment") => "usage: :segment label start end",
         Some("ray") => "usage: :ray label origin through",
         Some("vector") => "usage: :vector label start end",
+        Some("filled_polygon") => {
+            "usage: :filled_polygon label vertex_a vertex_b vertex_c [vertices...]"
+        }
+        Some("regular_polygon") => "usage: :regular_polygon label first second sides",
+        Some("polygon_area") => "usage: :polygon_area label polygon",
+        Some("translate_filled_polygon") => "usage: :translate_filled_polygon polygon dx dy",
+        Some("translated_polygon") => "usage: :translated_polygon label polygon dx dy",
         Some("circle_center_point") => "usage: :circle_center_point label center point",
         Some("circle_center_radius") => "usage: :circle_center_radius label center radius",
         Some("circle_three_points") => "usage: :circle_three_points label first second third",

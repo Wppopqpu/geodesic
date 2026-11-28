@@ -9,10 +9,13 @@ pub(super) fn validate_with_steel(source: &str) -> Result<(), ScriptError> {
     fn geo_point(_: String, _: f64, _: f64) {}
     fn geo_point_complex(_: String, _: f64, _: f64, _: f64, _: f64, _: f64, _: f64) {}
     fn geo_relation(_: String, _: String, _: String) {}
+    fn geo_polygon_area(_: String, _: String) {}
+    fn geo_translated_polygon(_: String, _: String, _: f64, _: f64) {}
     fn geo_angle_bisector(_: String, _: String, _: String, _: String) {}
     fn geo_circle_radius(_: String, _: String, _: f64) {}
     fn geo_line_angle_bisectors(_: String, _: String, _: String, _: String) {}
     fn geo_move_line(_: String, _: f64, _: f64) {}
+    fn geo_regular_polygon(_: String, _: String, _: String, _: isize) {}
     let mut engine = Engine::new();
     engine.register_fn("geo::point", geo_point);
     engine.register_fn("geo::point_complex", geo_point_complex);
@@ -21,6 +24,7 @@ pub(super) fn validate_with_steel(source: &str) -> Result<(), ScriptError> {
     engine.register_fn("geo::parallel_through", geo_relation);
     engine.register_fn("geo::perpendicular_through", geo_relation);
     engine.register_fn("geo::move_line", geo_move_line);
+    engine.register_fn("geo::translate_filled_polygon", geo_move_line);
     for name in [
         "geo::segment",
         "geo::ray",
@@ -33,6 +37,10 @@ pub(super) fn validate_with_steel(source: &str) -> Result<(), ScriptError> {
         engine.register_fn(name, geo_relation);
     }
     engine.register_fn("geo::angle_bisector", geo_angle_bisector);
+    engine.register_fn("geo::filled_polygon", geo_angle_bisector);
+    engine.register_fn("geo::polygon_area", geo_polygon_area);
+    engine.register_fn("geo::translated_polygon", geo_translated_polygon);
+    engine.register_fn("geo::regular_polygon", geo_regular_polygon);
     engine.register_fn("geo::circle_center_radius", geo_circle_radius);
     for name in [
         "geo::circle_three_points",

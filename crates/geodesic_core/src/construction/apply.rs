@@ -225,6 +225,146 @@ impl Construction {
                 self.require_real_affine_point(&end)?;
                 self.insert(label, ObjectDefinition::Semicircle { start, end })
             }
+            GeoCommand::AddFilledPolygon { label, vertices } => {
+                if vertices.len() < 3 {
+                    return Err(CommandError::TooFewPolygonVertices { label });
+                }
+                for vertex in &vertices {
+                    self.require_real_affine_point(vertex)?;
+                }
+                self.insert(label, ObjectDefinition::FilledPolygon { vertices })
+            }
+            GeoCommand::AddPolygonArea { label, polygon } => {
+                match self.definitions.get(&polygon) {
+                    Some(
+                        ObjectDefinition::FilledPolygon { .. }
+                        | ObjectDefinition::RegularPolygon { .. }
+                        | ObjectDefinition::TranslatedPolygon { .. },
+                    ) => {}
+                    Some(_) => {
+                        return Err(CommandError::WrongObjectKind {
+                            label: polygon,
+                            expected: "filled polygon",
+                        });
+                    }
+                    None => return Err(CommandError::UnknownLabel { label: polygon }),
+                }
+                self.insert(label, ObjectDefinition::PolygonArea { polygon })
+            }
+            GeoCommand::AddTranslatedPolygon {
+                label,
+                polygon,
+                dx,
+                dy,
+            } => {
+                if !dx.is_finite() || !dy.is_finite() {
+                    return Err(CommandError::InvalidTranslation { label });
+                }
+                match self.definitions.get(&polygon) {
+                    Some(
+                        ObjectDefinition::FilledPolygon { .. }
+                        | ObjectDefinition::RegularPolygon { .. }
+                        | ObjectDefinition::TranslatedPolygon { .. },
+                    ) => {}
+                    Some(_) => {
+                        return Err(CommandError::WrongObjectKind {
+                            label: polygon,
+                            expected: "filled polygon",
+                        });
+                    }
+                    None => return Err(CommandError::UnknownLabel { label: polygon }),
+                }
+                self.insert(
+                    label,
+                    ObjectDefinition::TranslatedPolygon { polygon, dx, dy },
+                )
+            }
+            GeoCommand::RestoreFilledPolygon { label, vertices } => {
+                if vertices.len() < 3 {
+                    return Err(CommandError::TooFewPolygonVertices { label });
+                }
+                for vertex in &vertices {
+                    self.require_point(vertex)?;
+                }
+                self.insert(label, ObjectDefinition::FilledPolygon { vertices })
+            }
+            GeoCommand::AddRegularPolygon {
+                label,
+                first,
+                second,
+                sides,
+            } => {
+                if !(3..=10_000).contains(&sides) {
+                    return Err(CommandError::InvalidPolygonSides { label });
+                }
+                self.require_real_affine_point(&first)?;
+                self.require_real_affine_point(&second)?;
+                self.insert(
+                    label,
+                    ObjectDefinition::RegularPolygon {
+                        first,
+                        second,
+                        sides,
+                    },
+                )
+            }
+            GeoCommand::RestoreRegularPolygon {
+                label,
+                first,
+                second,
+                sides,
+            } => {
+                if !(3..=10_000).contains(&sides) {
+                    return Err(CommandError::InvalidPolygonSides { label });
+                }
+                self.require_point(&first)?;
+                self.require_point(&second)?;
+                self.insert(
+                    label,
+                    ObjectDefinition::RegularPolygon {
+                        first,
+                        second,
+                        sides,
+                    },
+                )
+            }
+            GeoCommand::TranslateFilledPolygon { label, dx, dy } => {
+                let vertices: Vec<&Label> = match self.definitions.get(&label) {
+                    Some(ObjectDefinition::FilledPolygon { vertices }) => vertices.iter().collect(),
+                    Some(ObjectDefinition::RegularPolygon { first, second, .. }) => {
+                        vec![first, second]
+                    }
+                    _ => return Err(CommandError::PolygonNotMovable { label }),
+                };
+                if !dx.is_finite() || !dy.is_finite() {
+                    return Err(CommandError::PolygonNotMovable { label });
+                }
+                let mut updates = Vec::with_capacity(vertices.len());
+                let mut seen = std::collections::BTreeSet::new();
+                for vertex in vertices {
+                    if !seen.insert(vertex) {
+                        return Err(CommandError::PolygonNotMovable { label });
+                    }
+                    let Some(ObjectDefinition::FreePoint(point)) = self.definitions.get(vertex)
+                    else {
+                        return Err(CommandError::PolygonNotMovable { label });
+                    };
+                    let Ok(point) = crate::real_affine_point(*point) else {
+                        return Err(CommandError::PolygonNotMovable { label });
+                    };
+                    let x = point.x + dx;
+                    let y = point.y + dy;
+                    if !x.is_finite() || !y.is_finite() {
+                        return Err(CommandError::PolygonNotMovable { label });
+                    }
+                    updates.push((vertex.clone(), crate::ProjectivePoint::real_affine(x, y)));
+                }
+                for (vertex, point) in updates {
+                    self.definitions
+                        .insert(vertex, ObjectDefinition::FreePoint(point));
+                }
+                Ok(())
+            }
             GeoCommand::AddMidpoint {
                 label,
                 first,
@@ -394,7 +534,9 @@ impl Construction {
                 | super::GeometricObject::Vector(_)
                 | super::GeometricObject::Conic(_)
                 | super::GeometricObject::CircularArc(_)
-                | super::GeometricObject::CircularSector(_) => None,
+                | super::GeometricObject::CircularSector(_)
+                | super::GeometricObject::FilledPolygon(_)
+                | super::GeometricObject::Measurement(_) => None,
             });
         match point.and_then(|point| crate::real_affine_point(point).ok()) {
             Some(_) => Ok(()),
@@ -440,7 +582,11 @@ impl Construction {
 fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
     match definition {
         ObjectDefinition::FreePoint(_) | ObjectDefinition::FreeLine(_) => Vec::new(),
-        ObjectDefinition::LineThrough { first, second }
+        ObjectDefinition::FilledPolygon { vertices } => vertices.iter().collect(),
+        ObjectDefinition::PolygonArea { polygon }
+        | ObjectDefinition::TranslatedPolygon { polygon, .. } => vec![polygon],
+        ObjectDefinition::RegularPolygon { first, second, .. }
+        | ObjectDefinition::LineThrough { first, second }
         | ObjectDefinition::Intersection { first, second }
         | ObjectDefinition::Segment {
             start: first,

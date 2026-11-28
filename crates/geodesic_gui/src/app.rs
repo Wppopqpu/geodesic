@@ -69,5 +69,8 @@ fn setup_ui_resources(
         circular_arc: asset_server.load("geogebra-toolbar/mode_circulararc.png"),
         circular_sector: asset_server.load("geogebra-toolbar/mode_circularsector.png"),
         semicircle: asset_server.load("geogebra-toolbar/mode_semicircle.png"),
+        polygon: asset_server.load("geogebra-toolbar/mode_polygon.png"),
+        regular_polygon: asset_server.load("geogebra-toolbar/mode_regularpolygon.png"),
+        polygon_area: asset_server.load("geogebra-toolbar/mode_area.png"),
     });
 }

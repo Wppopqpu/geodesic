@@ -49,6 +49,41 @@ fn parse_command(
         Label::parse(*value).map_err(|error| ScriptError::Invalid(error.to_string()))
     };
     match fields {
+        ["geo::translated_polygon", object, polygon, dx, dy] => {
+            Ok(GeoCommand::AddTranslatedPolygon {
+                label: label(object)?,
+                polygon: label(polygon)?,
+                dx: parse_number(dx, source)?,
+                dy: parse_number(dy, source)?,
+            })
+        }
+        ["geo::translate_filled_polygon", object, dx, dy] => {
+            Ok(GeoCommand::TranslateFilledPolygon {
+                label: label(object)?,
+                dx: parse_number(dx, source)?,
+                dy: parse_number(dy, source)?,
+            })
+        }
+        ["geo::polygon_area", object, polygon] => Ok(GeoCommand::AddPolygonArea {
+            label: label(object)?,
+            polygon: label(polygon)?,
+        }),
+        ["geo::regular_polygon", object, first, second, sides] => {
+            Ok(GeoCommand::AddRegularPolygon {
+                label: label(object)?,
+                first: label(first)?,
+                second: label(second)?,
+                sides: sides
+                    .parse()
+                    .map_err(|_| ScriptError::Invalid(source.to_owned()))?,
+            })
+        }
+        ["geo::filled_polygon", object, vertices @ ..] if vertices.len() >= 3 => {
+            Ok(GeoCommand::AddFilledPolygon {
+                label: label(object)?,
+                vertices: vertices.iter().map(label).collect::<Result<_, _>>()?,
+            })
+        }
         ["geo::point", object, x, y] => Ok(GeoCommand::AddPoint {
             label: label(object)?,
             point: ProjectivePoint::real_affine(parse_number(x, source)?, parse_number(y, source)?),
@@ -100,7 +135,9 @@ fn parse_command(
                     | geodesic_core::GeometricObject::Vector(_)
                     | geodesic_core::GeometricObject::Conic(_)
                     | geodesic_core::GeometricObject::CircularArc(_)
-                    | geodesic_core::GeometricObject::CircularSector(_),
+                    | geodesic_core::GeometricObject::CircularSector(_)
+                    | geodesic_core::GeometricObject::FilledPolygon(_)
+                    | geodesic_core::GeometricObject::Measurement(_),
                 ) => {
                     return Err(ScriptError::Invalid(format!(
                         "object `{label}` is not a line"
@@ -237,8 +274,40 @@ fn parse_number(value: &str, source: &str) -> Result<f64, ScriptError> {
         .map_err(|_| ScriptError::Invalid(source.to_owned()))
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "Each restricted command has an explicit Steel validation form."
+)]
 fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
     match fields {
+        ["geo::translated_polygon", object, polygon, dx, dy] => {
+            let dx = parse_number(dx, "number")?;
+            let dy = parse_number(dy, "number")?;
+            Ok(format!(
+                "(geo::translated_polygon \"{object}\" \"{polygon}\" {dx:?} {dy:?})"
+            ))
+        }
+        ["geo::translate_filled_polygon", object, dx, dy] => {
+            let dx = parse_number(dx, "number")?;
+            let dy = parse_number(dy, "number")?;
+            Ok(format!(
+                "(geo::translate_filled_polygon \"{object}\" {dx:?} {dy:?})"
+            ))
+        }
+        ["geo::polygon_area", object, polygon] => {
+            Ok(format!("(geo::polygon_area \"{object}\" \"{polygon}\")"))
+        }
+        ["geo::regular_polygon", object, first, second, sides] => {
+            let sides: u32 = sides
+                .parse()
+                .map_err(|_| ScriptError::Invalid(fields.join(" ")))?;
+            Ok(format!(
+                "(geo::regular_polygon \"{object}\" \"{first}\" \"{second}\" {sides})"
+            ))
+        }
+        ["geo::filled_polygon", object, first, second, third, ..] => Ok(format!(
+            "(geo::filled_polygon \"{object}\" \"{first}\" \"{second}\" \"{third}\")"
+        )),
         ["geo::point", label, x, y] => {
             let x = parse_number(x, "number")?;
             let y = parse_number(y, "number")?;

@@ -3,6 +3,64 @@ use geodesic_core::{Construction, Label};
 use crate::{ScriptError, ScriptLimits, dispatch, dispatch_event};
 
 #[test]
+fn constructs_filled_polygon_through_steel_dispatch() {
+    let mut construction = Construction::new();
+    dispatch(
+        "(geo::point A 0 0) (geo::point B 4 0) (geo::point C 0 3) (geo::filled_polygon P A B C) (geo::regular_polygon Q A B 4) (geo::polygon_area area P)",
+        &mut construction,
+        ScriptLimits::default(),
+    )
+    .expect("polygon script");
+    assert!(matches!(
+        construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse("P").expect("label")),
+        Some(geodesic_core::GeometricObject::FilledPolygon(_))
+    ));
+    assert_eq!(
+        construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse("area").expect("label")),
+        Some(geodesic_core::GeometricObject::Measurement(6.0))
+    );
+    assert!(matches!(
+        construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse("Q").expect("label")),
+        Some(geodesic_core::GeometricObject::FilledPolygon(_))
+    ));
+}
+
+#[test]
+fn script_translates_a_filled_polygon_through_the_shared_command() {
+    let mut construction = Construction::new();
+    dispatch("(geo::point A 0 0) (geo::point B 4 0) (geo::point C 0 3) (geo::filled_polygon P A B C) (geo::translated_polygon Q P 2 3) (geo::translate_filled_polygon P 1 2)", &mut construction, ScriptLimits::default()).expect("script");
+    assert_eq!(
+        construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse("A").expect("label")),
+        Some(geodesic_core::GeometricObject::Point(
+            geodesic_core::ProjectivePoint::real_affine(1.0, 2.0)
+        ))
+    );
+    let Some(geodesic_core::GeometricObject::FilledPolygon(image)) = construction
+        .evaluate()
+        .expect("snapshot")
+        .object(&Label::parse("Q").expect("label"))
+    else {
+        panic!("image");
+    };
+    assert_eq!(
+        image.vertices()[0],
+        geodesic_core::RealAffinePoint { x: 3.0, y: 5.0 }
+    );
+}
+
+#[test]
 fn keeps_prior_commands_when_later_command_fails() {
     let mut construction = Construction::new();
     assert!(
@@ -136,7 +194,7 @@ fn dispatches_all_circular_construction_primitives() {
         let object = snapshot.object(&Label::parse(name).expect("label"));
         assert!(
             matches!(
-                (object, expected),
+                (&object, expected),
                 (Some(geodesic_core::GeometricObject::Conic(_)), "conic")
                     | (Some(geodesic_core::GeometricObject::CircularArc(_)), "arc")
                     | (

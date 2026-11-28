@@ -130,6 +130,31 @@ enum Operation {
         start: String,
         end: String,
     },
+    AddFilledPolygon {
+        label: String,
+        vertices: Vec<String>,
+    },
+    AddRegularPolygon {
+        label: String,
+        first: String,
+        second: String,
+        sides: u32,
+    },
+    AddPolygonArea {
+        label: String,
+        polygon: String,
+    },
+    TranslateFilledPolygon {
+        label: String,
+        dx: f64,
+        dy: f64,
+    },
+    AddTranslatedPolygon {
+        label: String,
+        polygon: String,
+        dx: f64,
+        dy: f64,
+    },
     AddMidpoint {
         label: String,
         first: String,
@@ -188,7 +213,9 @@ fn main() -> ExitCode {
             .and_then(|project| project.construction.evaluate().map_err(|error| error.to_string()))
             .map(|snapshot| {
                 let labels: Vec<_> = snapshot.iter().map(|(label, _)| label.to_string()).collect();
-                if json { serde_json::json!({"objects": labels}).to_string() } else { labels.join("\n") }
+                let measurements: std::collections::BTreeMap<_, _> = snapshot.iter().filter_map(|(label, object)| match object { geodesic_core::GeometricObject::Measurement(value) => Some((label.to_string(), *value)), _ => None }).collect();
+                let undefined: Vec<_> = snapshot.undefined().map(|(label, error)| serde_json::json!({"label":label.to_string(), "error":error.to_string()})).collect();
+                if json { serde_json::json!({"objects": labels, "measurements": measurements, "undefined": undefined}).to_string() } else { snapshot.iter().map(|(label, object)| match object { geodesic_core::GeometricObject::Measurement(value) => format!("{label} = {value}"), _ => label.to_string() }).chain(snapshot.undefined().map(|(label,error)| format!("{label} = undefined ({error})"))).collect::<Vec<_>>().join("\n") }
             }),
         Command::Apply { project, json, operation } => fs::read_to_string(project)
             .map_err(|error| error.to_string())
@@ -401,6 +428,59 @@ fn apply_operation(project: &mut geodesic_io::Project, operation: Operation) -> 
                 end: parse_label(&end)?,
             },
         ),
+        Operation::AddFilledPolygon { label, vertices } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddFilledPolygon {
+                label: parse_label(&label)?,
+                vertices: vertices
+                    .iter()
+                    .map(|vertex| parse_label(vertex))
+                    .collect::<Result<_, _>>()?,
+            },
+        ),
+        Operation::AddPolygonArea { label, polygon } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddPolygonArea {
+                label: parse_label(&label)?,
+                polygon: parse_label(&polygon)?,
+            },
+        ),
+        Operation::AddTranslatedPolygon {
+            label,
+            polygon,
+            dx,
+            dy,
+        } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddTranslatedPolygon {
+                label: parse_label(&label)?,
+                polygon: parse_label(&polygon)?,
+                dx,
+                dy,
+            },
+        ),
+        Operation::TranslateFilledPolygon { label, dx, dy } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::TranslateFilledPolygon {
+                label: parse_label(&label)?,
+                dx,
+                dy,
+            },
+        ),
+        Operation::AddRegularPolygon {
+            label,
+            first,
+            second,
+            sides,
+        } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddRegularPolygon {
+                label: parse_label(&label)?,
+                first: parse_label(&first)?,
+                second: parse_label(&second)?,
+                sides,
+            },
+        ),
         Operation::AddMidpoint {
             label,
             first,
@@ -492,7 +572,9 @@ fn move_free_line(
             | geodesic_core::GeometricObject::Vector(_)
             | geodesic_core::GeometricObject::Conic(_)
             | geodesic_core::GeometricObject::CircularArc(_)
-            | geodesic_core::GeometricObject::CircularSector(_),
+            | geodesic_core::GeometricObject::CircularSector(_)
+            | geodesic_core::GeometricObject::FilledPolygon(_)
+            | geodesic_core::GeometricObject::Measurement(_),
         ) => {
             return Err(format!("object `{label}` is not a line"));
         }

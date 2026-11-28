@@ -42,6 +42,7 @@ pub fn save(project: &Project) -> String {
             StyleCategory::Point => "point",
             StyleCategory::Line => "line",
             StyleCategory::Conic => "conic",
+            StyleCategory::Polygon => "polygon",
         };
         let _ = write!(output, " (style_category {category} {preset})");
     }
@@ -107,7 +108,8 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
     if root.len() < 2 || symbol(&root[0])? != "geodesic" {
         return Err(ProjectError::Invalid("expected `(geodesic 1 ...)`".into()));
     }
-    if integer(&root[1])? != i64::from(SCHEMA_VERSION) {
+    let version = integer(&root[1])?;
+    if version != 1 && version != i64::from(SCHEMA_VERSION) {
         return Err(ProjectError::Invalid("unsupported schema version".into()));
     }
     let mut project = Project::default();
@@ -123,7 +125,10 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
     reason = "The versioned data grammar is deliberately kept in one exhaustive dispatch."
 )]
 fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), ProjectError> {
-    match symbol(&form[0])? {
+    let head = form
+        .first()
+        .ok_or_else(|| ProjectError::Invalid("empty project form".into()))?;
+    match symbol(head)? {
         "point" => project.construction.apply(GeoCommand::AddPoint {
             label: parse_label(form, 1)?,
             point: ProjectivePoint::real_affine(number(form, 2)?, number(form, 3)?),
@@ -270,6 +275,41 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
             start: parse_label(form, 2)?,
             end: parse_label(form, 3)?,
         })?,
+        "filled_polygon" => project
+            .construction
+            .apply(GeoCommand::RestoreFilledPolygon {
+                label: parse_label(form, 1)?,
+                vertices: (2..form.len())
+                    .map(|index| parse_label(form, index))
+                    .collect::<Result<_, _>>()?,
+            })?,
+        "polygon_area" if form.len() == 3 => {
+            project.construction.apply(GeoCommand::AddPolygonArea {
+                label: parse_label(form, 1)?,
+                polygon: parse_label(form, 2)?,
+            })?;
+        }
+        "translated_polygon" if form.len() == 5 => {
+            project
+                .construction
+                .apply(GeoCommand::AddTranslatedPolygon {
+                    label: parse_label(form, 1)?,
+                    polygon: parse_label(form, 2)?,
+                    dx: number(form, 3)?,
+                    dy: number(form, 4)?,
+                })?;
+        }
+        "regular_polygon" if form.len() == 5 => {
+            project
+                .construction
+                .apply(GeoCommand::RestoreRegularPolygon {
+                    label: parse_label(form, 1)?,
+                    first: parse_label(form, 2)?,
+                    second: parse_label(form, 3)?,
+                    sides: u32::try_from(integer(&form[4])?)
+                        .map_err(|_| ProjectError::Invalid("invalid polygon side count".into()))?,
+                })?;
+        }
         "script" if form.len() == 3 => project.scripts.push(Script {
             event: string(&form[1])?.to_owned(),
             source: string(&form[2])?.to_owned(),
@@ -303,6 +343,7 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
                 "point" => StyleCategory::Point,
                 "line" => StyleCategory::Line,
                 "conic" => StyleCategory::Conic,
+                "polygon" => StyleCategory::Polygon,
                 other => {
                     return Err(ProjectError::Invalid(format!(
                         "unknown style category `{other}`"
@@ -325,7 +366,13 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
 fn dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<Label>) -> bool {
     match definition {
         ObjectDefinition::FreePoint(_) | ObjectDefinition::FreeLine(_) => true,
-        ObjectDefinition::LineThrough { first, second }
+        ObjectDefinition::FilledPolygon { vertices } => {
+            vertices.iter().all(|vertex| written.contains(vertex))
+        }
+        ObjectDefinition::PolygonArea { polygon }
+        | ObjectDefinition::TranslatedPolygon { polygon, .. } => written.contains(polygon),
+        ObjectDefinition::RegularPolygon { first, second, .. }
+        | ObjectDefinition::LineThrough { first, second }
         | ObjectDefinition::Intersection { first, second }
         | ObjectDefinition::LineAngleBisector { first, second, .. } => {
             written.contains(first) && written.contains(second)
@@ -378,6 +425,29 @@ fn dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<Label>
 )]
 fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefinition) {
     match definition {
+        ObjectDefinition::TranslatedPolygon { polygon, dx, dy } => {
+            let _ = write!(output, " (translated_polygon {label} {polygon} {dx} {dy})");
+        }
+        ObjectDefinition::PolygonArea { polygon } => {
+            let _ = write!(output, " (polygon_area {label} {polygon})");
+        }
+        ObjectDefinition::RegularPolygon {
+            first,
+            second,
+            sides,
+        } => {
+            let _ = write!(
+                output,
+                " (regular_polygon {label} {first} {second} {sides})"
+            );
+        }
+        ObjectDefinition::FilledPolygon { vertices } => {
+            let _ = write!(output, " (filled_polygon {label}");
+            for vertex in vertices {
+                let _ = write!(output, " {vertex}");
+            }
+            output.push(')');
+        }
         ObjectDefinition::FreePoint(point) => {
             let [x, y, z] = point.coordinates();
             if z.im.abs() < geodesic_core::STANDARD_PRECISION

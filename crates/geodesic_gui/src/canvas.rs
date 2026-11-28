@@ -158,7 +158,7 @@ pub(crate) fn canvas_input(
                 state
                     .selected
                     .as_ref()
-                    .and_then(|label| drag_target(&state.project.construction, label))
+                    .and_then(|label| drag_target(&state.project.construction, label, world))
             })
             .flatten();
         state.pan_cursor = (state.selected.is_none()).then_some(cursor);
@@ -191,6 +191,50 @@ pub(crate) fn canvas_input(
     reason = "Tool input selection and one-command construction remain together."
 )]
 fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
+    if state.regular_polygon_input.is_some() {
+        return;
+    }
+    if state.active_tool == ActiveTool::PolygonArea {
+        let Some(polygon) = canvas_candidates(&state.project, world, camera_scale)
+            .into_iter()
+            .find(|label| {
+                state
+                    .project
+                    .construction
+                    .definitions()
+                    .any(|(candidate, definition)| {
+                        candidate == label
+                            && matches!(
+                                definition,
+                                ObjectDefinition::FilledPolygon { .. }
+                                    | ObjectDefinition::RegularPolygon { .. }
+                            )
+                    })
+            })
+        else {
+            "select a filled polygon".clone_into(&mut state.message);
+            return;
+        };
+        let Some(label) = next_tool_label(&state.project.construction, state.active_tool) else {
+            "error: unable to create an object label".clone_into(&mut state.message);
+            return;
+        };
+        match state
+            .project
+            .construction
+            .apply(GeoCommand::AddPolygonArea {
+                label: label.clone(),
+                polygon,
+            }) {
+            Ok(()) => {
+                state.selected = Some(label.clone());
+                state.message = format!("created area {label}");
+                state.sync_lisp_draft();
+            }
+            Err(error) => state.message = format!("error: {error}"),
+        }
+        return;
+    }
     if state.active_tool == ActiveTool::Point {
         let Some(label) = next_tool_label(&state.project.construction, ActiveTool::Point) else {
             "error: unable to create an object label".clone_into(&mut state.message);
@@ -230,6 +274,36 @@ fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
         }
         return;
     };
+    if state.active_tool == ActiveTool::FilledPolygon {
+        if state.tool_inputs.first() == Some(&input) && state.tool_inputs.len() >= 3 {
+            let vertices = std::mem::take(&mut state.tool_inputs);
+            let Some(label) = next_tool_label(&state.project.construction, state.active_tool)
+            else {
+                "error: unable to create an object label".clone_into(&mut state.message);
+                return;
+            };
+            match state
+                .project
+                .construction
+                .apply(GeoCommand::AddFilledPolygon {
+                    label: label.clone(),
+                    vertices,
+                }) {
+                Ok(()) => {
+                    state.selected = Some(label.clone());
+                    state.message = format!("created polygon {label}");
+                    state.sync_lisp_draft();
+                }
+                Err(error) => state.message = format!("error: {error}"),
+            }
+        } else if state.tool_inputs.contains(&input) {
+            "select a new vertex or close at the first vertex".clone_into(&mut state.message);
+        } else {
+            state.tool_inputs.push(input);
+            "select another vertex; close at the first vertex".clone_into(&mut state.message);
+        }
+        return;
+    }
     if state.tool_inputs.last() != Some(&input) {
         state.tool_inputs.push(input);
     }
@@ -242,6 +316,12 @@ fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
         return;
     }
     let inputs = std::mem::take(&mut state.tool_inputs);
+    if state.active_tool == ActiveTool::RegularPolygon {
+        state.regular_polygon_input = Some((inputs[0].clone(), inputs[1].clone()));
+        state.regular_polygon_sides = 4;
+        "enter the number of vertices".clone_into(&mut state.message);
+        return;
+    }
     let Some(label) = next_tool_label(&state.project.construction, state.active_tool) else {
         "error: unable to create an object label".clone_into(&mut state.message);
         return;
@@ -332,7 +412,11 @@ fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
             start: inputs[0].clone(),
             end: inputs[1].clone(),
         },
-        ActiveTool::Move | ActiveTool::Point => return,
+        ActiveTool::Move
+        | ActiveTool::Point
+        | ActiveTool::FilledPolygon
+        | ActiveTool::RegularPolygon
+        | ActiveTool::PolygonArea => return,
     };
     match state.project.construction.apply(command) {
         Ok(()) => {
@@ -385,7 +469,9 @@ fn locus_parameter(
         | GeometricObject::Vector(_)
         | GeometricObject::Conic(_)
         | GeometricObject::CircularArc(_)
-        | GeometricObject::CircularSector(_) => None,
+        | GeometricObject::CircularSector(_)
+        | GeometricObject::FilledPolygon(_)
+        | GeometricObject::Measurement(_) => None,
     }
 }
 
@@ -400,7 +486,7 @@ fn affine_locus_parameter(
         / (dx * dx + dy * dy)
 }
 
-fn next_tool_label(
+pub(crate) fn next_tool_label(
     construction: &geodesic_core::Construction,
     tool: ActiveTool,
 ) -> Option<geodesic_core::Label> {
@@ -445,7 +531,9 @@ fn select_canvas_object(
             | GeometricObject::Vector(_)
             | GeometricObject::Conic(_)
             | GeometricObject::CircularArc(_)
-            | GeometricObject::CircularSector(_) => None,
+            | GeometricObject::CircularSector(_)
+            | GeometricObject::FilledPolygon(_)
+            | GeometricObject::Measurement(_) => None,
         })
         .or_else(|| {
             snapshot.iter().find_map(|(label, object)| match object {
@@ -484,6 +572,14 @@ fn select_canvas_object(
                 {
                     Some(label.clone())
                 }
+                GeometricObject::FilledPolygon(polygon)
+                    if polygon.contains(geodesic_core::RealAffinePoint {
+                        x: f64::from(world.x),
+                        y: f64::from(world.y),
+                    }) =>
+                {
+                    Some(label.clone())
+                }
                 GeometricObject::Point(_)
                 | GeometricObject::Line(_)
                 | GeometricObject::Segment(_)
@@ -491,7 +587,9 @@ fn select_canvas_object(
                 | GeometricObject::Vector(_)
                 | GeometricObject::Conic(_)
                 | GeometricObject::CircularArc(_)
-                | GeometricObject::CircularSector(_) => None,
+                | GeometricObject::CircularSector(_)
+                | GeometricObject::FilledPolygon(_)
+                | GeometricObject::Measurement(_) => None,
             })
         })
 }
@@ -511,6 +609,7 @@ fn canvas_candidates(
     let mut candidates = Vec::new();
     for (label, object) in snapshot.iter() {
         let hit = match object {
+            GeometricObject::Measurement(_) => false,
             GeometricObject::Point(point) => matches!(
                 point.renderability(),
                 geodesic_core::Renderability::Renderable(point)
@@ -538,6 +637,12 @@ fn canvas_candidates(
                 arc_is_hit(arc.center, arc.start, arc.end, world, camera_scale)
             }
             GeometricObject::CircularSector(sector) => sector_is_hit(sector, world, camera_scale),
+            GeometricObject::FilledPolygon(polygon) => {
+                polygon.contains(geodesic_core::RealAffinePoint {
+                    x: f64::from(world.x),
+                    y: f64::from(world.y),
+                })
+            }
         };
         if hit {
             candidates.push(label.clone());
@@ -608,7 +713,9 @@ fn select_canvas_point(
         | GeometricObject::Vector(_)
         | GeometricObject::Conic(_)
         | GeometricObject::CircularArc(_)
-        | GeometricObject::CircularSector(_) => None,
+        | GeometricObject::CircularSector(_)
+        | GeometricObject::FilledPolygon(_)
+        | GeometricObject::Measurement(_) => None,
     })
 }
 
@@ -648,6 +755,10 @@ fn drag_preview(
             label: label.clone(),
             line,
         }),
+        DragTarget::Polygon { label, origin } => Some(DragPreview::Polygon {
+            label: label.clone(),
+            delta: world - *origin,
+        }),
     }
 }
 
@@ -683,6 +794,14 @@ fn apply_drag(
             },
             "moved constrained point",
         ),
+        DragTarget::Polygon { label, origin } => (
+            GeoCommand::TranslateFilledPolygon {
+                label,
+                dx: f64::from(world.x - origin.x),
+                dy: f64::from(world.y - origin.y),
+            },
+            "moved selected polygon",
+        ),
     };
     construction
         .apply(command)
@@ -693,6 +812,7 @@ fn apply_drag(
 fn drag_target(
     construction: &geodesic_core::Construction,
     label: &geodesic_core::Label,
+    world: Vec2,
 ) -> Option<DragTarget> {
     construction
         .definitions()
@@ -707,6 +827,32 @@ fn drag_target(
                 label: label.clone(),
                 line: *line,
             }),
+            ObjectDefinition::FilledPolygon { vertices }
+                if vertices.iter().all(|vertex| {
+                    construction.definitions().any(|(candidate, definition)| {
+                        candidate == vertex && matches!(definition, ObjectDefinition::FreePoint(_))
+                    })
+                }) =>
+            {
+                Some(DragTarget::Polygon {
+                    label: label.clone(),
+                    origin: world,
+                })
+            }
+            ObjectDefinition::RegularPolygon { first, second, .. }
+                if first != second
+                    && [first, second].iter().all(|vertex| {
+                        construction.definitions().any(|(candidate, definition)| {
+                            candidate == *vertex
+                                && matches!(definition, ObjectDefinition::FreePoint(_))
+                        })
+                    }) =>
+            {
+                Some(DragTarget::Polygon {
+                    label: label.clone(),
+                    origin: world,
+                })
+            }
             ObjectDefinition::LineThrough { .. }
             | ObjectDefinition::Intersection { .. }
             | ObjectDefinition::ParallelThrough { .. }
@@ -723,7 +869,11 @@ fn drag_target(
             | ObjectDefinition::CircleThreePoints { .. }
             | ObjectDefinition::CircularArc { .. }
             | ObjectDefinition::CircularSector { .. }
-            | ObjectDefinition::Semicircle { .. } => None,
+            | ObjectDefinition::Semicircle { .. }
+            | ObjectDefinition::FilledPolygon { .. }
+            | ObjectDefinition::RegularPolygon { .. }
+            | ObjectDefinition::PolygonArea { .. }
+            | ObjectDefinition::TranslatedPolygon { .. } => None,
         })
 }
 
@@ -806,7 +956,11 @@ pub(crate) fn point_radius_pixels(
                 | ObjectDefinition::CircleThreePoints { .. }
                 | ObjectDefinition::CircularArc { .. }
                 | ObjectDefinition::CircularSector { .. }
-                | ObjectDefinition::Semicircle { .. } => default_point_radius_pixels(false),
+                | ObjectDefinition::Semicircle { .. }
+                | ObjectDefinition::FilledPolygon { .. }
+                | ObjectDefinition::RegularPolygon { .. }
+                | ObjectDefinition::PolygonArea { .. }
+                | ObjectDefinition::TranslatedPolygon { .. } => default_point_radius_pixels(false),
             },
         )
 }
@@ -1104,6 +1258,18 @@ fn paint_scene(painter: &mut PathPainter, state: &GuiState, size: Vec2, origin: 
     let Some(snapshot) = preview_snapshot(state) else {
         return;
     };
+    for (label, object) in snapshot.iter() {
+        if let GeometricObject::FilledPolygon(polygon) = object {
+            let style = geodesic_io::effective_style(&state.project, label);
+            let color = canvas_color(&style);
+            let vertices: Vec<_> = polygon
+                .vertices()
+                .iter()
+                .map(|point| affine_to_screen(*point, origin, scale))
+                .collect();
+            painter.polygon(&vertices, color.with_alpha(color.alpha() * 0.25));
+        }
+    }
     // Painter order is explicit: grid, axes, lines, then point markers.
     for (label, object) in snapshot.iter() {
         if let GeometricObject::Line(line) = object {
@@ -1164,6 +1330,13 @@ pub(crate) fn preview_snapshot(state: &GuiState) -> Option<geodesic_core::Geomet
             .apply(GeoCommand::MovePointOnLocus {
                 label: label.clone(),
                 parameter: *parameter,
+            })
+            .ok()?,
+        Some(DragPreview::Polygon { label, delta }) => construction
+            .apply(GeoCommand::TranslateFilledPolygon {
+                label: label.clone(),
+                dx: f64::from(delta.x),
+                dy: f64::from(delta.y),
             })
             .ok()?,
         None => {}
@@ -1746,6 +1919,156 @@ mod circular_selection_tests {
     use bevy::prelude::Vec2;
     use bevy::render::mesh::{Indices, Mesh, VertexAttributeValues};
     use geodesic_core::{GeometricObject, Label};
+
+    #[test]
+    fn polygon_tool_closes_on_first_vertex_and_undoes_as_one_action() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            geodesic_io::load("(geodesic 1 (point A 0 0) (point B 10 0) (point C 0 10))")
+                .expect("project"),
+        );
+        state.active_tool = ActiveTool::FilledPolygon;
+        for cursor in [Vec2::ZERO, Vec2::new(10.0, 0.0), Vec2::new(0.0, 10.0)] {
+            apply_tool_click(&mut state, cursor, 0.01);
+        }
+        assert_eq!(state.tool_inputs.len(), 3);
+        apply_tool_click(&mut state, Vec2::ZERO, 0.01);
+        let label = Label::parse("polygon_1").expect("label");
+        assert!(matches!(
+            state
+                .project
+                .construction
+                .evaluate()
+                .expect("snapshot")
+                .object(&label),
+            Some(GeometricObject::FilledPolygon(_))
+        ));
+        assert_eq!(state.tool_inputs.len(), 0);
+        state.project.construction.undo().expect("undo");
+        assert!(
+            state
+                .project
+                .construction
+                .evaluate()
+                .expect("snapshot")
+                .object(&label)
+                .is_none()
+        );
+        state.project.construction.redo().expect("redo");
+        assert!(
+            state
+                .project
+                .construction
+                .evaluate()
+                .expect("snapshot")
+                .object(&label)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn regular_polygon_tool_waits_for_side_count_after_two_points() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            geodesic_io::load("(geodesic 1 (point A 0 0) (point B 10 0))").expect("project"),
+        );
+        state.active_tool = ActiveTool::RegularPolygon;
+        apply_tool_click(&mut state, Vec2::ZERO, 0.01);
+        apply_tool_click(&mut state, Vec2::new(10.0, 0.0), 0.01);
+        assert_eq!(
+            state.regular_polygon_input,
+            Some((
+                Label::parse("A").expect("label"),
+                Label::parse("B").expect("label")
+            ))
+        );
+        assert_eq!(state.regular_polygon_sides, 4);
+        assert_eq!(state.project.construction.definitions().count(), 2);
+    }
+
+    #[test]
+    fn polygon_drag_previews_and_commits_one_undo_unit() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            geodesic_io::load(
+                "(geodesic 1 (point A 0 0) (point B 10 0) (point C 0 10) (filled_polygon P A B C))",
+            )
+            .expect("project"),
+        );
+        let label = Label::parse("P").expect("label");
+        let target = super::drag_target(&state.project.construction, &label, Vec2::new(2.0, 2.0))
+            .expect("drag target");
+        state.preview =
+            super::drag_preview(&state.project.construction, &target, Vec2::new(4.0, 5.0));
+        let preview = super::preview_snapshot(&state).expect("preview");
+        assert_eq!(
+            preview.object(&Label::parse("A").expect("label")),
+            Some(GeometricObject::Point(
+                geodesic_core::ProjectivePoint::real_affine(2.0, 3.0)
+            ))
+        );
+        assert_eq!(
+            state
+                .project
+                .construction
+                .evaluate()
+                .expect("snapshot")
+                .object(&Label::parse("A").expect("label")),
+            Some(GeometricObject::Point(
+                geodesic_core::ProjectivePoint::real_affine(0.0, 0.0)
+            ))
+        );
+        super::apply_drag(&mut state.project.construction, target, Vec2::new(4.0, 5.0))
+            .expect("commit drag");
+        assert_eq!(
+            state.project.construction.evaluate().expect("snapshot"),
+            preview
+        );
+        state.project.construction.undo().expect("undo drag");
+        assert_eq!(
+            state
+                .project
+                .construction
+                .evaluate()
+                .expect("snapshot")
+                .object(&Label::parse("A").expect("label")),
+            Some(GeometricObject::Point(
+                geodesic_core::ProjectivePoint::real_affine(0.0, 0.0)
+            ))
+        );
+    }
+
+    #[test]
+    fn area_tool_selects_filled_region_and_creates_measurement() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            geodesic_io::load(
+                "(geodesic 2 (point A 0 0) (point B 10 0) (point C 0 10) (filled_polygon P A B C))",
+            )
+            .expect("project"),
+        );
+        state.active_tool = ActiveTool::PolygonArea;
+        apply_tool_click(&mut state, Vec2::new(2.0, 2.0), 0.01);
+        assert_eq!(
+            state
+                .project
+                .construction
+                .evaluate()
+                .expect("snapshot")
+                .object(&Label::parse("area_1").expect("label")),
+            Some(GeometricObject::Measurement(50.0))
+        );
+        state.project.construction.undo().expect("undo");
+        assert!(
+            state
+                .project
+                .construction
+                .evaluate()
+                .expect("snapshot")
+                .object(&Label::parse("area_1").expect("label"))
+                .is_none()
+        );
+    }
 
     fn stroke_area(mesh: &Mesh, opacity: f32) -> f32 {
         let Some(VertexAttributeValues::Float32x3(positions)) =

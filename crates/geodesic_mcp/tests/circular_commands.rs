@@ -38,6 +38,26 @@ fn applies_circular_commands_through_json_rpc() {
             6,
             serde_json::json!({"op":"add_semicircle","label":"semi","start":"A","end":"B"}),
         ),
+        (
+            7,
+            serde_json::json!({"op":"add_filled_polygon","label":"poly","vertices":["O","A","B"]}),
+        ),
+        (
+            8,
+            serde_json::json!({"op":"add_regular_polygon","label":"square","first":"O","second":"A","sides":4}),
+        ),
+        (
+            9,
+            serde_json::json!({"op":"add_polygon_area","label":"area","polygon":"poly"}),
+        ),
+        (
+            11,
+            serde_json::json!({"op":"translate_filled_polygon","label":"poly","dx":1.0,"dy":2.0}),
+        ),
+        (
+            12,
+            serde_json::json!({"op":"add_translated_polygon","label":"image","polygon":"poly","dx":2.0,"dy":3.0}),
+        ),
     ] {
         let request = serde_json::json!({
             "jsonrpc":"2.0",
@@ -62,9 +82,24 @@ fn applies_circular_commands_through_json_rpc() {
         "circular_arc arc O A B",
         "circular_sector sector O A B",
         "semicircle semi A B",
+        "filled_polygon poly O A B",
+        "regular_polygon square O A 4",
+        "polygon_area area poly",
+        "translated_polygon image poly 2 3",
     ] {
         assert!(project.contains(expected), "missing `{expected}`");
     }
+    writeln!(
+        stdin,
+        "{}",
+        serde_json::json!({"jsonrpc":"2.0","id":10,"method":"eval","params":{"project":project}})
+    )
+    .expect("eval");
+    stdin.flush().expect("flush");
+    let mut line = String::new();
+    stdout.read_line(&mut line).expect("response");
+    let response: serde_json::Value = serde_json::from_str(&line).expect("json");
+    assert_eq!(response["result"]["measurements"]["area"], 2.0);
     drop(stdin);
     let _ = child.wait();
 }

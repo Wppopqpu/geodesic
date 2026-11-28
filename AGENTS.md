@@ -56,6 +56,7 @@ errors.
 | `AffineSegment` | A closed bounded straight locus between two distinct real finite `ProjectivePoint` values. |
 | `AffineRay` | A one-sided straight locus starting at one real finite `ProjectivePoint` and passing through another. |
 | `AffineVector` | A directed real-affine displacement represented by distinct start and end points. |
+| `FilledPolygon` | A real-affine filled region described by an ordered vertex sequence; its boundary does not create separate geometric objects. |
 | `RealAffineChart` | The initial renderable chart of the real locus, displayed as ordinary 2D Euclidean coordinates. |
 | `ComplexObject` | A valid object over complex coordinates which is not renderable in the real affine chart. |
 | `StylePreset` | A named reusable set of point or line visual properties stored in the project. |

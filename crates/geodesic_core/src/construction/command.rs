@@ -98,6 +98,35 @@ pub enum GeoCommand {
         start: Label,
         end: Label,
     },
+    /// Adds a filled polygon from ordered point labels, without creating edges.
+    AddFilledPolygon { label: Label, vertices: Vec<Label> },
+    /// Adds an area measurement dependent on a filled polygon.
+    AddPolygonArea { label: Label, polygon: Label },
+    /// Adds a dependent translated image of a filled polygon.
+    AddTranslatedPolygon {
+        label: Label,
+        polygon: Label,
+        dx: f64,
+        dy: f64,
+    },
+    /// Restores a polygon definition even when its points are currently undefined.
+    RestoreFilledPolygon { label: Label, vertices: Vec<Label> },
+    /// Adds a counterclockwise regular filled polygon from a directed side.
+    AddRegularPolygon {
+        label: Label,
+        first: Label,
+        second: Label,
+        sides: u32,
+    },
+    /// Restores a regular polygon definition even when its points are undefined.
+    RestoreRegularPolygon {
+        label: Label,
+        first: Label,
+        second: Label,
+        sides: u32,
+    },
+    /// Translates a polygon whose vertices are distinct free real-affine points.
+    TranslateFilledPolygon { label: Label, dx: f64, dy: f64 },
     /// Adds the midpoint of two real finite points.
     AddMidpoint {
         label: Label,

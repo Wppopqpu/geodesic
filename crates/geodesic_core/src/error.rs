@@ -72,6 +72,20 @@ pub enum CommandError {
     /// A supplied scalar parameter is outside the construction's domain.
     #[error("object `{label}` requires a finite positive radius")]
     InvalidRadius { label: Label },
+    /// A polygon requires at least three vertex references.
+    #[error("polygon `{label}` requires at least three vertices")]
+    TooFewPolygonVertices { label: Label },
+    /// A regular polygon's side count must be within the supported bound.
+    #[error("regular polygon `{label}` requires between 3 and 10000 sides")]
+    InvalidPolygonSides { label: Label },
+    /// A translation requires finite displacement components.
+    #[error("object `{label}` requires a finite translation")]
+    InvalidTranslation { label: Label },
+    /// A polygon cannot be translated by moving its defining vertices.
+    #[error(
+        "polygon `{label}` requires distinct free real-affine vertices and a finite translation"
+    )]
+    PolygonNotMovable { label: Label },
 }
 
 /// Failure while evaluating a construction definition.
@@ -98,6 +112,13 @@ pub enum EvaluationError {
     /// due to a recoverable geometric degeneracy.
     #[error("cannot evaluate `{label}` while dependency `{dependency}` is undefined")]
     UndefinedDependency { label: Label, dependency: Label },
+    /// Polygon geometry is temporarily invalid.
+    #[error("cannot evaluate polygon `{label}`: {source}")]
+    Polygon {
+        label: Label,
+        #[source]
+        source: crate::PolygonError,
+    },
 }
 
 /// Failure while navigating construction command history.

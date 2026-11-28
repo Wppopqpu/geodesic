@@ -33,6 +33,34 @@ mod tests {
     }
 
     #[test]
+    fn ex_translates_polygon_as_one_undoable_command() {
+        let mut construction = Construction::new();
+        for command in [
+            ":point A 0 0",
+            ":point B 4 0",
+            ":point C 0 3",
+            ":filled_polygon P A B C",
+        ] {
+            execute_command(&mut construction, command).expect(command);
+        }
+        execute_command(&mut construction, ":translate_filled_polygon P 2 3").expect("translate");
+        let point = geodesic_core::Label::parse("A").expect("label");
+        assert_eq!(
+            construction.evaluate().expect("snapshot").object(&point),
+            Some(GeometricObject::Point(ProjectivePoint::real_affine(
+                2.0, 3.0
+            )))
+        );
+        execute_command(&mut construction, ":undo").expect("undo");
+        assert_eq!(
+            construction.evaluate().expect("snapshot").object(&point),
+            Some(GeometricObject::Point(ProjectivePoint::real_affine(
+                0.0, 0.0
+            )))
+        );
+    }
+
+    #[test]
     fn circular_commands_undo_and_redo_independently() {
         let mut construction = Construction::new();
         for command in [
@@ -98,7 +126,7 @@ mod tests {
         let construction = Construction::new();
         assert_eq!(
             command_completions(&construction, ":p"),
-            vec!["point", "perpendicular_bisector"]
+            vec!["point", "polygon_area", "perpendicular_bisector"]
         );
         assert_eq!(command_completions(&construction, ":un"), vec!["undo"]);
         assert_eq!(
@@ -109,6 +137,11 @@ mod tests {
                 "segment",
                 "ray",
                 "vector",
+                "filled_polygon",
+                "regular_polygon",
+                "polygon_area",
+                "translate_filled_polygon",
+                "translated_polygon",
                 "circle_center_point",
                 "circle_center_radius",
                 "circle_three_points",
@@ -177,7 +210,7 @@ mod tests {
     fn command_hints_describe_the_expected_arguments() {
         assert_eq!(
             command_hint(":"),
-            "commands: :point | :line | :segment | :ray | :vector | :circle_center_point | :circle_center_radius | :circle_three_points | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :angle_bisector | :line_angle_bisectors | :move | :undo | :redo"
+            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :circle_center_point | :circle_center_radius | :circle_three_points | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :angle_bisector | :line_angle_bisectors | :move | :undo | :redo"
         );
         assert_eq!(
             command_hint(":line diagonal"),
@@ -557,7 +590,7 @@ mod tests {
 
         state.discard_lisp_draft();
         assert!(state.project_is_editable());
-        assert_eq!(state.lisp_draft.source, "(geodesic 1)");
+        assert_eq!(state.lisp_draft.source, "(geodesic 2)");
     }
 
     #[test]

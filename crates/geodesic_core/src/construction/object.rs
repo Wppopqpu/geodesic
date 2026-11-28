@@ -344,6 +344,18 @@ pub enum ObjectDefinition {
     },
     /// A real semicircular arc from `start` to `end`.
     Semicircle { start: Label, end: Label },
+    /// A filled region defined by ordered real-affine point references.
+    FilledPolygon { vertices: Vec<Label> },
+    /// The nonnegative area of a filled polygon.
+    PolygonArea { polygon: Label },
+    /// A translated image of another filled polygon.
+    TranslatedPolygon { polygon: Label, dx: f64, dy: f64 },
+    /// A regular filled polygon determined by the first directed side.
+    RegularPolygon {
+        first: Label,
+        second: Label,
+        sides: u32,
+    },
     /// The midpoint of two real finite points.
     Midpoint { first: Label, second: Label },
     /// The perpendicular bisector of two real finite points.
@@ -367,7 +379,7 @@ pub enum ObjectDefinition {
 }
 
 /// An evaluated geometric value.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum GeometricObject {
     /// A point in the complex projective plane.
     Point(ProjectivePoint),
@@ -385,4 +397,8 @@ pub enum GeometricObject {
     CircularArc(AffineCircularArc),
     /// A bounded filled real-affine circular sector.
     CircularSector(AffineCircularSector),
+    /// A filled real-affine region without independent edges.
+    FilledPolygon(crate::FilledPolygon),
+    /// A real-valued measurement.
+    Measurement(f64),
 }

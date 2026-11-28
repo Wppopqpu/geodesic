@@ -26,6 +26,8 @@ pub enum StyleCategory {
     Line,
     /// Circles and other projective conics.
     Conic,
+    /// Filled polygon regions.
+    Polygon,
 }
 
 impl StyleCategory {
@@ -53,6 +55,10 @@ impl StyleCategory {
             | ObjectDefinition::CircularArc { .. }
             | ObjectDefinition::CircularSector { .. }
             | ObjectDefinition::Semicircle { .. } => Self::Conic,
+            ObjectDefinition::FilledPolygon { .. }
+            | ObjectDefinition::RegularPolygon { .. }
+            | ObjectDefinition::PolygonArea { .. }
+            | ObjectDefinition::TranslatedPolygon { .. } => Self::Polygon,
         }
     }
 }

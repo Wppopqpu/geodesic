@@ -18,4 +18,4 @@ pub use model::{
 pub use style::{apply_command, effective_style};
 
 /// Current native document schema version.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;

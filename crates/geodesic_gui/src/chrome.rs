@@ -22,8 +22,10 @@ use crate::{
     },
 };
 
-const TOOL_STACKS: [&[ActiveTool]; 5] = [
+const TOOL_STACKS: [&[ActiveTool]; 7] = [
     &[ActiveTool::Move],
+    &[ActiveTool::FilledPolygon, ActiveTool::RegularPolygon],
+    &[ActiveTool::PolygonArea],
     &[
         ActiveTool::Point,
         ActiveTool::PointOnLocus,
@@ -101,6 +103,9 @@ struct ToolbarIconIds {
     circular_arc: egui::TextureId,
     circular_sector: egui::TextureId,
     semicircle: egui::TextureId,
+    polygon: egui::TextureId,
+    regular_polygon: egui::TextureId,
+    polygon_area: egui::TextureId,
 }
 
 impl ToolbarIconIds {
@@ -124,6 +129,9 @@ impl ToolbarIconIds {
             circular_arc: add_toolbar_image(contexts, &icons.circular_arc),
             circular_sector: add_toolbar_image(contexts, &icons.circular_sector),
             semicircle: add_toolbar_image(contexts, &icons.semicircle),
+            polygon: add_toolbar_image(contexts, &icons.polygon),
+            regular_polygon: add_toolbar_image(contexts, &icons.regular_polygon),
+            polygon_area: add_toolbar_image(contexts, &icons.polygon_area),
         }
     }
 
@@ -136,6 +144,9 @@ impl ToolbarIconIds {
             ActiveTool::CircularArc => self.circular_arc,
             ActiveTool::CircularSector => self.circular_sector,
             ActiveTool::Semicircle => self.semicircle,
+            ActiveTool::FilledPolygon => self.polygon,
+            ActiveTool::RegularPolygon => self.regular_polygon,
+            ActiveTool::PolygonArea => self.polygon_area,
             ActiveTool::PointOnLocus => self.point_on_locus,
             ActiveTool::Line => self.line,
             ActiveTool::Intersection => self.intersection,
@@ -212,7 +223,12 @@ enum ToolbarSymbol {
 fn select_tool(state: &mut GuiState, tool: ActiveTool) {
     state.active_tool = tool;
     state.tool_inputs.clear();
+    state.regular_polygon_input = None;
     state.message = match tool.input_count() {
+        _ if tool == ActiveTool::PolygonArea => "select a filled polygon".to_owned(),
+        _ if tool == ActiveTool::FilledPolygon => {
+            "select vertices and close at the first vertex".to_owned()
+        }
         0 if tool == ActiveTool::Point => "click the canvas to create a point".to_owned(),
         0 => "select and drag free objects".to_owned(),
         count => format!("select {count} points for {}", tool.name().to_lowercase()),
@@ -438,6 +454,49 @@ pub(crate) fn application_chrome(
     let context = contexts.ctx_mut()?;
     let system_theme = windows.single().ok().and_then(|window| window.window_theme);
     apply_theme(context, state.theme, system_theme);
+    if let Some((first, second)) = state.regular_polygon_input.clone() {
+        let mut submit = false;
+        let mut cancel = false;
+        egui::Window::new("Regular polygon")
+            .collapsible(false)
+            .resizable(false)
+            .show(context, |ui| {
+                ui.add(
+                    egui::Slider::new(&mut state.regular_polygon_sides, 3..=10_000)
+                        .text("Vertices"),
+                );
+                ui.horizontal(|ui| {
+                    submit = ui.button("Create").clicked();
+                    cancel = ui.button("Cancel").clicked();
+                });
+            });
+        if submit && state.project_is_editable() {
+            if let Some(label) = crate::canvas::next_tool_label(
+                &state.project.construction,
+                ActiveTool::RegularPolygon,
+            ) {
+                let sides = state.regular_polygon_sides;
+                match state.project.construction.apply(
+                    geodesic_core::GeoCommand::AddRegularPolygon {
+                        label: label.clone(),
+                        first,
+                        second,
+                        sides,
+                    },
+                ) {
+                    Ok(()) => {
+                        state.selected = Some(label.clone());
+                        state.message = format!("created regular polygon {label}");
+                        state.sync_lisp_draft();
+                    }
+                    Err(error) => state.message = format!("error: {error}"),
+                }
+            }
+            state.regular_polygon_input = None;
+        } else if cancel {
+            state.regular_polygon_input = None;
+        }
+    }
     let mut viewport_ui = egui::Ui::new(
         context.clone(),
         "viewport".into(),
@@ -655,7 +714,11 @@ pub(crate) fn application_chrome(
                     match state.project.construction.evaluate() {
                         Ok(snapshot) => {
                             for (label, object) in snapshot.iter() {
-                                ui.label(format!("{label}: {object:?}"));
+                                if let geodesic_core::GeometricObject::Measurement(value) = object {
+                                    ui.label(format!("{label} = {value}"));
+                                } else {
+                                    ui.label(format!("{label}: {object:?}"));
+                                }
                                 let hint = match object {
                                     geodesic_core::GeometricObject::Point(point) => {
                                         renderability_hint(point.renderability())
@@ -670,7 +733,9 @@ pub(crate) fn application_chrome(
                                     | geodesic_core::GeometricObject::Ray(_)
                                     | geodesic_core::GeometricObject::Vector(_)
                                     | geodesic_core::GeometricObject::CircularArc(_)
-                                    | geodesic_core::GeometricObject::CircularSector(_) => None,
+                                    | geodesic_core::GeometricObject::CircularSector(_)
+                                    | geodesic_core::GeometricObject::FilledPolygon(_)
+                                    | geodesic_core::GeometricObject::Measurement(_) => None,
                                 };
                                 if let Some(hint) = hint {
                                     ui.small(hint);
@@ -752,6 +817,7 @@ pub(crate) fn application_chrome(
                                 geodesic_io::StyleCategory::Point => "point",
                                 geodesic_io::StyleCategory::Line => "line",
                                 geodesic_io::StyleCategory::Conic => "conic",
+                                geodesic_io::StyleCategory::Polygon => "polygon",
                             };
                             if ui
                                 .button(format!("Use {preset} as {category_name} default"))
@@ -785,6 +851,15 @@ pub(crate) fn application_chrome(
                                     )
                                     },
                                 );
+                            let is_polygon = state.project.construction.definitions().any(
+                                |(candidate, definition)| {
+                                    candidate == &label
+                                        && matches!(
+                                            definition,
+                                            geodesic_core::ObjectDefinition::FilledPolygon { .. }
+                                        )
+                                },
+                            );
                             let mut style = geodesic_io::effective_style(&state.project, &label);
                             if is_point && !state.project.object_styles.contains_key(&label) {
                                 style.size = f64::from(crate::canvas::point_radius_pixels(
@@ -803,13 +878,14 @@ pub(crate) fn application_chrome(
                             } else {
                                 (13.0, "Thickness (½ px)")
                             };
-                            if ui
-                                .add(
-                                    egui::Slider::new(&mut size, 1.0..=maximum)
-                                        .step_by(1.0)
-                                        .text(caption),
-                                )
-                                .changed()
+                            if !is_polygon
+                                && ui
+                                    .add(
+                                        egui::Slider::new(&mut size, 1.0..=maximum)
+                                            .step_by(1.0)
+                                            .text(caption),
+                                    )
+                                    .changed()
                             {
                                 style.size = size * 0.03;
                                 changed = true;
@@ -847,7 +923,7 @@ pub(crate) fn application_chrome(
                                         );
                                     });
                                 changed |= style.point_shape != previous;
-                            } else {
+                            } else if !is_polygon {
                                 let previous = style.line_pattern;
                                 egui::ComboBox::from_label("Line pattern")
                                     .selected_text(format!("{:?}", style.line_pattern))
@@ -879,7 +955,7 @@ pub(crate) fn application_chrome(
                             }
                         }
                     } else {
-                        ui.label("Select a point, line, or circular object to edit its style.");
+                        ui.label("Select a geometric object to edit its style.");
                     }
                 });
         });

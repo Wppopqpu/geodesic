@@ -53,7 +53,7 @@ impl Construction {
         undefined: &mut BTreeMap<Label, EvaluationError>,
     ) -> Result<GeometricObject, EvaluationError> {
         if let Some(object) = objects.get(label) {
-            return Ok(*object);
+            return Ok(object.clone());
         }
         if let Some(error) = undefined.get(label) {
             return Err(error.clone());
@@ -176,6 +176,78 @@ impl Construction {
                     end,
                 })
             }
+            ObjectDefinition::FilledPolygon { vertices } => {
+                let points = vertices
+                    .iter()
+                    .map(|vertex| self.point_dependency(label, vertex, objects, undefined))
+                    .collect::<Result<Vec<_>, _>>()?;
+                GeometricObject::FilledPolygon(crate::FilledPolygon::new(&points).map_err(
+                    |source| EvaluationError::Polygon {
+                        label: label.clone(),
+                        source,
+                    },
+                )?)
+            }
+            ObjectDefinition::TranslatedPolygon { polygon, dx, dy } => {
+                match self
+                    .evaluate_label(polygon, objects, undefined)
+                    .map_err(|error| dependency_error(label, polygon, error))?
+                {
+                    GeometricObject::FilledPolygon(source) => {
+                        GeometricObject::FilledPolygon(source.translated(*dx, *dy).map_err(
+                            |source| EvaluationError::Polygon {
+                                label: label.clone(),
+                                source,
+                            },
+                        )?)
+                    }
+                    _ => {
+                        return Err(EvaluationError::WrongDependencyKind {
+                            label: label.clone(),
+                            dependency: polygon.clone(),
+                            expected: "filled polygon",
+                        });
+                    }
+                }
+            }
+            ObjectDefinition::PolygonArea { polygon } => {
+                match self
+                    .evaluate_label(polygon, objects, undefined)
+                    .map_err(|error| dependency_error(label, polygon, error))?
+                {
+                    GeometricObject::FilledPolygon(polygon) => {
+                        GeometricObject::Measurement(polygon.area().map_err(|source| {
+                            EvaluationError::Polygon {
+                                label: label.clone(),
+                                source,
+                            }
+                        })?)
+                    }
+                    _ => {
+                        return Err(EvaluationError::WrongDependencyKind {
+                            label: label.clone(),
+                            dependency: polygon.clone(),
+                            expected: "filled polygon",
+                        });
+                    }
+                }
+            }
+            ObjectDefinition::RegularPolygon {
+                first,
+                second,
+                sides,
+            } => {
+                let first = self.point_dependency(label, first, objects, undefined)?;
+                let second = self.point_dependency(label, second, objects, undefined)?;
+                GeometricObject::FilledPolygon(
+                    crate::FilledPolygon::regular(first, second, *sides).map_err(|source| {
+                        EvaluationError::Polygon {
+                            label: label.clone(),
+                            source,
+                        }
+                    })?,
+                )
+            }
             ObjectDefinition::Midpoint { first, second } => GeometricObject::Point(
                 midpoint(
                     self.point_dependency(label, first, objects, undefined)?,
@@ -226,7 +298,7 @@ impl Construction {
                     .projective(),
             ),
         };
-        objects.insert(label.clone(), object);
+        objects.insert(label.clone(), object.clone());
         Ok(object)
     }
 
@@ -248,7 +320,9 @@ impl Construction {
             | GeometricObject::Vector(_)
             | GeometricObject::Conic(_)
             | GeometricObject::CircularArc(_)
-            | GeometricObject::CircularSector(_) => Err(EvaluationError::WrongDependencyKind {
+            | GeometricObject::CircularSector(_)
+            | GeometricObject::FilledPolygon(_)
+            | GeometricObject::Measurement(_) => Err(EvaluationError::WrongDependencyKind {
                 label: label.clone(),
                 dependency: dependency.clone(),
                 expected: "point",
@@ -266,7 +340,7 @@ impl Construction {
         let object = self
             .evaluate_label(dependency, objects, undefined)
             .map_err(|error| dependency_error(label, dependency, error))?;
-        SupportingLocus::from_object(object).ok_or_else(|| EvaluationError::WrongDependencyKind {
+        SupportingLocus::from_object(&object).ok_or_else(|| EvaluationError::WrongDependencyKind {
             label: label.clone(),
             dependency: dependency.clone(),
             expected: "line, segment, or ray",
@@ -336,16 +410,18 @@ enum SupportingLocus {
 }
 
 impl SupportingLocus {
-    fn from_object(object: GeometricObject) -> Option<Self> {
+    fn from_object(object: &GeometricObject) -> Option<Self> {
         match object {
-            GeometricObject::Line(line) => Some(Self::Line(line)),
-            GeometricObject::Segment(segment) => Some(Self::Segment(segment)),
-            GeometricObject::Ray(ray) => Some(Self::Ray(ray)),
+            GeometricObject::Line(line) => Some(Self::Line(*line)),
+            GeometricObject::Segment(segment) => Some(Self::Segment(*segment)),
+            GeometricObject::Ray(ray) => Some(Self::Ray(*ray)),
             GeometricObject::Point(_)
             | GeometricObject::Vector(_)
             | GeometricObject::Conic(_)
             | GeometricObject::CircularArc(_)
-            | GeometricObject::CircularSector(_) => None,
+            | GeometricObject::CircularSector(_)
+            | GeometricObject::FilledPolygon(_)
+            | GeometricObject::Measurement(_) => None,
         }
     }
 
@@ -407,7 +483,7 @@ impl GeometrySnapshot {
     /// Looks up an evaluated object by its canonical label.
     #[must_use]
     pub fn object(&self, label: &Label) -> Option<GeometricObject> {
-        self.objects.get(label).copied()
+        self.objects.get(label).cloned()
     }
 
     /// Iterates over evaluated objects in deterministic label order.
@@ -431,7 +507,9 @@ fn projective_error(label: &Label, source: ProjectiveError) -> EvaluationError {
 fn is_recoverably_undefined(error: &EvaluationError) -> bool {
     matches!(
         error,
-        EvaluationError::Projective { .. } | EvaluationError::UndefinedDependency { .. }
+        EvaluationError::Projective { .. }
+            | EvaluationError::Polygon { .. }
+            | EvaluationError::UndefinedDependency { .. }
     )
 }
 

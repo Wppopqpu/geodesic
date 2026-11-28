@@ -34,3 +34,6 @@ are used only by Geodesic's non-commercial desktop toolbar.
 | `geogebra-toolbar/mode_circulararc.png` | `mode_circulararc.png` | `e0ff3eb0e9ddf64635a282bae32eaf947a4c14df398b3e4041da717cbecaca4c` | Circular-arc tool |
 | `geogebra-toolbar/mode_circularsector.png` | `mode_circularsector.png` | `624cac88e89eb35d9cc01fbae996c3e9452c0516cd2ca0f3a716721a44cfbedb` | Circular-sector tool |
 | `geogebra-toolbar/mode_semicircle.png` | `mode_semicircle.png` | `2fbfbb26419545220b36b46b8d3d0e25ed1d8a1091ae7c7d88d53161b3408f7b` | Semicircle tool |
+| `geogebra-toolbar/mode_polygon.png` | `mode_polygon.png` | `99f911ac8e040bd538c91373b430c496b81ef21395cba7b8c6c18ad36e86b402` | Filled polygon tool |
+| `geogebra-toolbar/mode_regularpolygon.png` | `mode_regularpolygon.png` | `988cc8d4f2e929e163cf6ca24b411142ee20da7b1ca459af2df3e1b8c1f54323` | Regular polygon tool |
+| `geogebra-toolbar/mode_area.png` | `mode_area.png` | `8a2a55bc0eaaef80d174742808f909957f88ebeb36df823d3da419a83fab5c2a` | Polygon area tool |

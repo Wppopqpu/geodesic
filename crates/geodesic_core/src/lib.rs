@@ -9,6 +9,7 @@
 mod construction;
 mod error;
 mod label;
+mod polygon;
 mod projective;
 
 pub use construction::{
@@ -18,6 +19,7 @@ pub use construction::{
 };
 pub use error::{CommandError, EvaluationError, HistoryError, LabelError, ProjectiveError};
 pub use label::Label;
+pub use polygon::{FilledPolygon, PolygonError};
 pub use projective::{
     ComplexCoordinate, ProjectiveLine, ProjectivePoint, RealAffineLine, RealAffinePoint,
     Renderability, STANDARD_PRECISION, STANDARD_PRECISION_F32, angle_bisector, line_angle_bisector,

@@ -5,6 +5,137 @@ use geodesic_core::Label;
 use crate::{effective_style, import_ggb, load, save};
 
 #[test]
+fn empty_project_form_is_a_validation_error() {
+    assert!(load("(geodesic 2 ())").is_err());
+}
+
+#[test]
+fn filled_polygon_round_trips_without_creating_edges() {
+    let source = "(geodesic 1 (point A 0 0) (point B 4 0) (point C 0 3) (filled_polygon P A B C))";
+    let project = load(source).expect("polygon project");
+    let saved = save(&project);
+    assert!(saved.starts_with("(geodesic 2"));
+    assert!(saved.contains("(filled_polygon P A B C)"));
+    assert_eq!(load(&saved).expect("round trip"), project);
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    assert_eq!(snapshot.iter().count(), 4);
+    assert!(matches!(
+        snapshot.object(&Label::parse("P").expect("label")),
+        Some(geodesic_core::GeometricObject::FilledPolygon(_))
+    ));
+}
+
+#[test]
+fn translated_polygon_round_trips_after_its_source() {
+    let project = load("(geodesic 2 (point A 0 0) (point B 4 0) (point C 0 3) (filled_polygon Z A B C) (translated_polygon D Z 2 3) (polygon_area area D))").expect("project");
+    let saved = save(&project);
+    assert!(
+        saved.find("filled_polygon Z").expect("source")
+            < saved.find("translated_polygon D").expect("image")
+    );
+    assert_eq!(load(&saved).expect("round trip"), project);
+    assert_eq!(
+        project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse("area").expect("label")),
+        Some(geodesic_core::GeometricObject::Measurement(6.0))
+    );
+}
+
+#[test]
+fn temporarily_nonreal_polygon_vertex_survives_save_and_reload() {
+    let mut project =
+        load("(geodesic 2 (point A 0 0) (point B 4 0) (point C 0 3) (filled_polygon P A B C))")
+            .expect("project");
+    project
+        .construction
+        .apply(geodesic_core::GeoCommand::MovePoint {
+            label: Label::parse("C").expect("label"),
+            point: geodesic_core::ProjectivePoint::new(
+                geodesic_core::ComplexCoordinate::new(0.0, 1.0),
+                3.0.into(),
+                1.0.into(),
+            )
+            .expect("point"),
+        })
+        .expect("move");
+    let saved = save(&project);
+    let restored = load(&saved).expect("undefined polygon should remain loadable");
+    assert_eq!(
+        restored.construction.evaluate().expect("snapshot"),
+        project.construction.evaluate().expect("snapshot")
+    );
+}
+
+#[test]
+fn imports_polygon_only_when_no_additional_outputs_would_be_lost() {
+    let xml = r#"<geogebra><construction>
+      <element type="point" label="A"><coords x="0" y="0" z="1"/></element>
+      <element type="point" label="B"><coords x="4" y="0" z="1"/></element>
+      <element type="point" label="C"><coords x="0" y="3" z="1"/></element>
+      <element type="polygon" label="P"/><element type="polygon" label="Q"/>
+      <command name="Polygon"><input a0="A" a1="B" a2="C"/><output a0="P"/></command>
+      <command name="Polygon"><input a0="A" a1="B" a2="C"/><output a0="Q" a1="edge"/></command>
+    </construction></geogebra>"#;
+    let mut bytes = Cursor::new(Vec::new());
+    {
+        let mut archive = zip::ZipWriter::new(&mut bytes);
+        archive
+            .start_file("geogebra.xml", zip::write::SimpleFileOptions::default())
+            .expect("entry");
+        archive.write_all(xml.as_bytes()).expect("xml");
+        archive.finish().expect("archive");
+    }
+    let (project, report) = import_ggb(bytes.get_ref()).expect("import");
+    assert!(matches!(
+        project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse("P").expect("label")),
+        Some(geodesic_core::GeometricObject::FilledPolygon(_))
+    ));
+    assert!(
+        report
+            .placeholders
+            .iter()
+            .any(|item| item.label == "Q" && item.dependencies == ["A", "B", "C"])
+    );
+    assert!(
+        report
+            .placeholders
+            .iter()
+            .any(|item| item.label == "edge" && item.definition_summary == "Polygon")
+    );
+}
+
+#[test]
+fn imports_single_output_regular_polygon() {
+    let xml = r#"<geogebra><construction><element type="point" label="A"><coords x="0" y="0" z="1"/></element><element type="point" label="B"><coords x="2" y="0" z="1"/></element><element type="polygon" label="P"/><command name="Polygon"><input a0="A" a1="B" a2="4"/><output a0="P"/></command></construction></geogebra>"#;
+    let mut bytes = Cursor::new(Vec::new());
+    {
+        let mut archive = zip::ZipWriter::new(&mut bytes);
+        archive
+            .start_file("geogebra.xml", zip::write::SimpleFileOptions::default())
+            .expect("entry");
+        archive.write_all(xml.as_bytes()).expect("xml");
+        archive.finish().expect("archive");
+    }
+    let (project, report) = import_ggb(bytes.get_ref()).expect("import");
+    let polygon = project
+        .construction
+        .evaluate()
+        .expect("snapshot")
+        .object(&Label::parse("P").expect("label"));
+    assert!(
+        matches!(polygon, Some(geodesic_core::GeometricObject::FilledPolygon(polygon)) if polygon.vertices().len() == 4)
+    );
+    assert_eq!(report.placeholders.len(), 0);
+}
+
+#[test]
 fn round_trips_without_executing_scripts() {
     let source = "(geodesic 1 (point point_a 0 0) (point point_b 1 1) (line_through diagonal point_a point_b) (script \"on_open\" \"(geo::point late 4 2)\"))";
     let project = load(source).expect("valid data document");
@@ -31,7 +162,7 @@ fn serializes_top_level_forms_on_indented_lines_without_reformatting_script_text
             .expect("project");
     assert_eq!(
         save(&project),
-        "(geodesic 1\n  (point point_a 0 0)\n  (script \"on_open\" \"(geo::point late 4 2)\")\n)"
+        "(geodesic 2\n  (point point_a 0 0)\n  (script \"on_open\" \"(geo::point late 4 2)\")\n)"
     );
 }
 

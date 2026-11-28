@@ -25,6 +25,21 @@ fn render_with_styles(snapshot: &GeometrySnapshot, project: Option<&Project>) ->
     let mut svg =
         String::from("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-10 -10 20 20\">");
     for (label, object) in snapshot.iter() {
+        if let GeometricObject::FilledPolygon(polygon) = object {
+            let style = style_for(project, label);
+            let points = polygon
+                .vertices()
+                .iter()
+                .map(|point| format!("{},{}", point.x, -point.y))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let _ = write!(
+                svg,
+                "<polygon id=\"{label}\" points=\"{points}\" fill=\"{}\" fill-opacity=\"{}\" fill-rule=\"evenodd\" stroke=\"none\" />",
+                style.color,
+                style.opacity * 0.25
+            );
+        }
         if let GeometricObject::Point(point) = object
             && let Renderability::Renderable(point) = point.renderability()
         {

@@ -48,6 +48,9 @@ pub(crate) struct GuiState {
     pub(crate) about_dialog: Option<AboutDialog>,
     pub(crate) active_tool: ActiveTool,
     pub(crate) tool_inputs: Vec<Label>,
+    /// Two chosen vertices while the regular-polygon dialog is open.
+    pub(crate) regular_polygon_input: Option<(Label, Label)>,
+    pub(crate) regular_polygon_sides: u32,
 }
 
 /// Canvas-local object actions opened with the secondary mouse button.
@@ -119,6 +122,7 @@ impl GuiState {
                 self.dragging = None;
                 self.preview = None;
                 self.tool_inputs.clear();
+                self.regular_polygon_input = None;
                 self.lisp_draft.state = LispDraftState::Clean;
                 "applied Lisp draft".clone_into(&mut self.message);
             }
@@ -135,6 +139,7 @@ impl GuiState {
         self.dragging = None;
         self.preview = None;
         self.tool_inputs.clear();
+        self.regular_polygon_input = None;
         self.sync_lisp_draft();
     }
 
@@ -172,6 +177,9 @@ pub(crate) struct ToolbarIcons {
     pub(crate) circular_arc: Handle<Image>,
     pub(crate) circular_sector: Handle<Image>,
     pub(crate) semicircle: Handle<Image>,
+    pub(crate) polygon: Handle<Image>,
+    pub(crate) regular_polygon: Handle<Image>,
+    pub(crate) polygon_area: Handle<Image>,
 }
 
 #[derive(Clone)]
@@ -179,6 +187,7 @@ pub(crate) enum DragTarget {
     Point(Label),
     ConstrainedPoint { label: Label, locus: Label },
     Line { label: Label, line: ProjectiveLine },
+    Polygon { label: Label, origin: Vec2 },
 }
 
 #[derive(Clone)]
@@ -194,6 +203,10 @@ pub(crate) enum DragPreview {
     Line {
         label: Label,
         line: ProjectiveLine,
+    },
+    Polygon {
+        label: Label,
+        delta: Vec2,
     },
 }
 
@@ -237,11 +250,17 @@ pub(crate) enum ActiveTool {
     CircularSector,
     /// Select the endpoints of a semicircle.
     Semicircle,
+    /// Select vertices and close the region by selecting the first vertex again.
+    FilledPolygon,
+    /// Select the first side and enter the number of vertices.
+    RegularPolygon,
+    /// Measure the area of a filled polygon.
+    PolygonArea,
 }
 
 impl ActiveTool {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 18] = [
+    pub(crate) const ALL: [Self; 21] = [
         Self::Move,
         Self::Point,
         Self::PointOnLocus,
@@ -260,6 +279,9 @@ impl ActiveTool {
         Self::CircularArc,
         Self::CircularSector,
         Self::Semicircle,
+        Self::FilledPolygon,
+        Self::RegularPolygon,
+        Self::PolygonArea,
     ];
 
     pub(crate) const fn name(self) -> &'static str {
@@ -282,13 +304,16 @@ impl ActiveTool {
             Self::CircularArc => "Circular arc",
             Self::CircularSector => "Circular sector",
             Self::Semicircle => "Semicircle",
+            Self::FilledPolygon => "Polygon",
+            Self::RegularPolygon => "Regular polygon",
+            Self::PolygonArea => "Area",
         }
     }
 
     pub(crate) const fn input_count(self) -> usize {
         match self {
-            Self::Move | Self::Point => 0,
-            Self::PointOnLocus => 1,
+            Self::Move | Self::Point | Self::FilledPolygon => 0,
+            Self::PointOnLocus | Self::PolygonArea => 1,
             Self::Line
             | Self::Intersection
             | Self::Segment
@@ -299,7 +324,8 @@ impl ActiveTool {
             | Self::Midpoint
             | Self::PerpendicularBisector
             | Self::CircleCenterPoint
-            | Self::Semicircle => 2,
+            | Self::Semicircle
+            | Self::RegularPolygon => 2,
             Self::AngleBisector
             | Self::CircleThreePoints
             | Self::CircularArc
@@ -326,6 +352,9 @@ impl ActiveTool {
             Self::CircularArc => "circular_arc",
             Self::CircularSector => "circular_sector",
             Self::Semicircle => "semicircle",
+            Self::FilledPolygon => "polygon",
+            Self::RegularPolygon => "regular_polygon",
+            Self::PolygonArea => "area",
         }
     }
 }

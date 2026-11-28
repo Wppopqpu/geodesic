@@ -97,6 +97,10 @@ pub fn import_ggb(bytes: &[u8]) -> Result<(Project, CompatibilityReport), Projec
     Ok((project, report))
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "Command variants share a single import dispatch."
+)]
 fn import_command(node: &roxmltree::Node<'_, '_>) -> Option<(Label, GeoCommand)> {
     let input = node.children().find(|child| child.has_tag_name("input"))?;
     let output = node.children().find(|child| child.has_tag_name("output"))?;
@@ -104,6 +108,34 @@ fn import_command(node: &roxmltree::Node<'_, '_>) -> Option<(Label, GeoCommand)>
     let first = xml_label(input.attribute("a0")?)?;
     let second_input = input.attribute("a1")?;
     let command_name = node.attribute("name")?;
+    if command_name == "Polygon" {
+        // GeoGebra commonly emits additional edge outputs; importing those as
+        // independent objects would violate the native filled-only model.
+        if output.attributes().count() != 1 {
+            return None;
+        }
+        if input.attributes().count() == 3
+            && let Ok(sides) = input.attribute("a2")?.parse::<u32>()
+        {
+            return Some((
+                label.clone(),
+                GeoCommand::AddRegularPolygon {
+                    label,
+                    first,
+                    second: xml_label(second_input)?,
+                    sides,
+                },
+            ));
+        }
+        let mut vertices = Vec::new();
+        for index in 0..input.attributes().count() {
+            vertices.push(xml_label(input.attribute(format!("a{index}").as_str())?)?);
+        }
+        return Some((
+            label.clone(),
+            GeoCommand::AddFilledPolygon { label, vertices },
+        ));
+    }
     match command_name {
         "Semicircle" if input.attribute("a2").is_none() => {
             return Some((
@@ -201,29 +233,34 @@ fn mark_unsupported_command(report: &mut CompatibilityReport, node: roxmltree::N
     let Some(output) = node.children().find(|child| child.has_tag_name("output")) else {
         return;
     };
-    let Some(label) = output.attribute("a0").map(str::to_owned) else {
-        return;
-    };
     let definition_summary = node.attribute("name").unwrap_or("unsupported command");
     let dependencies = node
         .children()
         .find(|child| child.has_tag_name("input"))
         .map(command_dependencies)
         .unwrap_or_default();
-    if let Some(existing) = report
-        .placeholders
-        .iter_mut()
-        .find(|placeholder| placeholder.label == label)
-    {
-        definition_summary.clone_into(&mut existing.definition_summary);
-        existing.dependencies = dependencies;
-    } else {
-        report.placeholders.push(CompatibilityPlaceholder {
-            label,
-            source_type: "command".to_owned(),
-            definition_summary: definition_summary.to_owned(),
-            dependencies,
-        });
+    for attribute in output.attributes().filter(|attribute| {
+        attribute
+            .name()
+            .strip_prefix('a')
+            .is_some_and(|index| index.parse::<usize>().is_ok())
+    }) {
+        let label = attribute.value();
+        if let Some(existing) = report
+            .placeholders
+            .iter_mut()
+            .find(|placeholder| placeholder.label == label)
+        {
+            definition_summary.clone_into(&mut existing.definition_summary);
+            existing.dependencies.clone_from(&dependencies);
+        } else {
+            report.placeholders.push(CompatibilityPlaceholder {
+                label: label.to_owned(),
+                source_type: "command".to_owned(),
+                definition_summary: definition_summary.to_owned(),
+                dependencies: dependencies.clone(),
+            });
+        }
     }
 }
 
