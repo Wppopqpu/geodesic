@@ -61,6 +61,28 @@ fn script_translates_a_filled_polygon_through_the_shared_command() {
 }
 
 #[test]
+fn constructs_and_moves_point_on_locus_through_steel_dispatch() {
+    let mut construction = Construction::new();
+    dispatch(
+        "(geo::point A 0 0) (geo::point B 0 2) (geo::line_through L A B) (geo::point_on_locus P L 0.5) (geo::move_point_on_locus P 0.75)",
+        &mut construction,
+        ScriptLimits::default(),
+    )
+    .expect("point on locus script");
+    let snapshot = construction.evaluate().expect("snapshot");
+    let Some(geodesic_core::GeometricObject::Point(point)) =
+        snapshot.object(&Label::parse("P").expect("label"))
+    else {
+        panic!("constrained point");
+    };
+    let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+        panic!("real affine point");
+    };
+    // The line is x = 0; `point_at` maps parameter t to (0, t), so 0.75 means (0, 0.75).
+    assert!(point.x.abs() < 1e-12 && (point.y - 0.75).abs() < 1e-12);
+}
+
+#[test]
 fn keeps_prior_commands_when_later_command_fails() {
     let mut construction = Construction::new();
     assert!(

@@ -6,7 +6,7 @@ mod tests {
     };
     use bevy_egui::egui;
     use geodesic_core::{
-        Construction, GeoCommand, GeometricObject, ProjectiveLine, ProjectivePoint,
+        Construction, GeoCommand, GeometricObject, Label, ProjectiveLine, ProjectivePoint,
     };
 
     #[test]
@@ -126,7 +126,12 @@ mod tests {
         let construction = Construction::new();
         assert_eq!(
             command_completions(&construction, ":p"),
-            vec!["point", "polygon_area", "perpendicular_bisector"]
+            vec![
+                "point",
+                "polygon_area",
+                "perpendicular_bisector",
+                "point_on_locus"
+            ]
         );
         assert_eq!(command_completions(&construction, ":un"), vec!["undo"]);
         assert_eq!(
@@ -152,10 +157,30 @@ mod tests {
                 "perpendicular_bisector",
                 "angle_bisector",
                 "line_angle_bisectors",
+                "point_on_locus",
+                "move_point_on_locus",
                 "move",
                 "undo",
                 "redo"
             ]
+        );
+    }
+
+    #[test]
+    fn creates_and_moves_point_on_locus_from_command_bar() {
+        let mut construction = Construction::new();
+        execute_command(&mut construction, ":point point_a 0 0").expect("point a");
+        execute_command(&mut construction, ":point point_b 2 0").expect("point b");
+        execute_command(&mut construction, ":line my_line point_a point_b").expect("line");
+        execute_command(&mut construction, ":point_on_locus on_line my_line 0.5")
+            .expect("point on object");
+        execute_command(&mut construction, ":move_point_on_locus on_line 0.75")
+            .expect("move point on object");
+        let label = Label::parse("on_line").expect("label");
+        let snapshot = construction.evaluate().expect("snapshot");
+        assert!(
+            matches!(snapshot.object(&label), Some(GeometricObject::Point(_))),
+            "constrained point should evaluate"
         );
     }
 
@@ -210,7 +235,7 @@ mod tests {
     fn command_hints_describe_the_expected_arguments() {
         assert_eq!(
             command_hint(":"),
-            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :circle_center_point | :circle_center_radius | :circle_three_points | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :angle_bisector | :line_angle_bisectors | :move | :undo | :redo"
+            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :circle_center_point | :circle_center_radius | :circle_three_points | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :undo | :redo"
         );
         assert_eq!(
             command_hint(":line diagonal"),

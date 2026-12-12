@@ -177,6 +177,15 @@ enum Operation {
         first: String,
         second: String,
     },
+    AddPointOnLocus {
+        label: String,
+        locus: String,
+        parameter: f64,
+    },
+    MovePointOnLocus {
+        label: String,
+        parameter: f64,
+    },
     Undo,
     Redo,
 }
@@ -533,6 +542,26 @@ fn apply_operation(project: &mut geodesic_io::Project, operation: Operation) -> 
                 second: parse_label(&second)?,
             },
         ),
+        Operation::AddPointOnLocus {
+            label,
+            locus,
+            parameter,
+        } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddPointOnLocus {
+                label: parse_label(&label)?,
+                locus: parse_label(&locus)?,
+                parameter,
+            },
+        ),
+        Operation::MovePointOnLocus { label, parameter } => geodesic_io::apply_command(
+            project,
+            geodesic_core::GeoCommand::MovePointOnLocus {
+                label: parse_label(&label)?,
+                parameter,
+            },
+        )
+        .map_err(|error| error.to_string()),
         Operation::Undo => project
             .construction
             .undo()

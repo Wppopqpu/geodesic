@@ -260,6 +260,7 @@ fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
             | ActiveTool::Parallel
             | ActiveTool::Perpendicular
     ) && (state.active_tool == ActiveTool::Intersection
+        || state.active_tool == ActiveTool::PointOnLocus
         || !state.tool_inputs.is_empty());
     let input = if expects_supporting_locus {
         select_canvas_supporting_locus(&state.project, world, camera_scale)
@@ -1963,6 +1964,30 @@ mod circular_selection_tests {
                 .expect("snapshot")
                 .object(&label)
                 .is_some()
+        );
+    }
+
+    #[test]
+    fn point_on_locus_tool_selects_supporting_locus_on_first_click() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            geodesic_io::load("(geodesic 1 (line my_line 0 1 -3))").expect("project"),
+        );
+        state.active_tool = ActiveTool::PointOnLocus;
+        // Clicking the straight locus itself (not a point) must work on the first click.
+        apply_tool_click(&mut state, Vec2::new(4.0, 3.0), 0.01);
+        let label = Label::parse("point_on_locus_1").expect("label");
+        assert!(
+            matches!(
+                state
+                    .project
+                    .construction
+                    .evaluate()
+                    .expect("snapshot")
+                    .object(&label),
+                Some(GeometricObject::Point(_))
+            ),
+            "first click on a line should create a constrained point"
         );
     }
 

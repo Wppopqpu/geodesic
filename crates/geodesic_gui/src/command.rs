@@ -219,6 +219,23 @@ pub(crate) fn execute_command(
             },
             "line angle bisectors",
         ),
+        "point_on_locus" if fields.len() == 4 => apply_relation(
+            construction,
+            GeoCommand::AddPointOnLocus {
+                label: parse_label(fields[1])?,
+                locus: parse_label(fields[2])?,
+                parameter: parse_coordinate(fields[3])?,
+            },
+            "point on object",
+        ),
+        "move_point_on_locus" if fields.len() == 3 => {
+            let label = parse_label(fields[1])?;
+            let parameter = parse_coordinate(fields[2])?;
+            construction
+                .apply(GeoCommand::MovePointOnLocus { label, parameter })
+                .map_err(|error| error.to_string())?;
+            Ok("moved point on object".to_owned())
+        }
         "move" if fields.len() == 4 => {
             let label = parse_label(fields[1])?;
             let x = parse_coordinate(fields[2])?;
@@ -266,7 +283,7 @@ pub(crate) fn execute_command(
     }
 }
 
-const COMMAND_NAMES: [&str; 23] = [
+const COMMAND_NAMES: [&str; 25] = [
     "point",
     "line",
     "segment",
@@ -287,6 +304,8 @@ const COMMAND_NAMES: [&str; 23] = [
     "perpendicular_bisector",
     "angle_bisector",
     "line_angle_bisectors",
+    "point_on_locus",
+    "move_point_on_locus",
     "move",
     "undo",
     "redo",
@@ -392,6 +411,10 @@ fn labels_for_position(construction: &Construction, command: &str, position: usi
                 object,
                 GeometricObject::Line(_) | GeometricObject::Segment(_) | GeometricObject::Ray(_)
             ),
+            "point_on_locus" if position == 2 => matches!(
+                object,
+                GeometricObject::Line(_) | GeometricObject::Segment(_) | GeometricObject::Ray(_)
+            ),
             _ => false,
         })
         .map(|(label, _)| label.to_string())
@@ -418,7 +441,7 @@ pub(crate) fn command_hint(source: &str) -> &'static str {
         .collect();
     match fields.first().copied() {
         None => {
-            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :circle_center_point | :circle_center_radius | :circle_three_points | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :angle_bisector | :line_angle_bisectors | :move | :undo | :redo"
+            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :circle_center_point | :circle_center_radius | :circle_three_points | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :undo | :redo"
         }
         Some("point") => "usage: :point label x y",
         Some("line") => "usage: :line label point_a point_b",
@@ -444,6 +467,8 @@ pub(crate) fn command_hint(source: &str) -> &'static str {
         Some("line_angle_bisectors") => {
             "usage: :line_angle_bisectors first_label second_label line_a line_b"
         }
+        Some("point_on_locus") => "usage: :point_on_locus label line_segment_or_ray parameter",
+        Some("move_point_on_locus") => "usage: :move_point_on_locus label parameter",
         Some("move") => "usage: :move free_point_or_line x y",
         Some("undo") => "usage: :undo",
         Some("redo") => "usage: :redo",

@@ -286,6 +286,15 @@ fn apply_request(
             first: json_label(command, "first")?,
             second: json_label(command, "second")?,
         },
+        "add_point_on_locus" => geodesic_core::GeoCommand::AddPointOnLocus {
+            label: json_label(command, "label")?,
+            locus: json_label(command, "locus")?,
+            parameter: json_number(command, "parameter")?,
+        },
+        "move_point_on_locus" => geodesic_core::GeoCommand::MovePointOnLocus {
+            label: json_label(command, "label")?,
+            parameter: json_number(command, "parameter")?,
+        },
         _ => return Err("unsupported command.op".to_owned()),
     };
     geodesic_io::apply_command(project, command).map_err(|error| error.to_string())

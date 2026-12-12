@@ -84,6 +84,15 @@ fn parse_command(
                 vertices: vertices.iter().map(label).collect::<Result<_, _>>()?,
             })
         }
+        ["geo::point_on_locus", object, locus, parameter] => Ok(GeoCommand::AddPointOnLocus {
+            label: label(object)?,
+            locus: label(locus)?,
+            parameter: parse_number(parameter, source)?,
+        }),
+        ["geo::move_point_on_locus", object, parameter] => Ok(GeoCommand::MovePointOnLocus {
+            label: label(object)?,
+            parameter: parse_number(parameter, source)?,
+        }),
         ["geo::point", object, x, y] => Ok(GeoCommand::AddPoint {
             label: label(object)?,
             point: ProjectivePoint::real_affine(parse_number(x, source)?, parse_number(y, source)?),
@@ -308,6 +317,18 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
         ["geo::filled_polygon", object, first, second, third, ..] => Ok(format!(
             "(geo::filled_polygon \"{object}\" \"{first}\" \"{second}\" \"{third}\")"
         )),
+        ["geo::point_on_locus", object, locus, parameter] => {
+            let parameter = parse_number(parameter, "number")?;
+            Ok(format!(
+                "(geo::point_on_locus \"{object}\" \"{locus}\" {parameter:?})"
+            ))
+        }
+        ["geo::move_point_on_locus", object, parameter] => {
+            let parameter = parse_number(parameter, "number")?;
+            Ok(format!(
+                "(geo::move_point_on_locus \"{object}\" {parameter:?})"
+            ))
+        }
         ["geo::point", label, x, y] => {
             let x = parse_number(x, "number")?;
             let y = parse_number(y, "number")?;
