@@ -5,8 +5,8 @@ use crate::projective::{
     perpendicular_bisector, perpendicular_through, real_affine_point,
 };
 use crate::{
-    EvaluationError, Label, ProjectiveError, ProjectiveLine, ProjectivePoint, Renderability,
-    STANDARD_PRECISION,
+    ComplexCoordinate, EvaluationError, Label, LocusParameter, ProjectiveError, ProjectiveLine,
+    ProjectivePoint, Renderability, STANDARD_PRECISION,
 };
 
 use super::{
@@ -294,8 +294,7 @@ impl Construction {
             ObjectDefinition::PointOnLocus { locus, parameter } => GeometricObject::Point(
                 self.supporting_locus_dependency(label, locus, objects, undefined)?
                     .point_at(*parameter)
-                    .map_err(|source| projective_error(label, source))?
-                    .projective(),
+                    .map_err(|source| projective_error(label, source))?,
             ),
         };
         objects.insert(label.clone(), object.clone());
@@ -447,24 +446,42 @@ impl SupportingLocus {
         parameter >= minimum - STANDARD_PRECISION && parameter <= maximum + STANDARD_PRECISION
     }
 
-    fn point_at(self, parameter: f64) -> Result<crate::RealAffinePoint, ProjectiveError> {
+    fn point_at(self, parameter: LocusParameter) -> Result<ProjectivePoint, ProjectiveError> {
         match self {
             Self::Line(line) => {
                 let Renderability::Renderable(line) = line.renderability() else {
                     return Err(ProjectiveError::NonRealAffineLine);
                 };
-                Ok(crate::RealAffinePoint {
-                    x: -line.a * line.c - line.b * parameter,
-                    y: -line.b * line.c + line.a * parameter,
-                })
+                let [a, b, c] =
+                    [line.a, line.b, line.c].map(|value| ComplexCoordinate::new(value, 0.0));
+                let t = parameter.value();
+                ProjectivePoint::new(
+                    -a * c - b * t,
+                    -b * c + a * t,
+                    ComplexCoordinate::new(1.0, 0.0),
+                )
             }
             Self::Segment(segment) => Ok(interpolate(
                 segment.start,
                 segment.end,
-                parameter.clamp(0.0, 1.0),
-            )),
-            Self::Ray(ray) => Ok(interpolate(ray.origin, ray.through, parameter.max(0.0))),
+                require_real_parameter(parameter)?.clamp(0.0, 1.0),
+            )
+            .projective()),
+            Self::Ray(ray) => Ok(interpolate(
+                ray.origin,
+                ray.through,
+                require_real_parameter(parameter)?.max(0.0),
+            )
+            .projective()),
         }
+    }
+}
+
+fn require_real_parameter(parameter: LocusParameter) -> Result<f64, ProjectiveError> {
+    if parameter.is_real() {
+        Ok(parameter.real_part())
+    } else {
+        Err(ProjectiveError::NonRealLocusParameter)
     }
 }
 

@@ -6,7 +6,7 @@ use bevy::{
 };
 use bevy_egui::EguiContexts;
 use geodesic_core::{
-    GeoCommand, GeometricObject, ObjectDefinition, ProjectiveLine, ProjectivePoint,
+    GeoCommand, GeometricObject, LocusParameter, ObjectDefinition, ProjectiveLine, ProjectivePoint,
     parallel_through,
 };
 use geodesic_io::{LinePattern, PointShape};
@@ -341,8 +341,9 @@ fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
         ActiveTool::PointOnLocus => GeoCommand::AddPointOnLocus {
             label: label.clone(),
             locus: inputs[0].clone(),
-            parameter: locus_parameter(&state.project.construction, &inputs[0], world)
-                .unwrap_or(0.0),
+            parameter: LocusParameter::real(
+                locus_parameter(&state.project.construction, &inputs[0], world).unwrap_or(0.0),
+            ),
         },
         ActiveTool::Segment => GeoCommand::AddSegment {
             label: label.clone(),
@@ -736,7 +737,7 @@ fn drag_preview(
             preview
                 .apply(GeoCommand::MovePointOnLocus {
                     label: label.clone(),
-                    parameter,
+                    parameter: LocusParameter::real(parameter),
                 })
                 .ok()?;
             let GeometricObject::Point(_) = preview.evaluate().ok()?.object(label)? else {
@@ -790,8 +791,10 @@ fn apply_drag(
         DragTarget::ConstrainedPoint { label, locus } => (
             GeoCommand::MovePointOnLocus {
                 label,
-                parameter: locus_parameter(construction, &locus, world)
-                    .ok_or_else(|| "constrained locus is unavailable".to_owned())?,
+                parameter: LocusParameter::real(
+                    locus_parameter(construction, &locus, world)
+                        .ok_or_else(|| "constrained locus is unavailable".to_owned())?,
+                ),
             },
             "moved constrained point",
         ),
@@ -1330,7 +1333,7 @@ pub(crate) fn preview_snapshot(state: &GuiState) -> Option<geodesic_core::Geomet
         }) => construction
             .apply(GeoCommand::MovePointOnLocus {
                 label: label.clone(),
-                parameter: *parameter,
+                parameter: LocusParameter::real(*parameter),
             })
             .ok()?,
         Some(DragPreview::Polygon { label, delta }) => construction

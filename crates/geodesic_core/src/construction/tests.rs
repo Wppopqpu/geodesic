@@ -1,4 +1,7 @@
-use crate::{Construction, GeoCommand, GeometricObject, Label, ProjectiveLine, ProjectivePoint};
+use crate::{
+    Construction, GeoCommand, GeometricObject, Label, LocusParameter, ProjectiveLine,
+    ProjectivePoint,
+};
 
 fn label(value: &str) -> Label {
     Label::parse(value).expect("test labels are valid")
@@ -957,7 +960,7 @@ fn point_on_locus_tracks_parent_and_clamps_bounded_parameters() {
         .apply(GeoCommand::AddPointOnLocus {
             label: label("on_segment"),
             locus: label("segment"),
-            parameter: 2.0,
+            parameter: LocusParameter::real(2.0),
         })
         .expect("point on segment");
     assert_eq!(
@@ -977,13 +980,92 @@ fn point_on_locus_tracks_parent_and_clamps_bounded_parameters() {
     construction
         .apply(GeoCommand::MovePointOnLocus {
             label: label("on_segment"),
-            parameter: 0.25,
+            parameter: LocusParameter::real(0.25),
         })
         .expect("move constrained");
     assert_eq!(
         point_at(&construction, "on_segment").renderability(),
         crate::Renderability::Renderable(crate::RealAffinePoint { x: 1.0, y: 0.0 })
     );
+}
+
+#[test]
+fn point_on_locus_extends_lines_to_complex_parameters_only() {
+    let mut construction = Construction::new();
+    for (name, x, y) in [("a", 0.0, 0.0), ("b", 0.0, 2.0)] {
+        construction
+            .apply(GeoCommand::AddPoint {
+                label: label(name),
+                point: ProjectivePoint::real_affine(x, y),
+            })
+            .expect("point");
+    }
+    construction
+        .apply(GeoCommand::AddLineThrough {
+            label: label("line"),
+            first: label("a"),
+            second: label("b"),
+        })
+        .expect("line");
+    construction
+        .apply(GeoCommand::AddPointOnLocus {
+            label: label("on_line"),
+            locus: label("line"),
+            parameter: LocusParameter::complex(0.0, 0.5),
+        })
+        .expect("point on line");
+    // The line is x = 0, so point_at maps parameter t to (0, t, 1).
+    let point = point_at(&construction, "on_line");
+    assert_eq!(
+        point.coordinates()[1],
+        num_complex::Complex64::new(0.0, 0.5)
+    );
+    assert_eq!(point.renderability(), crate::Renderability::NonReal);
+    construction
+        .apply(GeoCommand::MovePointOnLocus {
+            label: label("on_line"),
+            parameter: LocusParameter::complex(1.0, 0.25),
+        })
+        .expect("move constrained");
+    assert_eq!(
+        point_at(&construction, "on_line").coordinates()[1],
+        num_complex::Complex64::new(1.0, 0.25)
+    );
+    assert!(
+        construction
+            .apply(GeoCommand::MovePointOnLocus {
+                label: label("on_line"),
+                parameter: LocusParameter::complex(f64::NAN, 0.0),
+            })
+            .is_err()
+    );
+
+    construction
+        .apply(GeoCommand::AddSegment {
+            label: label("segment"),
+            start: label("a"),
+            end: label("b"),
+        })
+        .expect("segment");
+    construction
+        .apply(GeoCommand::AddPointOnLocus {
+            label: label("on_segment"),
+            locus: label("segment"),
+            parameter: LocusParameter::complex(0.5, 0.5),
+        })
+        .expect("definition accepts finite parameters");
+    let snapshot = construction.evaluate().expect("snapshot");
+    assert!(snapshot.object(&label("on_segment")).is_none());
+    assert!(snapshot.undefined().any(|(name, error)| {
+        name == &label("on_segment")
+            && matches!(
+                error,
+                crate::EvaluationError::Projective {
+                    source: crate::ProjectiveError::NonRealLocusParameter,
+                    ..
+                }
+            )
+    }));
 }
 
 fn point_at(construction: &Construction, name: &str) -> ProjectivePoint {

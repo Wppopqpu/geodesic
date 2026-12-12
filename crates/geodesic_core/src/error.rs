@@ -49,6 +49,9 @@ pub enum ProjectiveError {
     /// A circular arc or sector needs points at the same positive radius.
     #[error("circular construction requires distinct points on one real circle")]
     InvalidCircularArc,
+    /// A bounded or directional locus only accepts a real parameter.
+    #[error("bounded or directional locus requires a real parameter")]
+    NonRealLocusParameter,
 }
 
 /// Failure while applying a command to a construction.

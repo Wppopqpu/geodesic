@@ -83,6 +83,28 @@ fn constructs_and_moves_point_on_locus_through_steel_dispatch() {
 }
 
 #[test]
+fn dispatches_complex_locus_parameters_through_steel() {
+    let mut construction = Construction::new();
+    dispatch(
+        "(geo::point A 0 0) (geo::point B 0 2) (geo::line_through L A B) (geo::point_on_locus_complex P L 0.5 0.25)",
+        &mut construction,
+        ScriptLimits::default(),
+    )
+    .expect("complex parameter script");
+    let snapshot = construction.evaluate().expect("snapshot");
+    let Some(geodesic_core::GeometricObject::Point(point)) =
+        snapshot.object(&Label::parse("P").expect("label"))
+    else {
+        panic!("constrained point");
+    };
+    // The line is x = 0; parameter t maps to (0, t, 1).
+    assert_eq!(
+        point.coordinates()[1],
+        geodesic_core::ComplexCoordinate::new(0.5, 0.25)
+    );
+}
+
+#[test]
 fn keeps_prior_commands_when_later_command_fails() {
     let mut construction = Construction::new();
     assert!(

@@ -299,6 +299,58 @@ pub enum LineAngleBisectorBranch {
     Difference,
 }
 
+/// A parameter along a supporting locus.
+///
+/// Real parameters keep the ordinary affine path semantics. A complex
+/// parameter is accepted only by an unbounded straight locus, where it
+/// parameterizes the complex projective line apart from its point at infinity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LocusParameter {
+    value: ComplexCoordinate,
+}
+
+impl LocusParameter {
+    /// Builds a real path parameter.
+    #[must_use]
+    pub const fn real(value: f64) -> Self {
+        Self {
+            value: ComplexCoordinate::new(value, 0.0),
+        }
+    }
+
+    /// Builds a complex path parameter.
+    #[must_use]
+    pub const fn complex(re: f64, im: f64) -> Self {
+        Self {
+            value: ComplexCoordinate::new(re, im),
+        }
+    }
+
+    /// Returns the parameter as a complex number.
+    #[must_use]
+    pub const fn value(self) -> ComplexCoordinate {
+        self.value
+    }
+
+    /// Returns the real part of the parameter.
+    #[must_use]
+    pub const fn real_part(self) -> f64 {
+        self.value.re
+    }
+
+    /// Returns whether both components are finite.
+    #[must_use]
+    pub fn is_finite(self) -> bool {
+        self.value.re.is_finite() && self.value.im.is_finite()
+    }
+
+    /// Returns whether the imaginary part is exactly zero.
+    #[must_use]
+    pub fn is_real(self) -> bool {
+        self.value.im == 0.0
+    }
+}
+
 /// A declared construction rule for a geometric object.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ObjectDefinition {
@@ -375,7 +427,10 @@ pub enum ObjectDefinition {
         branch: LineAngleBisectorBranch,
     },
     /// A semi-free real-affine point parameterized by a supported locus.
-    PointOnLocus { locus: Label, parameter: f64 },
+    PointOnLocus {
+        locus: Label,
+        parameter: LocusParameter,
+    },
 }
 
 /// An evaluated geometric value.

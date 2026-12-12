@@ -12,7 +12,7 @@ pub use command::GeoCommand;
 pub use object::{
     AffineCircle, AffineCircularArc, AffineCircularSector, AffineRay, AffineSegment, AffineVector,
     ComplexProjectiveConic, ConicRenderability, GeometricObject, LineAngleBisectorBranch,
-    ObjectDefinition,
+    LocusParameter, ObjectDefinition,
 };
 
 use crate::Label;

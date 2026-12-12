@@ -1,6 +1,8 @@
 use std::{collections::BTreeSet, fmt::Write};
 
-use geodesic_core::{GeoCommand, Label, ObjectDefinition, ProjectiveLine, ProjectivePoint};
+use geodesic_core::{
+    GeoCommand, Label, LocusParameter, ObjectDefinition, ProjectiveLine, ProjectivePoint,
+};
 
 use crate::{
     LinePattern, ObjectStyle, PointShape, Project, ProjectError, SCHEMA_VERSION, Script,
@@ -232,7 +234,12 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
         "point_on_locus" => project.construction.apply(GeoCommand::AddPointOnLocus {
             label: parse_label(form, 1)?,
             locus: parse_label(form, 2)?,
-            parameter: number(form, 3)?,
+            parameter: LocusParameter::real(number(form, 3)?),
+        })?,
+        "point_on_locus_complex" => project.construction.apply(GeoCommand::AddPointOnLocus {
+            label: parse_label(form, 1)?,
+            locus: parse_label(form, 2)?,
+            parameter: LocusParameter::complex(number(form, 3)?, number(form, 4)?),
         })?,
         "circle_center_point" => project
             .construction
@@ -530,7 +537,20 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
         }
         ObjectDefinition::LineAngleBisector { .. } => {}
         ObjectDefinition::PointOnLocus { locus, parameter } => {
-            let _ = write!(output, " (point_on_locus {label} {locus} {parameter})");
+            if parameter.is_real() {
+                let _ = write!(
+                    output,
+                    " (point_on_locus {label} {locus} {})",
+                    parameter.real_part()
+                );
+            } else {
+                let value = parameter.value();
+                let _ = write!(
+                    output,
+                    " (point_on_locus_complex {label} {locus} {} {})",
+                    value.re, value.im
+                );
+            }
         }
         ObjectDefinition::CircleCenterPoint { center, point } => {
             let _ = write!(output, " (circle_center_point {label} {center} {point})");

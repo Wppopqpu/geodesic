@@ -1,5 +1,6 @@
 use geodesic_core::{
-    Construction, GeoCommand, GeometricObject, Label, ProjectivePoint, parallel_through,
+    Construction, GeoCommand, GeometricObject, Label, LocusParameter, ProjectivePoint,
+    parallel_through,
 };
 
 use crate::state::MAX_COMPLETIONS;
@@ -224,13 +225,13 @@ pub(crate) fn execute_command(
             GeoCommand::AddPointOnLocus {
                 label: parse_label(fields[1])?,
                 locus: parse_label(fields[2])?,
-                parameter: parse_coordinate(fields[3])?,
+                parameter: LocusParameter::real(parse_coordinate(fields[3])?),
             },
             "point on object",
         ),
         "move_point_on_locus" if fields.len() == 3 => {
             let label = parse_label(fields[1])?;
-            let parameter = parse_coordinate(fields[2])?;
+            let parameter = LocusParameter::real(parse_coordinate(fields[2])?);
             construction
                 .apply(GeoCommand::MovePointOnLocus { label, parameter })
                 .map_err(|error| error.to_string())?;

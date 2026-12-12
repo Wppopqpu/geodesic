@@ -1,4 +1,4 @@
-use geodesic_core::{Construction, GeoCommand, Label, ProjectivePoint};
+use geodesic_core::{Construction, GeoCommand, Label, LocusParameter, ProjectivePoint};
 
 use crate::{ScriptError, ScriptLimits, steel::validate_with_steel};
 
@@ -87,11 +87,26 @@ fn parse_command(
         ["geo::point_on_locus", object, locus, parameter] => Ok(GeoCommand::AddPointOnLocus {
             label: label(object)?,
             locus: label(locus)?,
-            parameter: parse_number(parameter, source)?,
+            parameter: LocusParameter::real(parse_number(parameter, source)?),
+        }),
+        ["geo::point_on_locus_complex", object, locus, re, im] => Ok(GeoCommand::AddPointOnLocus {
+            label: label(object)?,
+            locus: label(locus)?,
+            parameter: LocusParameter::complex(
+                parse_number(re, source)?,
+                parse_number(im, source)?,
+            ),
         }),
         ["geo::move_point_on_locus", object, parameter] => Ok(GeoCommand::MovePointOnLocus {
             label: label(object)?,
-            parameter: parse_number(parameter, source)?,
+            parameter: LocusParameter::real(parse_number(parameter, source)?),
+        }),
+        ["geo::move_point_on_locus_complex", object, re, im] => Ok(GeoCommand::MovePointOnLocus {
+            label: label(object)?,
+            parameter: LocusParameter::complex(
+                parse_number(re, source)?,
+                parse_number(im, source)?,
+            ),
         }),
         ["geo::point", object, x, y] => Ok(GeoCommand::AddPoint {
             label: label(object)?,
@@ -327,6 +342,20 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
             let parameter = parse_number(parameter, "number")?;
             Ok(format!(
                 "(geo::move_point_on_locus \"{object}\" {parameter:?})"
+            ))
+        }
+        ["geo::point_on_locus_complex", object, locus, re, im] => {
+            let re = parse_number(re, "number")?;
+            let im = parse_number(im, "number")?;
+            Ok(format!(
+                "(geo::point_on_locus_complex \"{object}\" \"{locus}\" {re:?} {im:?})"
+            ))
+        }
+        ["geo::move_point_on_locus_complex", object, re, im] => {
+            let re = parse_number(re, "number")?;
+            let im = parse_number(im, "number")?;
+            Ok(format!(
+                "(geo::move_point_on_locus_complex \"{object}\" {re:?} {im:?})"
             ))
         }
         ["geo::point", label, x, y] => {

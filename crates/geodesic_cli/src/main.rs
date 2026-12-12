@@ -551,14 +551,14 @@ fn apply_operation(project: &mut geodesic_io::Project, operation: Operation) -> 
             geodesic_core::GeoCommand::AddPointOnLocus {
                 label: parse_label(&label)?,
                 locus: parse_label(&locus)?,
-                parameter,
+                parameter: geodesic_core::LocusParameter::real(parameter),
             },
         ),
         Operation::MovePointOnLocus { label, parameter } => geodesic_io::apply_command(
             project,
             geodesic_core::GeoCommand::MovePointOnLocus {
                 label: parse_label(&label)?,
-                parameter,
+                parameter: geodesic_core::LocusParameter::real(parameter),
             },
         )
         .map_err(|error| error.to_string()),

@@ -1,4 +1,4 @@
-use crate::{Label, ProjectiveLine, ProjectivePoint};
+use crate::{Label, LocusParameter, ProjectiveLine, ProjectivePoint};
 
 /// A command accepted by the core construction boundary.
 #[derive(Clone, Debug, PartialEq)]
@@ -157,10 +157,13 @@ pub enum GeoCommand {
     AddPointOnLocus {
         label: Label,
         locus: Label,
-        parameter: f64,
+        parameter: LocusParameter,
     },
     /// Changes the parameter of a constrained point without leaving its locus.
-    MovePointOnLocus { label: Label, parameter: f64 },
+    MovePointOnLocus {
+        label: Label,
+        parameter: LocusParameter,
+    },
     /// Removes a definition and its evaluated value.
     Remove { label: Label },
 }

@@ -289,11 +289,11 @@ fn apply_request(
         "add_point_on_locus" => geodesic_core::GeoCommand::AddPointOnLocus {
             label: json_label(command, "label")?,
             locus: json_label(command, "locus")?,
-            parameter: json_number(command, "parameter")?,
+            parameter: geodesic_core::LocusParameter::real(json_number(command, "parameter")?),
         },
         "move_point_on_locus" => geodesic_core::GeoCommand::MovePointOnLocus {
             label: json_label(command, "label")?,
-            parameter: json_number(command, "parameter")?,
+            parameter: geodesic_core::LocusParameter::real(json_number(command, "parameter")?),
         },
         _ => return Err("unsupported command.op".to_owned()),
     };

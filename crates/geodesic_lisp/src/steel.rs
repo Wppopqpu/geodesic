@@ -17,6 +17,8 @@ pub(super) fn validate_with_steel(source: &str) -> Result<(), ScriptError> {
     fn geo_move_line(_: String, _: f64, _: f64) {}
     fn geo_point_on_locus(_: String, _: String, _: f64) {}
     fn geo_move_point_on_locus(_: String, _: f64) {}
+    fn geo_point_on_locus_complex(_: String, _: String, _: f64, _: f64) {}
+    fn geo_move_point_on_locus_complex(_: String, _: f64, _: f64) {}
     fn geo_regular_polygon(_: String, _: String, _: String, _: isize) {}
     let mut engine = Engine::new();
     engine.register_fn("geo::point", geo_point);
@@ -28,6 +30,11 @@ pub(super) fn validate_with_steel(source: &str) -> Result<(), ScriptError> {
     engine.register_fn("geo::move_line", geo_move_line);
     engine.register_fn("geo::point_on_locus", geo_point_on_locus);
     engine.register_fn("geo::move_point_on_locus", geo_move_point_on_locus);
+    engine.register_fn("geo::point_on_locus_complex", geo_point_on_locus_complex);
+    engine.register_fn(
+        "geo::move_point_on_locus_complex",
+        geo_move_point_on_locus_complex,
+    );
     engine.register_fn("geo::translate_filled_polygon", geo_move_line);
     for name in [
         "geo::segment",

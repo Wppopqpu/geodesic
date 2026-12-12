@@ -237,6 +237,18 @@ fn round_trips_points_constrained_to_loci() {
 }
 
 #[test]
+fn round_trips_complex_locus_parameters() {
+    let source = "(geodesic 1 (point a 0 0) (point b 0 2) (line_through line a b) (point_on_locus_complex constrained line 0.5 0.25))";
+    let project = load(source).expect("project");
+    let saved = save(&project);
+    assert!(
+        saved.contains("point_on_locus_complex constrained line 0.5 0.25"),
+        "unexpected serialization: {saved}"
+    );
+    assert_eq!(load(&saved).expect("round trip"), project);
+}
+
+#[test]
 fn imports_supported_objects_and_reports_unsupported_ones() {
     let xml = r#"<geogebra><construction><element type="point" label="point_a"><coords x="1" y="2" z="1"/></element><element type="circle" label="circle_a" definition="Circle"/><script/></construction></geogebra>"#;
     let mut bytes = Cursor::new(Vec::new());
