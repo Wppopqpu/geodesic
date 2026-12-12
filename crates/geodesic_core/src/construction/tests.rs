@@ -1068,6 +1068,67 @@ fn point_on_locus_extends_lines_to_complex_parameters_only() {
     }));
 }
 
+#[test]
+fn point_on_locus_accepts_circles_with_angle_parameters() {
+    let mut construction = Construction::new();
+    construction
+        .apply(GeoCommand::AddPoint {
+            label: label("center"),
+            point: ProjectivePoint::real_affine(1.0, 2.0),
+        })
+        .expect("center");
+    construction
+        .apply(GeoCommand::AddCircleCenterRadius {
+            label: label("circle"),
+            center: label("center"),
+            radius: 3.0,
+        })
+        .expect("circle");
+    construction
+        .apply(GeoCommand::AddPointOnLocus {
+            label: label("on_circle"),
+            locus: label("circle"),
+            parameter: LocusParameter::real(0.0),
+        })
+        .expect("point on circle");
+    assert_eq!(
+        point_at(&construction, "on_circle").renderability(),
+        crate::Renderability::Renderable(crate::RealAffinePoint { x: 4.0, y: 2.0 })
+    );
+    construction
+        .apply(GeoCommand::MovePointOnLocus {
+            label: label("on_circle"),
+            parameter: LocusParameter::real(std::f64::consts::FRAC_PI_2),
+        })
+        .expect("move on circle");
+    let crate::Renderability::Renderable(quarter) =
+        point_at(&construction, "on_circle").renderability()
+    else {
+        panic!("quarter turn should stay real");
+    };
+    assert!((quarter.x - 1.0).abs() < 1e-12 && (quarter.y - 5.0).abs() < 1e-12);
+
+    construction
+        .apply(GeoCommand::MovePointOnLocus {
+            label: label("on_circle"),
+            parameter: LocusParameter::complex(0.0, 0.5),
+        })
+        .expect("complex angle");
+    let complex_point = point_at(&construction, "on_circle");
+    assert_eq!(complex_point.renderability(), crate::Renderability::NonReal);
+    let Some(GeometricObject::Conic(conic)) = construction
+        .evaluate()
+        .expect("snapshot")
+        .object(&label("circle"))
+    else {
+        panic!("circle conic");
+    };
+    assert!(
+        conic.is_incident_with(complex_point),
+        "complex angle must stay on the circle"
+    );
+}
+
 fn point_at(construction: &Construction, name: &str) -> ProjectivePoint {
     let Some(GeometricObject::Point(point)) = construction
         .evaluate()

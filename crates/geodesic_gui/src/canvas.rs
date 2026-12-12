@@ -262,13 +262,17 @@ fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
     ) && (state.active_tool == ActiveTool::Intersection
         || state.active_tool == ActiveTool::PointOnLocus
         || !state.tool_inputs.is_empty());
-    let input = if expects_supporting_locus {
+    let input = if state.active_tool == ActiveTool::PointOnLocus {
+        select_canvas_point_path(&state.project, world, camera_scale)
+    } else if expects_supporting_locus {
         select_canvas_supporting_locus(&state.project, world, camera_scale)
     } else {
         select_canvas_point(&state.project, world, camera_scale)
     };
     let Some(input) = input else {
-        if expects_supporting_locus {
+        if state.active_tool == ActiveTool::PointOnLocus {
+            "select a line, segment, ray, or circle".clone_into(&mut state.message);
+        } else if expects_supporting_locus {
             "select a line, segment, or ray".clone_into(&mut state.message);
         } else {
             "select a real affine point".clone_into(&mut state.message);
@@ -446,6 +450,24 @@ fn select_canvas_supporting_locus(
     .then_some(label)
 }
 
+fn select_canvas_point_path(
+    project: &geodesic_io::Project,
+    world: Vec2,
+    camera_scale: f32,
+) -> Option<geodesic_core::Label> {
+    let label = select_canvas_object(project, world, camera_scale)?;
+    matches!(
+        project.construction.evaluate().ok()?.object(&label),
+        Some(
+            GeometricObject::Line(_)
+                | GeometricObject::Segment(_)
+                | GeometricObject::Ray(_)
+                | GeometricObject::Conic(_)
+        )
+    )
+    .then_some(label)
+}
+
 fn locus_parameter(
     construction: &geodesic_core::Construction,
     label: &geodesic_core::Label,
@@ -467,9 +489,16 @@ fn locus_parameter(
         GeometricObject::Ray(ray) => {
             Some(affine_locus_parameter(ray.origin, ray.through, world).max(0.0))
         }
+        GeometricObject::Conic(conic) => {
+            let geodesic_core::ConicRenderability::Renderable(circle) =
+                conic.circle_renderability()
+            else {
+                return None;
+            };
+            Some((f64::from(world.y) - circle.center.y).atan2(f64::from(world.x) - circle.center.x))
+        }
         GeometricObject::Point(_)
         | GeometricObject::Vector(_)
-        | GeometricObject::Conic(_)
         | GeometricObject::CircularArc(_)
         | GeometricObject::CircularSector(_)
         | GeometricObject::FilledPolygon(_)
@@ -1991,6 +2020,30 @@ mod circular_selection_tests {
                 Some(GeometricObject::Point(_))
             ),
             "first click on a line should create a constrained point"
+        );
+    }
+
+    #[test]
+    fn point_on_locus_tool_accepts_a_circle() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            geodesic_io::load("(geodesic 1 (point O 0 0) (circle_center_radius c O 2))")
+                .expect("project"),
+        );
+        state.active_tool = ActiveTool::PointOnLocus;
+        apply_tool_click(&mut state, Vec2::new(2.0, 0.0), 0.01);
+        let label = Label::parse("point_on_locus_1").expect("label");
+        assert!(
+            matches!(
+                state
+                    .project
+                    .construction
+                    .evaluate()
+                    .expect("snapshot")
+                    .object(&label),
+                Some(GeometricObject::Point(_))
+            ),
+            "clicking a circle should create a constrained point"
         );
     }
 

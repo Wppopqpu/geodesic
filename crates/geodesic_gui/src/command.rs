@@ -414,7 +414,10 @@ fn labels_for_position(construction: &Construction, command: &str, position: usi
             ),
             "point_on_locus" if position == 2 => matches!(
                 object,
-                GeometricObject::Line(_) | GeometricObject::Segment(_) | GeometricObject::Ray(_)
+                GeometricObject::Line(_)
+                    | GeometricObject::Segment(_)
+                    | GeometricObject::Ray(_)
+                    | GeometricObject::Conic(_)
             ),
             _ => false,
         })
@@ -468,7 +471,9 @@ pub(crate) fn command_hint(source: &str) -> &'static str {
         Some("line_angle_bisectors") => {
             "usage: :line_angle_bisectors first_label second_label line_a line_b"
         }
-        Some("point_on_locus") => "usage: :point_on_locus label line_segment_or_ray parameter",
+        Some("point_on_locus") => {
+            "usage: :point_on_locus label line_segment_ray_or_circle parameter"
+        }
         Some("move_point_on_locus") => "usage: :move_point_on_locus label parameter",
         Some("move") => "usage: :move free_point_or_line x y",
         Some("undo") => "usage: :undo",

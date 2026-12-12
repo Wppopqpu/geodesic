@@ -456,7 +456,7 @@ impl Construction {
                         expected: "finite locus parameter",
                     });
                 }
-                self.require_supporting_line(&locus)?;
+                self.require_locus(&locus)?;
                 self.insert(label, ObjectDefinition::PointOnLocus { locus, parameter })
             }
             GeoCommand::Remove { label } => self.remove_with_dependents(&label),
@@ -518,6 +518,26 @@ impl Construction {
 
     fn require_intersectable_locus(&self, label: &Label) -> Result<(), CommandError> {
         self.require_supporting_line(label)
+    }
+
+    fn require_locus(&self, label: &Label) -> Result<(), CommandError> {
+        if self.require_supporting_line(label).is_ok() {
+            return Ok(());
+        }
+        match self.definitions.get(label) {
+            Some(
+                ObjectDefinition::CircleCenterPoint { .. }
+                | ObjectDefinition::CircleCenterRadius { .. }
+                | ObjectDefinition::CircleThreePoints { .. },
+            ) => Ok(()),
+            Some(_) => Err(CommandError::WrongObjectKind {
+                label: label.clone(),
+                expected: "line, segment, ray, or circle",
+            }),
+            None => Err(CommandError::UnknownLabel {
+                label: label.clone(),
+            }),
+        }
     }
 
     fn require_real_affine_point(&self, label: &Label) -> Result<(), CommandError> {

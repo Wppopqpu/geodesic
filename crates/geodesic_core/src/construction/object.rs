@@ -220,6 +220,40 @@ impl ComplexProjectiveConic {
             radius: radius_squared.sqrt(),
         })
     }
+
+    /// Returns a point on this conic at the given angle parameter.
+    ///
+    /// The current conic slice only constructs circles, so the parameter is the
+    /// polar angle around the (possibly complex) center and the result stays
+    /// exactly on the conic for complex angles too.
+    #[allow(
+        clippy::many_single_char_names,
+        reason = "The coefficient names mirror the homogeneous conic equation."
+    )]
+    pub(crate) fn point_at_angle(
+        &self,
+        angle: ComplexCoordinate,
+    ) -> Result<ProjectivePoint, crate::ProjectiveError> {
+        let [a, b, c, d, e, f] = normalized_real_coefficients(self.coefficients)
+            .ok_or(crate::ProjectiveError::UnsupportedConicParameterization)?;
+        if a.norm() <= STANDARD_PRECISION {
+            return Err(crate::ProjectiveError::UnsupportedConicParameterization);
+        }
+        let unit = ComplexCoordinate::new(1.0, 0.0);
+        let b = b / a;
+        let c = c / a;
+        let d = d / a;
+        let e = e / a;
+        let f = f / a;
+        if b.norm() > STANDARD_PRECISION || (c - unit).norm() > STANDARD_PRECISION {
+            return Err(crate::ProjectiveError::UnsupportedConicParameterization);
+        }
+        let center_x = -d / 2.0;
+        let center_y = -e / 2.0;
+        let radius = (center_x * center_x + center_y * center_y - f).sqrt();
+        let (sin, cos) = (angle.sin(), angle.cos());
+        ProjectivePoint::new(center_x + radius * cos, center_y + radius * sin, unit)
+    }
 }
 
 fn complex_affine_coordinates(
@@ -302,8 +336,10 @@ pub enum LineAngleBisectorBranch {
 /// A parameter along a supporting locus.
 ///
 /// Real parameters keep the ordinary affine path semantics. A complex
-/// parameter is accepted only by an unbounded straight locus, where it
-/// parameterizes the complex projective line apart from its point at infinity.
+/// parameter is accepted on an unbounded straight locus and on a conic: on a
+/// line it parameterizes the complex projective line apart from its point at
+/// infinity, and on a circle it is a complex polar angle. Bounded or
+/// directional loci accept only real parameters.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LocusParameter {
     value: ComplexCoordinate,

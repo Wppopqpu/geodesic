@@ -406,6 +406,7 @@ enum SupportingLocus {
     Line(ProjectiveLine),
     Segment(AffineSegment),
     Ray(AffineRay),
+    Conic(ComplexProjectiveConic),
 }
 
 impl SupportingLocus {
@@ -414,9 +415,9 @@ impl SupportingLocus {
             GeometricObject::Line(line) => Some(Self::Line(*line)),
             GeometricObject::Segment(segment) => Some(Self::Segment(*segment)),
             GeometricObject::Ray(ray) => Some(Self::Ray(*ray)),
+            GeometricObject::Conic(conic) => Some(Self::Conic(*conic)),
             GeometricObject::Point(_)
             | GeometricObject::Vector(_)
-            | GeometricObject::Conic(_)
             | GeometricObject::CircularArc(_)
             | GeometricObject::CircularSector(_)
             | GeometricObject::FilledPolygon(_)
@@ -431,6 +432,7 @@ impl SupportingLocus {
                 line_through(segment.start.projective(), segment.end.projective())
             }
             Self::Ray(ray) => line_through(ray.origin.projective(), ray.through.projective()),
+            Self::Conic(_) => Err(ProjectiveError::NonRealAffineLine),
         }
     }
 
@@ -439,6 +441,7 @@ impl SupportingLocus {
             Self::Line(_) => return true,
             Self::Segment(segment) => (segment.start, segment.end, 0.0, 1.0),
             Self::Ray(ray) => (ray.origin, ray.through, 0.0, f64::INFINITY),
+            Self::Conic(conic) => return conic.is_incident_with(point.projective()),
         };
         let dx = end.x - start.x;
         let dy = end.y - start.y;
@@ -473,6 +476,7 @@ impl SupportingLocus {
                 require_real_parameter(parameter)?.max(0.0),
             )
             .projective()),
+            Self::Conic(conic) => conic.point_at_angle(parameter.value()),
         }
     }
 }

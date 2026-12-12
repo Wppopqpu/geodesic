@@ -52,6 +52,9 @@ pub enum ProjectiveError {
     /// A bounded or directional locus only accepts a real parameter.
     #[error("bounded or directional locus requires a real parameter")]
     NonRealLocusParameter,
+    /// The conic has no parameterization in the current circle-only slice.
+    #[error("conic parameterization requires a circle")]
+    UnsupportedConicParameterization,
 }
 
 /// Failure while applying a command to a construction.

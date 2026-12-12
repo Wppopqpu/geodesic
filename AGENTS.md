@@ -59,7 +59,7 @@ errors.
 | `FilledPolygon` | A real-affine filled region described by an ordered vertex sequence; its boundary does not create separate geometric objects. |
 | `RealAffineChart` | The initial renderable chart of the real locus, displayed as ordinary 2D Euclidean coordinates. |
 | `ComplexObject` | A valid object over complex coordinates which is not renderable in the real affine chart. |
-| `LocusParameter` | A parameter along a supporting locus: real for ordinary affine motion, complex only on an unbounded straight locus where it parameterizes the complex projective line apart from its point at infinity. |
+| `LocusParameter` | A parameter along a supporting locus: real for ordinary affine motion; complex on an unbounded straight locus (the projective line apart from its point at infinity) or on a circle (a complex polar angle), but never on a bounded or directional locus. |
 | `StylePreset` | A named reusable set of point or line visual properties stored in the project. |
 | `CompatibilityPlaceholder` | A read-only representation of a `.ggb` object unsupported by the current native model. |
 | `Script` | A Steel/Scheme program attached to a project event and restricted to registered application primitives. |
