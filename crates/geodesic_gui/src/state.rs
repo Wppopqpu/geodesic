@@ -28,7 +28,6 @@ pub(crate) struct GuiState {
     pub(crate) completion_query: String,
     pub(crate) completion_index: usize,
     pub(crate) message: String,
-    pub(crate) theme: UiTheme,
     pub(crate) algebra_width: f32,
     pub(crate) style_width: f32,
     /// Draft name for creating or renaming a style preset.
@@ -366,14 +365,6 @@ impl ActiveTool {
             Self::PolygonArea => "area",
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum UiTheme {
-    #[default]
-    System,
-    Light,
-    Dark,
 }
 
 impl GuiState {

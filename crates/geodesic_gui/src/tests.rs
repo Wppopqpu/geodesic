@@ -1,8 +1,8 @@
 #[cfg(test)]
 mod tests {
     use crate::{
-        GuiState, UiTheme, command_completions, command_hint, execute_command, hex_color,
-        history_next, history_previous, replace_completion, rgb,
+        GuiState, command_completions, command_hint, execute_command, hex_color, history_next,
+        history_previous, replace_completion, rgb,
     };
     use bevy_egui::egui;
     use geodesic_core::{
@@ -347,12 +347,6 @@ mod tests {
                 .count(),
             1
         );
-    }
-
-    #[test]
-    fn user_theme_choices_remain_distinct() {
-        assert_ne!(UiTheme::Light, UiTheme::Dark);
-        assert_ne!(UiTheme::System, UiTheme::Dark);
     }
 
     #[test]

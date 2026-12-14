@@ -1,8 +1,10 @@
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiPlugin, EguiPrimaryContextPass, EguiStartupSet};
 
 use crate::canvas::{canvas_input, draw_canvas};
 use crate::chrome::application_chrome;
+use crate::fonts::install_system_fonts;
 use crate::state::{GuiState, SIDE_PANEL_WIDTH, ToolbarIcons};
 
 pub(crate) fn run() {
@@ -18,8 +20,11 @@ pub(crate) fn run() {
             PreStartup,
             setup_camera.before(EguiStartupSet::InitContexts),
         )
-        .add_systems(Startup, setup_ui_resources)
-        .add_systems(Update, (canvas_input, draw_canvas).chain())
+        .add_systems(Startup, (setup_ui_resources, install_system_fonts))
+        .add_systems(
+            Update,
+            (apply_canvas_theme, canvas_input, draw_canvas).chain(),
+        )
         .add_systems(EguiPrimaryContextPass, application_chrome)
         .run();
 }
@@ -36,6 +41,14 @@ fn setup_camera(mut commands: Commands) {
         Msaa::Sample4,
         Projection::Orthographic(projection),
     ));
+}
+
+fn apply_canvas_theme(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut clear_color: ResMut<ClearColor>,
+) {
+    let system_theme = crate::presentation::system_theme(&windows);
+    clear_color.0 = crate::presentation::canvas_palette(system_theme).background;
 }
 
 #[allow(

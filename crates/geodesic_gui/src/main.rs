@@ -6,6 +6,7 @@ mod canvas;
 mod chrome;
 mod command;
 mod document;
+mod fonts;
 mod path_renderer;
 mod presentation;
 mod state;
@@ -32,7 +33,7 @@ pub(crate) use presentation::{
     clamp_label_position, format_coordinate, hex_color, rgb, submit_command, world_to_screen_y,
 };
 #[cfg(test)]
-pub(crate) use state::{GuiState, MAX_COMPLETIONS, UiTheme};
+pub(crate) use state::{GuiState, MAX_COMPLETIONS};
 
 fn main() {
     app::run();

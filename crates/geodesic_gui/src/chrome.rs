@@ -1,4 +1,4 @@
-use bevy::window::{PrimaryWindow, WindowTheme};
+use bevy::window::PrimaryWindow;
 use bevy::{
     ecs::error::Result,
     prelude::{Camera2d, Handle, Image, Projection, Query, Res, ResMut, Transform, Window, With},
@@ -18,7 +18,7 @@ use crate::{
     },
     state::{
         AboutDialog, ActiveTool, COMMAND_BAR_HEIGHT, COMPLETION_ROW_HEIGHT, GuiState,
-        MESSAGE_BAR_VERTICAL_PADDING, TOOLBAR_HEIGHT, ToolbarIcons, UiTheme,
+        MESSAGE_BAR_VERTICAL_PADDING, TOOLBAR_HEIGHT, ToolbarIcons,
     },
 };
 
@@ -267,31 +267,13 @@ fn tool_stack(
     }
 }
 
-fn toolbar_contents(
-    ui: &mut egui::Ui,
-    state: &mut GuiState,
-    icons: &ToolbarIconIds,
-    context: &egui::Context,
-    system_theme: Option<WindowTheme>,
-) {
+fn toolbar_contents(ui: &mut egui::Ui, state: &mut GuiState, icons: &ToolbarIconIds) {
     file_menu(ui, state);
     ui.separator();
     for tools in TOOL_STACKS {
         tool_stack(ui, state, icons, tools);
         ui.separator();
     }
-    ui.label("Theme:");
-    for (theme, name) in [
-        (UiTheme::System, "System"),
-        (UiTheme::Light, "Light"),
-        (UiTheme::Dark, "Dark"),
-    ] {
-        if ui.selectable_label(state.theme == theme, name).clicked() {
-            state.theme = theme;
-            apply_theme(context, theme, system_theme);
-        }
-    }
-    ui.separator();
     if toolbar_symbol_button(ui, ToolbarSymbol::Info)
         .on_hover_text("About and asset attribution")
         .clicked()
@@ -491,8 +473,8 @@ pub(crate) fn application_chrome(
 ) -> Result {
     let toolbar_icon_ids = ToolbarIconIds::from_assets(&mut contexts, toolbar_icons.as_ref());
     let context = contexts.ctx_mut()?;
-    let system_theme = windows.single().ok().and_then(|window| window.window_theme);
-    apply_theme(context, state.theme, system_theme);
+    let system_theme = crate::presentation::system_theme(&windows);
+    apply_theme(context, system_theme);
     if let Some((first, second)) = state.regular_polygon_input.clone() {
         let mut submit = false;
         let mut cancel = false;
@@ -595,13 +577,7 @@ pub(crate) fn application_chrome(
                     })
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            toolbar_contents(
-                                ui,
-                                state.as_mut(),
-                                &toolbar_icon_ids,
-                                context,
-                                system_theme,
-                            );
+                            toolbar_contents(ui, state.as_mut(), &toolbar_icon_ids);
                         });
                     });
                 let scroll_limit =
@@ -754,9 +730,9 @@ pub(crate) fn application_chrome(
                         Ok(snapshot) => {
                             for (label, object) in snapshot.iter() {
                                 if let geodesic_core::GeometricObject::Measurement(value) = object {
-                                    ui.label(format!("{label} = {value}"));
+                                    ui.monospace(format!("{label} = {value}"));
                                 } else {
-                                    ui.label(format!("{label}: {object:?}"));
+                                    ui.monospace(format!("{label}: {object:?}"));
                                 }
                                 let hint = match object {
                                     geodesic_core::GeometricObject::Point(point) => {
@@ -781,7 +757,7 @@ pub(crate) fn application_chrome(
                                 }
                             }
                             for (label, error) in snapshot.undefined() {
-                                ui.label(format!("{label}: undefined"));
+                                ui.monospace(format!("{label}: undefined"));
                                 ui.colored_label(
                                     egui::Color32::from_rgb(190, 55, 55),
                                     error.to_string(),
@@ -1179,6 +1155,7 @@ pub(crate) fn application_chrome(
                     ui.label(":");
                     ui.vertical(|ui| {
                         let mut text_edit = egui::TextEdit::singleline(&mut state.command)
+                            .font(egui::TextStyle::Monospace)
                             .lock_focus(true)
                             .show(ui);
                         let response = &text_edit.response;

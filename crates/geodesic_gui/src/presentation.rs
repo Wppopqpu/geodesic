@@ -5,7 +5,7 @@ use bevy_egui::egui;
 use crate::{
     canvas::{grid_step, nice_step, visible_world_bounds},
     command::execute_command,
-    state::{GuiState, UiTheme},
+    state::GuiState,
 };
 
 pub(crate) fn wrapped_text_height(
@@ -86,7 +86,7 @@ pub(crate) fn draw_axis_labels(
     let label_step = nice_step((70.0 * scale).max(grid_step));
     let first_x = (left / label_step).ceil() * label_step;
     let first_y = (bottom / label_step).ceil() * label_step;
-    let axis_color = egui::Color32::from_rgb(85, 85, 95);
+    let axis_color = canvas_palette(system_theme(windows)).axis_text;
 
     let x_axis_y = world_to_screen_y(
         0.0,
@@ -241,25 +241,88 @@ fn scientific_coordinate(value: f32) -> String {
     format!("{mantissa}e{exponent}")
 }
 
-pub(crate) fn apply_theme(
-    context: &egui::Context,
-    theme: UiTheme,
-    system_theme: Option<WindowTheme>,
-) {
-    context.set_visuals(match resolved_visuals(theme, system_theme) {
+pub(crate) fn apply_theme(context: &egui::Context, system_theme: Option<WindowTheme>) {
+    context.set_visuals(match resolved_visuals(system_theme) {
         egui::Theme::Light => egui::Visuals::light(),
         egui::Theme::Dark => egui::Visuals::dark(),
     });
 }
 
-fn resolved_visuals(theme: UiTheme, system_theme: Option<WindowTheme>) -> egui::Theme {
-    match theme {
-        UiTheme::System => match system_theme.unwrap_or(WindowTheme::Light) {
-            WindowTheme::Light => egui::Theme::Light,
-            WindowTheme::Dark => egui::Theme::Dark,
+fn resolved_visuals(system_theme: Option<WindowTheme>) -> egui::Theme {
+    match system_theme.unwrap_or(WindowTheme::Light) {
+        WindowTheme::Light => egui::Theme::Light,
+        WindowTheme::Dark => egui::Theme::Dark,
+    }
+}
+
+/// Resolves the system theme from the window, with the Unix desktop fallback.
+pub(crate) fn system_theme(windows: &Query<&Window, With<PrimaryWindow>>) -> Option<WindowTheme> {
+    unix_system_theme().or_else(|| windows.single().ok().and_then(|window| window.window_theme))
+}
+
+/// Theme-dependent colors of the canvas drawing surface.
+#[derive(Clone, Copy)]
+pub(crate) struct CanvasPalette {
+    pub(crate) background: Color,
+    pub(crate) grid: Color,
+    pub(crate) axes: Color,
+    pub(crate) axis_text: egui::Color32,
+}
+
+/// Returns the canvas colors for a resolved theme.
+pub(crate) fn canvas_palette(system_theme: Option<WindowTheme>) -> CanvasPalette {
+    match resolved_visuals(system_theme) {
+        egui::Theme::Light => CanvasPalette {
+            background: Color::srgb(0.97, 0.97, 0.98),
+            grid: Color::srgb(0.88, 0.88, 0.9),
+            axes: Color::srgb(0.35, 0.35, 0.4),
+            axis_text: egui::Color32::from_rgb(85, 85, 95),
         },
-        UiTheme::Light => egui::Theme::Light,
-        UiTheme::Dark => egui::Theme::Dark,
+        egui::Theme::Dark => CanvasPalette {
+            background: Color::srgb(0.24, 0.24, 0.26),
+            grid: Color::srgba(1.0, 1.0, 1.0, 0.1),
+            axes: Color::WHITE,
+            axis_text: egui::Color32::WHITE,
+        },
+    }
+}
+
+/// Detects the desktop color scheme when the window system does not report it.
+///
+/// Wayland compositors generally expose no window theme to winit, so Unix
+/// reads the GTK color-scheme setting (or the `GTK_THEME` override) once.
+pub(crate) fn unix_system_theme() -> Option<WindowTheme> {
+    static THEME: std::sync::OnceLock<Option<WindowTheme>> = std::sync::OnceLock::new();
+    *THEME.get_or_init(|| {
+        if !cfg!(unix) {
+            return None;
+        }
+        let gtk_theme = std::env::var("GTK_THEME").ok();
+        let color_scheme = std::process::Command::new("gsettings")
+            .args(["get", "org.gnome.desktop.interface", "color-scheme"])
+            .output()
+            .ok()
+            .and_then(|output| String::from_utf8(output.stdout).ok());
+        theme_from_desktop(gtk_theme.as_deref(), color_scheme.as_deref())
+    })
+}
+
+fn theme_from_desktop(gtk_theme: Option<&str>, color_scheme: Option<&str>) -> Option<WindowTheme> {
+    if let Some(color_scheme) = color_scheme {
+        if color_scheme.contains("prefer-dark") {
+            return Some(WindowTheme::Dark);
+        }
+        if color_scheme.contains("prefer-light") {
+            return Some(WindowTheme::Light);
+        }
+    }
+    let gtk_theme = gtk_theme?.to_ascii_lowercase();
+    if gtk_theme.contains("dark") {
+        Some(WindowTheme::Dark)
+    } else if gtk_theme.contains("light") {
+        Some(WindowTheme::Light)
+    } else {
+        None
     }
 }
 
@@ -288,33 +351,44 @@ pub(crate) fn rgb(color: &str) -> [u8; 3] {
 
 #[cfg(test)]
 mod tests {
-    use super::resolved_visuals;
-    use crate::state::UiTheme;
+    use super::{canvas_palette, resolved_visuals, theme_from_desktop};
     use bevy::window::WindowTheme;
     use bevy_egui::egui;
 
     #[test]
-    fn system_theme_tracks_the_window_theme() {
-        assert_eq!(
-            resolved_visuals(UiTheme::System, Some(WindowTheme::Dark)),
-            egui::Theme::Dark
-        );
-        assert_eq!(
-            resolved_visuals(UiTheme::System, Some(WindowTheme::Light)),
-            egui::Theme::Light
-        );
-        assert_eq!(resolved_visuals(UiTheme::System, None), egui::Theme::Light);
+    fn canvas_palette_tracks_the_system_theme() {
+        let light = canvas_palette(Some(WindowTheme::Light));
+        let dark = canvas_palette(Some(WindowTheme::Dark));
+        assert_ne!(light.background, dark.background);
+        assert_ne!(light.axis_text, dark.axis_text);
+        assert_eq!(dark.axes, bevy::prelude::Color::WHITE);
     }
 
     #[test]
-    fn explicit_theme_ignores_the_window_theme() {
+    fn desktop_theme_follows_the_color_scheme_then_the_gtk_theme() {
         assert_eq!(
-            resolved_visuals(UiTheme::Light, Some(WindowTheme::Dark)),
+            theme_from_desktop(Some("Adwaita-dark"), Some("'prefer-dark'")),
+            Some(WindowTheme::Dark)
+        );
+        assert_eq!(
+            theme_from_desktop(Some("Adwaita-dark"), Some("'prefer-light'")),
+            Some(WindowTheme::Light)
+        );
+        assert_eq!(
+            theme_from_desktop(Some("Adwaita-dark"), None),
+            Some(WindowTheme::Dark)
+        );
+        assert_eq!(theme_from_desktop(Some("Adwaita"), None), None);
+        assert_eq!(theme_from_desktop(None, Some("'default'")), None);
+    }
+
+    #[test]
+    fn system_theme_tracks_the_window_theme() {
+        assert_eq!(resolved_visuals(Some(WindowTheme::Dark)), egui::Theme::Dark);
+        assert_eq!(
+            resolved_visuals(Some(WindowTheme::Light)),
             egui::Theme::Light
         );
-        assert_eq!(
-            resolved_visuals(UiTheme::Dark, Some(WindowTheme::Light)),
-            egui::Theme::Dark
-        );
+        assert_eq!(resolved_visuals(None), egui::Theme::Light);
     }
 }

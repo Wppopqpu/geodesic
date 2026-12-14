@@ -1149,12 +1149,14 @@ pub(crate) fn draw_canvas(
     };
     batch.painter.clear();
     batch.painter.set_pixel_scale(window.scale_factor());
+    let palette = crate::presentation::canvas_palette(crate::presentation::system_theme(&windows));
     paint_scene(
         &mut batch.painter,
         state.as_ref(),
         window.size(),
         transform.translation.truncate(),
         projection.scale,
+        palette,
     );
     let error = batch.painter.error().map(str::to_owned);
     if error != batch.last_error {
@@ -1200,7 +1202,14 @@ pub(crate) fn draw_canvas(
     clippy::cast_sign_loss,
     reason = "Finite viewport-local pixel coordinates are converted to Bevy f32 meshes."
 )]
-fn paint_scene(painter: &mut PathPainter, state: &GuiState, size: Vec2, origin: Vec2, scale: f32) {
+fn paint_scene(
+    painter: &mut PathPainter,
+    state: &GuiState,
+    size: Vec2,
+    origin: Vec2,
+    scale: f32,
+    palette: crate::presentation::CanvasPalette,
+) {
     if !scale.is_finite() || scale <= 0.0 || !origin.is_finite() || !size.is_finite() {
         return;
     }
@@ -1225,10 +1234,10 @@ fn paint_scene(painter: &mut PathPainter, state: &GuiState, size: Vec2, origin: 
                     Vec2::new(half.x, coordinate),
                 )
             };
-            painter.line(a, b, 1.0, Color::srgb(0.88, 0.88, 0.9));
+            painter.line(a, b, 1.0, palette.grid);
         }
     }
-    let axis = Color::srgb(0.35, 0.35, 0.4);
+    let axis = palette.axes;
     let zero = -origin / scale;
     if zero.y.abs() <= half.y {
         painter.line(
