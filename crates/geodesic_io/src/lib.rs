@@ -16,7 +16,9 @@ pub use model::{
     CompatibilityPlaceholder, CompatibilityReport, LinePattern, ObjectStyle, PointShape, Project,
     ProjectError, Script, StyleBinding, StyleCategory,
 };
-pub use style::{apply_command, effective_style};
+pub use style::{
+    apply_command, delete_style_preset, effective_style, rename_style_preset, resolved_style_preset,
+};
 
 /// Current native document schema version.
 ///

@@ -939,6 +939,24 @@ fn two_line_angle_bisectors_share_undo_and_delete_as_a_group() {
 }
 
 #[test]
+fn history_depth_tracks_commands_and_can_discard_redo() {
+    let mut construction = Construction::new();
+    assert_eq!(construction.undo_len(), 0);
+    construction
+        .apply(GeoCommand::AddPoint {
+            label: label("point_a"),
+            point: ProjectivePoint::real_affine(1.0, 2.0),
+        })
+        .expect("point");
+    assert_eq!(construction.undo_len(), 1);
+    construction.undo().expect("undo");
+    assert_eq!(construction.undo_len(), 0);
+    assert!(construction.can_redo());
+    construction.discard_redo();
+    assert!(!construction.can_redo());
+}
+
+#[test]
 fn point_on_locus_tracks_parent_and_clamps_bounded_parameters() {
     let mut construction = Construction::new();
     for (name, x, y) in [("a", 0.0, 0.0), ("b", 2.0, 0.0)] {

@@ -105,3 +105,93 @@ pub fn apply_command(
 ) -> Result<(), geodesic_core::CommandError> {
     project.construction.apply(command)
 }
+
+/// Returns the preset that finally supplies `label`'s style, if any.
+///
+/// A direct concrete style has no preset. Fallback chains resolve to the
+/// concrete preset at their end; missing or cyclic chains return `None`.
+#[must_use]
+pub fn resolved_style_preset(project: &Project, label: &Label) -> Option<Label> {
+    let mut current = match project.object_styles.get(label)? {
+        StyleBinding::Fallback(target) => target.clone(),
+        StyleBinding::Concrete(_) => return None,
+    };
+    let mut visited = BTreeSet::new();
+    while visited.insert(current.clone()) {
+        match project.style_presets.get(&current)? {
+            StyleBinding::Fallback(next) => current = next.clone(),
+            StyleBinding::Concrete(_) => return Some(current),
+        }
+    }
+    None
+}
+
+/// Renames a style preset and every reference to it.
+///
+/// Returns `false` without changing the project when `from` does not exist or
+/// `to` is already a preset name.
+pub fn rename_style_preset(project: &mut Project, from: &Label, to: &Label) -> bool {
+    if from == to
+        || !project.style_presets.contains_key(from)
+        || project.style_presets.contains_key(to)
+    {
+        return false;
+    }
+    let Some(binding) = project.style_presets.remove(from) else {
+        return false;
+    };
+    project.style_presets.insert(to.clone(), binding);
+    for binding in project.object_styles.values_mut() {
+        if let StyleBinding::Fallback(target) = binding
+            && target == from
+        {
+            *target = to.clone();
+        }
+    }
+    for binding in project.style_presets.values_mut() {
+        if let StyleBinding::Fallback(target) = binding
+            && target == from
+        {
+            *target = to.clone();
+        }
+    }
+    for target in project.category_presets.values_mut() {
+        if target == from {
+            *target = to.clone();
+        }
+    }
+    true
+}
+
+/// Deletes a style preset and every binding that would dangle without it.
+pub fn delete_style_preset(project: &mut Project, name: &Label) {
+    let mut removed = BTreeSet::from([name.clone()]);
+    loop {
+        let dangling: Vec<Label> = project
+            .style_presets
+            .iter()
+            .filter_map(|(label, binding)| match binding {
+                StyleBinding::Fallback(target)
+                    if removed.contains(target) && !removed.contains(label) =>
+                {
+                    Some(label.clone())
+                }
+                StyleBinding::Fallback(_) | StyleBinding::Concrete(_) => None,
+            })
+            .collect();
+        if dangling.is_empty() {
+            break;
+        }
+        removed.extend(dangling);
+    }
+    for label in &removed {
+        project.style_presets.remove(label);
+    }
+    project.object_styles.retain(|_, binding| match binding {
+        StyleBinding::Fallback(target) => !removed.contains(target),
+        StyleBinding::Concrete(_) => true,
+    });
+    project
+        .category_presets
+        .retain(|_, target| !removed.contains(target));
+}

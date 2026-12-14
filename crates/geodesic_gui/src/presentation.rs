@@ -37,8 +37,24 @@ pub(crate) fn submit_command(state: &mut GuiState) {
     }
     state.history_cursor = None;
     state.completion_query.clear();
-    state.message = execute_command(&mut state.project.construction, &command)
-        .unwrap_or_else(|error| format!("error: {error}"));
+    state.message = match command.trim().trim_start_matches(':') {
+        "undo" => {
+            if state.undo_last() {
+                "undone".to_owned()
+            } else {
+                "error: nothing to undo".to_owned()
+            }
+        }
+        "redo" => {
+            if state.redo_last() {
+                "redone".to_owned()
+            } else {
+                "error: nothing to redo".to_owned()
+            }
+        }
+        _ => execute_command(&mut state.project.construction, &command)
+            .unwrap_or_else(|error| format!("error: {error}")),
+    };
     if !state.message.starts_with("error:") {
         state.sync_lisp_draft();
     }

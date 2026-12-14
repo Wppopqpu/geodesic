@@ -51,6 +51,17 @@ impl Construction {
         !self.redo_stack.is_empty()
     }
 
+    /// Returns the number of commands that can be undone.
+    #[must_use]
+    pub fn undo_len(&self) -> usize {
+        self.undo_stack.len()
+    }
+
+    /// Discards reverted commands so they can no longer be redone.
+    pub fn discard_redo(&mut self) {
+        self.redo_stack.clear();
+    }
+
     /// Iterates over definitions in deterministic label order.
     pub fn definitions(&self) -> impl Iterator<Item = (&Label, &ObjectDefinition)> {
         self.definitions.iter()

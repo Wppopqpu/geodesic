@@ -437,6 +437,45 @@ fn renderability_hint<T: Copy>(
     }
 }
 
+fn palette_swatch(ui: &mut egui::Ui, color: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new("")
+            .fill(egui_color(color))
+            .min_size(egui::vec2(18.0, 18.0)),
+    )
+}
+
+fn style_length_editor(
+    ui: &mut egui::Ui,
+    caption: &str,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    step: f64,
+    pixels: impl Fn(f64) -> f32,
+) -> bool {
+    ui.label(caption);
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        changed |= ui
+            .add(
+                egui::Slider::new(value, range.clone())
+                    .step_by(step)
+                    .show_value(false),
+            )
+            .changed();
+        changed |= ui
+            .add(
+                egui::DragValue::new(value)
+                    .range(range)
+                    .speed(step)
+                    .suffix(" bp"),
+            )
+            .changed();
+    });
+    ui.weak(format!("≈ {:.2} px", pixels(*value)));
+    changed
+}
+
 #[allow(
     clippy::too_many_lines,
     clippy::cast_precision_loss,
@@ -485,7 +524,7 @@ pub(crate) fn application_chrome(
                     },
                 ) {
                     Ok(()) => {
-                        state.selected = Some(label.clone());
+                        state.select_only(label.clone());
                         state.message = format!("created regular polygon {label}");
                         state.sync_lisp_draft();
                     }
@@ -619,7 +658,7 @@ pub(crate) fn application_chrome(
                         ui.menu_button("Select Another", |ui| {
                             for label in &menu.alternatives {
                                 if ui.button(label.to_string()).clicked() {
-                                    state.selected = Some(label.clone());
+                                    state.select_only(label.clone());
                                     close = true;
                                 }
                             }
@@ -627,7 +666,7 @@ pub(crate) fn application_chrome(
                         ui.separator();
                     }
                     if ui.button("Properties").clicked() {
-                        state.selected = Some(menu.target.clone());
+                        state.select_only(menu.target.clone());
                         state.message = format!(
                             "selected {}; edit its style in the Style panel",
                             menu.target
@@ -647,7 +686,7 @@ pub(crate) fn application_chrome(
                                 |()| format!("deleted {} and dependents", menu.target),
                             );
                             if !state.message.starts_with("error:") {
-                                state.selected = None;
+                                state.clear_selection();
                                 state.sync_lisp_draft();
                             }
                         } else {
@@ -780,7 +819,28 @@ pub(crate) fn application_chrome(
                             state.discard_lisp_draft();
                         }
                     } else if let Some(label) = state.selected.clone() {
-                        ui.label(label.to_string());
+                        let selection = state.selection();
+                        let multi = selection.len() > 1;
+                        ui.horizontal(|ui| {
+                            ui.label(label.to_string());
+                            if multi {
+                                ui.weak(format!("+ {} selected", selection.len() - 1));
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add_enabled(state.can_undo(), egui::Button::new("Undo"))
+                                .clicked()
+                            {
+                                state.undo_last();
+                            }
+                            if ui
+                                .add_enabled(state.can_redo(), egui::Button::new("Redo"))
+                                .clicked()
+                            {
+                                state.redo_last();
+                            }
+                        });
                         let category = state
                             .project
                             .construction
@@ -791,160 +851,296 @@ pub(crate) fn application_chrome(
                                 )
                             })
                             .unwrap_or(geodesic_io::StyleCategory::Point);
+                        let category_name = match category {
+                            geodesic_io::StyleCategory::Point => "point",
+                            geodesic_io::StyleCategory::Line => "line",
+                            geodesic_io::StyleCategory::Conic => "conic",
+                            geodesic_io::StyleCategory::Polygon => "polygon",
+                        };
                         let presets: Vec<_> = state.project.style_presets.keys().cloned().collect();
-                        if ui.button("Create emphasis preset").clicked()
-                            && let Ok(preset) = Label::parse("emphasis")
-                        {
-                            state.project.style_presets.entry(preset).or_insert(
-                                geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle {
-                                    color: geodesic_io::flandre::ROSE.to_owned(),
-                                    line_width: geodesic_io::flandre::HIGHLIGHT_LINE_WIDTH_BP,
-                                    ..geodesic_io::ObjectStyle::default()
-                                }),
+                        let bound_preset = match state.project.object_styles.get(&label) {
+                            Some(geodesic_io::StyleBinding::Fallback(preset)) => {
+                                Some(preset.clone())
+                            }
+                            Some(geodesic_io::StyleBinding::Concrete(_)) | None => None,
+                        };
+                        let edited_preset = if multi {
+                            None
+                        } else {
+                            geodesic_io::resolved_style_preset(&state.project, &label)
+                                .or_else(|| bound_preset.clone())
+                        };
+                        ui.add_enabled_ui(!multi, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label("Preset");
+                                let selected_text = bound_preset
+                                    .as_ref()
+                                    .map_or_else(|| "None".to_owned(), ToString::to_string);
+                                let mut chosen: Option<Option<Label>> = None;
+                                egui::ComboBox::from_id_salt("style_preset_picker")
+                                    .selected_text(selected_text)
+                                    .show_ui(ui, |ui| {
+                                        if ui
+                                            .selectable_label(bound_preset.is_none(), "None")
+                                            .clicked()
+                                        {
+                                            chosen = Some(None);
+                                        }
+                                        for preset in &presets {
+                                            if ui
+                                                .selectable_label(
+                                                    bound_preset.as_ref() == Some(preset),
+                                                    preset.to_string(),
+                                                )
+                                                .clicked()
+                                            {
+                                                chosen = Some(Some(preset.clone()));
+                                            }
+                                        }
+                                    });
+                                if chosen.is_some() {
+                                    state.record_style_edit(false);
+                                }
+                                match chosen {
+                                    Some(Some(preset)) => {
+                                        state.project.object_styles.insert(
+                                            label.clone(),
+                                            geodesic_io::StyleBinding::Fallback(preset),
+                                        );
+                                        state.sync_lisp_draft();
+                                    }
+                                    Some(None) => {
+                                        state.project.object_styles.remove(&label);
+                                        state.sync_lisp_draft();
+                                    }
+                                    None => {}
+                                }
+                            });
+                            if let Some(preset) = &edited_preset {
+                                ui.weak(format!(
+                                    "Editing preset {preset}: every user changes together."
+                                ));
+                                ui.horizontal(|ui| {
+                                    if ui.button(format!("Make {category_name} default")).clicked()
+                                    {
+                                        state.record_style_edit(false);
+                                        state
+                                            .project
+                                            .category_presets
+                                            .insert(category, preset.clone());
+                                        state.sync_lisp_draft();
+                                    }
+                                    if ui.button("Detach").clicked() {
+                                        let style =
+                                            geodesic_io::effective_style(&state.project, &label);
+                                        state.record_style_edit(false);
+                                        state.project.object_styles.insert(
+                                            label.clone(),
+                                            geodesic_io::StyleBinding::Concrete(style),
+                                        );
+                                        state.sync_lisp_draft();
+                                    }
+                                });
+                            }
+                            let draft_name = Label::parse(state.style_preset_name.trim()).ok();
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut state.style_preset_name)
+                                        .desired_width(90.0)
+                                        .hint_text("preset name"),
+                                );
+                                if ui.button("Create").clicked()
+                                    && let Some(name) = draft_name.clone()
+                                {
+                                    let style =
+                                        geodesic_io::effective_style(&state.project, &label);
+                                    state.record_style_edit(false);
+                                    state
+                                        .project
+                                        .style_presets
+                                        .insert(name, geodesic_io::StyleBinding::Concrete(style));
+                                    state.style_preset_name.clear();
+                                    state.sync_lisp_draft();
+                                }
+                                if ui.button("Rename").clicked()
+                                    && let Some(preset) = &edited_preset
+                                    && let Some(name) = draft_name
+                                {
+                                    state.record_style_edit(false);
+                                    if geodesic_io::rename_style_preset(
+                                        &mut state.project,
+                                        preset,
+                                        &name,
+                                    ) {
+                                        state.style_preset_name.clear();
+                                        state.sync_lisp_draft();
+                                    }
+                                }
+                                if ui
+                                    .add_enabled(
+                                        edited_preset.is_some(),
+                                        egui::Button::new("Delete"),
+                                    )
+                                    .clicked()
+                                    && let Some(preset) = &edited_preset
+                                {
+                                    state.record_style_edit(false);
+                                    geodesic_io::delete_style_preset(&mut state.project, preset);
+                                    state.style_preset_name.clear();
+                                    state.sync_lisp_draft();
+                                }
+                            });
+                        });
+                        let is_point = category == geodesic_io::StyleCategory::Point;
+                        let is_polygon = category == geodesic_io::StyleCategory::Polygon;
+                        let mut style = geodesic_io::effective_style(&state.project, &label);
+                        let mut changed = false;
+                        ui.horizontal_wrapped(|ui| {
+                            let mut color = egui_color(&style.color);
+                            if ui.color_edit_button_srgba(&mut color).changed() {
+                                style.color = hex_color(color);
+                                changed = true;
+                            }
+                            for palette in [
+                                geodesic_io::flandre::PLUM,
+                                geodesic_io::flandre::VIOLET,
+                                geodesic_io::flandre::ORCHID,
+                                geodesic_io::flandre::ROSE,
+                                geodesic_io::flandre::INK,
+                                geodesic_io::flandre::MATHROSE,
+                                geodesic_io::flandre::EMPHASIS,
+                            ] {
+                                if palette_swatch(ui, palette).clicked() {
+                                    palette.clone_into(&mut style.color);
+                                    changed = true;
+                                }
+                            }
+                        });
+                        if is_point {
+                            changed |= style_length_editor(
+                                ui,
+                                "Diameter",
+                                &mut style.point_diameter,
+                                1.5..=13.5,
+                                0.5,
+                                crate::canvas::point_radius_pixels_from_diameter,
                             );
+                        } else if !is_polygon {
+                            changed |= style_length_editor(
+                                ui,
+                                "Line width",
+                                &mut style.line_width,
+                                0.25..=5.0,
+                                0.25,
+                                crate::canvas::line_width_pixels,
+                            );
+                        }
+                        changed |= ui
+                            .add(egui::Slider::new(&mut style.opacity, 0.0..=1.0).text("Opacity"))
+                            .changed();
+                        if is_point {
+                            let previous = style.point_shape;
+                            egui::ComboBox::from_label("Point shape")
+                                .selected_text(format!("{:?}", style.point_shape))
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut style.point_shape,
+                                        geodesic_io::PointShape::Circle,
+                                        "Circle",
+                                    );
+                                    ui.selectable_value(
+                                        &mut style.point_shape,
+                                        geodesic_io::PointShape::Square,
+                                        "Square",
+                                    );
+                                    ui.selectable_value(
+                                        &mut style.point_shape,
+                                        geodesic_io::PointShape::Diamond,
+                                        "Diamond",
+                                    );
+                                    ui.selectable_value(
+                                        &mut style.point_shape,
+                                        geodesic_io::PointShape::Triangle,
+                                        "Triangle",
+                                    );
+                                });
+                            changed |= style.point_shape != previous;
+                        } else if !is_polygon {
+                            let previous = style.line_pattern;
+                            egui::ComboBox::from_label("Line pattern")
+                                .selected_text(format!("{:?}", style.line_pattern))
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut style.line_pattern,
+                                        geodesic_io::LinePattern::Solid,
+                                        "Solid",
+                                    );
+                                    ui.selectable_value(
+                                        &mut style.line_pattern,
+                                        geodesic_io::LinePattern::Dashed,
+                                        "Dashed",
+                                    );
+                                    ui.selectable_value(
+                                        &mut style.line_pattern,
+                                        geodesic_io::LinePattern::Dotted,
+                                        "Dotted",
+                                    );
+                                });
+                            changed |= style.line_pattern != previous;
+                        }
+                        if ui
+                            .add_enabled(
+                                edited_preset.is_some()
+                                    || state.project.object_styles.contains_key(&label),
+                                egui::Button::new("Reset to default"),
+                            )
+                            .clicked()
+                        {
+                            state.record_style_edit(false);
+                            if multi {
+                                for target in &selection {
+                                    state.project.object_styles.remove(target);
+                                }
+                            } else if let Some(preset) = &edited_preset {
+                                state.project.style_presets.insert(
+                                    preset.clone(),
+                                    geodesic_io::StyleBinding::Concrete(
+                                        geodesic_io::ObjectStyle::default_for(category),
+                                    ),
+                                );
+                            } else {
+                                state.project.object_styles.remove(&label);
+                            }
                             state.sync_lisp_draft();
                         }
-                        for preset in presets {
-                            if ui.button(format!("Use preset {preset}")).clicked() {
-                                state.project.object_styles.insert(
-                                    label.clone(),
-                                    geodesic_io::StyleBinding::Fallback(preset.clone()),
-                                );
-                                state.sync_lisp_draft();
-                            }
-                            let category_name = match category {
-                                geodesic_io::StyleCategory::Point => "point",
-                                geodesic_io::StyleCategory::Line => "line",
-                                geodesic_io::StyleCategory::Conic => "conic",
-                                geodesic_io::StyleCategory::Polygon => "polygon",
-                            };
-                            if ui
-                                .button(format!("Use {preset} as {category_name} default"))
-                                .clicked()
-                            {
-                                state.project.category_presets.insert(category, preset);
-                                state.sync_lisp_draft();
-                            }
-                        }
-                        if let Some(geodesic_io::StyleBinding::Fallback(preset)) =
-                            state.project.object_styles.get(&label)
-                        {
-                            ui.label(format!("Using preset {preset}"));
-                            if ui.button("Use direct override").clicked() {
-                                let style = geodesic_io::effective_style(&state.project, &label);
-                                state.project.object_styles.insert(
-                                    label.clone(),
+                        if changed {
+                            let coalesce = ui.input(|input| input.pointer.any_down())
+                                || ui.memory(|memory| memory.focused().is_some());
+                            state.record_style_edit(coalesce);
+                            if multi {
+                                for target in &selection {
+                                    state.project.object_styles.insert(
+                                        target.clone(),
+                                        geodesic_io::StyleBinding::Concrete(style.clone()),
+                                    );
+                                }
+                            } else if let Some(preset) = &edited_preset {
+                                state.project.style_presets.insert(
+                                    preset.clone(),
                                     geodesic_io::StyleBinding::Concrete(style),
                                 );
-                                state.sync_lisp_draft();
-                            }
-                        } else {
-                            let is_point =
-                                state.project.construction.definitions().any(
-                                    |(candidate, definition)| {
-                                        candidate == &label
-                                            && matches!(
-                                        definition,
-                                        geodesic_core::ObjectDefinition::FreePoint(_)
-                                            | geodesic_core::ObjectDefinition::Intersection { .. }
-                                    )
-                                    },
-                                );
-                            let is_polygon = state.project.construction.definitions().any(
-                                |(candidate, definition)| {
-                                    candidate == &label
-                                        && matches!(
-                                            definition,
-                                            geodesic_core::ObjectDefinition::FilledPolygon { .. }
-                                        )
-                                },
-                            );
-                            let mut style = geodesic_io::effective_style(&state.project, &label);
-                            let mut color = egui_color(&style.color);
-                            let mut changed = ui.color_edit_button_srgba(&mut color).changed();
-                            if changed {
-                                style.color = hex_color(color);
-                            }
-                            if is_point {
-                                changed |= ui
-                                    .add(
-                                        egui::Slider::new(&mut style.point_diameter, 1.5..=13.5)
-                                            .step_by(0.5)
-                                            .text("Diameter (bp)"),
-                                    )
-                                    .changed();
-                            } else if !is_polygon {
-                                changed |= ui
-                                    .add(
-                                        egui::Slider::new(&mut style.line_width, 0.25..=5.0)
-                                            .step_by(0.25)
-                                            .text("Line width (bp)"),
-                                    )
-                                    .changed();
-                            }
-                            changed |= ui
-                                .add(
-                                    egui::Slider::new(&mut style.opacity, 0.0..=1.0)
-                                        .text("Opacity"),
-                                )
-                                .changed();
-                            if is_point {
-                                let previous = style.point_shape;
-                                egui::ComboBox::from_label("Point shape")
-                                    .selected_text(format!("{:?}", style.point_shape))
-                                    .show_ui(ui, |ui| {
-                                        ui.selectable_value(
-                                            &mut style.point_shape,
-                                            geodesic_io::PointShape::Circle,
-                                            "Circle",
-                                        );
-                                        ui.selectable_value(
-                                            &mut style.point_shape,
-                                            geodesic_io::PointShape::Square,
-                                            "Square",
-                                        );
-                                        ui.selectable_value(
-                                            &mut style.point_shape,
-                                            geodesic_io::PointShape::Diamond,
-                                            "Diamond",
-                                        );
-                                        ui.selectable_value(
-                                            &mut style.point_shape,
-                                            geodesic_io::PointShape::Triangle,
-                                            "Triangle",
-                                        );
-                                    });
-                                changed |= style.point_shape != previous;
-                            } else if !is_polygon {
-                                let previous = style.line_pattern;
-                                egui::ComboBox::from_label("Line pattern")
-                                    .selected_text(format!("{:?}", style.line_pattern))
-                                    .show_ui(ui, |ui| {
-                                        ui.selectable_value(
-                                            &mut style.line_pattern,
-                                            geodesic_io::LinePattern::Solid,
-                                            "Solid",
-                                        );
-                                        ui.selectable_value(
-                                            &mut style.line_pattern,
-                                            geodesic_io::LinePattern::Dashed,
-                                            "Dashed",
-                                        );
-                                        ui.selectable_value(
-                                            &mut style.line_pattern,
-                                            geodesic_io::LinePattern::Dotted,
-                                            "Dotted",
-                                        );
-                                    });
-                                changed |= style.line_pattern != previous;
-                            }
-                            if changed {
+                            } else {
                                 state
                                     .project
                                     .object_styles
                                     .insert(label, geodesic_io::StyleBinding::Concrete(style));
-                                state.sync_lisp_draft();
                             }
+                            state.sync_lisp_draft();
+                        }
+                        let interacting = ui.input(|input| input.pointer.any_down())
+                            || ui.memory(|memory| memory.focused().is_some());
+                        if !interacting {
+                            state.finish_style_edit();
                         }
                     } else {
                         ui.label("Select a geometric object to edit its style.");

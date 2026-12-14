@@ -480,6 +480,65 @@ fn default_styles_follow_flandre_pens() {
 }
 
 #[test]
+fn renames_and_deletes_style_presets_with_references() {
+    let mut project = load(
+        "(geodesic 3 (point a 0 0) \
+         (style_preset base \"#ff0000\" 7 2.1 0.9 circle solid) \
+         (style_preset_use shared base) \
+         (style_use a base) \
+         (style_preset_use alias shared) \
+         (style_category point base))",
+    )
+    .expect("project");
+    let base = Label::parse("base").expect("label");
+    let renamed = Label::parse("renamed").expect("label");
+    assert!(crate::rename_style_preset(&mut project, &base, &renamed));
+    assert!(!project.style_presets.contains_key(&base));
+    assert_eq!(
+        project
+            .object_styles
+            .get(&Label::parse("a").expect("label")),
+        Some(&crate::StyleBinding::Fallback(renamed.clone()))
+    );
+    assert_eq!(
+        project
+            .category_presets
+            .get(&crate::StyleCategory::Point)
+            .cloned(),
+        Some(renamed.clone())
+    );
+    assert!(!crate::rename_style_preset(
+        &mut project,
+        &renamed,
+        &Label::parse("shared").expect("label")
+    ));
+
+    crate::delete_style_preset(&mut project, &renamed);
+    assert!(project.style_presets.is_empty());
+    assert!(project.object_styles.is_empty());
+    assert!(project.category_presets.is_empty());
+    assert_eq!(
+        load(&save(&project)).expect("references were cleaned up"),
+        project
+    );
+}
+
+#[test]
+fn resolved_style_preset_follows_fallback_chains() {
+    let project = load(
+        "(geodesic 3 (point a 0 0) \
+         (style_preset base \"#ff0000\" 7 2.1 0.9 circle solid) \
+         (style_preset_use shared base) \
+         (style_use a shared))",
+    )
+    .expect("project");
+    assert_eq!(
+        crate::resolved_style_preset(&project, &Label::parse("a").expect("label")),
+        Some(Label::parse("base").expect("label"))
+    );
+}
+
+#[test]
 fn persists_complete_point_and_line_appearance() {
     let project =
         load("(geodesic 1 (point point_a 0 0) (style point_a \"#ff0000\" 0.3 0.5 diamond dashed))")

@@ -667,4 +667,119 @@ mod tests {
             "preview is not committed"
         );
     }
+
+    #[test]
+    fn style_history_coalesces_one_drag_into_one_undo_unit() {
+        let mut state = GuiState::default();
+        for name in ["first", "second"] {
+            state.record_style_edit(true);
+            state.project.object_styles.insert(
+                Label::parse(name).expect("label"),
+                geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle::default()),
+            );
+        }
+        state.finish_style_edit();
+
+        assert!(state.undo_last());
+        assert!(
+            state.project.object_styles.is_empty(),
+            "one drag is one undo unit"
+        );
+        assert!(!state.undo_last());
+        assert!(state.redo_last());
+        assert_eq!(state.project.object_styles.len(), 2);
+    }
+
+    #[test]
+    fn style_history_keeps_discrete_edits_separate() {
+        let mut state = GuiState::default();
+        let label = Label::parse("point").expect("label");
+        state.record_style_edit(false);
+        state.project.object_styles.insert(
+            label.clone(),
+            geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle::default()),
+        );
+        state.record_style_edit(false);
+        state.project.object_styles.insert(
+            label.clone(),
+            geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle {
+                opacity: 0.5,
+                ..geodesic_io::ObjectStyle::default()
+            }),
+        );
+
+        assert!(state.undo_last());
+        assert_eq!(
+            state.project.object_styles.get(&label),
+            Some(&geodesic_io::StyleBinding::Concrete(
+                geodesic_io::ObjectStyle::default()
+            ))
+        );
+        assert!(state.undo_last());
+        assert!(state.project.object_styles.is_empty());
+    }
+
+    #[test]
+    fn undo_history_interleaves_construction_and_style_actions() {
+        let mut state = GuiState::default();
+        let first = Label::parse("first").expect("label");
+        let second = Label::parse("second").expect("label");
+        state
+            .project
+            .construction
+            .apply(GeoCommand::AddPoint {
+                label: first.clone(),
+                point: ProjectivePoint::real_affine(0.0, 0.0),
+            })
+            .expect("point");
+        state.record_style_edit(false);
+        state.project.object_styles.insert(
+            first.clone(),
+            geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle::default()),
+        );
+        state
+            .project
+            .construction
+            .apply(GeoCommand::AddPoint {
+                label: second.clone(),
+                point: ProjectivePoint::real_affine(1.0, 0.0),
+            })
+            .expect("point");
+
+        assert!(state.undo_last());
+        assert!(
+            state
+                .project
+                .construction
+                .definitions()
+                .all(|(label, _)| label != &second)
+        );
+        assert!(state.undo_last());
+        assert!(state.project.object_styles.is_empty());
+        assert!(state.undo_last());
+        assert_eq!(state.project.construction.definitions().count(), 0);
+        assert!(!state.undo_last());
+
+        assert!(state.redo_last());
+        assert!(state.redo_last());
+        assert!(state.redo_last());
+        assert_eq!(state.project.object_styles.len(), 1);
+        assert_eq!(state.project.construction.definitions().count(), 2);
+    }
+
+    #[test]
+    fn selection_toggles_and_keeps_a_primary_object() {
+        let mut state = GuiState::default();
+        let first = Label::parse("first").expect("label");
+        let second = Label::parse("second").expect("label");
+        state.select_only(first.clone());
+        state.toggle_selected(second.clone());
+        assert!(state.is_selected(&first) && state.is_selected(&second));
+        assert_eq!(state.selection(), vec![second.clone(), first.clone()]);
+        state.toggle_selected(first);
+        assert_eq!(state.selected, Some(second.clone()));
+        state.toggle_selected(second);
+        assert!(state.selected.is_none());
+        assert_eq!(state.selection(), Vec::<Label>::new());
+    }
 }

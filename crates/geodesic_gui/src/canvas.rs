@@ -35,6 +35,7 @@ const CANVAS_CHROME_GUTTER: f32 = 4.0;
 #[allow(
     clippy::needless_pass_by_value,
     clippy::cast_possible_truncation,
+    clippy::too_many_arguments,
     clippy::too_many_lines,
     reason = "Bevy system resources are passed through ECS wrappers."
 )]
@@ -44,6 +45,7 @@ pub(crate) fn canvas_input(
     mut egui_contexts: EguiContexts,
     windows: Query<&Window, With<PrimaryWindow>>,
     mouse_buttons: Res<ButtonInput<MouseButton>>,
+    keyboard: Res<ButtonInput<KeyCode>>,
     mut camera: Query<(&mut Transform, &mut Projection), With<Camera2d>>,
     mut state: ResMut<GuiState>,
 ) {
@@ -128,7 +130,7 @@ pub(crate) fn canvas_input(
             state.context_menu = None;
             return;
         };
-        state.selected = Some(target.clone());
+        state.select_only(target.clone());
         state.context_menu = Some(CanvasContextMenu {
             screen_position: cursor,
             alternatives: context_menu_alternatives(&candidates, &target),
@@ -148,9 +150,14 @@ pub(crate) fn canvas_input(
             apply_tool_click(state.as_mut(), world, orthographic.scale);
             return;
         }
-        state.selected = select_canvas_object(&state.project, world, orthographic.scale);
-        state.dragging = state
-            .project_is_editable()
+        let extend = keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight);
+        match select_canvas_object(&state.project, world, orthographic.scale) {
+            Some(label) if extend => state.toggle_selected(label),
+            Some(label) => state.select_only(label),
+            None if !extend => state.clear_selection(),
+            None => {}
+        }
+        state.dragging = (state.project_is_editable() && !extend)
             .then(|| {
                 state
                     .selected
@@ -224,7 +231,7 @@ fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
                 polygon,
             }) {
             Ok(()) => {
-                state.selected = Some(label.clone());
+                state.select_only(label.clone());
                 state.message = format!("created area {label}");
                 state.sync_lisp_draft();
             }
@@ -242,7 +249,7 @@ fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
             point: ProjectivePoint::real_affine(f64::from(world.x), f64::from(world.y)),
         }) {
             Ok(()) => {
-                state.selected = Some(label.clone());
+                state.select_only(label.clone());
                 state.message = format!("created point {label}");
                 state.sync_lisp_draft();
             }
@@ -292,7 +299,7 @@ fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
                     vertices,
                 }) {
                 Ok(()) => {
-                    state.selected = Some(label.clone());
+                    state.select_only(label.clone());
                     state.message = format!("created polygon {label}");
                     state.sync_lisp_draft();
                 }
@@ -423,7 +430,7 @@ fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
     };
     match state.project.construction.apply(command) {
         Ok(()) => {
-            state.selected = Some(label.clone());
+            state.select_only(label.clone());
             state.message = format!(
                 "created {} {label}",
                 state.active_tool.name().to_lowercase()
@@ -946,7 +953,7 @@ pub(crate) fn point_radius_pixels_from_diameter(diameter_bp: f64) -> f32 {
     (bp_to_pixels(diameter_bp) / 2.0).clamp(MIN_POINT_RADIUS_PIXELS, MAX_POINT_RADIUS_PIXELS)
 }
 
-fn line_width_pixels(line_width_bp: f64) -> f32 {
+pub(crate) fn line_width_pixels(line_width_bp: f64) -> f32 {
     bp_to_pixels(line_width_bp).max(0.0)
 }
 
@@ -1352,7 +1359,7 @@ fn paint_bounded_line(
     let end = affine_to_screen(end, origin, scale);
     let style = geodesic_io::effective_style(&state.project, label);
     let width = line_width_pixels(style.line_width);
-    if state.selected.as_ref() == Some(label) {
+    if state.is_selected(label) {
         painter.line(
             start,
             end,
@@ -1606,7 +1613,7 @@ fn paint_conic(
     let center = affine_to_screen(circle.center, origin, scale);
     let radius = circle.radius as f32 / scale;
     if radius.is_finite() {
-        if state.selected.as_ref() == Some(label) {
+        if state.is_selected(label) {
             painter.circle(
                 center,
                 radius,
@@ -1644,7 +1651,7 @@ fn paint_arc(
     let center = affine_to_screen(arc.center, origin, scale);
     let start = affine_to_screen(arc.start, origin, scale);
     let end = affine_to_screen(arc.end, origin, scale);
-    if state.selected.as_ref() == Some(label) {
+    if state.is_selected(label) {
         painter.arc(
             center,
             start,
@@ -1684,7 +1691,7 @@ fn paint_sector(
     let start = affine_to_screen(sector.start, origin, scale);
     let end = affine_to_screen(sector.end, origin, scale);
     let color = canvas_color(&style);
-    if state.selected.as_ref() == Some(label) {
+    if state.is_selected(label) {
         painter.sector(center, start, end, selected_canvas_color(&style));
     }
     painter.sector(center, start, end, color.with_alpha(color.alpha() * 0.25));
@@ -1778,7 +1785,7 @@ fn paint_point(
     }
     let style = geodesic_io::effective_style(&state.project, label);
     let color = canvas_color(&style);
-    if state.selected.as_ref() == Some(label) {
+    if state.is_selected(label) {
         painter.disk(center, highlight, selected_canvas_color(&style));
         painter.circle(center, highlight, 2.0, color);
     }
@@ -1847,7 +1854,7 @@ fn paint_line(
     };
     let style = geodesic_io::effective_style(&state.project, label);
     let width = line_width_pixels(style.line_width);
-    if state.selected.as_ref() == Some(label) {
+    if state.is_selected(label) {
         painter.line(
             start,
             end,

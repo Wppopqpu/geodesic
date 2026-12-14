@@ -1,8 +1,9 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use bevy::prelude::{Handle, Image, Resource, Vec2};
-use geodesic_core::{Label, ProjectiveLine, ProjectivePoint};
-use geodesic_io::Project;
+use geodesic_core::{Construction, Label, ProjectiveLine, ProjectivePoint};
+use geodesic_io::{Project, StyleBinding, StyleCategory};
 
 pub(crate) const SIDE_PANEL_WIDTH: f32 = 220.0;
 pub(crate) const TOOLBAR_HEIGHT: f32 = 36.0;
@@ -30,7 +31,13 @@ pub(crate) struct GuiState {
     pub(crate) theme: UiTheme,
     pub(crate) algebra_width: f32,
     pub(crate) style_width: f32,
+    /// Draft name for creating or renaming a style preset.
+    pub(crate) style_preset_name: String,
     pub(crate) selected: Option<Label>,
+    /// Additional selected labels beyond the primary selection.
+    pub(crate) extra_selected: BTreeSet<Label>,
+    /// One linear undo and redo history across construction and style edits.
+    pub(crate) history: History,
     pub(crate) context_menu: Option<CanvasContextMenu>,
     /// Canvas position where a potential context-menu click began.
     pub(crate) context_click_origin: Option<Vec2>,
@@ -116,7 +123,8 @@ impl GuiState {
         match geodesic_io::load(&self.lisp_draft.source) {
             Ok(project) => {
                 self.project = project;
-                self.selected = None;
+                self.clear_selection();
+                self.history = History::default();
                 self.context_menu = None;
                 self.context_click_origin = None;
                 self.dragging = None;
@@ -133,7 +141,8 @@ impl GuiState {
     /// Replaces the formal project and makes its canonical serialization the draft.
     pub(crate) fn replace_project(&mut self, project: Project) {
         self.project = project;
-        self.selected = None;
+        self.clear_selection();
+        self.history = History::default();
         self.context_menu = None;
         self.context_click_origin = None;
         self.dragging = None;
@@ -365,4 +374,233 @@ pub(crate) enum UiTheme {
     System,
     Light,
     Dark,
+}
+
+impl GuiState {
+    /// Whether a label belongs to the current selection.
+    pub(crate) fn is_selected(&self, label: &Label) -> bool {
+        self.selected.as_ref() == Some(label) || self.extra_selected.contains(label)
+    }
+
+    /// Returns every selected label, with the primary selection last.
+    pub(crate) fn selection(&self) -> Vec<Label> {
+        let mut selection: Vec<_> = self.extra_selected.iter().cloned().collect();
+        if let Some(primary) = &self.selected {
+            selection.push(primary.clone());
+        }
+        selection
+    }
+
+    /// Replaces the selection with one label.
+    pub(crate) fn select_only(&mut self, label: Label) {
+        self.selected = Some(label);
+        self.extra_selected.clear();
+    }
+
+    /// Adds or removes a label, keeping the primary selection when possible.
+    pub(crate) fn toggle_selected(&mut self, label: Label) {
+        if self.selected.as_ref() == Some(&label) {
+            self.selected = self.extra_selected.pop_first();
+        } else if !self.extra_selected.remove(&label) {
+            if self.selected.is_none() {
+                self.selected = Some(label);
+            } else {
+                self.extra_selected.insert(label);
+            }
+        }
+    }
+
+    /// Clears every selected label.
+    pub(crate) fn clear_selection(&mut self) {
+        self.selected = None;
+        self.extra_selected.clear();
+    }
+}
+
+impl GuiState {
+    /// Records the style maps before an edit; `coalesce` joins an ongoing drag.
+    pub(crate) fn record_style_edit(&mut self, coalesce: bool) {
+        let snapshot = StyleSnapshot::capture(&self.project);
+        self.history
+            .record_style(&mut self.project.construction, snapshot, coalesce);
+    }
+
+    /// Ends the current style interaction so the next change is a new unit.
+    pub(crate) fn finish_style_edit(&mut self) {
+        self.history.finish_style();
+    }
+
+    /// Returns whether the shared history has an action to undo.
+    pub(crate) fn can_undo(&self) -> bool {
+        self.history.can_undo(&self.project.construction)
+    }
+
+    /// Returns whether the shared history has an action to redo.
+    pub(crate) fn can_redo(&self) -> bool {
+        self.history.can_redo(&self.project.construction)
+    }
+
+    /// Undoes the most recent construction or style action.
+    pub(crate) fn undo_last(&mut self) -> bool {
+        let undone = self.history.undo(&mut self.project);
+        if undone {
+            self.sync_lisp_draft();
+        }
+        undone
+    }
+
+    /// Redoes the most recently undone construction or style action.
+    pub(crate) fn redo_last(&mut self) -> bool {
+        let redone = self.history.redo(&mut self.project);
+        if redone {
+            self.sync_lisp_draft();
+        }
+        redone
+    }
+}
+
+/// Project style maps captured for one undo unit.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct StyleSnapshot {
+    object_styles: BTreeMap<Label, StyleBinding>,
+    style_presets: BTreeMap<Label, StyleBinding>,
+    category_presets: BTreeMap<StyleCategory, Label>,
+}
+
+impl StyleSnapshot {
+    fn capture(project: &Project) -> Self {
+        Self {
+            object_styles: project.object_styles.clone(),
+            style_presets: project.style_presets.clone(),
+            category_presets: project.category_presets.clone(),
+        }
+    }
+
+    fn restore(self, project: &mut Project) {
+        project.object_styles = self.object_styles;
+        project.style_presets = self.style_presets;
+        project.category_presets = self.category_presets;
+    }
+}
+
+/// One entry in the shared undo history.
+enum HistoryEntry {
+    /// A construction command tracked by the construction's own history.
+    Construction,
+    /// A style edit with the maps before and after it.
+    Style {
+        before: StyleSnapshot,
+        after: StyleSnapshot,
+    },
+}
+
+/// One linear undo and redo history across construction and style edits.
+///
+/// Construction commands stay in the construction's own stacks; this history
+/// records a marker per command and reconciles the markers with the
+/// construction's undo depth when it synchronizes.
+///
+/// One interaction is one unit: a whole slider drag coalesces into a single
+/// entry even though it produces changes on many frames.
+#[derive(Default)]
+pub(crate) struct History {
+    entries: Vec<HistoryEntry>,
+    /// Number of applied entries; later entries are redoable.
+    position: usize,
+    /// Further style changes join the same unit until the interaction ends.
+    open: bool,
+}
+
+impl History {
+    fn tracked_construction(&self) -> usize {
+        self.entries[..self.position]
+            .iter()
+            .filter(|entry| matches!(entry, HistoryEntry::Construction))
+            .count()
+    }
+
+    /// Pulls construction commands applied since the last synchronization in.
+    fn sync(&mut self, construction: &mut Construction) {
+        let depth = construction.undo_len();
+        let tracked = self.tracked_construction();
+        if depth > tracked {
+            self.entries.truncate(self.position);
+            for _ in tracked..depth {
+                self.entries.push(HistoryEntry::Construction);
+            }
+            self.position = self.entries.len();
+            construction.discard_redo();
+            self.open = false;
+        }
+    }
+
+    fn can_undo(&self, construction: &Construction) -> bool {
+        self.position > 0 || construction.undo_len() > self.tracked_construction()
+    }
+
+    fn can_redo(&self, construction: &Construction) -> bool {
+        construction.undo_len() == self.tracked_construction() && self.position < self.entries.len()
+    }
+
+    fn record_style(
+        &mut self,
+        construction: &mut Construction,
+        snapshot: StyleSnapshot,
+        coalesce: bool,
+    ) {
+        self.sync(construction);
+        if coalesce && self.open {
+            return;
+        }
+        self.entries.truncate(self.position);
+        construction.discard_redo();
+        self.entries.push(HistoryEntry::Style {
+            before: snapshot.clone(),
+            after: snapshot,
+        });
+        self.position = self.entries.len();
+        self.open = coalesce;
+    }
+
+    fn finish_style(&mut self) {
+        self.open = false;
+    }
+
+    fn undo(&mut self, project: &mut Project) -> bool {
+        self.sync(&mut project.construction);
+        let Some(index) = self.position.checked_sub(1) else {
+            return false;
+        };
+        match &mut self.entries[index] {
+            HistoryEntry::Construction => {
+                if project.construction.undo().is_err() {
+                    return false;
+                }
+            }
+            HistoryEntry::Style { before, after } => {
+                *after = StyleSnapshot::capture(project);
+                before.clone().restore(project);
+            }
+        }
+        self.position = index;
+        self.open = false;
+        true
+    }
+
+    fn redo(&mut self, project: &mut Project) -> bool {
+        self.sync(&mut project.construction);
+        let Some(entry) = self.entries.get(self.position) else {
+            return false;
+        };
+        match entry {
+            HistoryEntry::Construction => {
+                if project.construction.redo().is_err() {
+                    return false;
+                }
+            }
+            HistoryEntry::Style { after, .. } => after.clone().restore(project),
+        }
+        self.position += 1;
+        true
+    }
 }
