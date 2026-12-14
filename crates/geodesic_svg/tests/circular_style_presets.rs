@@ -26,24 +26,35 @@ fn conic_category_preset_and_object_overrides_reach_svg() {
             .next()
             .expect("element end")
     };
+    // Styles persist PostScript points; the SVG view box uses centimetres.
+    let units = |points: f64| points / geodesic_io::flandre::BP_PER_SVG_UNIT;
+    let dashed = format!(
+        "stroke-dasharray=\"{} {}\"",
+        units(geodesic_io::flandre::DASHED_BP.0),
+        units(geodesic_io::flandre::DASHED_BP.1)
+    );
 
     for label in ["circle", "semi"] {
         let shape = element(label);
         assert!(shape.contains("stroke=\"#123456\""), "{label}: {shape}");
-        assert!(shape.contains("stroke-width=\"0.2\""), "{label}: {shape}");
-        assert!(shape.contains("stroke-opacity=\"0.8\""), "{label}: {shape}");
         assert!(
-            shape.contains("stroke-dasharray=\"8 5\""),
+            shape.contains(&format!("stroke-width=\"{}\"", units(2.5))),
             "{label}: {shape}"
         );
+        assert!(shape.contains("stroke-opacity=\"0.8\""), "{label}: {shape}");
+        assert!(shape.contains(&dashed), "{label}: {shape}");
     }
     let arc = element("arc");
     assert!(arc.contains("stroke=\"#abcdef\""));
-    assert!(arc.contains("stroke-dasharray=\"1 4\""));
+    assert!(arc.contains(&format!(
+        "stroke-dasharray=\"0 {}\"",
+        units(geodesic_io::flandre::DOTTED_BP.1)
+    )));
+    assert!(arc.contains("stroke-linecap=\"round\""));
     let sector = element("sector");
     assert!(sector.contains("fill=\"#ff0000\""));
     assert!(sector.contains("fill-opacity=\"0.1\""));
-    assert!(sector.contains("stroke-width=\"0.4\""));
+    assert!(sector.contains(&format!("stroke-width=\"{}\"", units(5.0))));
     assert!(!sector.contains("stroke-dasharray"));
-    assert!(element("A").contains("fill=\"#1565c0\""));
+    assert!(element("A").contains(&format!("fill=\"{}\"", geodesic_io::flandre::PLUM)));
 }

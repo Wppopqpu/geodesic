@@ -797,9 +797,8 @@ pub(crate) fn application_chrome(
                         {
                             state.project.style_presets.entry(preset).or_insert(
                                 geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle {
-                                    color: "#d32f2f".to_owned(),
-                                    size: 0.25,
-                                    opacity: 1.0,
+                                    color: geodesic_io::flandre::ROSE.to_owned(),
+                                    line_width: geodesic_io::flandre::HIGHLIGHT_LINE_WIDTH_BP,
                                     ..geodesic_io::ObjectStyle::default()
                                 }),
                             );
@@ -861,34 +860,27 @@ pub(crate) fn application_chrome(
                                 },
                             );
                             let mut style = geodesic_io::effective_style(&state.project, &label);
-                            if is_point && !state.project.object_styles.contains_key(&label) {
-                                style.size = f64::from(crate::canvas::point_radius_pixels(
-                                    &state.project,
-                                    &label,
-                                )) * 0.03;
-                            }
                             let mut color = egui_color(&style.color);
                             let mut changed = ui.color_edit_button_srgba(&mut color).changed();
                             if changed {
                                 style.color = hex_color(color);
                             }
-                            let mut size = style.size / 0.03;
-                            let (maximum, caption) = if is_point {
-                                (9.0, "Radius (px)")
-                            } else {
-                                (13.0, "Thickness (½ px)")
-                            };
-                            if !is_polygon
-                                && ui
+                            if is_point {
+                                changed |= ui
                                     .add(
-                                        egui::Slider::new(&mut size, 1.0..=maximum)
-                                            .step_by(1.0)
-                                            .text(caption),
+                                        egui::Slider::new(&mut style.point_diameter, 1.5..=13.5)
+                                            .step_by(0.5)
+                                            .text("Diameter (bp)"),
                                     )
-                                    .changed()
-                            {
-                                style.size = size * 0.03;
-                                changed = true;
+                                    .changed();
+                            } else if !is_polygon {
+                                changed |= ui
+                                    .add(
+                                        egui::Slider::new(&mut style.line_width, 0.25..=5.0)
+                                            .step_by(0.25)
+                                            .text("Line width (bp)"),
+                                    )
+                                    .changed();
                             }
                             changed |= ui
                                 .add(

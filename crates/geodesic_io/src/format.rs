@@ -111,7 +111,7 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
         return Err(ProjectError::Invalid("expected `(geodesic 1 ...)`".into()));
     }
     let version = integer(&root[1])?;
-    if version != 1 && version != i64::from(SCHEMA_VERSION) {
+    if !(1..=i64::from(SCHEMA_VERSION)).contains(&version) {
         return Err(ProjectError::Invalid("unsupported schema version".into()));
     }
     let mut project = Project::default();
@@ -321,13 +321,13 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
             event: string(&form[1])?.to_owned(),
             source: string(&form[2])?.to_owned(),
         }),
-        "style" if matches!(form.len(), 5 | 7) => {
+        "style" if matches!(form.len(), 5..=8) => {
             project.object_styles.insert(
                 parse_label(form, 1)?,
                 StyleBinding::Concrete(parse_style(form)?),
             );
         }
-        "style_preset" if matches!(form.len(), 5 | 7) => {
+        "style_preset" if matches!(form.len(), 5..=8) => {
             project.style_presets.insert(
                 parse_label(form, 1)?,
                 StyleBinding::Concrete(parse_style(form)?),
@@ -623,21 +623,47 @@ fn parse_style(form: &[lexpr::Value]) -> Result<ObjectStyle, ProjectError> {
             "style color must be a #RRGGBB value".to_owned(),
         ));
     }
-    let size = number(form, 3)?;
-    let opacity = number(form, 4)?;
-    if !(size.is_sign_positive() && (0.0..=1.0).contains(&opacity)) {
-        return Err(ProjectError::Invalid(
-            "style size must be positive and opacity must be within 0..=1".to_owned(),
-        ));
-    }
-    let mut style = ObjectStyle {
-        color,
-        size,
-        opacity,
-        ..ObjectStyle::default()
+    let mut style = if matches!(form.len(), 6 | 8) {
+        let point_diameter = number(form, 3)?;
+        let line_width = number(form, 4)?;
+        let opacity = number(form, 5)?;
+        if !(point_diameter.is_sign_positive()
+            && line_width.is_sign_positive()
+            && (0.0..=1.0).contains(&opacity))
+        {
+            return Err(ProjectError::Invalid(
+                "style lengths must be positive and opacity must be within 0..=1".to_owned(),
+            ));
+        }
+        ObjectStyle {
+            color,
+            point_diameter,
+            line_width,
+            opacity,
+            ..ObjectStyle::default()
+        }
+    } else {
+        // Versions 1 and 2 used one size for both the point radius and half
+        // the line width in canvas units (`0.03` units per logical pixel).
+        let size = number(form, 3)?;
+        let opacity = number(form, 4)?;
+        if !(size.is_sign_positive() && (0.0..=1.0).contains(&opacity)) {
+            return Err(ProjectError::Invalid(
+                "style size must be positive and opacity must be within 0..=1".to_owned(),
+            ));
+        }
+        ObjectStyle {
+            color,
+            point_diameter: size * 50.0,
+            line_width: size * 12.5,
+            opacity,
+            ..ObjectStyle::default()
+        }
     };
-    if form.len() == 7 {
-        style.point_shape = match symbol(&form[5])? {
+    if form.len() >= 7 {
+        let shape = form.len() - 2;
+        let pattern = form.len() - 1;
+        style.point_shape = match symbol(&form[shape])? {
             "circle" => PointShape::Circle,
             "square" => PointShape::Square,
             "diamond" => PointShape::Diamond,
@@ -648,7 +674,7 @@ fn parse_style(form: &[lexpr::Value]) -> Result<ObjectStyle, ProjectError> {
                 )));
             }
         };
-        style.line_pattern = match symbol(&form[6])? {
+        style.line_pattern = match symbol(&form[pattern])? {
             "solid" => LinePattern::Solid,
             "dashed" => LinePattern::Dashed,
             "dotted" => LinePattern::Dotted,
@@ -678,8 +704,8 @@ fn write_style_binding(output: &mut String, form: &str, label: &Label, binding: 
             };
             let _ = write!(
                 output,
-                " ({form} {label} \"{}\" {} {} {point_shape} {line_pattern})",
-                style.color, style.size, style.opacity,
+                " ({form} {label} \"{}\" {} {} {} {point_shape} {line_pattern})",
+                style.color, style.point_diameter, style.line_width, style.opacity,
             );
         }
         StyleBinding::Fallback(target) => {

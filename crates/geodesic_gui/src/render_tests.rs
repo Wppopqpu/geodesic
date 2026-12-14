@@ -44,7 +44,7 @@ fn capture_canvas_paths() {
         state.project.object_styles.insert(
             label,
             geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle {
-                size,
+                point_diameter: size * 50.0,
                 color: color.to_owned(),
                 opacity,
                 ..geodesic_io::ObjectStyle::default()
@@ -98,7 +98,7 @@ fn capture_canvas_paths() {
         state.project.object_styles.insert(
             label,
             geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle {
-                size,
+                line_width: size * 12.5,
                 color: color.to_owned(),
                 opacity,
                 ..geodesic_io::ObjectStyle::default()
@@ -143,7 +143,8 @@ fn capture_canvas_paths() {
             Label::parse(label).expect("label"),
             geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle {
                 color: color.to_owned(),
-                size: 0.18,
+                point_diameter: 6.0,
+                line_width: 2.0,
                 opacity: 1.0,
                 ..geodesic_io::ObjectStyle::default()
             }),

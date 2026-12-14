@@ -14,7 +14,7 @@ fn filled_polygon_round_trips_without_creating_edges() {
     let source = "(geodesic 1 (point A 0 0) (point B 4 0) (point C 0 3) (filled_polygon P A B C))";
     let project = load(source).expect("polygon project");
     let saved = save(&project);
-    assert!(saved.starts_with("(geodesic 2"));
+    assert!(saved.starts_with(&format!("(geodesic {}", crate::SCHEMA_VERSION)));
     assert!(saved.contains("(filled_polygon P A B C)"));
     assert_eq!(load(&saved).expect("round trip"), project);
     let snapshot = project.construction.evaluate().expect("snapshot");
@@ -162,7 +162,10 @@ fn serializes_top_level_forms_on_indented_lines_without_reformatting_script_text
             .expect("project");
     assert_eq!(
         save(&project),
-        "(geodesic 2\n  (point point_a 0 0)\n  (script \"on_open\" \"(geo::point late 4 2)\")\n)"
+        format!(
+            "(geodesic {}\n  (point point_a 0 0)\n  (script \"on_open\" \"(geo::point late 4 2)\")\n)",
+            crate::SCHEMA_VERSION
+        )
     );
 }
 
@@ -429,9 +432,51 @@ fn resolves_complete_fallbacks_from_the_category_default() {
     let label = Label::parse("point_a").expect("label");
     let style = effective_style(&project, &label);
     assert_eq!(style.color, "#ff0000");
-    assert_eq!(style.size, 0.3);
+    // Legacy sizes migrate to points in PostScript points.
+    assert_eq!(style.point_diameter, 15.0);
+    assert_eq!(style.line_width, 3.75);
     assert_eq!(style.opacity, 0.5);
     assert_eq!(load(&save(&project)).expect("round trip"), project);
+}
+
+#[test]
+fn persists_independent_point_and_line_lengths() {
+    let project = load(
+        "(geodesic 3 (point point_a 0 0) (style point_a \"#5A235F\" 3.5 1.05 0.9 circle solid))",
+    )
+    .expect("project");
+    let style = effective_style(&project, &Label::parse("point_a").expect("label"));
+    assert_eq!(style.point_diameter, 3.5);
+    assert_eq!(style.line_width, 1.05);
+    assert_eq!(style.opacity, 0.9);
+    let saved = save(&project);
+    assert!(
+        saved.contains("(style point_a \"#5A235F\" 3.5 1.05 0.9 circle solid)"),
+        "{saved}"
+    );
+    assert_eq!(load(&saved).expect("round trip"), project);
+}
+
+#[test]
+fn default_styles_follow_flandre_pens() {
+    let project = load("(geodesic 3 (point p 0 0) (line l 1 0 0) (circle_center_radius c p 2))")
+        .expect("project");
+    let point = effective_style(&project, &Label::parse("p").expect("label"));
+    assert_eq!(point.color, crate::flandre::PLUM);
+    assert_eq!(
+        point.point_diameter,
+        crate::flandre::DEFAULT_POINT_DIAMETER_BP
+    );
+    assert_eq!(point.opacity, crate::flandre::OPACITY);
+    let line = effective_style(&project, &Label::parse("l").expect("label"));
+    assert_eq!(line.color, crate::flandre::PLUM);
+    assert_eq!(line.line_width, crate::flandre::DEFAULT_LINE_WIDTH_BP);
+    let conic = effective_style(&project, &Label::parse("c").expect("label"));
+    assert_eq!(conic.color, crate::flandre::ROSE);
+    assert_eq!(
+        conic.line_width,
+        crate::flandre::DEFAULT_HIGHLIGHT_LINE_WIDTH_BP
+    );
 }
 
 #[test]

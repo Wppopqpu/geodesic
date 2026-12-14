@@ -1,6 +1,7 @@
 //! Versioned S-expression persistence and read-only `GeoGebra` import reporting.
 #![forbid(unsafe_code)]
 
+pub mod flandre;
 mod format;
 mod ggb;
 mod model;
@@ -18,4 +19,7 @@ pub use model::{
 pub use style::{apply_command, effective_style};
 
 /// Current native document schema version.
-pub const SCHEMA_VERSION: u32 = 2;
+///
+/// Version 3 stores point diameters and line widths independently in
+/// PostScript points; versions 1 and 2 used one shared size value.
+pub const SCHEMA_VERSION: u32 = 3;

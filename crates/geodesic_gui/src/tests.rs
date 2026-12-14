@@ -369,24 +369,26 @@ mod tests {
 
     #[test]
     fn point_radius_is_constant_in_screen_pixels_across_zoom_levels() {
-        let style_size = 0.15;
-        let zoomed_out = crate::point_radius_world(style_size, 0.01);
-        let zoomed_in = crate::point_radius_world(style_size, 0.04);
+        let diameter = geodesic_io::flandre::DEFAULT_POINT_DIAMETER_BP;
+        let zoomed_out = crate::point_radius_world(diameter, 0.01);
+        let zoomed_in = crate::point_radius_world(diameter, 0.04);
 
-        assert!((zoomed_out / 0.01 - 5.0).abs() < 1e-5);
-        assert!((zoomed_in / 0.04 - 5.0).abs() < 1e-5);
+        // 7bp diameter at 4/3 logical pixels per point is a 14/3 pixel radius.
+        assert!((zoomed_out / 0.01 - 14.0 / 3.0).abs() < 1e-5);
+        assert!((zoomed_in / 0.04 - 14.0 / 3.0).abs() < 1e-5);
     }
 
     #[test]
-    fn point_sizes_match_geogebra_defaults_and_editor_range() {
+    fn point_sizes_match_flandre_defaults_and_editor_range() {
         for (actual, expected) in [
-            (crate::default_point_radius_pixels(true), 5.0),
-            (crate::default_point_radius_pixels(false), 4.0),
-            (crate::style_size_pixels(0.03), 1.0),
-            (crate::style_size_pixels(0.15), 5.0),
-            (crate::style_size_pixels(0.27), 9.0),
-            (crate::style_size_pixels(0.01), 1.0),
-            (crate::style_size_pixels(1.0), 9.0),
+            (
+                crate::point_radius_pixels_from_diameter(
+                    geodesic_io::flandre::DEFAULT_POINT_DIAMETER_BP,
+                ),
+                14.0 / 3.0,
+            ),
+            (crate::point_radius_pixels_from_diameter(1.5), 1.0),
+            (crate::point_radius_pixels_from_diameter(13.5), 9.0),
         ] {
             assert!((actual - expected).abs() < 1e-5);
         }
@@ -395,20 +397,23 @@ mod tests {
     #[test]
     fn point_hit_target_has_a_zoom_independent_minimum_radius() {
         let point = bevy::prelude::Vec2::ZERO;
+        let diameter = geodesic_io::flandre::ORDINARY_POINT_DIAMETER_BP;
         for scale in [0.01, 0.04] {
             assert!(crate::point_is_hit(
                 point,
                 bevy::prelude::Vec2::new(15.0 * scale, 0.0),
-                0.15,
+                diameter,
                 scale,
             ));
             assert!(!crate::point_is_hit(
                 point,
                 bevy::prelude::Vec2::new(15.1 * scale, 0.0),
-                0.15,
+                diameter,
                 scale,
             ));
-            assert!((crate::point_selection_radius_world(0.15, scale) / scale - 15.0).abs() < 1e-5);
+            assert!(
+                (crate::point_selection_radius_world(diameter, scale) / scale - 15.0).abs() < 1e-5
+            );
         }
     }
 
@@ -615,7 +620,10 @@ mod tests {
 
         state.discard_lisp_draft();
         assert!(state.project_is_editable());
-        assert_eq!(state.lisp_draft.source, "(geodesic 2)");
+        assert_eq!(
+            state.lisp_draft.source,
+            format!("(geodesic {})", geodesic_io::SCHEMA_VERSION)
+        );
     }
 
     #[test]

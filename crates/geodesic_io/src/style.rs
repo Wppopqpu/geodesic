@@ -22,7 +22,8 @@ pub fn effective_style(project: &Project, label: &Label) -> ObjectStyle {
         .object_styles
         .get(label)
         .or_else(|| fallback.and_then(|preset| project.style_presets.get(preset)));
-    resolve_binding(project, binding, &mut BTreeSet::new()).unwrap_or_default()
+    resolve_binding(project, binding, &mut BTreeSet::new())
+        .unwrap_or_else(|| ObjectStyle::default_for(category))
 }
 
 /// Validates that every fallback target exists and named fallback chains are acyclic.

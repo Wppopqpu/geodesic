@@ -73,16 +73,18 @@ pub enum StyleBinding {
 }
 
 /// Persisted visual properties shared by point and line renderers.
+///
+/// Lengths are PostScript points, matching the constants in
+/// [`crate::flandre`]. The canvas converts them to screen pixels and the SVG
+/// adapter converts them to view-box units.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ObjectStyle {
     /// CSS-compatible RGB hex color.
     pub color: String,
-    /// Point radius or line width in persisted render units.
-    ///
-    /// The canvas maps `0.03` units to one logical pixel of point radius or
-    /// half a logical pixel of line width, independent of camera zoom;
-    /// SVG output uses the value directly in its view-box coordinate system.
-    pub size: f64,
+    /// Point marker diameter in PostScript points.
+    pub point_diameter: f64,
+    /// Straight-locus stroke width in PostScript points.
+    pub line_width: f64,
     /// Opacity in the closed range zero through one.
     pub opacity: f64,
     /// Point marker shape.
@@ -113,11 +115,27 @@ pub enum LinePattern {
 impl Default for ObjectStyle {
     fn default() -> Self {
         Self {
-            color: "#1565c0".to_owned(),
-            size: 0.15,
-            opacity: 1.0,
+            color: crate::flandre::PLUM.to_owned(),
+            point_diameter: crate::flandre::DEFAULT_POINT_DIAMETER_BP,
+            line_width: crate::flandre::DEFAULT_LINE_WIDTH_BP,
+            opacity: crate::flandre::OPACITY,
             point_shape: PointShape::Circle,
             line_pattern: LinePattern::Solid,
+        }
+    }
+}
+
+impl ObjectStyle {
+    /// Returns the flandre-derived default appearance for a visual category.
+    #[must_use]
+    pub fn default_for(category: StyleCategory) -> Self {
+        match category {
+            StyleCategory::Conic => Self {
+                color: crate::flandre::ROSE.to_owned(),
+                line_width: crate::flandre::DEFAULT_HIGHLIGHT_LINE_WIDTH_BP,
+                ..Self::default()
+            },
+            StyleCategory::Point | StyleCategory::Line | StyleCategory::Polygon => Self::default(),
         }
     }
 }

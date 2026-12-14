@@ -3,7 +3,7 @@
 use geodesic_core::{
     ConicRenderability, GeometricObject, GeometrySnapshot, Renderability, STANDARD_PRECISION,
 };
-use geodesic_io::{LinePattern, ObjectStyle, PointShape, Project};
+use geodesic_io::{LinePattern, ObjectStyle, PointShape, Project, flandre};
 use std::fmt::Write;
 /// Renders real finite points and real affine lines; non-real objects are omitted.
 #[must_use]
@@ -52,22 +52,14 @@ fn render_with_styles(snapshot: &GeometrySnapshot, project: Option<&Project>) ->
             && let Renderability::Renderable(line) = line.renderability()
             && let Some(((x1, y1), (x2, y2))) = clipped_line(line.a, line.b, line.c)
         {
-            let style = project.map_or(
-                ObjectStyle {
-                    color: "#212121".to_owned(),
-                    size: 0.05,
-                    opacity: 1.0,
-                    ..ObjectStyle::default()
-                },
-                |project| geodesic_io::effective_style(project, label),
-            );
+            let style = style_for(project, label);
             let _ = write!(
                 svg,
                 "<line id=\"{label}\" x1=\"{x1}\" y1=\"{}\" x2=\"{x2}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"{}\" stroke-opacity=\"{}\"{} />",
                 -y1,
                 -y2,
                 style.color,
-                style.size,
+                line_width(&style),
                 style.opacity,
                 dash_attributes(&style)
             );
@@ -95,7 +87,7 @@ fn render_with_styles(snapshot: &GeometrySnapshot, project: Option<&Project>) ->
                 -circle.center.y,
                 circle.radius,
                 style.color,
-                style.size,
+                line_width(&style),
                 style.opacity,
                 dash_attributes(&style)
             );
@@ -159,22 +151,24 @@ fn write_arc(
             String::new()
         },
         style.color,
-        style.size,
+        line_width(&style),
         style.opacity,
         dash_attributes(&style)
     );
 }
 
 fn style_for(project: Option<&Project>, label: &geodesic_core::Label) -> ObjectStyle {
-    project.map_or(
-        ObjectStyle {
-            color: "#212121".to_owned(),
-            size: 0.05,
-            opacity: 1.0,
-            ..ObjectStyle::default()
-        },
-        |project| geodesic_io::effective_style(project, label),
-    )
+    project.map_or_else(ObjectStyle::default, |project| {
+        geodesic_io::effective_style(project, label)
+    })
+}
+
+fn point_radius(style: &ObjectStyle) -> f64 {
+    style.point_diameter / (2.0 * flandre::BP_PER_SVG_UNIT)
+}
+
+fn line_width(style: &ObjectStyle) -> f64 {
+    style.line_width / flandre::BP_PER_SVG_UNIT
 }
 
 fn write_bounded_line(
@@ -193,17 +187,25 @@ fn write_bounded_line(
         end.x,
         -end.y,
         style.color,
-        style.size,
+        line_width(&style),
         style.opacity,
         dash_attributes(&style)
     );
 }
 
-fn dash_attributes(style: &ObjectStyle) -> &'static str {
+fn dash_attributes(style: &ObjectStyle) -> String {
+    let units = |points: f64| points / flandre::BP_PER_SVG_UNIT;
     match style.line_pattern {
-        LinePattern::Solid => "",
-        LinePattern::Dashed => " stroke-dasharray=\"8 5\"",
-        LinePattern::Dotted => " stroke-dasharray=\"1 4\"",
+        LinePattern::Solid => String::new(),
+        LinePattern::Dashed => format!(
+            " stroke-dasharray=\"{} {}\"",
+            units(flandre::DASHED_BP.0),
+            units(flandre::DASHED_BP.1)
+        ),
+        LinePattern::Dotted => format!(
+            " stroke-dasharray=\"0 {}\" stroke-linecap=\"round\"",
+            units(flandre::DOTTED_BP.1)
+        ),
     }
 }
 
@@ -214,21 +216,22 @@ fn write_point(
     y: f64,
     style: &ObjectStyle,
 ) {
+    let radius = point_radius(style);
     match style.point_shape {
         PointShape::Circle => {
             let _ = write!(
                 svg,
-                "<circle id=\"{label}\" cx=\"{x}\" cy=\"{y}\" r=\"{}\" fill=\"{}\" fill-opacity=\"{}\"/>",
-                style.size, style.color, style.opacity
+                "<circle id=\"{label}\" cx=\"{x}\" cy=\"{y}\" r=\"{radius}\" fill=\"{}\" fill-opacity=\"{}\"/>",
+                style.color, style.opacity
             );
         }
         PointShape::Square => {
-            let side = style.size * 2.0;
+            let side = radius * 2.0;
             let _ = write!(
                 svg,
                 "<rect id=\"{label}\" x=\"{}\" y=\"{}\" width=\"{side}\" height=\"{side}\" fill=\"{}\" fill-opacity=\"{}\"/>",
-                x - style.size,
-                y - style.size,
+                x - radius,
+                y - radius,
                 style.color,
                 style.opacity
             );
@@ -237,19 +240,19 @@ fn write_point(
             let points = if matches!(style.point_shape, PointShape::Diamond) {
                 format!(
                     "{x},{} {},{y} {x},{} {},{y}",
-                    y - style.size,
-                    x + style.size,
-                    y + style.size,
-                    x - style.size
+                    y - radius,
+                    x + radius,
+                    y + radius,
+                    x - radius
                 )
             } else {
                 format!(
                     "{x},{} {},{} {},{}",
-                    y - style.size,
-                    x + style.size,
-                    y + style.size,
-                    x - style.size,
-                    y + style.size
+                    y - radius,
+                    x + radius,
+                    y + radius,
+                    x - radius,
+                    y + radius
                 )
             };
             let _ = write!(
@@ -273,7 +276,7 @@ fn write_vector_head(
         return;
     }
     let style = style_for(project, label);
-    let head = (style.size * 6.0).min(length / 2.0);
+    let head = (line_width(&style) * 6.0).min(length / 2.0);
     let dx = (end.x - start.x) / length;
     let dy = (end.y - start.y) / length;
     let base_x = end.x - dx * head;
@@ -449,17 +452,24 @@ mod tests {
     #[test]
     fn applies_persisted_direct_style_to_svg() {
         let project = geodesic_io::load(
-            "(geodesic 1 (point point_a 0 0) (style point_a \"#ff0000\" 0.3 0.5))",
+            "(geodesic 3 (point point_a 0 0) (style point_a \"#ff0000\" 4 2 0.5))",
         )
         .expect("project");
         let svg = super::render_project(&project).expect("render");
-        assert!(svg.contains("r=\"0.3\" fill=\"#ff0000\" fill-opacity=\"0.5\""));
+        let radius = 4.0 / (2.0 * geodesic_io::flandre::BP_PER_SVG_UNIT);
+        assert!(
+            svg.contains(&format!(
+                "r=\"{radius}\" fill=\"#ff0000\" fill-opacity=\"0.5\""
+            )),
+            "missing point style: {svg}"
+        );
     }
 
     #[test]
     fn applies_style_preset_when_no_direct_override_exists() {
-        let project = geodesic_io::load("(geodesic 1 (point point_a 0 0) (style_preset emphasis \"#00ff00\" 0.2 1) (style_use point_a emphasis))").expect("project");
+        let project = geodesic_io::load("(geodesic 3 (point point_a 0 0) (style_preset emphasis \"#00ff00\" 6 3 1) (style_use point_a emphasis))").expect("project");
         let svg = super::render_project(&project).expect("render");
-        assert!(svg.contains("r=\"0.2\" fill=\"#00ff00\""));
+        let radius = 6.0 / (2.0 * geodesic_io::flandre::BP_PER_SVG_UNIT);
+        assert!(svg.contains(&format!("r=\"{radius}\" fill=\"#00ff00\"")));
     }
 }

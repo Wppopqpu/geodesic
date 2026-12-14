@@ -17,14 +17,11 @@ use crate::state::{
     ActiveTool, CanvasContextMenu, DragPreview, DragTarget, GuiState, TOOLBAR_HEIGHT,
 };
 
-/// The initial camera scale maps 0.15 persisted style units to five pixels.
+/// Logical pixels per PostScript point at the conventional 96 dpi.
 ///
-/// Point styles remain persisted in project/SVG units, while the canvas adapts
-/// their world-space radius to keep their on-screen radius constant as the
-/// camera zooms.
-const STYLE_UNITS_PER_PIXEL: f32 = 0.03;
-const DEFAULT_FREE_POINT_RADIUS_PIXELS: f32 = 5.0;
-const DEFAULT_DEPENDENT_POINT_RADIUS_PIXELS: f32 = 4.0;
+/// Styles persist physical lengths in points; the canvas converts them to
+/// screen pixels and keeps that size constant as the camera zooms.
+const LOGICAL_PIXELS_PER_BP: f32 = 4.0 / 3.0;
 const MIN_POINT_RADIUS_PIXELS: f32 = 1.0;
 const MAX_POINT_RADIUS_PIXELS: f32 = 9.0;
 const POINT_SELECTION_RADIUS_PIXELS: f32 = 15.0;
@@ -910,18 +907,23 @@ fn drag_target(
     reason = "Bevy's 2D renderer uses f32 coordinates."
 )]
 #[cfg(test)]
-pub(crate) fn point_radius_world(style_size: f64, camera_scale: f32) -> f32 {
-    style_size_pixels(style_size) * camera_scale
+pub(crate) fn point_radius_world(diameter_bp: f64, camera_scale: f32) -> f32 {
+    point_radius_pixels_from_diameter(diameter_bp) * camera_scale
 }
 
 #[cfg(test)]
-pub(crate) fn point_selection_radius_world(style_size: f64, camera_scale: f32) -> f32 {
-    point_selection_radius_pixels(style_size_pixels(style_size)) * camera_scale
+pub(crate) fn point_selection_radius_world(diameter_bp: f64, camera_scale: f32) -> f32 {
+    point_selection_radius_pixels(point_radius_pixels_from_diameter(diameter_bp)) * camera_scale
 }
 
 #[cfg(test)]
-pub(crate) fn point_is_hit(point: Vec2, cursor: Vec2, style_size: f64, camera_scale: f32) -> bool {
-    point_is_hit_radius(point, cursor, style_size_pixels(style_size), camera_scale)
+pub(crate) fn point_is_hit(point: Vec2, cursor: Vec2, diameter_bp: f64, camera_scale: f32) -> bool {
+    point_is_hit_radius(
+        point,
+        cursor,
+        point_radius_pixels_from_diameter(diameter_bp),
+        camera_scale,
+    )
 }
 
 fn point_is_hit_radius(point: Vec2, cursor: Vec2, radius_pixels: f32, camera_scale: f32) -> bool {
@@ -936,69 +938,23 @@ fn point_selection_radius_pixels(radius_pixels: f32) -> f32 {
     clippy::cast_possible_truncation,
     reason = "Canvas rendering uses f32 screen-pixel dimensions."
 )]
-pub(crate) fn style_size_pixels(style_size: f64) -> f32 {
-    (style_size as f32 / STYLE_UNITS_PER_PIXEL)
-        .clamp(MIN_POINT_RADIUS_PIXELS, MAX_POINT_RADIUS_PIXELS)
+fn bp_to_pixels(points: f64) -> f32 {
+    points as f32 * LOGICAL_PIXELS_PER_BP
 }
 
-fn line_width_pixels(style_size: f64) -> f32 {
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "Canvas rendering uses f32 screen-pixel dimensions."
-    )]
-    let pixels = style_size as f32 / STYLE_UNITS_PER_PIXEL;
-    // GeoGebra thickness units are twice the actual screen stroke width.
-    pixels.max(0.0) / 2.0
+pub(crate) fn point_radius_pixels_from_diameter(diameter_bp: f64) -> f32 {
+    (bp_to_pixels(diameter_bp) / 2.0).clamp(MIN_POINT_RADIUS_PIXELS, MAX_POINT_RADIUS_PIXELS)
+}
+
+fn line_width_pixels(line_width_bp: f64) -> f32 {
+    bp_to_pixels(line_width_bp).max(0.0)
 }
 
 pub(crate) fn point_radius_pixels(
     project: &geodesic_io::Project,
     label: &geodesic_core::Label,
 ) -> f32 {
-    if project.object_styles.contains_key(label) {
-        return style_size_pixels(geodesic_io::effective_style(project, label).size);
-    }
-    project
-        .construction
-        .definitions()
-        .find_map(|(candidate, definition)| (candidate == label).then_some(definition))
-        .map_or(
-            DEFAULT_FREE_POINT_RADIUS_PIXELS,
-            |definition| match definition {
-                ObjectDefinition::FreePoint(_) => default_point_radius_pixels(true),
-                ObjectDefinition::FreeLine(_)
-                | ObjectDefinition::LineThrough { .. }
-                | ObjectDefinition::Intersection { .. }
-                | ObjectDefinition::ParallelThrough { .. }
-                | ObjectDefinition::PerpendicularThrough { .. }
-                | ObjectDefinition::Segment { .. }
-                | ObjectDefinition::Ray { .. }
-                | ObjectDefinition::Vector { .. }
-                | ObjectDefinition::Midpoint { .. }
-                | ObjectDefinition::PerpendicularBisector { .. }
-                | ObjectDefinition::AngleBisector { .. }
-                | ObjectDefinition::LineAngleBisector { .. }
-                | ObjectDefinition::PointOnLocus { .. }
-                | ObjectDefinition::CircleCenterPoint { .. }
-                | ObjectDefinition::CircleCenterRadius { .. }
-                | ObjectDefinition::CircleThreePoints { .. }
-                | ObjectDefinition::CircularArc { .. }
-                | ObjectDefinition::CircularSector { .. }
-                | ObjectDefinition::Semicircle { .. }
-                | ObjectDefinition::FilledPolygon { .. }
-                | ObjectDefinition::RegularPolygon { .. }
-                | ObjectDefinition::PolygonArea { .. }
-                | ObjectDefinition::TranslatedPolygon { .. } => default_point_radius_pixels(false),
-            },
-        )
-}
-
-pub(crate) fn default_point_radius_pixels(is_free: bool) -> f32 {
-    if is_free {
-        DEFAULT_FREE_POINT_RADIUS_PIXELS
-    } else {
-        DEFAULT_DEPENDENT_POINT_RADIUS_PIXELS
-    }
+    point_radius_pixels_from_diameter(geodesic_io::effective_style(project, label).point_diameter)
 }
 
 pub(crate) fn line_is_hit(line: ProjectiveLine, cursor: Vec2, camera_scale: f32) -> bool {
@@ -1395,7 +1351,7 @@ fn paint_bounded_line(
     let start = affine_to_screen(start, origin, scale);
     let end = affine_to_screen(end, origin, scale);
     let style = geodesic_io::effective_style(&state.project, label);
-    let width = line_width_pixels(style.size);
+    let width = line_width_pixels(style.line_width);
     if state.selected.as_ref() == Some(label) {
         painter.line(
             start,
@@ -1478,8 +1434,50 @@ fn paint_styled_stroke(
                 from = to;
             }
         }
-        LinePattern::Dashed => paint_dashed_stroke(painter, first, rest, width, color, 8.0, 5.0),
-        LinePattern::Dotted => paint_dashed_stroke(painter, first, rest, width, color, 1.0, 4.0),
+        LinePattern::Dashed => paint_dashed_stroke(
+            painter,
+            first,
+            rest,
+            width,
+            color,
+            bp_to_pixels(geodesic_io::flandre::DASHED_BP.0),
+            bp_to_pixels(geodesic_io::flandre::DASHED_BP.1),
+        ),
+        LinePattern::Dotted => paint_dotted_stroke(painter, first, rest, width, color),
+    }
+}
+
+/// Draws Asymptote's `dotted` pattern: round dots one pen width across.
+fn paint_dotted_stroke(
+    painter: &mut PathPainter,
+    first: Vec2,
+    rest: &[Vec2],
+    width: f32,
+    color: Color,
+) {
+    let gap = bp_to_pixels(geodesic_io::flandre::DOTTED_BP.1);
+    if gap <= f32::EPSILON {
+        return;
+    }
+    let radius = width / 2.0;
+    painter.disk(first, radius, color);
+    let mut previous = first;
+    let mut remaining = gap;
+    for &segment_end in rest {
+        let segment = segment_end - previous;
+        let length = segment.length();
+        if length <= f32::EPSILON {
+            continue;
+        }
+        let unit = segment / length;
+        let mut position = 0.0;
+        while position + remaining <= length {
+            position += remaining;
+            painter.disk(previous + unit * position, radius, color);
+            remaining = gap;
+        }
+        remaining -= length - position;
+        previous = segment_end;
     }
 }
 
@@ -1583,7 +1581,7 @@ fn paint_vector(
         return;
     };
     let style = geodesic_io::effective_style(&state.project, label);
-    let head = (12.0 + line_width_pixels(style.size) * 2.0).min(direction.length() / 2.0);
+    let head = (12.0 + line_width_pixels(style.line_width) * 2.0).min(direction.length() / 2.0);
     let base = end - unit * head;
     let offset = unit.perp() * (head / 2.0);
     painter.triangle(end, base + offset, base - offset, canvas_color(&style));
@@ -1612,7 +1610,7 @@ fn paint_conic(
             painter.circle(
                 center,
                 radius,
-                line_width_pixels(style.size) + 4.0,
+                line_width_pixels(style.line_width) + 4.0,
                 selected_canvas_color(&style),
             );
         }
@@ -1620,13 +1618,13 @@ fn paint_conic(
             LinePattern::Solid => painter.circle(
                 center,
                 radius,
-                line_width_pixels(style.size),
+                line_width_pixels(style.line_width),
                 canvas_color(&style),
             ),
             LinePattern::Dashed | LinePattern::Dotted => paint_styled_stroke(
                 painter,
                 &flattened_circle_points(center, radius),
-                line_width_pixels(style.size),
+                line_width_pixels(style.line_width),
                 canvas_color(&style),
                 style.line_pattern,
             ),
@@ -1651,7 +1649,7 @@ fn paint_arc(
             center,
             start,
             end,
-            line_width_pixels(style.size) + 4.0,
+            line_width_pixels(style.line_width) + 4.0,
             selected_canvas_color(&style),
         );
     }
@@ -1660,13 +1658,13 @@ fn paint_arc(
             center,
             start,
             end,
-            line_width_pixels(style.size),
+            line_width_pixels(style.line_width),
             canvas_color(&style),
         ),
         LinePattern::Dashed | LinePattern::Dotted => paint_styled_stroke(
             painter,
             &flattened_arc_points(center, start, end),
-            line_width_pixels(style.size),
+            line_width_pixels(style.line_width),
             canvas_color(&style),
             style.line_pattern,
         ),
@@ -1692,15 +1690,21 @@ fn paint_sector(
     painter.sector(center, start, end, color.with_alpha(color.alpha() * 0.25));
     match style.line_pattern {
         LinePattern::Solid => {
-            painter.arc(center, start, end, line_width_pixels(style.size), color);
-            painter.line(center, start, line_width_pixels(style.size), color);
-            painter.line(center, end, line_width_pixels(style.size), color);
+            painter.arc(
+                center,
+                start,
+                end,
+                line_width_pixels(style.line_width),
+                color,
+            );
+            painter.line(center, start, line_width_pixels(style.line_width), color);
+            painter.line(center, end, line_width_pixels(style.line_width), color);
         }
         LinePattern::Dashed | LinePattern::Dotted => {
             paint_styled_stroke(
                 painter,
                 &flattened_arc_points(center, start, end),
-                line_width_pixels(style.size),
+                line_width_pixels(style.line_width),
                 color,
                 style.line_pattern,
             );
@@ -1708,7 +1712,7 @@ fn paint_sector(
                 painter,
                 center,
                 start,
-                line_width_pixels(style.size),
+                line_width_pixels(style.line_width),
                 color,
                 style.line_pattern,
             );
@@ -1716,7 +1720,7 @@ fn paint_sector(
                 painter,
                 center,
                 end,
-                line_width_pixels(style.size),
+                line_width_pixels(style.line_width),
                 color,
                 style.line_pattern,
             );
@@ -1781,7 +1785,6 @@ fn paint_point(
     match style.point_shape {
         PointShape::Circle => {
             painter.disk(center, radius, color);
-            painter.circle(center, radius, 1.0, Color::BLACK.with_alpha(color.alpha()));
         }
         PointShape::Square => painter.polygon(
             &[
@@ -1843,7 +1846,7 @@ fn paint_line(
         return;
     };
     let style = geodesic_io::effective_style(&state.project, label);
-    let width = line_width_pixels(style.size);
+    let width = line_width_pixels(style.line_width);
     if state.selected.as_ref() == Some(label) {
         painter.line(
             start,
