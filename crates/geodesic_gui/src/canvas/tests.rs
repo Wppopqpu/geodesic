@@ -1,0 +1,487 @@
+//! Canvas selection, hit-testing, and tool regressions.
+
+use super::drag::{apply_drag, drag_preview, drag_target};
+use super::hit::{arc_is_hit, selection_highlight_radius, selection_highlight_width};
+use super::input::delete_selection;
+use super::paint::{paint_arc, paint_conic, paint_sector};
+use super::selection::{canvas_candidates, marquee_captures, select_canvas_object};
+use super::tools::apply_tool_click;
+use crate::path_renderer::PathPainter;
+use crate::state::{ActiveTool, GuiState};
+use bevy::prelude::Vec2;
+use bevy::render::mesh::{Indices, Mesh, VertexAttributeValues};
+use geodesic_core::{GeometricObject, Label, ProjectivePoint};
+
+#[test]
+fn selection_highlight_grows_by_a_fixed_amount() {
+    assert!((selection_highlight_radius(2.0) - 5.0).abs() < f32::EPSILON);
+    assert!((selection_highlight_radius(8.0) - 11.0).abs() < f32::EPSILON);
+    assert!((selection_highlight_width(1.5) - 7.5).abs() < f32::EPSILON);
+    assert!((selection_highlight_width(4.0) - 10.0).abs() < f32::EPSILON);
+}
+
+#[test]
+fn marquee_requires_the_whole_object() {
+    let point = GeometricObject::Point(ProjectivePoint::real_affine(1.0, 1.0));
+    let half = Vec2::splat(100.0);
+    assert!(marquee_captures(
+        &point,
+        Vec2::ZERO,
+        Vec2::splat(2.0),
+        Vec2::ZERO,
+        1.0,
+        half
+    ));
+    assert!(!marquee_captures(
+        &point,
+        Vec2::ZERO,
+        Vec2::splat(0.5),
+        Vec2::ZERO,
+        1.0,
+        half
+    ));
+    let segment = GeometricObject::Segment(geodesic_core::AffineSegment {
+        start: geodesic_core::RealAffinePoint { x: 0.0, y: 0.0 },
+        end: geodesic_core::RealAffinePoint { x: 2.0, y: 0.0 },
+    });
+    assert!(!marquee_captures(
+        &segment,
+        Vec2::ZERO,
+        Vec2::splat(1.0),
+        Vec2::ZERO,
+        1.0,
+        half
+    ));
+}
+
+#[test]
+fn deleting_a_multi_selection_is_one_undo_unit() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 1 (point A 0 0) (point B 1 0) (segment s A B))")
+            .expect("project"),
+    );
+    let point = Label::parse("A").expect("label");
+    let segment = Label::parse("s").expect("label");
+    state.select_many([segment.clone(), point.clone()]);
+    delete_selection(&mut state);
+    assert_eq!(state.project.construction.definitions().count(), 1);
+    assert_eq!(state.selection(), Vec::<Label>::new());
+    assert!(state.undo_last());
+    assert_eq!(state.project.construction.definitions().count(), 3);
+}
+
+#[test]
+fn polygon_tool_closes_on_first_vertex_and_undoes_as_one_action() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 1 (point A 0 0) (point B 10 0) (point C 0 10))")
+            .expect("project"),
+    );
+    state.active_tool = ActiveTool::FilledPolygon;
+    for cursor in [Vec2::ZERO, Vec2::new(10.0, 0.0), Vec2::new(0.0, 10.0)] {
+        apply_tool_click(&mut state, cursor, 0.01);
+    }
+    assert_eq!(state.tool_inputs.len(), 3);
+    apply_tool_click(&mut state, Vec2::ZERO, 0.01);
+    let label = Label::parse("polygon_1").expect("label");
+    assert!(matches!(
+        state
+            .project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&label),
+        Some(GeometricObject::FilledPolygon(_))
+    ));
+    assert_eq!(state.tool_inputs.len(), 0);
+    state.project.construction.undo().expect("undo");
+    assert!(
+        state
+            .project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&label)
+            .is_none()
+    );
+    state.project.construction.redo().expect("redo");
+    assert!(
+        state
+            .project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&label)
+            .is_some()
+    );
+}
+
+#[test]
+fn point_on_locus_tool_selects_supporting_locus_on_first_click() {
+    let mut state = GuiState::default();
+    state
+        .replace_project(geodesic_io::load("(geodesic 1 (line my_line 0 1 -3))").expect("project"));
+    state.active_tool = ActiveTool::PointOnLocus;
+    // Clicking the straight locus itself (not a point) must work on the first click.
+    apply_tool_click(&mut state, Vec2::new(4.0, 3.0), 0.01);
+    let label = Label::parse("point_on_locus_1").expect("label");
+    assert!(
+        matches!(
+            state
+                .project
+                .construction
+                .evaluate()
+                .expect("snapshot")
+                .object(&label),
+            Some(GeometricObject::Point(_))
+        ),
+        "first click on a line should create a constrained point"
+    );
+}
+
+#[test]
+fn point_on_locus_tool_accepts_a_circle() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 1 (point O 0 0) (circle_center_radius c O 2))")
+            .expect("project"),
+    );
+    state.active_tool = ActiveTool::PointOnLocus;
+    apply_tool_click(&mut state, Vec2::new(2.0, 0.0), 0.01);
+    let label = Label::parse("point_on_locus_1").expect("label");
+    assert!(
+        matches!(
+            state
+                .project
+                .construction
+                .evaluate()
+                .expect("snapshot")
+                .object(&label),
+            Some(GeometricObject::Point(_))
+        ),
+        "clicking a circle should create a constrained point"
+    );
+}
+
+#[test]
+fn regular_polygon_tool_waits_for_side_count_after_two_points() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 1 (point A 0 0) (point B 10 0))").expect("project"),
+    );
+    state.active_tool = ActiveTool::RegularPolygon;
+    apply_tool_click(&mut state, Vec2::ZERO, 0.01);
+    apply_tool_click(&mut state, Vec2::new(10.0, 0.0), 0.01);
+    assert_eq!(
+        state.regular_polygon_input,
+        Some((
+            Label::parse("A").expect("label"),
+            Label::parse("B").expect("label")
+        ))
+    );
+    assert_eq!(state.regular_polygon_sides, 4);
+    assert_eq!(state.project.construction.definitions().count(), 2);
+}
+
+#[test]
+fn polygon_drag_previews_and_commits_one_undo_unit() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 1 (point A 0 0) (point B 10 0) (point C 0 10) (filled_polygon P A B C))",
+        )
+        .expect("project"),
+    );
+    let label = Label::parse("P").expect("label");
+    let target =
+        drag_target(&state.project.construction, &label, Vec2::new(2.0, 2.0)).expect("drag target");
+    state.preview = drag_preview(&state.project.construction, &target, Vec2::new(4.0, 5.0));
+    let preview = super::preview_snapshot(&state).expect("preview");
+    assert_eq!(
+        preview.object(&Label::parse("A").expect("label")),
+        Some(GeometricObject::Point(
+            geodesic_core::ProjectivePoint::real_affine(2.0, 3.0)
+        ))
+    );
+    assert_eq!(
+        state
+            .project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse("A").expect("label")),
+        Some(GeometricObject::Point(
+            geodesic_core::ProjectivePoint::real_affine(0.0, 0.0)
+        ))
+    );
+    apply_drag(&mut state.project.construction, target, Vec2::new(4.0, 5.0)).expect("commit drag");
+    assert_eq!(
+        state.project.construction.evaluate().expect("snapshot"),
+        preview
+    );
+    state.project.construction.undo().expect("undo drag");
+    assert_eq!(
+        state
+            .project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse("A").expect("label")),
+        Some(GeometricObject::Point(
+            geodesic_core::ProjectivePoint::real_affine(0.0, 0.0)
+        ))
+    );
+}
+
+#[test]
+fn area_tool_selects_filled_region_and_creates_measurement() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 2 (point A 0 0) (point B 10 0) (point C 0 10) (filled_polygon P A B C))",
+        )
+        .expect("project"),
+    );
+    state.active_tool = ActiveTool::PolygonArea;
+    apply_tool_click(&mut state, Vec2::new(2.0, 2.0), 0.01);
+    assert_eq!(
+        state
+            .project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse("area_1").expect("label")),
+        Some(GeometricObject::Measurement(50.0))
+    );
+    state.project.construction.undo().expect("undo");
+    assert!(
+        state
+            .project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse("area_1").expect("label"))
+            .is_none()
+    );
+}
+
+fn stroke_area(mesh: &Mesh, opacity: f32) -> f32 {
+    let Some(VertexAttributeValues::Float32x3(positions)) =
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        panic!("position attribute");
+    };
+    let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+    else {
+        panic!("color attribute");
+    };
+    let Some(Indices::U32(indices)) = mesh.indices() else {
+        panic!("indices");
+    };
+    indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter_map(|triangle| {
+            let indices = [
+                triangle[0] as usize,
+                triangle[1] as usize,
+                triangle[2] as usize,
+            ];
+            if (colors[indices[0]][3] - opacity).abs() > 0.0001 {
+                return None;
+            }
+            let [a, b, c] =
+                indices.map(|index| Vec2::new(positions[index][0], positions[index][1]));
+            Some((b - a).perp_dot(c - a).abs() * 0.5)
+        })
+        .sum()
+}
+
+#[test]
+fn circular_canvas_strokes_apply_patterns_and_sector_opacity() {
+    for object_name in ["circle", "arc", "sector"] {
+        let mut areas = Vec::new();
+        for pattern in ["solid", "dashed", "dotted"] {
+            let source = format!(
+                "(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10) (circle_center_point circle O A) (circular_arc arc O A B) (circular_sector sector O A B) (style {object_name} \"#ff0000\" 0.15 0.8 circle {pattern}))"
+            );
+            let mut state = GuiState::default();
+            state.replace_project(geodesic_io::load(&source).expect("project"));
+            let label = Label::parse(object_name).expect("label");
+            let object = state
+                .project
+                .construction
+                .evaluate()
+                .expect("snapshot")
+                .object(&label)
+                .expect("object");
+            let mut painter = PathPainter::default();
+            match object {
+                GeometricObject::Conic(conic) => {
+                    paint_conic(&mut painter, &state, &label, conic, Vec2::ZERO, 0.1);
+                }
+                GeometricObject::CircularArc(arc) => {
+                    paint_arc(&mut painter, &state, &label, arc, Vec2::ZERO, 0.1);
+                }
+                GeometricObject::CircularSector(sector) => {
+                    paint_sector(&mut painter, &state, &label, sector, Vec2::ZERO, 0.1);
+                }
+                _ => panic!("unexpected object"),
+            }
+            assert!(painter.error().is_none(), "{object_name} {pattern}");
+            let mesh = painter.mesh();
+            areas.push(stroke_area(&mesh, 0.8));
+            if object_name == "sector" {
+                assert!(
+                    stroke_area(&mesh, 0.2) > 7000.0,
+                    "sector fill missing for {pattern}"
+                );
+            }
+        }
+        assert!(
+            areas[0] > areas[1] && areas[1] > areas[2] && areas[2] > 0.0,
+            "{object_name}: {areas:?}"
+        );
+    }
+}
+
+#[test]
+fn circular_toolbar_tools_create_single_undoable_constructions() {
+    let cases = [
+        (ActiveTool::CircleCenterPoint, "circle_1", 2),
+        (ActiveTool::CircleThreePoints, "circle_three_points_1", 3),
+        (ActiveTool::CircularArc, "circular_arc_1", 3),
+        (ActiveTool::CircularSector, "circular_sector_1", 3),
+        (ActiveTool::Semicircle, "semicircle_1", 2),
+    ];
+    for (tool, name, count) in cases {
+        let project = geodesic_io::load("(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10))")
+            .expect("project");
+        let mut state = GuiState::default();
+        state.replace_project(project);
+        state.active_tool = tool;
+        let label = Label::parse(name).expect("label");
+        let points = [Vec2::ZERO, Vec2::new(10.0, 0.0), Vec2::new(0.0, 10.0)];
+        for (index, point) in points[..count].iter().enumerate() {
+            apply_tool_click(&mut state, *point, 0.01);
+            if index + 1 < count {
+                assert_eq!(state.tool_inputs.len(), index + 1, "{tool:?}");
+                assert!(
+                    state
+                        .project
+                        .construction
+                        .evaluate()
+                        .expect("snapshot")
+                        .object(&label)
+                        .is_none(),
+                    "{tool:?} created an object too early"
+                );
+            }
+        }
+        assert!(state.tool_inputs.is_empty(), "{tool:?}");
+        assert_eq!(
+            state.selected.as_ref(),
+            Some(&label),
+            "{tool:?}: {}",
+            state.message
+        );
+        let snapshot = state.project.construction.evaluate().expect("snapshot");
+        let object = snapshot.object(&label).expect("created object");
+        assert!(
+            match tool {
+                ActiveTool::CircleCenterPoint | ActiveTool::CircleThreePoints =>
+                    matches!(object, GeometricObject::Conic(_)),
+                ActiveTool::CircularArc | ActiveTool::Semicircle =>
+                    matches!(object, GeometricObject::CircularArc(_)),
+                ActiveTool::CircularSector => matches!(object, GeometricObject::CircularSector(_)),
+                _ => false,
+            },
+            "unexpected object for {tool:?}: {object:?}"
+        );
+        crate::command::execute_command(&mut state.project.construction, ":undo").expect("undo");
+        let undone = state.project.construction.evaluate().expect("snapshot");
+        assert!(
+            undone.object(&label).is_none(),
+            "{tool:?} must be removed by one undo"
+        );
+        for point in ["O", "A", "B"] {
+            assert!(
+                undone
+                    .object(&Label::parse(point).expect("point label"))
+                    .is_some(),
+                "{tool:?} removed input {point}"
+            );
+        }
+        crate::command::execute_command(&mut state.project.construction, ":redo").expect("redo");
+        let redone = state.project.construction.evaluate().expect("snapshot");
+        assert_eq!(redone.object(&label), Some(object), "{tool:?}");
+    }
+}
+
+#[test]
+fn sector_interior_and_radial_edges_are_selectable() {
+    let project = geodesic_io::load(
+        "(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10) (circular_sector sector O A B))",
+    )
+    .expect("project");
+    let sector = Label::parse("sector").expect("label");
+    for cursor in [
+        Vec2::new(4.0, 4.0),
+        Vec2::new(5.0, -0.02),
+        Vec2::new(-0.02, 5.0),
+    ] {
+        assert_eq!(
+            select_canvas_object(&project, cursor, 0.01),
+            Some(sector.clone()),
+            "cursor {cursor:?}"
+        );
+        assert!(canvas_candidates(&project, cursor, 0.01).contains(&sector));
+    }
+    for cursor in [Vec2::new(-3.0, 3.0), Vec2::new(8.0, 8.0)] {
+        assert!(
+            !canvas_candidates(&project, cursor, 0.01).contains(&sector),
+            "cursor {cursor:?}"
+        );
+    }
+}
+
+#[test]
+fn circle_and_arc_selection_respects_stroke_and_sweep() {
+    let project = geodesic_io::load("(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10) (circle_center_point circle O A) (circular_arc arc O A B))").expect("project");
+    let circle = Label::parse("circle").expect("label");
+    let arc = Label::parse("arc").expect("label");
+    for (cursor, circle_hit, arc_hit) in [
+        (Vec2::new(6.0, 8.0), true, true),
+        (Vec2::new(-6.0, 8.0), true, false),
+        (Vec2::new(3.0, 4.0), false, false),
+        (Vec2::new(6.06, 8.08), false, false),
+    ] {
+        let candidates = canvas_candidates(&project, cursor, 0.01);
+        assert_eq!(
+            candidates.contains(&circle),
+            circle_hit,
+            "circle at {cursor:?}"
+        );
+        assert_eq!(candidates.contains(&arc), arc_hit, "arc at {cursor:?}");
+    }
+}
+
+#[test]
+fn arc_hit_tolerance_uses_the_arc_radius() {
+    let center = geodesic_core::RealAffinePoint { x: 0.0, y: 0.0 };
+    let start = geodesic_core::RealAffinePoint { x: 10.0, y: 0.0 };
+    let end = geodesic_core::RealAffinePoint { x: 0.0, y: 10.0 };
+    let radius = 10.0_f32;
+    let angle = std::f32::consts::FRAC_PI_2 + 0.002;
+    let near_end = Vec2::new(angle.cos() * radius, angle.sin() * radius);
+    let outside_end = Vec2::new(
+        (std::f32::consts::FRAC_PI_2 + 0.02).cos() * radius,
+        (std::f32::consts::FRAC_PI_2 + 0.02).sin() * radius,
+    );
+    let before_start = Vec2::new(radius * 0.0_f32.cos(), -0.002_f32);
+    assert!(arc_is_hit(center, start, end, near_end, 0.01));
+    assert!(!arc_is_hit(center, start, end, outside_end, 0.01));
+    assert!(arc_is_hit(center, start, end, before_start, 0.01));
+}

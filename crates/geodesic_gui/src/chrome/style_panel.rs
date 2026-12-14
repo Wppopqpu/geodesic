@@ -1,0 +1,534 @@
+use bevy_egui::egui;
+use geodesic_core::Label;
+
+use crate::{
+    presentation::{egui_color, hex_color},
+    state::GuiState,
+};
+
+fn palette_swatch(ui: &mut egui::Ui, color: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new("")
+            .fill(egui_color(color))
+            .min_size(egui::vec2(18.0, 18.0)),
+    )
+}
+
+pub(super) fn style_length_editor(
+    ui: &mut egui::Ui,
+    caption: &str,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    step: f64,
+    pixels: impl Fn(f64) -> f32,
+) -> bool {
+    ui.label(caption);
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        // No `step_by` here: the slider snaps its bound value to the step on
+        // every frame, which would silently rewrite a default style just by
+        // selecting an object. Coarse increments belong to the drag value.
+        changed |= ui
+            .add(egui::Slider::new(value, range.clone()).show_value(false))
+            .changed();
+        changed |= ui
+            .add(
+                egui::DragValue::new(value)
+                    .range(range)
+                    .speed(step)
+                    .suffix(" bp"),
+            )
+            .changed();
+    });
+    ui.weak(format!("≈ {:.2} px", pixels(*value)));
+    changed
+}
+
+/// The selected object and the style context shared by the panel sections.
+struct StyleEditTarget {
+    label: Label,
+    category: geodesic_io::StyleCategory,
+    selection: Vec<Label>,
+    multi: bool,
+    /// Preset bound directly on the object, if any.
+    bound_preset: Option<Label>,
+    /// Preset whose values the controls edit in place.
+    edited_preset: Option<Label>,
+}
+
+impl StyleEditTarget {
+    fn new(state: &GuiState) -> Option<Self> {
+        let label = state.selected.clone()?;
+        let selection = state.selection();
+        let multi = selection.len() > 1;
+        let category = state
+            .project
+            .construction
+            .definitions()
+            .find_map(|(candidate, definition)| {
+                (candidate == &label)
+                    .then_some(geodesic_io::StyleCategory::for_definition(definition))
+            })
+            .unwrap_or(geodesic_io::StyleCategory::Point);
+        let bound_preset = match state.project.object_styles.get(&label) {
+            Some(geodesic_io::StyleBinding::Fallback(preset)) => Some(preset.clone()),
+            Some(geodesic_io::StyleBinding::Concrete(_)) | None => None,
+        };
+        let edited_preset = if multi {
+            None
+        } else {
+            geodesic_io::resolved_style_preset(&state.project, &label)
+                .or_else(|| bound_preset.clone())
+        };
+        Some(Self {
+            label,
+            category,
+            selection,
+            multi,
+            bound_preset,
+            edited_preset,
+        })
+    }
+
+    fn category_name(&self) -> &'static str {
+        match self.category {
+            geodesic_io::StyleCategory::Point => "point",
+            geodesic_io::StyleCategory::Line => "line",
+            geodesic_io::StyleCategory::Conic => "conic",
+            geodesic_io::StyleCategory::Polygon => "polygon",
+        }
+    }
+}
+
+pub(super) fn show_style_panel(ui: &mut egui::Ui, state: &mut GuiState) {
+    egui::Panel::right("style_editor")
+        .default_size(state.style_width)
+        .min_size(160.0)
+        .resizable(true)
+        .show(ui, |ui| {
+            state.style_width = ui.max_rect().width();
+            ui.heading("Style");
+            ui.separator();
+            let content_height = ui.available_height();
+            egui::ScrollArea::vertical()
+                .id_salt("style_scroll")
+                .auto_shrink([false, false])
+                .hscroll(false)
+                .max_height(content_height)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                .show(ui, |ui| {
+                    if !state.project_is_editable() {
+                        ui.colored_label(
+                            egui::Color32::RED,
+                            "Style changes are disabled while the Lisp draft is unvalidated.",
+                        );
+                        if ui.button("Discard draft changes").clicked() {
+                            state.discard_lisp_draft();
+                        }
+                    } else if let Some(target) = StyleEditTarget::new(state) {
+                        show_selection_header(ui, state, &target);
+                        show_preset_controls(ui, state, &target);
+                        let mut style = geodesic_io::effective_style(&state.project, &target.label);
+                        let changed = show_style_controls(ui, &mut style, target.category);
+                        show_reset_button(ui, state, &target);
+                        show_caption_editor(ui, state, &target);
+                        commit_style_changes(ui, state, &target, style, changed);
+                        finish_style_interaction(ui, state);
+                    } else {
+                        ui.label("Select a geometric object to edit its style.");
+                    }
+                });
+        });
+}
+
+fn show_selection_header(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
+    ui.horizontal(|ui| {
+        ui.label(target.label.to_string());
+        if target.multi {
+            ui.weak(format!("+ {} selected", target.selection.len() - 1));
+        }
+    });
+    ui.horizontal(|ui| {
+        if ui
+            .add_enabled(state.can_undo(), egui::Button::new("Undo"))
+            .clicked()
+        {
+            state.undo_last();
+        }
+        if ui
+            .add_enabled(state.can_redo(), egui::Button::new("Redo"))
+            .clicked()
+        {
+            state.redo_last();
+        }
+    });
+}
+
+fn show_preset_controls(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
+    ui.add_enabled_ui(!target.multi, |ui| {
+        show_preset_picker(ui, state, target);
+        show_edited_preset(ui, state, target);
+        show_preset_name_editor(ui, state, target);
+    });
+}
+
+fn show_preset_picker(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
+    ui.horizontal(|ui| {
+        ui.label("Preset");
+        let selected_text = target
+            .bound_preset
+            .as_ref()
+            .map_or_else(|| "None".to_owned(), ToString::to_string);
+        let mut chosen: Option<Option<Label>> = None;
+        egui::ComboBox::from_id_salt("style_preset_picker")
+            .selected_text(selected_text)
+            .show_ui(ui, |ui| {
+                if ui
+                    .selectable_label(target.bound_preset.is_none(), "None")
+                    .clicked()
+                {
+                    chosen = Some(None);
+                }
+                for preset in state.project.style_presets.keys() {
+                    if ui
+                        .selectable_label(
+                            target.bound_preset.as_ref() == Some(preset),
+                            preset.to_string(),
+                        )
+                        .clicked()
+                    {
+                        chosen = Some(Some(preset.clone()));
+                    }
+                }
+            });
+        if chosen.is_some() {
+            state.record_style_edit(false);
+        }
+        match chosen {
+            Some(Some(preset)) => {
+                state.project.object_styles.insert(
+                    target.label.clone(),
+                    geodesic_io::StyleBinding::Fallback(preset),
+                );
+                state.sync_lisp_draft();
+            }
+            Some(None) => {
+                state.project.object_styles.remove(&target.label);
+                state.sync_lisp_draft();
+            }
+            None => {}
+        }
+    });
+}
+
+fn show_edited_preset(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
+    let Some(preset) = &target.edited_preset else {
+        return;
+    };
+    let origin = if target.bound_preset.is_some() {
+        "this object"
+    } else {
+        "category default"
+    };
+    ui.weak(format!(
+        "Editing preset {preset} ({origin}): every user changes together."
+    ));
+    ui.horizontal(|ui| {
+        if ui
+            .button(format!("Make {} default", target.category_name()))
+            .clicked()
+        {
+            state.record_style_edit(false);
+            state
+                .project
+                .category_presets
+                .insert(target.category, preset.clone());
+            state.sync_lisp_draft();
+        }
+        if ui.button("Detach").clicked() {
+            let style = geodesic_io::effective_style(&state.project, &target.label);
+            state.record_style_edit(false);
+            state.project.object_styles.insert(
+                target.label.clone(),
+                geodesic_io::StyleBinding::Concrete(style),
+            );
+            state.sync_lisp_draft();
+        }
+    });
+}
+
+fn show_preset_name_editor(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
+    let draft_name = Label::parse(state.style_preset_name.trim()).ok();
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::TextEdit::singleline(&mut state.style_preset_name)
+                .desired_width(90.0)
+                .hint_text("preset name"),
+        );
+        if ui.button("Create").clicked()
+            && let Some(name) = draft_name.clone()
+        {
+            let style = geodesic_io::effective_style(&state.project, &target.label);
+            state.record_style_edit(false);
+            state
+                .project
+                .style_presets
+                .insert(name, geodesic_io::StyleBinding::Concrete(style));
+            state.style_preset_name.clear();
+            state.sync_lisp_draft();
+        }
+        if ui.button("Rename").clicked()
+            && let Some(preset) = &target.edited_preset
+            && let Some(name) = draft_name
+        {
+            state.record_style_edit(false);
+            if geodesic_io::rename_style_preset(&mut state.project, preset, &name) {
+                state.style_preset_name.clear();
+                state.sync_lisp_draft();
+            }
+        }
+        if ui
+            .add_enabled(target.edited_preset.is_some(), egui::Button::new("Delete"))
+            .clicked()
+            && let Some(preset) = &target.edited_preset
+        {
+            state.record_style_edit(false);
+            geodesic_io::delete_style_preset(&mut state.project, preset);
+            state.style_preset_name.clear();
+            state.sync_lisp_draft();
+        }
+    });
+}
+
+/// Draws every style control and returns whether the style changed.
+fn show_style_controls(
+    ui: &mut egui::Ui,
+    style: &mut geodesic_io::ObjectStyle,
+    category: geodesic_io::StyleCategory,
+) -> bool {
+    let mut changed = show_color_controls(ui, style);
+    changed |= show_metric_controls(ui, style, category);
+    changed |= show_shape_controls(ui, style, category);
+    changed
+}
+
+fn show_color_controls(ui: &mut egui::Ui, style: &mut geodesic_io::ObjectStyle) -> bool {
+    let mut changed = false;
+    ui.horizontal_wrapped(|ui| {
+        let mut color = egui_color(&style.color);
+        if ui.color_edit_button_srgba(&mut color).changed() {
+            style.color = hex_color(color);
+            changed = true;
+        }
+        for palette in [
+            geodesic_io::flandre::PLUM,
+            geodesic_io::flandre::VIOLET,
+            geodesic_io::flandre::ORCHID,
+            geodesic_io::flandre::ROSE,
+            geodesic_io::flandre::INK,
+            geodesic_io::flandre::MATHROSE,
+            geodesic_io::flandre::EMPHASIS,
+        ] {
+            if palette_swatch(ui, palette).clicked() {
+                palette.clone_into(&mut style.color);
+                changed = true;
+            }
+        }
+    });
+    changed
+}
+
+fn show_metric_controls(
+    ui: &mut egui::Ui,
+    style: &mut geodesic_io::ObjectStyle,
+    category: geodesic_io::StyleCategory,
+) -> bool {
+    let mut changed = false;
+    match category {
+        geodesic_io::StyleCategory::Point => {
+            changed |= style_length_editor(
+                ui,
+                "Diameter",
+                &mut style.point_diameter,
+                1.5..=13.5,
+                0.5,
+                crate::canvas::point_radius_pixels_from_diameter,
+            );
+        }
+        geodesic_io::StyleCategory::Line | geodesic_io::StyleCategory::Conic => {
+            changed |= style_length_editor(
+                ui,
+                "Line width",
+                &mut style.line_width,
+                0.25..=5.0,
+                0.25,
+                crate::canvas::line_width_pixels,
+            );
+        }
+        geodesic_io::StyleCategory::Polygon => {}
+    }
+    changed |= ui
+        .add(egui::Slider::new(&mut style.opacity, 0.0..=1.0).text("Opacity"))
+        .changed();
+    changed
+}
+
+fn show_shape_controls(
+    ui: &mut egui::Ui,
+    style: &mut geodesic_io::ObjectStyle,
+    category: geodesic_io::StyleCategory,
+) -> bool {
+    match category {
+        geodesic_io::StyleCategory::Point => {
+            let previous = style.point_shape;
+            egui::ComboBox::from_label("Point shape")
+                .selected_text(format!("{:?}", style.point_shape))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut style.point_shape,
+                        geodesic_io::PointShape::Circle,
+                        "Circle",
+                    );
+                    ui.selectable_value(
+                        &mut style.point_shape,
+                        geodesic_io::PointShape::Square,
+                        "Square",
+                    );
+                    ui.selectable_value(
+                        &mut style.point_shape,
+                        geodesic_io::PointShape::Diamond,
+                        "Diamond",
+                    );
+                    ui.selectable_value(
+                        &mut style.point_shape,
+                        geodesic_io::PointShape::Triangle,
+                        "Triangle",
+                    );
+                });
+            style.point_shape != previous
+        }
+        geodesic_io::StyleCategory::Line | geodesic_io::StyleCategory::Conic => {
+            let previous = style.line_pattern;
+            egui::ComboBox::from_label("Line pattern")
+                .selected_text(format!("{:?}", style.line_pattern))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut style.line_pattern,
+                        geodesic_io::LinePattern::Solid,
+                        "Solid",
+                    );
+                    ui.selectable_value(
+                        &mut style.line_pattern,
+                        geodesic_io::LinePattern::Dashed,
+                        "Dashed",
+                    );
+                    ui.selectable_value(
+                        &mut style.line_pattern,
+                        geodesic_io::LinePattern::Dotted,
+                        "Dotted",
+                    );
+                });
+            style.line_pattern != previous
+        }
+        geodesic_io::StyleCategory::Polygon => false,
+    }
+}
+
+fn show_reset_button(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
+    if !ui
+        .add_enabled(
+            target.edited_preset.is_some()
+                || state.project.object_styles.contains_key(&target.label),
+            egui::Button::new("Reset to default"),
+        )
+        .clicked()
+    {
+        return;
+    }
+    state.record_style_edit(false);
+    if target.multi {
+        for selection in &target.selection {
+            state.project.object_styles.remove(selection);
+        }
+    } else if let Some(preset) = &target.edited_preset {
+        state.project.style_presets.insert(
+            preset.clone(),
+            geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle::default_for(
+                target.category,
+            )),
+        );
+    } else {
+        state.project.object_styles.remove(&target.label);
+    }
+    state.sync_lisp_draft();
+}
+
+fn show_caption_editor(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
+    if target.multi {
+        return;
+    }
+    ui.separator();
+    ui.label("Caption (LaTeX)");
+    let mut caption = state
+        .project
+        .captions
+        .get(&target.label)
+        .cloned()
+        .unwrap_or_default();
+    let response = ui.add(
+        egui::TextEdit::singleline(&mut caption)
+            .hint_text("e.g. \\alpha + \\beta")
+            .desired_width(f32::INFINITY),
+    );
+    if response.changed() {
+        state.record_style_edit(true);
+        if caption.trim().is_empty() {
+            state.project.captions.remove(&target.label);
+        } else {
+            state.project.captions.insert(target.label.clone(), caption);
+        }
+        state.sync_lisp_draft();
+    }
+}
+
+fn commit_style_changes(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    target: &StyleEditTarget,
+    style: geodesic_io::ObjectStyle,
+    changed: bool,
+) {
+    if !changed {
+        return;
+    }
+    let coalesce = ui.input(|input| input.pointer.any_down())
+        || ui.memory(|memory| memory.focused().is_some());
+    state.record_style_edit(coalesce);
+    if target.multi {
+        for selection in &target.selection {
+            state.project.object_styles.insert(
+                selection.clone(),
+                geodesic_io::StyleBinding::Concrete(style.clone()),
+            );
+        }
+    } else if let Some(preset) = &target.edited_preset {
+        state
+            .project
+            .style_presets
+            .insert(preset.clone(), geodesic_io::StyleBinding::Concrete(style));
+    } else {
+        state.project.object_styles.insert(
+            target.label.clone(),
+            geodesic_io::StyleBinding::Concrete(style),
+        );
+    }
+    state.sync_lisp_draft();
+}
+
+fn finish_style_interaction(ui: &egui::Ui, state: &mut GuiState) {
+    let interacting = ui.input(|input| input.pointer.any_down())
+        || ui.memory(|memory| memory.focused().is_some());
+    if !interacting {
+        state.finish_style_edit();
+    }
+}

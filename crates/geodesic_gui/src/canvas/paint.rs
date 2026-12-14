@@ -1,0 +1,789 @@
+use bevy::prelude::*;
+use bevy::{color::Alpha, window::PrimaryWindow};
+use geodesic_core::{GeoCommand, GeometricObject, LocusParameter, ProjectiveLine, ProjectivePoint};
+use geodesic_io::{LinePattern, PointShape};
+
+use crate::path_renderer::{CanvasBatch, CanvasMesh, PathPainter};
+use crate::presentation::bevy_color;
+use crate::state::{DragPreview, GuiState};
+
+use super::hit::{
+    bp_to_pixels, line_width_pixels, point_radius_pixels, selection_highlight_radius,
+    selection_highlight_width,
+};
+use super::view::{clipped_line, clipped_ray, grid_step};
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Bevy's color alpha channel uses f32."
+)]
+pub(super) fn canvas_color(style: &geodesic_io::ObjectStyle) -> Color {
+    bevy_color(&style.color).with_alpha(style.opacity.clamp(0.0, 1.0) as f32)
+}
+
+pub(super) fn selected_canvas_color(style: &geodesic_io::ObjectStyle) -> Color {
+    let color = canvas_color(style);
+    color.with_alpha(color.alpha() * 0.2)
+}
+
+/// Whether an object draws its highlight halo: selected, a tool input, or the
+/// object under the cursor while a construction tool is active.
+pub(super) fn is_highlighted(state: &GuiState, label: &geodesic_core::Label) -> bool {
+    state.is_selected(label)
+        || state.tool_inputs.contains(label)
+        || state.hovered.as_ref() == Some(label)
+}
+
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Bevy system resources are passed through ECS wrappers."
+)]
+pub(crate) fn draw_canvas(
+    mut commands: Commands,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    camera: Query<(&Transform, &Projection), With<Camera2d>>,
+    state: Res<GuiState>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
+    mut batch: Local<CanvasBatch>,
+) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let Ok((transform, Projection::Orthographic(projection))) = camera.single() else {
+        return;
+    };
+    batch.painter.clear();
+    batch.painter.set_pixel_scale(window.scale_factor());
+    let palette = crate::presentation::canvas_palette(crate::presentation::system_theme(&windows));
+    paint_scene(
+        &mut batch.painter,
+        state.as_ref(),
+        window.size(),
+        transform.translation.truncate(),
+        projection.scale,
+        palette,
+    );
+    let error = batch.painter.error().map(str::to_owned);
+    if error != batch.last_error {
+        if let Some(error) = &error {
+            warn!("{error}");
+        }
+        batch.last_error = error;
+    }
+    let mesh = batch.painter.mesh();
+    let mesh_transform = Transform::from_xyz(transform.translation.x, transform.translation.y, 0.0)
+        .with_scale(Vec3::new(projection.scale, projection.scale, 1.0));
+    if let Some(handle) = &batch.mesh {
+        if let Some(mut asset) = meshes.get_mut(handle) {
+            *asset = mesh;
+        }
+        if let Some(entity) = batch.entity {
+            commands.entity(entity).insert(mesh_transform);
+        }
+    } else {
+        let handle = meshes.add(mesh);
+        let material = materials.add(ColorMaterial {
+            color: Color::WHITE,
+            alpha_mode: bevy::sprite_render::AlphaMode2d::Blend,
+            ..default()
+        });
+        batch.entity = Some(
+            commands
+                .spawn((
+                    CanvasMesh,
+                    Mesh2d(handle.clone()),
+                    MeshMaterial2d(material),
+                    mesh_transform,
+                ))
+                .id(),
+        );
+        batch.mesh = Some(handle);
+    }
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::too_many_lines,
+    reason = "Finite viewport-local pixel coordinates are converted to Bevy f32 meshes, and one painter order keeps grid, marquee, fills, strokes, and markers explicit."
+)]
+pub(super) fn paint_scene(
+    painter: &mut PathPainter,
+    state: &GuiState,
+    size: Vec2,
+    origin: Vec2,
+    scale: f32,
+    palette: crate::presentation::CanvasPalette,
+) {
+    if !scale.is_finite() || scale <= 0.0 || !origin.is_finite() || !size.is_finite() {
+        return;
+    }
+    let half = size / 2.0;
+    let step = f64::from(grid_step(scale));
+    let spacing = step / f64::from(scale);
+    for (vertical, extent, center) in [(true, half.x, origin.x), (false, half.y, origin.y)] {
+        let start =
+            ((f64::from(center) - f64::from(extent) * f64::from(scale)) / step).ceil() * step;
+        let start = (start - f64::from(center)) / f64::from(scale);
+        let count = (f64::from(extent) * 2.0 / spacing).ceil() as usize + 1;
+        for index in 0..count {
+            let coordinate = (start + index as f64 * spacing) as f32;
+            let (a, b) = if vertical {
+                (
+                    Vec2::new(coordinate, -half.y),
+                    Vec2::new(coordinate, half.y),
+                )
+            } else {
+                (
+                    Vec2::new(-half.x, coordinate),
+                    Vec2::new(half.x, coordinate),
+                )
+            };
+            painter.line(a, b, 1.0, palette.grid);
+        }
+    }
+    let axis = palette.axes;
+    let zero = -origin / scale;
+    if zero.y.abs() <= half.y {
+        painter.line(
+            Vec2::new(-half.x, zero.y),
+            Vec2::new(half.x, zero.y),
+            1.0,
+            axis,
+        );
+    }
+    if zero.x.abs() <= half.x {
+        painter.line(
+            Vec2::new(zero.x, -half.y),
+            Vec2::new(zero.x, half.y),
+            1.0,
+            axis,
+        );
+    }
+    let Some(snapshot) = preview_snapshot(state) else {
+        return;
+    };
+    if let Some(marquee) = state.marquee {
+        let (minimum, maximum) = marquee.bounds();
+        let color = palette.axes.with_alpha(0.6);
+        painter.line(minimum, Vec2::new(maximum.x, minimum.y), 1.0, color);
+        painter.line(Vec2::new(maximum.x, minimum.y), maximum, 1.0, color);
+        painter.line(maximum, Vec2::new(minimum.x, maximum.y), 1.0, color);
+        painter.line(Vec2::new(minimum.x, maximum.y), minimum, 1.0, color);
+    }
+    for (label, object) in snapshot.iter() {
+        if let GeometricObject::FilledPolygon(polygon) = object {
+            let style = geodesic_io::effective_style(&state.project, label);
+            let color = canvas_color(&style);
+            let vertices: Vec<_> = polygon
+                .vertices()
+                .iter()
+                .map(|point| affine_to_screen(*point, origin, scale))
+                .collect();
+            if is_highlighted(state, label) {
+                painter.polygon_outline(
+                    &vertices,
+                    selection_highlight_width(line_width_pixels(style.line_width)),
+                    selected_canvas_color(&style),
+                );
+            }
+            painter.polygon(&vertices, color.with_alpha(color.alpha() * 0.25));
+        }
+    }
+    // Painter order is explicit: grid, axes, lines, then point markers.
+    for (label, object) in snapshot.iter() {
+        if let GeometricObject::Line(line) = object {
+            paint_line(painter, state, label, *line, half, origin, scale);
+        }
+        if let GeometricObject::Segment(segment) = object {
+            paint_bounded_line(
+                painter,
+                state,
+                label,
+                segment.start,
+                segment.end,
+                origin,
+                scale,
+            );
+        }
+        if let GeometricObject::Ray(ray) = object {
+            paint_ray(painter, state, label, *ray, half, origin, scale);
+        }
+        if let GeometricObject::Vector(vector) = object {
+            paint_vector(painter, state, label, *vector, origin, scale);
+        }
+        if let GeometricObject::Conic(conic) = object {
+            paint_conic(painter, state, label, *conic, origin, scale);
+        }
+        if let GeometricObject::CircularArc(arc) = object {
+            paint_arc(painter, state, label, *arc, origin, scale);
+        }
+        if let GeometricObject::CircularSector(sector) = object {
+            paint_sector(painter, state, label, *sector, origin, scale);
+        }
+    }
+    for (label, object) in snapshot.iter() {
+        if let GeometricObject::Point(point) = object {
+            paint_point(painter, state, label, *point, half, origin, scale);
+        }
+    }
+}
+
+pub(crate) fn preview_snapshot(state: &GuiState) -> Option<geodesic_core::GeometrySnapshot> {
+    let mut construction = state.project.construction.clone();
+    match state.preview.as_ref() {
+        Some(DragPreview::Point { label, point }) => construction
+            .apply(GeoCommand::MovePoint {
+                label: label.clone(),
+                point: *point,
+            })
+            .ok()?,
+        Some(DragPreview::Line { label, line }) => construction
+            .apply(GeoCommand::MoveLine {
+                label: label.clone(),
+                line: *line,
+            })
+            .ok()?,
+        Some(DragPreview::ConstrainedPoint {
+            label, parameter, ..
+        }) => construction
+            .apply(GeoCommand::MovePointOnLocus {
+                label: label.clone(),
+                parameter: LocusParameter::real(*parameter),
+            })
+            .ok()?,
+        Some(DragPreview::Polygon { label, delta }) => construction
+            .apply(GeoCommand::TranslateFilledPolygon {
+                label: label.clone(),
+                dx: f64::from(delta.x),
+                dy: f64::from(delta.y),
+            })
+            .ok()?,
+        None => {}
+    }
+    construction.evaluate().ok()
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Viewport-local mesh coordinates use f32."
+)]
+pub(super) fn affine_to_screen(
+    point: geodesic_core::RealAffinePoint,
+    origin: Vec2,
+    scale: f32,
+) -> Vec2 {
+    Vec2::new(
+        ((point.x - f64::from(origin.x)) / f64::from(scale)) as f32,
+        ((point.y - f64::from(origin.y)) / f64::from(scale)) as f32,
+    )
+}
+
+pub(super) fn paint_bounded_line(
+    painter: &mut PathPainter,
+    state: &GuiState,
+    label: &geodesic_core::Label,
+    start: geodesic_core::RealAffinePoint,
+    end: geodesic_core::RealAffinePoint,
+    origin: Vec2,
+    scale: f32,
+) {
+    let start = affine_to_screen(start, origin, scale);
+    let end = affine_to_screen(end, origin, scale);
+    let style = geodesic_io::effective_style(&state.project, label);
+    let width = line_width_pixels(style.line_width);
+    if is_highlighted(state, label) {
+        painter.line(
+            start,
+            end,
+            selection_highlight_width(width),
+            selected_canvas_color(&style),
+        );
+    }
+    paint_styled_line(
+        painter,
+        start,
+        end,
+        width,
+        canvas_color(&style),
+        style.line_pattern,
+    );
+}
+
+pub(super) fn paint_styled_line(
+    painter: &mut PathPainter,
+    start: Vec2,
+    end: Vec2,
+    width: f32,
+    color: Color,
+    pattern: LinePattern,
+) {
+    paint_styled_stroke(painter, &[start, end], width, color, pattern);
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "The segment count is clamped before conversion to an index."
+)]
+pub(super) fn arc_points(center: Vec2, radius: f32, start_angle: f32, sweep: f32) -> Vec<Vec2> {
+    let tau = std::f32::consts::TAU;
+    let clamped_sweep = sweep.clamp(0.0, tau);
+    let segments = ((clamped_sweep * radius / 0.1).sqrt() * 2.0)
+        .ceil()
+        .clamp(8.0, 512.0) as usize;
+    (0..=segments)
+        .map(|index| {
+            let angle = start_angle + clamped_sweep * index as f32 / segments as f32;
+            center + Vec2::new(angle.cos(), angle.sin()) * radius
+        })
+        .collect()
+}
+
+pub(super) fn flattened_arc_points(center: Vec2, start: Vec2, end: Vec2) -> Vec<Vec2> {
+    let radius = start.distance(center);
+    let start_angle = (start.y - center.y).atan2(start.x - center.x);
+    let tau = std::f32::consts::TAU;
+    let mut sweep = (end.y - center.y).atan2(end.x - center.x) - start_angle;
+    while sweep <= 0.0 {
+        sweep += tau;
+    }
+    arc_points(center, radius, start_angle, sweep)
+}
+
+pub(super) fn flattened_circle_points(center: Vec2, radius: f32) -> Vec<Vec2> {
+    arc_points(center, radius, 0.0, std::f32::consts::TAU)
+}
+
+pub(super) fn paint_styled_stroke(
+    painter: &mut PathPainter,
+    points: &[Vec2],
+    width: f32,
+    color: Color,
+    pattern: LinePattern,
+) {
+    let Some((&first, rest)) = points.split_first() else {
+        return;
+    };
+    match pattern {
+        LinePattern::Solid => {
+            let mut from = first;
+            for &to in rest {
+                painter.line(from, to, width, color);
+                from = to;
+            }
+        }
+        LinePattern::Dashed => paint_dashed_stroke(
+            painter,
+            first,
+            rest,
+            width,
+            color,
+            bp_to_pixels(geodesic_io::flandre::DASHED_BP.0),
+            bp_to_pixels(geodesic_io::flandre::DASHED_BP.1),
+        ),
+        LinePattern::Dotted => paint_dotted_stroke(painter, first, rest, width, color),
+    }
+}
+
+/// Draws Asymptote's `dotted` pattern: round dots one pen width across.
+pub(super) fn paint_dotted_stroke(
+    painter: &mut PathPainter,
+    first: Vec2,
+    rest: &[Vec2],
+    width: f32,
+    color: Color,
+) {
+    let gap = bp_to_pixels(geodesic_io::flandre::DOTTED_BP.1);
+    if gap <= f32::EPSILON {
+        return;
+    }
+    let radius = width / 2.0;
+    painter.disk(first, radius, color);
+    let mut previous = first;
+    let mut remaining = gap;
+    for &segment_end in rest {
+        let segment = segment_end - previous;
+        let length = segment.length();
+        if length <= f32::EPSILON {
+            continue;
+        }
+        let unit = segment / length;
+        let mut position = 0.0;
+        while position + remaining <= length {
+            position += remaining;
+            painter.disk(previous + unit * position, radius, color);
+            remaining = gap;
+        }
+        remaining -= length - position;
+        previous = segment_end;
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "The dash state is local and passing the unchanged endpoints keeps the accumulator obvious."
+)]
+pub(super) fn paint_dashed_stroke(
+    painter: &mut PathPainter,
+    first: Vec2,
+    rest: &[Vec2],
+    width: f32,
+    color: Color,
+    dash: f32,
+    gap: f32,
+) {
+    let mut draw = true;
+    let mut remaining = dash;
+    let mut segment_start = first;
+    for &segment_end in rest {
+        let segment = segment_end - segment_start;
+        let length = segment.length();
+        if length <= f32::EPSILON {
+            continue;
+        }
+        let unit = segment / length;
+        let mut drawn_from = segment_start;
+        let mut position = 0.0;
+        while position < length {
+            let left = length - position;
+            if remaining <= left {
+                let drawn_to = drawn_from + unit * remaining;
+                if draw {
+                    painter.line(drawn_from, drawn_to, width, color);
+                }
+                position += remaining;
+                drawn_from = drawn_to;
+                draw = !draw;
+                remaining = if draw { dash } else { gap };
+            } else {
+                if draw {
+                    painter.line(drawn_from, segment_end, width, color);
+                }
+                remaining -= left;
+                position = length;
+            }
+        }
+        segment_start = segment_end;
+    }
+}
+
+pub(super) fn paint_ray(
+    painter: &mut PathPainter,
+    state: &GuiState,
+    label: &geodesic_core::Label,
+    ray: geodesic_core::AffineRay,
+    half: Vec2,
+    origin: Vec2,
+    scale: f32,
+) {
+    let start = affine_to_screen(ray.origin, origin, scale);
+    let through = affine_to_screen(ray.through, origin, scale);
+    let Some(end) = clipped_ray(start, through, half) else {
+        return;
+    };
+    paint_bounded_line(
+        painter,
+        state,
+        label,
+        ray.origin,
+        geodesic_core::RealAffinePoint {
+            x: f64::from(end.x.mul_add(scale, origin.x)),
+            y: f64::from(end.y.mul_add(scale, origin.y)),
+        },
+        origin,
+        scale,
+    );
+}
+
+pub(super) fn paint_vector(
+    painter: &mut PathPainter,
+    state: &GuiState,
+    label: &geodesic_core::Label,
+    vector: geodesic_core::AffineVector,
+    origin: Vec2,
+    scale: f32,
+) {
+    paint_bounded_line(
+        painter,
+        state,
+        label,
+        vector.start,
+        vector.end,
+        origin,
+        scale,
+    );
+    let start = affine_to_screen(vector.start, origin, scale);
+    let end = affine_to_screen(vector.end, origin, scale);
+    let direction = end - start;
+    let Some(unit) = direction.try_normalize() else {
+        return;
+    };
+    let style = geodesic_io::effective_style(&state.project, label);
+    let head = (12.0 + line_width_pixels(style.line_width) * 2.0).min(direction.length() / 2.0);
+    let base = end - unit * head;
+    let offset = unit.perp() * (head / 2.0);
+    painter.triangle(end, base + offset, base - offset, canvas_color(&style));
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Canvas rendering uses Bevy f32 mesh coordinates."
+)]
+pub(super) fn paint_conic(
+    painter: &mut PathPainter,
+    state: &GuiState,
+    label: &geodesic_core::Label,
+    conic: geodesic_core::ComplexProjectiveConic,
+    origin: Vec2,
+    scale: f32,
+) {
+    let geodesic_core::ConicRenderability::Renderable(circle) = conic.circle_renderability() else {
+        return;
+    };
+    let style = geodesic_io::effective_style(&state.project, label);
+    let center = affine_to_screen(circle.center, origin, scale);
+    let radius = circle.radius as f32 / scale;
+    if radius.is_finite() {
+        if is_highlighted(state, label) {
+            painter.circle(
+                center,
+                radius,
+                selection_highlight_width(line_width_pixels(style.line_width)),
+                selected_canvas_color(&style),
+            );
+        }
+        match style.line_pattern {
+            LinePattern::Solid => painter.circle(
+                center,
+                radius,
+                line_width_pixels(style.line_width),
+                canvas_color(&style),
+            ),
+            LinePattern::Dashed | LinePattern::Dotted => paint_styled_stroke(
+                painter,
+                &flattened_circle_points(center, radius),
+                line_width_pixels(style.line_width),
+                canvas_color(&style),
+                style.line_pattern,
+            ),
+        }
+    }
+}
+
+pub(super) fn paint_arc(
+    painter: &mut PathPainter,
+    state: &GuiState,
+    label: &geodesic_core::Label,
+    arc: geodesic_core::AffineCircularArc,
+    origin: Vec2,
+    scale: f32,
+) {
+    let style = geodesic_io::effective_style(&state.project, label);
+    let center = affine_to_screen(arc.center, origin, scale);
+    let start = affine_to_screen(arc.start, origin, scale);
+    let end = affine_to_screen(arc.end, origin, scale);
+    if is_highlighted(state, label) {
+        painter.arc(
+            center,
+            start,
+            end,
+            selection_highlight_width(line_width_pixels(style.line_width)),
+            selected_canvas_color(&style),
+        );
+    }
+    match style.line_pattern {
+        LinePattern::Solid => painter.arc(
+            center,
+            start,
+            end,
+            line_width_pixels(style.line_width),
+            canvas_color(&style),
+        ),
+        LinePattern::Dashed | LinePattern::Dotted => paint_styled_stroke(
+            painter,
+            &flattened_arc_points(center, start, end),
+            line_width_pixels(style.line_width),
+            canvas_color(&style),
+            style.line_pattern,
+        ),
+    }
+}
+
+pub(super) fn paint_sector(
+    painter: &mut PathPainter,
+    state: &GuiState,
+    label: &geodesic_core::Label,
+    sector: geodesic_core::AffineCircularSector,
+    origin: Vec2,
+    scale: f32,
+) {
+    let style = geodesic_io::effective_style(&state.project, label);
+    let center = affine_to_screen(sector.center, origin, scale);
+    let start = affine_to_screen(sector.start, origin, scale);
+    let end = affine_to_screen(sector.end, origin, scale);
+    let color = canvas_color(&style);
+    if is_highlighted(state, label) {
+        let highlight = selection_highlight_width(line_width_pixels(style.line_width));
+        let highlight_color = selected_canvas_color(&style);
+        painter.arc(center, start, end, highlight, highlight_color);
+        painter.line(center, start, highlight, highlight_color);
+        painter.line(center, end, highlight, highlight_color);
+    }
+    painter.sector(center, start, end, color.with_alpha(color.alpha() * 0.25));
+    match style.line_pattern {
+        LinePattern::Solid => {
+            painter.arc(
+                center,
+                start,
+                end,
+                line_width_pixels(style.line_width),
+                color,
+            );
+            painter.line(center, start, line_width_pixels(style.line_width), color);
+            painter.line(center, end, line_width_pixels(style.line_width), color);
+        }
+        LinePattern::Dashed | LinePattern::Dotted => {
+            paint_styled_stroke(
+                painter,
+                &flattened_arc_points(center, start, end),
+                line_width_pixels(style.line_width),
+                color,
+                style.line_pattern,
+            );
+            paint_styled_line(
+                painter,
+                center,
+                start,
+                line_width_pixels(style.line_width),
+                color,
+                style.line_pattern,
+            );
+            paint_styled_line(
+                painter,
+                center,
+                end,
+                line_width_pixels(style.line_width),
+                color,
+                style.line_pattern,
+            );
+        }
+    }
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Canvas rendering uses Bevy f32 mesh coordinates."
+)]
+pub(super) fn paint_point(
+    painter: &mut PathPainter,
+    state: &GuiState,
+    label: &geodesic_core::Label,
+    point: ProjectivePoint,
+    half: Vec2,
+    origin: Vec2,
+    scale: f32,
+) {
+    let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+        return;
+    };
+    let center = Vec2::new(
+        ((point.x - f64::from(origin.x)) / f64::from(scale)) as f32,
+        ((point.y - f64::from(origin.y)) / f64::from(scale)) as f32,
+    );
+    let radius = point_radius_pixels(&state.project, label);
+    let highlight = selection_highlight_radius(radius);
+    if !center.is_finite() || (center.abs() - half).max_element() > highlight + 1.0 {
+        return;
+    }
+    let style = geodesic_io::effective_style(&state.project, label);
+    let color = canvas_color(&style);
+    if is_highlighted(state, label) {
+        painter.disk(center, highlight, selected_canvas_color(&style));
+        painter.circle(center, highlight, 2.0, color);
+    }
+    match style.point_shape {
+        PointShape::Circle => {
+            painter.disk(center, radius, color);
+        }
+        PointShape::Square => painter.polygon(
+            &[
+                center + Vec2::new(-radius, -radius),
+                center + Vec2::new(radius, -radius),
+                center + Vec2::new(radius, radius),
+                center + Vec2::new(-radius, radius),
+            ],
+            color,
+        ),
+        PointShape::Diamond => painter.polygon(
+            &[
+                center + Vec2::new(0.0, -radius),
+                center + Vec2::new(radius, 0.0),
+                center + Vec2::new(0.0, radius),
+                center + Vec2::new(-radius, 0.0),
+            ],
+            color,
+        ),
+        PointShape::Triangle => painter.triangle(
+            center + Vec2::new(0.0, -radius),
+            center + Vec2::new(radius, radius),
+            center + Vec2::new(-radius, radius),
+            color,
+        ),
+    }
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Transform in f64 before producing viewport-local f32 coefficients."
+)]
+pub(super) fn paint_line(
+    painter: &mut PathPainter,
+    state: &GuiState,
+    label: &geodesic_core::Label,
+    line: ProjectiveLine,
+    half: Vec2,
+    origin: Vec2,
+    scale: f32,
+) {
+    let geodesic_core::Renderability::Renderable(line) = line.renderability() else {
+        return;
+    };
+    let constant =
+        (line.a * f64::from(origin.x) + line.b * f64::from(origin.y) + line.c) / f64::from(scale);
+    if !constant.is_finite() || constant.abs() > f64::from(half.length()) {
+        return;
+    }
+    let Some((start, end)) = clipped_line(
+        line.a as f32,
+        line.b as f32,
+        constant as f32,
+        -half.x,
+        half.x,
+        -half.y,
+        half.y,
+    ) else {
+        return;
+    };
+    let style = geodesic_io::effective_style(&state.project, label);
+    let width = line_width_pixels(style.line_width);
+    if is_highlighted(state, label) {
+        painter.line(
+            start,
+            end,
+            selection_highlight_width(width),
+            selected_canvas_color(&style),
+        );
+    }
+    paint_styled_line(
+        painter,
+        start,
+        end,
+        width,
+        canvas_color(&style),
+        style.line_pattern,
+    );
+}

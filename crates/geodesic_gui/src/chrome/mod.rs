@@ -1,0 +1,71 @@
+//! Desktop application chrome: toolbar, panels, command bar, and canvas overlays.
+//!
+//! One egui pass draws every panel and then the canvas overlays.
+
+mod algebra;
+mod captions;
+mod command_bar;
+mod context_menu;
+mod dialogs;
+mod style_panel;
+mod toolbar;
+
+#[cfg(test)]
+pub(crate) use context_menu::context_menu_lost_focus;
+
+#[cfg(test)]
+mod tests;
+
+use bevy::window::PrimaryWindow;
+use bevy::{
+    ecs::error::Result,
+    prelude::{Camera2d, Projection, Query, Res, ResMut, Transform, Window, With},
+};
+use bevy_egui::{EguiContexts, egui};
+
+use crate::presentation::apply_theme;
+use crate::state::{GuiState, ToolbarIcons};
+
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Bevy system resources are passed through ECS wrappers."
+)]
+pub(crate) fn application_chrome(
+    mut contexts: EguiContexts,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    camera: Query<(&Transform, &Projection), With<Camera2d>>,
+    toolbar_icons: Res<ToolbarIcons>,
+    math: Res<crate::math::MathTypesetting>,
+    mut state: ResMut<GuiState>,
+) -> Result {
+    let toolbar_icon_ids =
+        toolbar::ToolbarIconIds::from_assets(&mut contexts, toolbar_icons.as_ref());
+    let context = contexts.ctx_mut()?;
+    let system_theme = crate::presentation::system_theme(&windows);
+    apply_theme(context, system_theme);
+    dialogs::show_regular_polygon_dialog(context, &mut state);
+    let mut viewport_ui = egui::Ui::new(
+        context.clone(),
+        "viewport".into(),
+        egui::UiBuilder::new()
+            .layer_id(egui::LayerId::background())
+            .max_rect(context.viewport_rect()),
+    );
+    let command_bar_tab_pressed = command_bar::handle_command_bar_shortcuts(context, &mut state);
+    state.reconcile_lisp_draft(context.input(|input| input.time));
+    toolbar::show_toolbar(&mut viewport_ui, &mut state, &toolbar_icon_ids);
+    dialogs::show_attribution_window(context, &mut state.about_dialog);
+    context_menu::show_context_menu(context, &mut state);
+    algebra::show_algebra_panel(&mut viewport_ui, &mut state, &math);
+    style_panel::show_style_panel(&mut viewport_ui, &mut state);
+    command_bar::show_command_bar(&mut viewport_ui, &mut state, command_bar_tab_pressed);
+    command_bar::show_message_bar(&mut viewport_ui, &mut state);
+    let caption_color = crate::presentation::canvas_palette(system_theme).axis_text;
+    egui::CentralPanel::default()
+        .frame(egui::Frame::NONE)
+        .show(&mut viewport_ui, |ui| {
+            crate::presentation::draw_axis_labels(ui.painter(), ui.max_rect(), &windows, &camera);
+            captions::draw_captions(ui, &state, &math, &windows, &camera, caption_color);
+        });
+    Ok(())
+}
