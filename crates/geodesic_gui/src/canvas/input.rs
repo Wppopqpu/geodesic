@@ -6,7 +6,7 @@ use bevy::{
 use bevy_egui::EguiContexts;
 use geodesic_core::GeoCommand;
 
-use crate::state::{ActiveTool, CanvasContextMenu, GuiState};
+use crate::state::{ActiveTool, CanvasContextMenu, DragGesture, GuiState};
 
 use super::drag::{apply_drag, drag_preview, drag_target};
 use super::selection::{
@@ -177,19 +177,34 @@ pub(crate) fn canvas_input(
                     .as_ref()
                     .and_then(|label| drag_target(&state.project.construction, label, world))
             })
-            .flatten();
+            .flatten()
+            .map(|target| DragGesture {
+                origin: cursor,
+                target,
+                active: false,
+            });
         state.pan_cursor = (state.selected.is_none() && state.marquee.is_none()).then_some(cursor);
     }
     if mouse_buttons.pressed(MouseButton::Left) {
         if let Some(marquee) = state.marquee.as_mut() {
             marquee.current = cursor_to_canvas(cursor, window);
-        } else if let Some(target) = &state.dragging {
-            state.preview = drag_preview(&state.project.construction, target, world);
-        } else if let Some(previous) = state.pan_cursor {
-            let delta = cursor - previous;
-            transform.translation.x -= delta.x * orthographic.scale;
-            transform.translation.y += delta.y * orthographic.scale;
-            state.pan_cursor = Some(cursor);
+        } else {
+            if let Some(gesture) = state.dragging.as_mut() {
+                advance_drag(gesture, cursor);
+            }
+            let active_target = state
+                .dragging
+                .as_ref()
+                .filter(|gesture| gesture.active)
+                .map(|gesture| gesture.target.clone());
+            if let Some(target) = active_target {
+                state.preview = drag_preview(&state.project.construction, &target, world);
+            } else if let Some(previous) = state.pan_cursor {
+                let delta = cursor - previous;
+                transform.translation.x -= delta.x * orthographic.scale;
+                transform.translation.y += delta.y * orthographic.scale;
+                state.pan_cursor = Some(cursor);
+            }
         }
     }
     if mouse_buttons.just_released(MouseButton::Left) {
@@ -201,8 +216,10 @@ pub(crate) fn canvas_input(
                 orthographic.scale,
                 window.size() / 2.0,
             );
-        } else if let Some(target) = state.dragging.take() {
-            state.message = apply_drag(&mut state.project.construction, target, world)
+        } else if let Some(gesture) = state.dragging.take()
+            && gesture.active
+        {
+            state.message = apply_drag(&mut state.project.construction, gesture.target, world)
                 .unwrap_or_else(|error| format!("error: {error}"));
             if !state.message.starts_with("error:") {
                 state.sync_lisp_draft();
@@ -225,6 +242,13 @@ pub(super) fn extend_selection_pressed(keyboard: &ButtonInput<KeyCode>) -> bool 
     ]
     .into_iter()
     .any(|key| keyboard.pressed(key))
+}
+
+/// Promotes a pending press to a drag once the pointer leaves the click radius.
+///
+/// A drag never becomes a click again, even if the pointer returns to its origin.
+pub(super) fn advance_drag(gesture: &mut DragGesture, cursor: Vec2) {
+    gesture.active |= cursor.distance(gesture.origin) > super::DRAG_START_THRESHOLD_PIXELS;
 }
 
 /// Converts a window cursor position to viewport-local canvas pixels.

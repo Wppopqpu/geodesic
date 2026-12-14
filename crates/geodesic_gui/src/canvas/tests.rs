@@ -2,7 +2,7 @@
 
 use super::drag::{apply_drag, drag_preview, drag_target};
 use super::hit::{arc_is_hit, selection_highlight_radius, selection_highlight_width};
-use super::input::delete_selection;
+use super::input::{advance_drag, delete_selection};
 use super::paint::{paint_arc, paint_conic, paint_sector};
 use super::selection::{canvas_candidates, marquee_captures, select_canvas_object};
 use super::tools::apply_tool_click;
@@ -11,6 +11,22 @@ use crate::state::{ActiveTool, GuiState};
 use bevy::prelude::Vec2;
 use bevy::render::mesh::{Indices, Mesh, VertexAttributeValues};
 use geodesic_core::{GeometricObject, Label, ProjectivePoint};
+
+#[test]
+fn a_press_only_becomes_a_drag_after_movement() {
+    use crate::state::{DragGesture, DragTarget};
+    let mut gesture = DragGesture {
+        origin: Vec2::ZERO,
+        target: DragTarget::Point(Label::parse("A").expect("label")),
+        active: false,
+    };
+    advance_drag(&mut gesture, Vec2::new(2.0, 2.0));
+    assert!(!gesture.active, "a small jitter stays a click");
+    advance_drag(&mut gesture, Vec2::new(5.0, 0.0));
+    assert!(gesture.active);
+    advance_drag(&mut gesture, Vec2::ZERO);
+    assert!(gesture.active, "a drag never becomes a click again");
+}
 
 #[test]
 fn selection_highlight_grows_by_a_fixed_amount() {

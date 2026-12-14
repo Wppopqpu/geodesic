@@ -46,7 +46,8 @@ pub(crate) struct GuiState {
     pub(crate) context_menu: Option<CanvasContextMenu>,
     /// Canvas position where a potential context-menu click began.
     pub(crate) context_click_origin: Option<Vec2>,
-    pub(crate) dragging: Option<DragTarget>,
+    /// Press on an object, promoted to a real drag only after pointer movement.
+    pub(crate) dragging: Option<DragGesture>,
     pub(crate) preview: Option<DragPreview>,
     pub(crate) pan_cursor: Option<Vec2>,
     /// Present only while a middle-button pan that began on the canvas is active.
@@ -209,6 +210,20 @@ pub(crate) struct ToolbarIcons {
     pub(crate) polygon: Handle<Image>,
     pub(crate) regular_polygon: Handle<Image>,
     pub(crate) polygon_area: Handle<Image>,
+}
+
+/// A press on an object that becomes a drag only after the pointer moves.
+///
+/// A plain click keeps its selection effect and must not move the object or
+/// create a history entry.
+#[derive(Clone)]
+pub(crate) struct DragGesture {
+    /// Pointer position where the press started.
+    pub(crate) origin: Vec2,
+    /// Object and operation the drag would apply.
+    pub(crate) target: DragTarget,
+    /// Whether the pointer moved far enough to count as a drag.
+    pub(crate) active: bool,
 }
 
 #[derive(Clone)]

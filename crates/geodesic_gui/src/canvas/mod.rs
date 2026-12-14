@@ -18,6 +18,8 @@ const SELECTION_STROKE_EXTRA_PIXELS: f32 = 6.0;
 /// Movement beyond this distance turns a secondary-button gesture into a drag,
 /// matching `GeoGebra`'s distinction between a context click and a selection gesture.
 const CONTEXT_MENU_DRAG_THRESHOLD_PIXELS: f32 = 4.0;
+/// Pointer movement in logical pixels before a press on an object becomes a drag.
+const DRAG_START_THRESHOLD_PIXELS: f32 = 4.0;
 /// Keep panel resize strips and panel borders owned by the chrome, not the canvas.
 const CANVAS_CHROME_GUTTER: f32 = 4.0;
 
