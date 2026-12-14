@@ -261,7 +261,7 @@ pub(crate) fn system_theme(windows: &Query<&Window, With<PrimaryWindow>>) -> Opt
 }
 
 /// Theme-dependent colors of the canvas drawing surface.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct CanvasPalette {
     pub(crate) background: Color,
     pub(crate) grid: Color,

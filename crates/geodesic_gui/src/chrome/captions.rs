@@ -20,8 +20,8 @@ pub(super) fn draw_captions(
     let Some(font) = typesetting.font.as_ref() else {
         return;
     };
-    // Follow the drag preview, so a caption moves with its object.
-    let Some(snapshot) = crate::canvas::preview_snapshot(state) else {
+    // Follow the shared drag preview, so a caption moves with its object.
+    let Some(snapshot) = state.preview_snapshot.as_ref() else {
         return;
     };
     let origin = transform.translation.truncate();
@@ -36,28 +36,14 @@ pub(super) fn draw_captions(
             continue;
         };
         let position = egui::pos2(anchor.x + half.x, half.y - anchor.y - 12.0);
-        let options = latex_rust::EguiOptions {
-            font_size_pt: latex_rust::Dim::from_i64(13),
-            color: latex_rust::Color::rgb(color.r(), color.g(), color.b()),
-            display: false,
-        };
-        match latex_rust::latex_to_shapes(
-            caption,
-            font,
-            &options,
-            position,
-            ui.ctx().pixels_per_point(),
-        ) {
-            Ok((shapes, _)) => painter.extend(shapes),
-            Err(_) => {
-                painter.text(
-                    position,
-                    egui::Align2::LEFT_BOTTOM,
-                    caption,
-                    egui::FontId::proportional(13.0),
-                    color,
-                );
-            }
+        if !crate::math::paint_latex_at(painter, font, caption, 13, color, position) {
+            painter.text(
+                position,
+                egui::Align2::LEFT_BOTTOM,
+                caption,
+                egui::FontId::proportional(13.0),
+                color,
+            );
         }
     }
 }

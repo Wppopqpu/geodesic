@@ -17,7 +17,9 @@ pub use construction::{
     ComplexProjectiveConic, ConicRenderability, Construction, GeoCommand, GeometricObject,
     GeometrySnapshot, LineAngleBisectorBranch, LocusParameter, ObjectDefinition,
 };
-pub use error::{CommandError, EvaluationError, HistoryError, LabelError, ProjectiveError};
+pub use error::{
+    CommandError, EvaluationError, HistoryError, LabelError, PreviewError, ProjectiveError,
+};
 pub use label::Label;
 pub use polygon::{FilledPolygon, PolygonError};
 pub use projective::{

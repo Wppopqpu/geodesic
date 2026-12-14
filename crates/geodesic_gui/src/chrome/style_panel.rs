@@ -106,7 +106,10 @@ pub(super) fn show_style_panel(ui: &mut egui::Ui, state: &mut GuiState) {
         .min_size(160.0)
         .resizable(true)
         .show(ui, |ui| {
-            state.style_width = ui.max_rect().width();
+            let width = ui.max_rect().width();
+            if (state.style_width - width).abs() > f32::EPSILON {
+                state.style_width = width;
+            }
             ui.heading("Style");
             ui.separator();
             let content_height = ui.available_height();

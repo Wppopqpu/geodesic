@@ -34,8 +34,24 @@ pub(super) fn is_highlighted(state: &GuiState, label: &geodesic_core::Label) -> 
         || state.hovered.as_ref() == Some(label)
 }
 
+/// Everything outside [`GuiState`] that changes the painted canvas.
+#[derive(Clone, PartialEq)]
+struct PaintInputs {
+    window_size: Vec2,
+    camera_translation: Vec3,
+    camera_scale: f32,
+    palette: crate::presentation::CanvasPalette,
+}
+
+/// Remembers the inputs of the last painted frame.
+#[derive(Default)]
+pub(crate) struct PaintCache {
+    inputs: Option<PaintInputs>,
+}
+
 #[allow(
     clippy::needless_pass_by_value,
+    clippy::too_many_arguments,
     reason = "Bevy system resources are passed through ECS wrappers."
 )]
 pub(crate) fn draw_canvas(
@@ -46,6 +62,7 @@ pub(crate) fn draw_canvas(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
     mut batch: Local<CanvasBatch>,
+    mut cache: Local<PaintCache>,
 ) {
     let Ok(window) = windows.single() else {
         return;
@@ -53,9 +70,19 @@ pub(crate) fn draw_canvas(
     let Ok((transform, Projection::Orthographic(projection))) = camera.single() else {
         return;
     };
+    let palette = crate::presentation::canvas_palette(crate::presentation::system_theme(&windows));
+    let inputs = PaintInputs {
+        window_size: window.size(),
+        camera_translation: transform.translation,
+        camera_scale: projection.scale,
+        palette,
+    };
+    if batch.mesh.is_some() && !state.is_changed() && cache.inputs.as_ref() == Some(&inputs) {
+        return;
+    }
+    cache.inputs = Some(inputs);
     batch.painter.clear();
     batch.painter.set_pixel_scale(window.scale_factor());
-    let palette = crate::presentation::canvas_palette(crate::presentation::system_theme(&windows));
     paint_scene(
         &mut batch.painter,
         state.as_ref(),
@@ -123,6 +150,7 @@ pub(super) fn paint_scene(
     let half = size / 2.0;
     let step = f64::from(grid_step(scale));
     let spacing = step / f64::from(scale);
+    let mut grid = Vec::new();
     for (vertical, extent, center) in [(true, half.x, origin.x), (false, half.y, origin.y)] {
         let start =
             ((f64::from(center) - f64::from(extent) * f64::from(scale)) / step).ceil() * step;
@@ -130,7 +158,7 @@ pub(super) fn paint_scene(
         let count = (f64::from(extent) * 2.0 / spacing).ceil() as usize + 1;
         for index in 0..count {
             let coordinate = (start + index as f64 * spacing) as f32;
-            let (a, b) = if vertical {
+            grid.push(if vertical {
                 (
                     Vec2::new(coordinate, -half.y),
                     Vec2::new(coordinate, half.y),
@@ -140,29 +168,20 @@ pub(super) fn paint_scene(
                     Vec2::new(-half.x, coordinate),
                     Vec2::new(half.x, coordinate),
                 )
-            };
-            painter.line(a, b, 1.0, palette.grid);
+            });
         }
     }
-    let axis = palette.axes;
+    painter.lines(grid, 1.0, palette.grid);
     let zero = -origin / scale;
+    let mut axes = Vec::new();
     if zero.y.abs() <= half.y {
-        painter.line(
-            Vec2::new(-half.x, zero.y),
-            Vec2::new(half.x, zero.y),
-            1.0,
-            axis,
-        );
+        axes.push((Vec2::new(-half.x, zero.y), Vec2::new(half.x, zero.y)));
     }
     if zero.x.abs() <= half.x {
-        painter.line(
-            Vec2::new(zero.x, -half.y),
-            Vec2::new(zero.x, half.y),
-            1.0,
-            axis,
-        );
+        axes.push((Vec2::new(zero.x, -half.y), Vec2::new(zero.x, half.y)));
     }
-    let Some(snapshot) = preview_snapshot(state) else {
+    painter.lines(axes, 1.0, palette.axes);
+    let Some(snapshot) = state.preview_snapshot.as_ref() else {
         return;
     };
     if let Some(marquee) = state.marquee {
@@ -231,39 +250,47 @@ pub(super) fn paint_scene(
     }
 }
 
+/// Evaluates the project with any active drag preview applied.
 pub(crate) fn preview_snapshot(state: &GuiState) -> Option<geodesic_core::GeometrySnapshot> {
-    let mut construction = state.project.construction.clone();
-    match state.preview.as_ref() {
-        Some(DragPreview::Point { label, point }) => construction
-            .apply(GeoCommand::MovePoint {
-                label: label.clone(),
-                point: *point,
-            })
-            .ok()?,
-        Some(DragPreview::Line { label, line }) => construction
-            .apply(GeoCommand::MoveLine {
-                label: label.clone(),
-                line: *line,
-            })
-            .ok()?,
-        Some(DragPreview::ConstrainedPoint {
+    let Some(preview) = state.preview.as_ref() else {
+        return state.project.construction.evaluate().ok();
+    };
+    let command = match preview {
+        DragPreview::Point { label, point } => GeoCommand::MovePoint {
+            label: label.clone(),
+            point: *point,
+        },
+        DragPreview::Line { label, line } => GeoCommand::MoveLine {
+            label: label.clone(),
+            line: *line,
+        },
+        DragPreview::ConstrainedPoint {
             label, parameter, ..
-        }) => construction
-            .apply(GeoCommand::MovePointOnLocus {
-                label: label.clone(),
-                parameter: LocusParameter::real(*parameter),
-            })
-            .ok()?,
-        Some(DragPreview::Polygon { label, delta }) => construction
-            .apply(GeoCommand::TranslateFilledPolygon {
-                label: label.clone(),
-                dx: f64::from(delta.x),
-                dy: f64::from(delta.y),
-            })
-            .ok()?,
-        None => {}
+        } => GeoCommand::MovePointOnLocus {
+            label: label.clone(),
+            parameter: LocusParameter::real(*parameter),
+        },
+        DragPreview::Polygon { label, delta } => GeoCommand::TranslateFilledPolygon {
+            label: label.clone(),
+            dx: f64::from(delta.x),
+            dy: f64::from(delta.y),
+        },
+    };
+    state.project.construction.evaluate_preview(command).ok()
+}
+
+/// Keeps the shared preview snapshot current for the painter and captions.
+///
+/// It is written only when it changes, so idle frames leave
+/// [`GuiState`] untouched and the canvas can skip rebuilding its mesh.
+pub(crate) fn refresh_preview_snapshot(mut state: ResMut<GuiState>) {
+    if !state.is_changed() && state.preview_snapshot.is_some() {
+        return;
     }
-    construction.evaluate().ok()
+    let snapshot = preview_snapshot(&state);
+    if state.preview_snapshot != snapshot {
+        state.preview_snapshot = snapshot;
+    }
 }
 
 #[allow(

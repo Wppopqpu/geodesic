@@ -127,6 +127,17 @@ pub enum EvaluationError {
     },
 }
 
+/// Failure while evaluating a command preview without committing it.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum PreviewError {
+    /// The previewed command is invalid for the current construction.
+    #[error(transparent)]
+    Command(#[from] CommandError),
+    /// The previewed construction cannot be evaluated.
+    #[error(transparent)]
+    Evaluation(#[from] EvaluationError),
+}
+
 /// Failure while navigating construction command history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum HistoryError {

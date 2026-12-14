@@ -377,7 +377,10 @@ pub(super) fn show_toolbar(
                     });
                 let scroll_limit =
                     toolbar_scroll_limit(output.content_size.x, output.inner_rect.width());
-                state.toolbar_overflows = scroll_limit > 0.0;
+                let overflows = scroll_limit > 0.0;
+                if state.toolbar_overflows != overflows {
+                    state.toolbar_overflows = overflows;
+                }
                 state.toolbar_scroll_offset = state.toolbar_scroll_offset.min(scroll_limit);
 
                 if state.toolbar_overflows

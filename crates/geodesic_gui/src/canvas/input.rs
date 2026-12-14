@@ -55,15 +55,26 @@ pub(crate) fn canvas_input(
     // consume pointer input instead of also selecting or dragging the geometry
     // behind them.
     if egui_wants_pointer_input && !canvas_gesture_active {
-        state.hovered = None;
+        if state.hovered.is_some() {
+            state.hovered = None;
+        }
         return;
     }
     if !cursor_is_on_canvas && !canvas_gesture_active {
-        state.dragging = None;
-        state.preview = None;
-        state.pan_cursor = None;
-        state.middle_pan_cursor = None;
-        state.hovered = None;
+        // Write only when something is set, so idle frames leave `GuiState`
+        // unchanged and the canvas can skip rebuilding its mesh.
+        if state.dragging.is_some()
+            || state.preview.is_some()
+            || state.pan_cursor.is_some()
+            || state.middle_pan_cursor.is_some()
+            || state.hovered.is_some()
+        {
+            state.dragging = None;
+            state.preview = None;
+            state.pan_cursor = None;
+            state.middle_pan_cursor = None;
+            state.hovered = None;
+        }
         return;
     }
     let Ok((mut transform, mut projection)) = camera.single_mut() else {
@@ -128,9 +139,12 @@ pub(crate) fn canvas_input(
     }
 
     let world = screen_to_world(cursor, window, transform.translation, orthographic.scale);
-    state.hovered = cursor_is_on_canvas
+    let hovered = cursor_is_on_canvas
         .then(|| tool_hover_target(state.as_ref(), world, orthographic.scale))
         .flatten();
+    if state.hovered != hovered {
+        state.hovered = hovered;
+    }
     let egui_wants_keyboard = egui_contexts
         .ctx_mut()
         .is_ok_and(|context| context.egui_wants_keyboard_input());

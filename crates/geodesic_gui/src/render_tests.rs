@@ -9,7 +9,10 @@ use bevy::{
 };
 use geodesic_core::{ComplexCoordinate, GeoCommand, Label, ProjectiveLine, ProjectivePoint};
 
-use crate::{canvas::draw_canvas, state::GuiState};
+use crate::{
+    canvas::{draw_canvas, refresh_preview_snapshot},
+    state::GuiState,
+};
 
 #[test]
 #[ignore = "requires a display/GPU; saves a reviewable canvas screenshot"]
@@ -183,7 +186,10 @@ fn run_capture(state: GuiState, dpi: f32, scale: f32) {
             }),
         ));
     })
-    .add_systems(Update, (draw_canvas, capture_after_warmup).chain());
+    .add_systems(
+        Update,
+        (refresh_preview_snapshot, draw_canvas, capture_after_warmup).chain(),
+    );
     assert_eq!(app.run(), AppExit::Success);
 }
 

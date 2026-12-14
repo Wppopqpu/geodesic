@@ -110,6 +110,29 @@ impl PathPainter {
         self.stroke_path(&builder.build(), width, color);
     }
 
+    /// Strokes many independent segments as one tessellation.
+    ///
+    /// Batching the grid keeps its cost to one lyon pass instead of one per
+    /// line, which matters in debug builds.
+    pub(crate) fn lines(
+        &mut self,
+        segments: impl IntoIterator<Item = (Vec2, Vec2)>,
+        width: f32,
+        color: Color,
+    ) {
+        let mut builder = Path::builder();
+        let mut any = false;
+        for (start, end) in segments {
+            builder.begin(point(start.x, start.y));
+            builder.line_to(point(end.x, end.y));
+            builder.end(false);
+            any = true;
+        }
+        if any {
+            self.stroke_path(&builder.build(), width, color);
+        }
+    }
+
     pub(crate) fn triangle(&mut self, first: Vec2, second: Vec2, third: Vec2, color: Color) {
         let mut builder = Path::builder();
         builder.begin(point(first.x, first.y));

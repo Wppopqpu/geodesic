@@ -1,4 +1,5 @@
 use bevy_egui::egui;
+use geodesic_core::Label;
 
 use crate::state::GuiState;
 
@@ -80,7 +81,10 @@ pub(super) fn show_algebra_panel(
         .min_size(160.0)
         .resizable(true)
         .show(ui, |ui| {
-            state.algebra_width = ui.max_rect().width();
+            let width = ui.max_rect().width();
+            if (state.algebra_width - width).abs() > f32::EPSILON {
+                state.algebra_width = width;
+            }
             egui::Panel::top("lisp_section")
                 .resizable(true)
                 .default_size(240.0)
@@ -98,81 +102,82 @@ pub(super) fn show_algebra_panel(
                 .max_height(content_height)
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                 .show(ui, |ui| match state.project.construction.evaluate() {
-                    Ok(snapshot) => {
-                        let order: Vec<_> =
-                            snapshot.iter().map(|(label, _)| label.clone()).collect();
-                        for (label, object) in snapshot.iter() {
-                            let latex = state
-                                .project
-                                .construction
-                                .definitions()
-                                .find_map(|(candidate, definition)| {
-                                    (candidate == label)
-                                        .then(|| crate::math::algebra_latex(label, definition))
-                                })
-                                .unwrap_or_else(|| label.to_string());
-                            let selected = state.is_selected(label);
-                            let color = if selected {
-                                ui.visuals().strong_text_color()
-                            } else {
-                                ui.visuals().text_color()
-                            };
-                            let response = ui
-                                .horizontal(|ui| {
-                                    crate::math::paint_latex(
-                                        ui,
-                                        math,
-                                        &latex,
-                                        color,
-                                        11,
-                                        egui::Sense::click(),
-                                        selected,
-                                    )
-                                })
-                                .inner;
-                            if response.clicked() {
-                                let modifiers = ui.input(|input| input.modifiers);
-                                if modifiers.shift {
-                                    state.select_range(&order, label);
-                                } else if modifiers.command {
-                                    state.toggle_selected(label.clone());
-                                } else {
-                                    state.select_only(label.clone());
-                                }
-                            }
-                            let hint = match object {
-                                geodesic_core::GeometricObject::Point(point) => {
-                                    renderability_hint(point.renderability())
-                                }
-                                geodesic_core::GeometricObject::Line(line) => {
-                                    renderability_hint(line.renderability())
-                                }
-                                geodesic_core::GeometricObject::Conic(conic) => {
-                                    conic_renderability_hint(conic.circle_renderability())
-                                }
-                                geodesic_core::GeometricObject::Segment(_)
-                                | geodesic_core::GeometricObject::Ray(_)
-                                | geodesic_core::GeometricObject::Vector(_)
-                                | geodesic_core::GeometricObject::CircularArc(_)
-                                | geodesic_core::GeometricObject::CircularSector(_)
-                                | geodesic_core::GeometricObject::FilledPolygon(_)
-                                | geodesic_core::GeometricObject::Measurement(_) => None,
-                            };
-                            if let Some(hint) = hint {
-                                ui.small(hint);
-                            }
-                        }
-                        for (label, error) in snapshot.undefined() {
-                            ui.monospace(format!("{label}: undefined"));
-                            ui.colored_label(
-                                egui::Color32::from_rgb(190, 55, 55),
-                                error.to_string(),
-                            );
-                        }
-                    }
+                    Ok(snapshot) => show_algebra_entries(ui, state, math, &snapshot),
                     Err(error) => {
                         ui.colored_label(egui::Color32::RED, error.to_string());
                     }
                 });
         });
+}
+
+fn show_algebra_entries(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    math: &crate::math::MathTypesetting,
+    snapshot: &geodesic_core::GeometrySnapshot,
+) {
+    let order: Vec<_> = snapshot.iter().map(|(label, _)| label.clone()).collect();
+    for (label, object) in snapshot.iter() {
+        show_algebra_row(ui, state, math, &order, label, object);
+    }
+    for (label, error) in snapshot.undefined() {
+        ui.monospace(format!("{label}: undefined"));
+        ui.colored_label(egui::Color32::from_rgb(190, 55, 55), error.to_string());
+    }
+}
+
+fn show_algebra_row(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    math: &crate::math::MathTypesetting,
+    order: &[Label],
+    label: &Label,
+    object: &geodesic_core::GeometricObject,
+) {
+    let latex = state
+        .project
+        .construction
+        .definitions()
+        .find_map(|(candidate, definition)| {
+            (candidate == label).then(|| crate::math::algebra_latex(label, definition))
+        })
+        .unwrap_or_else(|| label.to_string());
+    let selected = state.is_selected(label);
+    let color = if selected {
+        ui.visuals().strong_text_color()
+    } else {
+        ui.visuals().text_color()
+    };
+    let response = ui
+        .horizontal(|ui| {
+            crate::math::paint_latex(ui, math, &latex, color, 11, egui::Sense::click(), selected)
+        })
+        .inner;
+    if response.clicked() {
+        let modifiers = ui.input(|input| input.modifiers);
+        if modifiers.shift {
+            state.select_range(order, label);
+        } else if modifiers.command {
+            state.toggle_selected(label.clone());
+        } else {
+            state.select_only(label.clone());
+        }
+    }
+    let hint = match object {
+        geodesic_core::GeometricObject::Point(point) => renderability_hint(point.renderability()),
+        geodesic_core::GeometricObject::Line(line) => renderability_hint(line.renderability()),
+        geodesic_core::GeometricObject::Conic(conic) => {
+            conic_renderability_hint(conic.circle_renderability())
+        }
+        geodesic_core::GeometricObject::Segment(_)
+        | geodesic_core::GeometricObject::Ray(_)
+        | geodesic_core::GeometricObject::Vector(_)
+        | geodesic_core::GeometricObject::CircularArc(_)
+        | geodesic_core::GeometricObject::CircularSector(_)
+        | geodesic_core::GeometricObject::FilledPolygon(_)
+        | geodesic_core::GeometricObject::Measurement(_) => None,
+    };
+    if let Some(hint) = hint {
+        ui.small(hint);
+    }
 }

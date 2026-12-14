@@ -43,6 +43,28 @@ impl Construction {
         Ok(())
     }
 
+    /// Evaluates the construction as if `command` had been applied.
+    ///
+    /// Both history stacks and the stored definitions are left unchanged, so
+    /// this is cheap enough for per-frame drag previews.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::PreviewError`] when the command is invalid or the
+    /// previewed construction cannot be evaluated.
+    pub fn evaluate_preview(
+        &self,
+        command: GeoCommand,
+    ) -> Result<super::GeometrySnapshot, crate::PreviewError> {
+        let mut preview = Self {
+            definitions: self.definitions.clone(),
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+        };
+        preview.apply_without_history(command)?;
+        Ok(preview.evaluate()?)
+    }
+
     /// Restores the construction state before the most recent successful command.
     ///
     /// # Errors

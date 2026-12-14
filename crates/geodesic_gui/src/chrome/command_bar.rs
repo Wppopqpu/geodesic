@@ -38,7 +38,9 @@ pub(super) fn show_command_bar(
 ) {
     let context = ui.ctx().clone();
     if !state.command_bar_visible {
-        state.bottom_ui_height = 0.0;
+        if state.bottom_ui_height.abs() > f32::EPSILON {
+            state.bottom_ui_height = 0.0;
+        }
         return;
     }
     let candidates = command_completions(&state.project.construction, &state.command);
@@ -59,7 +61,9 @@ pub(super) fn show_command_bar(
     );
     let command_height =
         COMMAND_BAR_HEIGHT + COMPLETION_ROW_HEIGHT * candidates.len() as f32 + hint_height;
-    state.bottom_ui_height = command_height;
+    if (state.bottom_ui_height - command_height).abs() > f32::EPSILON {
+        state.bottom_ui_height = command_height;
+    }
     egui::Panel::bottom("command_bar")
         .exact_size(command_height)
         .show(ui, |ui| {
@@ -188,7 +192,10 @@ pub(super) fn show_message_bar(ui: &mut egui::Ui, state: &mut GuiState) {
         context.viewport_rect().width(),
         &egui::TextStyle::Body,
     ) + MESSAGE_BAR_VERTICAL_PADDING;
-    state.bottom_ui_height += message_height;
+    let next_height = state.bottom_ui_height + message_height;
+    if (state.bottom_ui_height - next_height).abs() > f32::EPSILON {
+        state.bottom_ui_height = next_height;
+    }
     egui::Panel::bottom("message_bar")
         .exact_size(message_height)
         .show(ui, |ui| {

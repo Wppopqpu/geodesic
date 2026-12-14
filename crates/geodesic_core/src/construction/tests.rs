@@ -999,6 +999,39 @@ fn a_failing_batch_rolls_back_every_command() {
 }
 
 #[test]
+fn preview_evaluates_a_command_without_committing_it() {
+    let mut construction = Construction::new();
+    construction
+        .apply(GeoCommand::AddPoint {
+            label: label("A"),
+            point: ProjectivePoint::real_affine(0.0, 0.0),
+        })
+        .expect("point");
+    let preview = construction
+        .evaluate_preview(GeoCommand::MovePoint {
+            label: label("A"),
+            point: ProjectivePoint::real_affine(3.0, 4.0),
+        })
+        .expect("preview");
+    assert_eq!(
+        preview.object(&label("A")),
+        Some(GeometricObject::Point(ProjectivePoint::real_affine(
+            3.0, 4.0
+        )))
+    );
+    assert_eq!(
+        construction
+            .evaluate()
+            .expect("committed")
+            .object(&label("A")),
+        Some(GeometricObject::Point(ProjectivePoint::real_affine(
+            0.0, 0.0
+        )))
+    );
+    assert_eq!(construction.undo_len(), 1);
+}
+
+#[test]
 fn point_on_locus_tracks_parent_and_clamps_bounded_parameters() {
     let mut construction = Construction::new();
     for (name, x, y) in [("a", 0.0, 0.0), ("b", 2.0, 0.0)] {

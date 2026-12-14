@@ -1,8 +1,14 @@
 //! LaTeX typesetting shared by the algebra panel and canvas captions.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use bevy::prelude::Resource;
 use bevy_egui::egui;
 use geodesic_core::{Label, ObjectDefinition, ProjectiveLine, ProjectivePoint};
+
+/// Upper bound on cached formula layouts before the cache is dropped.
+const MAX_CACHED_FORMULAS: usize = 256;
 
 /// The embedded math face used to draw LaTeX.
 ///
@@ -25,6 +31,98 @@ impl MathTypesetting {
 ///
 /// Returns the row response for interaction, or a plain text response when the
 /// embedded face or the formula cannot be laid out.
+/// One laid-out formula anchored at the origin.
+#[derive(Clone)]
+struct TypesetFormula {
+    shapes: Vec<egui::Shape>,
+    rect: egui::Rect,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct FormulaKey {
+    latex: String,
+    font_size_pt: i64,
+    color: [u8; 4],
+    pixels_per_point: u32,
+}
+
+thread_local! {
+    static FORMULA_CACHE: RefCell<HashMap<FormulaKey, Option<TypesetFormula>>> =
+        RefCell::new(HashMap::new());
+}
+
+/// Lays out a formula at the origin, reusing the cached result when possible.
+///
+/// The cache keeps layout off the per-frame path; only the first frame for a
+/// given formula pays for parsing and tessellation.
+fn typeset(
+    font: &latex_rust::MathFont,
+    latex: &str,
+    font_size_pt: i64,
+    color: egui::Color32,
+    pixels_per_point: f32,
+) -> Option<TypesetFormula> {
+    let key = FormulaKey {
+        latex: latex.to_owned(),
+        font_size_pt,
+        color: color.to_array(),
+        pixels_per_point: pixels_per_point.to_bits(),
+    };
+    if let Some(cached) = FORMULA_CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
+        return cached;
+    }
+    let options = latex_rust::EguiOptions {
+        font_size_pt: latex_rust::Dim::from_i64(font_size_pt),
+        color: latex_rust::Color::rgb(color.r(), color.g(), color.b()),
+        display: false,
+    };
+    let value =
+        latex_rust::latex_to_shapes(latex, font, &options, egui::Pos2::ZERO, pixels_per_point)
+            .ok()
+            .map(|(shapes, rect)| TypesetFormula { shapes, rect });
+    FORMULA_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.len() >= MAX_CACHED_FORMULAS {
+            cache.clear();
+        }
+        cache.insert(key, value.clone());
+    });
+    value
+}
+
+/// Paints a cached formula with its top-left at `position`.
+///
+/// Returns `false` when the formula cannot be laid out.
+pub(crate) fn paint_latex_at(
+    painter: &egui::Painter,
+    font: &latex_rust::MathFont,
+    latex: &str,
+    font_size_pt: i64,
+    color: egui::Color32,
+    position: egui::Pos2,
+) -> bool {
+    let Some(formula) = typeset(
+        font,
+        latex,
+        font_size_pt,
+        color,
+        painter.ctx().pixels_per_point(),
+    ) else {
+        return false;
+    };
+    paint_formula(painter, formula, position);
+    true
+}
+
+fn paint_formula(painter: &egui::Painter, formula: TypesetFormula, position: egui::Pos2) {
+    let offset = position.to_vec2() - formula.rect.min.to_vec2();
+    let mut shapes = formula.shapes;
+    for shape in &mut shapes {
+        shape.translate(offset);
+    }
+    painter.extend(shapes);
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "The paint options stay explicit at the two call sites."
@@ -41,22 +139,16 @@ pub(crate) fn paint_latex(
     let Some(font) = typesetting.font.as_ref() else {
         return ui.add(egui::Label::new(egui::RichText::new(latex).monospace()).sense(sense));
     };
-    let options = latex_rust::EguiOptions {
-        font_size_pt: latex_rust::Dim::from_i64(font_size_pt),
-        color: latex_rust::Color::rgb(color.r(), color.g(), color.b()),
-        display: false,
-    };
-    let rendered = latex_rust::latex_to_shapes(
-        latex,
+    let Some(formula) = typeset(
         font,
-        &options,
-        egui::Pos2::ZERO,
+        latex,
+        font_size_pt,
+        color,
         ui.ctx().pixels_per_point(),
-    );
-    let Ok((shapes, rect)) = rendered else {
+    ) else {
         return ui.add(egui::Label::new(egui::RichText::new(latex).monospace()).sense(sense));
     };
-    let (allocated, response) = ui.allocate_exact_size(rect.size(), sense);
+    let (allocated, response) = ui.allocate_exact_size(formula.rect.size(), sense);
     if highlight {
         ui.painter().rect_filled(
             allocated.expand2(egui::vec2(2.0, 1.0)),
@@ -64,12 +156,7 @@ pub(crate) fn paint_latex(
             ui.visuals().selection.bg_fill,
         );
     }
-    let offset = allocated.min.to_vec2() - rect.min.to_vec2();
-    let mut shapes = shapes;
-    for shape in &mut shapes {
-        shape.translate(offset);
-    }
-    ui.painter().extend(shapes);
+    paint_formula(ui.painter(), formula, allocated.min);
     response
 }
 
