@@ -19,6 +19,30 @@ impl Construction {
         Ok(())
     }
 
+    /// Applies several commands as one undo unit.
+    ///
+    /// The batch is all-or-nothing: when a command fails, every command already
+    /// applied in the batch is rolled back.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`CommandError`] of the first failing command.
+    pub fn apply_batch(
+        &mut self,
+        commands: impl IntoIterator<Item = GeoCommand>,
+    ) -> Result<(), CommandError> {
+        let before = self.definitions.clone();
+        for command in commands {
+            if let Err(error) = self.apply_without_history(command) {
+                self.definitions = before;
+                return Err(error);
+            }
+        }
+        self.undo_stack.push(before);
+        self.redo_stack.clear();
+        Ok(())
+    }
+
     /// Restores the construction state before the most recent successful command.
     ///
     /// # Errors

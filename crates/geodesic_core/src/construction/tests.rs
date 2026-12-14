@@ -957,6 +957,48 @@ fn history_depth_tracks_commands_and_can_discard_redo() {
 }
 
 #[test]
+fn batch_commands_share_one_undo_unit() {
+    let mut construction = Construction::new();
+    construction
+        .apply_batch([
+            GeoCommand::AddPoint {
+                label: label("first"),
+                point: ProjectivePoint::real_affine(0.0, 0.0),
+            },
+            GeoCommand::AddPoint {
+                label: label("second"),
+                point: ProjectivePoint::real_affine(1.0, 1.0),
+            },
+        ])
+        .expect("batch");
+    assert_eq!(construction.definitions().count(), 2);
+    assert_eq!(construction.undo_len(), 1);
+    construction.undo().expect("undo batch");
+    assert_eq!(construction.definitions().count(), 0);
+    assert_eq!(construction.undo_len(), 0);
+}
+
+#[test]
+fn a_failing_batch_rolls_back_every_command() {
+    let mut construction = Construction::new();
+    let error = construction
+        .apply_batch([
+            GeoCommand::AddPoint {
+                label: label("kept"),
+                point: ProjectivePoint::real_affine(0.0, 0.0),
+            },
+            GeoCommand::MovePoint {
+                label: label("missing"),
+                point: ProjectivePoint::real_affine(1.0, 1.0),
+            },
+        ])
+        .expect_err("second command fails");
+    assert!(matches!(error, crate::CommandError::UnknownLabel { .. }));
+    assert_eq!(construction.definitions().count(), 0);
+    assert_eq!(construction.undo_len(), 0);
+}
+
+#[test]
 fn point_on_locus_tracks_parent_and_clamps_bounded_parameters() {
     let mut construction = Construction::new();
     for (name, x, y) in [("a", 0.0, 0.0), ("b", 2.0, 0.0)] {

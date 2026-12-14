@@ -279,10 +279,10 @@ pub(crate) fn canvas_palette(system_theme: Option<WindowTheme>) -> CanvasPalette
             axis_text: egui::Color32::from_rgb(85, 85, 95),
         },
         egui::Theme::Dark => CanvasPalette {
-            background: Color::srgb(0.24, 0.24, 0.26),
-            grid: Color::srgba(1.0, 1.0, 1.0, 0.1),
-            axes: Color::WHITE,
-            axis_text: egui::Color32::WHITE,
+            background: Color::srgb(0.91, 0.91, 0.93),
+            grid: Color::srgb(0.79, 0.79, 0.82),
+            axes: Color::srgb(0.35, 0.35, 0.4),
+            axis_text: egui::Color32::from_rgb(85, 85, 95),
         },
     }
 }
@@ -360,8 +360,10 @@ mod tests {
         let light = canvas_palette(Some(WindowTheme::Light));
         let dark = canvas_palette(Some(WindowTheme::Dark));
         assert_ne!(light.background, dark.background);
-        assert_ne!(light.axis_text, dark.axis_text);
-        assert_eq!(dark.axes, bevy::prelude::Color::WHITE);
+        // The dark theme keeps a light drawing surface, so axes stay dark
+        // enough to read against it.
+        assert!(dark.background.to_srgba().red > 0.8);
+        assert!(dark.axes.to_srgba().red < 0.5);
     }
 
     #[test]

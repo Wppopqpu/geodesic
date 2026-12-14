@@ -26,6 +26,12 @@ const MIN_POINT_RADIUS_PIXELS: f32 = 1.0;
 const MAX_POINT_RADIUS_PIXELS: f32 = 9.0;
 const POINT_SELECTION_RADIUS_PIXELS: f32 = 15.0;
 const LINE_SELECTION_RADIUS_PIXELS: f32 = 3.0;
+/// Extra radius in logical pixels drawn around a selected, previewed, or
+/// tool-input point. The halo is additive, so it never scales with the style.
+const SELECTION_EXTRA_PIXELS: f32 = 3.0;
+/// Extra width in logical pixels for stroke halos. Curves need a bolder band
+/// than point markers to read as a highlight.
+const SELECTION_STROKE_EXTRA_PIXELS: f32 = 6.0;
 /// Movement beyond this distance turns a secondary-button gesture into a drag,
 /// matching `GeoGebra`'s distinction between a context click and a selection gesture.
 const CONTEXT_MENU_DRAG_THRESHOLD_PIXELS: f32 = 4.0;
@@ -63,12 +69,15 @@ pub(crate) fn canvas_input(
         return;
     };
     let cursor_is_on_canvas = canvas_contains(cursor, window, state.as_ref());
-    let canvas_gesture_active =
-        state.dragging.is_some() || state.pan_cursor.is_some() || state.middle_pan_cursor.is_some();
+    let canvas_gesture_active = state.dragging.is_some()
+        || state.pan_cursor.is_some()
+        || state.middle_pan_cursor.is_some()
+        || state.marquee.is_some();
     // The context menu is an egui overlay on top of the canvas. Let its buttons
     // consume pointer input instead of also selecting or dragging the geometry
     // behind them.
     if egui_wants_pointer_input && !canvas_gesture_active {
+        state.hovered = None;
         return;
     }
     if !cursor_is_on_canvas && !canvas_gesture_active {
@@ -76,6 +85,7 @@ pub(crate) fn canvas_input(
         state.preview = None;
         state.pan_cursor = None;
         state.middle_pan_cursor = None;
+        state.hovered = None;
         return;
     }
     let Ok((mut transform, mut projection)) = camera.single_mut() else {
@@ -140,6 +150,19 @@ pub(crate) fn canvas_input(
     }
 
     let world = screen_to_world(cursor, window, transform.translation, orthographic.scale);
+    state.hovered = cursor_is_on_canvas
+        .then(|| tool_hover_target(state.as_ref(), world, orthographic.scale))
+        .flatten();
+    let egui_wants_keyboard = egui_contexts
+        .ctx_mut()
+        .is_ok_and(|context| context.egui_wants_keyboard_input());
+    if cursor_is_on_canvas
+        && !egui_wants_keyboard
+        && state.active_tool == ActiveTool::Move
+        && (keyboard.just_pressed(KeyCode::Delete) || keyboard.just_pressed(KeyCode::Backspace))
+    {
+        delete_selection(state.as_mut());
+    }
     if cursor_is_on_canvas && mouse_buttons.just_pressed(MouseButton::Left) {
         if state.active_tool != ActiveTool::Move {
             if !state.project_is_editable() {
@@ -150,14 +173,26 @@ pub(crate) fn canvas_input(
             apply_tool_click(state.as_mut(), world, orthographic.scale);
             return;
         }
-        let extend = keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight);
+        let extend = extend_selection_pressed(&keyboard);
+        let shift = keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight);
         match select_canvas_object(&state.project, world, orthographic.scale) {
             Some(label) if extend => state.toggle_selected(label),
+            Some(label) if state.is_selected(&label) => {
+                state.selected = Some(label.clone());
+                state.selection_anchor = Some(label);
+            }
             Some(label) => state.select_only(label),
+            None if shift => {
+                let corner = cursor_to_canvas(cursor, window);
+                state.marquee = Some(crate::state::Marquee {
+                    start: corner,
+                    current: corner,
+                });
+            }
             None if !extend => state.clear_selection(),
             None => {}
         }
-        state.dragging = (state.project_is_editable() && !extend)
+        state.dragging = (state.project_is_editable() && !extend && state.marquee.is_none())
             .then(|| {
                 state
                     .selected
@@ -165,10 +200,12 @@ pub(crate) fn canvas_input(
                     .and_then(|label| drag_target(&state.project.construction, label, world))
             })
             .flatten();
-        state.pan_cursor = (state.selected.is_none()).then_some(cursor);
+        state.pan_cursor = (state.selected.is_none() && state.marquee.is_none()).then_some(cursor);
     }
     if mouse_buttons.pressed(MouseButton::Left) {
-        if let Some(target) = &state.dragging {
+        if let Some(marquee) = state.marquee.as_mut() {
+            marquee.current = cursor_to_canvas(cursor, window);
+        } else if let Some(target) = &state.dragging {
             state.preview = drag_preview(&state.project.construction, target, world);
         } else if let Some(previous) = state.pan_cursor {
             let delta = cursor - previous;
@@ -178,7 +215,15 @@ pub(crate) fn canvas_input(
         }
     }
     if mouse_buttons.just_released(MouseButton::Left) {
-        if let Some(target) = state.dragging.take() {
+        if let Some(marquee) = state.marquee.take() {
+            apply_marquee_selection(
+                state.as_mut(),
+                marquee,
+                transform.translation.truncate(),
+                orthographic.scale,
+                window.size() / 2.0,
+            );
+        } else if let Some(target) = state.dragging.take() {
             state.message = apply_drag(&mut state.project.construction, target, world)
                 .unwrap_or_else(|error| format!("error: {error}"));
             if !state.message.starts_with("error:") {
@@ -187,6 +232,230 @@ pub(crate) fn canvas_input(
         }
         state.preview = None;
         state.pan_cursor = None;
+    }
+}
+
+/// Whether a modifier that extends the selection instead of replacing it is held.
+fn extend_selection_pressed(keyboard: &ButtonInput<KeyCode>) -> bool {
+    [
+        KeyCode::ShiftLeft,
+        KeyCode::ShiftRight,
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+        KeyCode::SuperLeft,
+        KeyCode::SuperRight,
+    ]
+    .into_iter()
+    .any(|key| keyboard.pressed(key))
+}
+
+/// Converts a window cursor position to viewport-local canvas pixels.
+fn cursor_to_canvas(cursor: Vec2, window: &Window) -> Vec2 {
+    Vec2::new(
+        cursor.x - window.width() / 2.0,
+        window.height() / 2.0 - cursor.y,
+    )
+}
+
+/// The object a tool would accept under the cursor, used for hover previews.
+fn tool_hover_target(
+    state: &GuiState,
+    world: Vec2,
+    camera_scale: f32,
+) -> Option<geodesic_core::Label> {
+    if state.regular_polygon_input.is_some() {
+        return None;
+    }
+    match state.active_tool {
+        ActiveTool::Move | ActiveTool::Point => None,
+        ActiveTool::PolygonArea => canvas_candidates(&state.project, world, camera_scale)
+            .into_iter()
+            .find(|label| is_area_target(state, label)),
+        ActiveTool::PointOnLocus => select_canvas_point_path(&state.project, world, camera_scale),
+        ActiveTool::Intersection => {
+            select_canvas_supporting_locus(&state.project, world, camera_scale)
+        }
+        ActiveTool::Parallel | ActiveTool::Perpendicular if !state.tool_inputs.is_empty() => {
+            select_canvas_supporting_locus(&state.project, world, camera_scale)
+        }
+        _ => select_canvas_point(&state.project, world, camera_scale),
+    }
+}
+
+/// Whether a label names a filled polygon the area tool can measure.
+fn is_area_target(state: &GuiState, label: &geodesic_core::Label) -> bool {
+    state
+        .project
+        .construction
+        .definitions()
+        .any(|(candidate, definition)| {
+            candidate == label
+                && matches!(
+                    definition,
+                    ObjectDefinition::FilledPolygon { .. }
+                        | ObjectDefinition::RegularPolygon { .. }
+                )
+        })
+}
+
+/// Deletes every selected object as one undo unit.
+fn delete_selection(state: &mut GuiState) {
+    let labels = state.selection();
+    if labels.is_empty() {
+        return;
+    }
+    if !state.project_is_editable() {
+        "resolve or discard the Lisp draft before deleting objects".clone_into(&mut state.message);
+        return;
+    }
+    // A removed object also removes its dependents, so probe on a clone to keep
+    // only labels that still exist when their turn comes.
+    let mut probe = state.project.construction.clone();
+    let mut commands = Vec::new();
+    for label in labels {
+        if probe
+            .definitions()
+            .any(|(candidate, _)| candidate == &label)
+        {
+            probe
+                .apply(GeoCommand::Remove {
+                    label: label.clone(),
+                })
+                .ok();
+            commands.push(GeoCommand::Remove { label });
+        }
+    }
+    match state.project.construction.apply_batch(commands) {
+        Ok(()) => {
+            state.clear_selection();
+            "deleted selected objects".clone_into(&mut state.message);
+            state.sync_lisp_draft();
+        }
+        Err(error) => state.message = format!("error: {error}"),
+    }
+}
+
+/// Selects every object fully inside the marquee rectangle.
+fn apply_marquee_selection(
+    state: &mut GuiState,
+    marquee: crate::state::Marquee,
+    origin: Vec2,
+    scale: f32,
+    half: Vec2,
+) {
+    let Ok(snapshot) = state.project.construction.evaluate() else {
+        return;
+    };
+    let (minimum, maximum) = marquee.bounds();
+    let labels: Vec<_> = snapshot
+        .iter()
+        .filter(|(_, object)| marquee_captures(object, minimum, maximum, origin, scale, half))
+        .map(|(label, _)| label.clone())
+        .collect();
+    if labels.is_empty() {
+        state.clear_selection();
+    } else {
+        state.select_many(labels);
+    }
+}
+
+/// Whether every sampled point of an object lies inside the marquee rectangle.
+fn marquee_captures(
+    object: &GeometricObject,
+    minimum: Vec2,
+    maximum: Vec2,
+    origin: Vec2,
+    scale: f32,
+    half: Vec2,
+) -> bool {
+    let Some(points) = marquee_sample_points(object, origin, scale, half) else {
+        return false;
+    };
+    !points.is_empty()
+        && points.iter().all(|point| {
+            point.x >= minimum.x
+                && point.x <= maximum.x
+                && point.y >= minimum.y
+                && point.y <= maximum.y
+        })
+}
+
+/// Viewport-local sample points that bound an object for marquee selection.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Canvas rendering uses Bevy f32 mesh coordinates."
+)]
+fn marquee_sample_points(
+    object: &GeometricObject,
+    origin: Vec2,
+    scale: f32,
+    half: Vec2,
+) -> Option<Vec<Vec2>> {
+    let point = |point: geodesic_core::RealAffinePoint| affine_to_screen(point, origin, scale);
+    match object {
+        GeometricObject::Point(point_object) => {
+            let geodesic_core::Renderability::Renderable(point_object) =
+                point_object.renderability()
+            else {
+                return None;
+            };
+            Some(vec![affine_to_screen(point_object, origin, scale)])
+        }
+        GeometricObject::Line(line) => {
+            let geodesic_core::Renderability::Renderable(line) = line.renderability() else {
+                return None;
+            };
+            let constant = (line.a * f64::from(origin.x) + line.b * f64::from(origin.y) + line.c)
+                / f64::from(scale);
+            if !constant.is_finite() || constant.abs() > f64::from(half.length()) {
+                return None;
+            }
+            let (start, end) = clipped_line(
+                line.a as f32,
+                line.b as f32,
+                constant as f32,
+                -half.x,
+                half.x,
+                -half.y,
+                half.y,
+            )?;
+            Some(vec![start, end])
+        }
+        GeometricObject::Segment(segment) => Some(vec![point(segment.start), point(segment.end)]),
+        GeometricObject::Ray(ray) => {
+            let start = point(ray.origin);
+            let through = point(ray.through);
+            let end = clipped_ray(start, through, half)?;
+            Some(vec![start, end])
+        }
+        GeometricObject::Vector(vector) => Some(vec![point(vector.start), point(vector.end)]),
+        GeometricObject::Conic(conic) => {
+            let geodesic_core::ConicRenderability::Renderable(circle) =
+                conic.circle_renderability()
+            else {
+                return None;
+            };
+            let center = affine_to_screen(circle.center, origin, scale);
+            let radius = circle.radius as f32 / scale;
+            Some(vec![
+                center + Vec2::X * radius,
+                center - Vec2::X * radius,
+                center + Vec2::Y * radius,
+                center - Vec2::Y * radius,
+            ])
+        }
+        GeometricObject::CircularArc(arc) => {
+            Some(vec![point(arc.center), point(arc.start), point(arc.end)])
+        }
+        GeometricObject::CircularSector(sector) => Some(vec![
+            point(sector.center),
+            point(sector.start),
+            point(sector.end),
+        ]),
+        GeometricObject::FilledPolygon(polygon) => {
+            Some(polygon.vertices().iter().copied().map(point).collect())
+        }
+        GeometricObject::Measurement(_) => None,
     }
 }
 
@@ -201,20 +470,7 @@ fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
     if state.active_tool == ActiveTool::PolygonArea {
         let Some(polygon) = canvas_candidates(&state.project, world, camera_scale)
             .into_iter()
-            .find(|label| {
-                state
-                    .project
-                    .construction
-                    .definitions()
-                    .any(|(candidate, definition)| {
-                        candidate == label
-                            && matches!(
-                                definition,
-                                ObjectDefinition::FilledPolygon { .. }
-                                    | ObjectDefinition::RegularPolygon { .. }
-                            )
-                    })
-            })
+            .find(|label| is_area_target(state, label))
         else {
             "select a filled polygon".clone_into(&mut state.message);
             return;
@@ -953,6 +1209,21 @@ pub(crate) fn point_radius_pixels_from_diameter(diameter_bp: f64) -> f32 {
     (bp_to_pixels(diameter_bp) / 2.0).clamp(MIN_POINT_RADIUS_PIXELS, MAX_POINT_RADIUS_PIXELS)
 }
 
+/// Radius of the selection halo around a point marker.
+///
+/// The halo adds a fixed amount of logical pixels instead of scaling the
+/// marker, so small and large points both get the same visible margin.
+pub(crate) fn selection_highlight_radius(radius: f32) -> f32 {
+    radius + SELECTION_EXTRA_PIXELS
+}
+
+/// Width of the selection halo around a stroke.
+///
+/// Like [`selection_highlight_radius`], the extra width is additive.
+pub(crate) fn selection_highlight_width(width: f32) -> f32 {
+    width + SELECTION_STROKE_EXTRA_PIXELS
+}
+
 pub(crate) fn line_width_pixels(line_width_bp: f64) -> f32 {
     bp_to_pixels(line_width_bp).max(0.0)
 }
@@ -1097,6 +1368,14 @@ fn selected_canvas_color(style: &geodesic_io::ObjectStyle) -> Color {
     color.with_alpha(color.alpha() * 0.2)
 }
 
+/// Whether an object draws its highlight halo: selected, a tool input, or the
+/// object under the cursor while a construction tool is active.
+fn is_highlighted(state: &GuiState, label: &geodesic_core::Label) -> bool {
+    state.is_selected(label)
+        || state.tool_inputs.contains(label)
+        || state.hovered.as_ref() == Some(label)
+}
+
 pub(crate) fn canvas_contains(cursor: Vec2, window: &Window, state: &GuiState) -> bool {
     let bottom = window.height() - state.bottom_ui_height;
     cursor.x > state.algebra_width + CANVAS_CHROME_GUTTER
@@ -1200,7 +1479,8 @@ pub(crate) fn draw_canvas(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,
-    reason = "Finite viewport-local pixel coordinates are converted to Bevy f32 meshes."
+    clippy::too_many_lines,
+    reason = "Finite viewport-local pixel coordinates are converted to Bevy f32 meshes, and one painter order keeps grid, marquee, fills, strokes, and markers explicit."
 )]
 fn paint_scene(
     painter: &mut PathPainter,
@@ -1258,6 +1538,14 @@ fn paint_scene(
     let Some(snapshot) = preview_snapshot(state) else {
         return;
     };
+    if let Some(marquee) = state.marquee {
+        let (minimum, maximum) = marquee.bounds();
+        let color = palette.axes.with_alpha(0.6);
+        painter.line(minimum, Vec2::new(maximum.x, minimum.y), 1.0, color);
+        painter.line(Vec2::new(maximum.x, minimum.y), maximum, 1.0, color);
+        painter.line(maximum, Vec2::new(minimum.x, maximum.y), 1.0, color);
+        painter.line(Vec2::new(minimum.x, maximum.y), minimum, 1.0, color);
+    }
     for (label, object) in snapshot.iter() {
         if let GeometricObject::FilledPolygon(polygon) = object {
             let style = geodesic_io::effective_style(&state.project, label);
@@ -1267,6 +1555,13 @@ fn paint_scene(
                 .iter()
                 .map(|point| affine_to_screen(*point, origin, scale))
                 .collect();
+            if is_highlighted(state, label) {
+                painter.polygon_outline(
+                    &vertices,
+                    selection_highlight_width(line_width_pixels(style.line_width)),
+                    selected_canvas_color(&style),
+                );
+            }
             painter.polygon(&vertices, color.with_alpha(color.alpha() * 0.25));
         }
     }
@@ -1368,11 +1663,11 @@ fn paint_bounded_line(
     let end = affine_to_screen(end, origin, scale);
     let style = geodesic_io::effective_style(&state.project, label);
     let width = line_width_pixels(style.line_width);
-    if state.is_selected(label) {
+    if is_highlighted(state, label) {
         painter.line(
             start,
             end,
-            2.0 * width.max(1.0) + 2.0,
+            selection_highlight_width(width),
             selected_canvas_color(&style),
         );
     }
@@ -1622,11 +1917,11 @@ fn paint_conic(
     let center = affine_to_screen(circle.center, origin, scale);
     let radius = circle.radius as f32 / scale;
     if radius.is_finite() {
-        if state.is_selected(label) {
+        if is_highlighted(state, label) {
             painter.circle(
                 center,
                 radius,
-                line_width_pixels(style.line_width) + 4.0,
+                selection_highlight_width(line_width_pixels(style.line_width)),
                 selected_canvas_color(&style),
             );
         }
@@ -1660,12 +1955,12 @@ fn paint_arc(
     let center = affine_to_screen(arc.center, origin, scale);
     let start = affine_to_screen(arc.start, origin, scale);
     let end = affine_to_screen(arc.end, origin, scale);
-    if state.is_selected(label) {
+    if is_highlighted(state, label) {
         painter.arc(
             center,
             start,
             end,
-            line_width_pixels(style.line_width) + 4.0,
+            selection_highlight_width(line_width_pixels(style.line_width)),
             selected_canvas_color(&style),
         );
     }
@@ -1700,8 +1995,12 @@ fn paint_sector(
     let start = affine_to_screen(sector.start, origin, scale);
     let end = affine_to_screen(sector.end, origin, scale);
     let color = canvas_color(&style);
-    if state.is_selected(label) {
-        painter.sector(center, start, end, selected_canvas_color(&style));
+    if is_highlighted(state, label) {
+        let highlight = selection_highlight_width(line_width_pixels(style.line_width));
+        let highlight_color = selected_canvas_color(&style);
+        painter.arc(center, start, end, highlight, highlight_color);
+        painter.line(center, start, highlight, highlight_color);
+        painter.line(center, end, highlight, highlight_color);
     }
     painter.sector(center, start, end, color.with_alpha(color.alpha() * 0.25));
     match style.line_pattern {
@@ -1788,13 +2087,13 @@ fn paint_point(
         ((point.y - f64::from(origin.y)) / f64::from(scale)) as f32,
     );
     let radius = point_radius_pixels(&state.project, label);
-    let highlight = radius.mul_add(2.0, 1.0);
+    let highlight = selection_highlight_radius(radius);
     if !center.is_finite() || (center.abs() - half).max_element() > highlight + 1.0 {
         return;
     }
     let style = geodesic_io::effective_style(&state.project, label);
     let color = canvas_color(&style);
-    if state.is_selected(label) {
+    if is_highlighted(state, label) {
         painter.disk(center, highlight, selected_canvas_color(&style));
         painter.circle(center, highlight, 2.0, color);
     }
@@ -1863,11 +2162,11 @@ fn paint_line(
     };
     let style = geodesic_io::effective_style(&state.project, label);
     let width = line_width_pixels(style.line_width);
-    if state.is_selected(label) {
+    if is_highlighted(state, label) {
         painter.line(
             start,
             end,
-            2.0 * width.max(1.0) + 2.0,
+            selection_highlight_width(width),
             selected_canvas_color(&style),
         );
     }
@@ -1958,14 +2257,74 @@ pub(crate) fn clipped_line(
 #[cfg(test)]
 mod circular_selection_tests {
     use super::{
-        apply_tool_click, arc_is_hit, canvas_candidates, paint_arc, paint_conic, paint_sector,
-        select_canvas_object,
+        apply_tool_click, arc_is_hit, canvas_candidates, delete_selection, marquee_captures,
+        paint_arc, paint_conic, paint_sector, select_canvas_object, selection_highlight_radius,
+        selection_highlight_width,
     };
     use crate::path_renderer::PathPainter;
     use crate::state::{ActiveTool, GuiState};
     use bevy::prelude::Vec2;
     use bevy::render::mesh::{Indices, Mesh, VertexAttributeValues};
-    use geodesic_core::{GeometricObject, Label};
+    use geodesic_core::{GeometricObject, Label, ProjectivePoint};
+
+    #[test]
+    fn selection_highlight_grows_by_a_fixed_amount() {
+        assert!((selection_highlight_radius(2.0) - 5.0).abs() < f32::EPSILON);
+        assert!((selection_highlight_radius(8.0) - 11.0).abs() < f32::EPSILON);
+        assert!((selection_highlight_width(1.5) - 7.5).abs() < f32::EPSILON);
+        assert!((selection_highlight_width(4.0) - 10.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn marquee_requires_the_whole_object() {
+        let point = GeometricObject::Point(ProjectivePoint::real_affine(1.0, 1.0));
+        let half = Vec2::splat(100.0);
+        assert!(marquee_captures(
+            &point,
+            Vec2::ZERO,
+            Vec2::splat(2.0),
+            Vec2::ZERO,
+            1.0,
+            half
+        ));
+        assert!(!marquee_captures(
+            &point,
+            Vec2::ZERO,
+            Vec2::splat(0.5),
+            Vec2::ZERO,
+            1.0,
+            half
+        ));
+        let segment = GeometricObject::Segment(geodesic_core::AffineSegment {
+            start: geodesic_core::RealAffinePoint { x: 0.0, y: 0.0 },
+            end: geodesic_core::RealAffinePoint { x: 2.0, y: 0.0 },
+        });
+        assert!(!marquee_captures(
+            &segment,
+            Vec2::ZERO,
+            Vec2::splat(1.0),
+            Vec2::ZERO,
+            1.0,
+            half
+        ));
+    }
+
+    #[test]
+    fn deleting_a_multi_selection_is_one_undo_unit() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            geodesic_io::load("(geodesic 1 (point A 0 0) (point B 1 0) (segment s A B))")
+                .expect("project"),
+        );
+        let point = Label::parse("A").expect("label");
+        let segment = Label::parse("s").expect("label");
+        state.select_many([segment.clone(), point.clone()]);
+        delete_selection(&mut state);
+        assert_eq!(state.project.construction.definitions().count(), 1);
+        assert_eq!(state.selection(), Vec::<Label>::new());
+        assert!(state.undo_last());
+        assert_eq!(state.project.construction.definitions().count(), 3);
+    }
 
     #[test]
     fn polygon_tool_closes_on_first_vertex_and_undoes_as_one_action() {

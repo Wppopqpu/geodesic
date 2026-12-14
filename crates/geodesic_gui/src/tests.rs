@@ -776,4 +776,33 @@ mod tests {
         assert!(state.selected.is_none());
         assert_eq!(state.selection(), Vec::<Label>::new());
     }
+
+    #[test]
+    fn shift_range_selection_spans_the_anchor() {
+        let mut state = GuiState::default();
+        let labels: Vec<Label> = ["a", "b", "c", "d"]
+            .iter()
+            .map(|name| Label::parse(*name).expect("label"))
+            .collect();
+        state.select_only(labels[0].clone());
+        state.select_range(&labels, &labels[2]);
+        assert_eq!(state.selected, Some(labels[2].clone()));
+        assert!(state.is_selected(&labels[0]));
+        assert!(state.is_selected(&labels[1]));
+        assert!(state.is_selected(&labels[2]));
+        assert!(!state.is_selected(&labels[3]));
+        state.select_range(&labels, &labels[1]);
+        assert_eq!(state.selection().len(), 2);
+    }
+
+    #[test]
+    fn selecting_many_keeps_the_first_as_primary() {
+        let mut state = GuiState::default();
+        let first = Label::parse("first").expect("label");
+        let second = Label::parse("second").expect("label");
+        state.select_many([first.clone(), second.clone()]);
+        assert_eq!(state.selected, Some(first.clone()));
+        assert!(state.is_selected(&first) && state.is_selected(&second));
+        assert_eq!(state.selection_anchor, Some(first));
+    }
 }

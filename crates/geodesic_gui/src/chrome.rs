@@ -728,11 +728,30 @@ pub(crate) fn application_chrome(
                     ui.heading("Algebra");
                     match state.project.construction.evaluate() {
                         Ok(snapshot) => {
+                            let order: Vec<_> =
+                                snapshot.iter().map(|(label, _)| label.clone()).collect();
                             for (label, object) in snapshot.iter() {
-                                if let geodesic_core::GeometricObject::Measurement(value) = object {
-                                    ui.monospace(format!("{label} = {value}"));
-                                } else {
-                                    ui.monospace(format!("{label}: {object:?}"));
+                                let text =
+                                    if let geodesic_core::GeometricObject::Measurement(value) =
+                                        object
+                                    {
+                                        format!("{label} = {value}")
+                                    } else {
+                                        format!("{label}: {object:?}")
+                                    };
+                                let response = ui.selectable_label(
+                                    state.is_selected(label),
+                                    egui::RichText::new(text).monospace(),
+                                );
+                                if response.clicked() {
+                                    let modifiers = ui.input(|input| input.modifiers);
+                                    if modifiers.shift {
+                                        state.select_range(&order, label);
+                                    } else if modifiers.command {
+                                        state.toggle_selected(label.clone());
+                                    } else {
+                                        state.select_only(label.clone());
+                                    }
                                 }
                                 let hint = match object {
                                     geodesic_core::GeometricObject::Point(point) => {

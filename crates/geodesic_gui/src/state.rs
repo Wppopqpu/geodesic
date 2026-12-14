@@ -35,6 +35,12 @@ pub(crate) struct GuiState {
     pub(crate) selected: Option<Label>,
     /// Additional selected labels beyond the primary selection.
     pub(crate) extra_selected: BTreeSet<Label>,
+    /// Last label clicked without a range modifier, used by shift-range selection.
+    pub(crate) selection_anchor: Option<Label>,
+    /// Object under the cursor while a construction tool is active.
+    pub(crate) hovered: Option<Label>,
+    /// Active selection rectangle while extending the selection on the canvas.
+    pub(crate) marquee: Option<Marquee>,
     /// One linear undo and redo history across construction and style edits.
     pub(crate) history: History,
     pub(crate) context_menu: Option<CanvasContextMenu>,
@@ -57,6 +63,21 @@ pub(crate) struct GuiState {
     /// Two chosen vertices while the regular-polygon dialog is open.
     pub(crate) regular_polygon_input: Option<(Label, Label)>,
     pub(crate) regular_polygon_sides: u32,
+}
+
+/// A canvas selection rectangle in viewport-local pixels, with the origin at
+/// the window center and y pointing up.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Marquee {
+    pub(crate) start: Vec2,
+    pub(crate) current: Vec2,
+}
+
+impl Marquee {
+    /// Returns the rectangle as `(minimum, maximum)` corners.
+    pub(crate) fn bounds(self) -> (Vec2, Vec2) {
+        (self.start.min(self.current), self.start.max(self.current))
+    }
 }
 
 /// Canvas-local object actions opened with the secondary mouse button.
@@ -384,8 +405,17 @@ impl GuiState {
 
     /// Replaces the selection with one label.
     pub(crate) fn select_only(&mut self, label: Label) {
+        self.selection_anchor = Some(label.clone());
         self.selected = Some(label);
         self.extra_selected.clear();
+    }
+
+    /// Replaces the selection with many labels, keeping the first as primary.
+    pub(crate) fn select_many(&mut self, labels: impl IntoIterator<Item = Label>) {
+        let mut labels = labels.into_iter();
+        self.selected = labels.next();
+        self.extra_selected = labels.collect();
+        self.selection_anchor = self.selected.clone();
     }
 
     /// Adds or removes a label, keeping the primary selection when possible.
@@ -394,17 +424,43 @@ impl GuiState {
             self.selected = self.extra_selected.pop_first();
         } else if !self.extra_selected.remove(&label) {
             if self.selected.is_none() {
-                self.selected = Some(label);
+                self.selected = Some(label.clone());
             } else {
-                self.extra_selected.insert(label);
+                self.extra_selected.insert(label.clone());
             }
         }
+        self.selection_anchor = Some(label);
+    }
+
+    /// Selects the contiguous range between the anchor and `label` in `order`.
+    pub(crate) fn select_range(&mut self, order: &[Label], label: &Label) {
+        let start = self
+            .selection_anchor
+            .as_ref()
+            .and_then(|anchor| order.iter().position(|candidate| candidate == anchor));
+        let end = order.iter().position(|candidate| candidate == label);
+        let (Some(start), Some(end)) = (start, end) else {
+            self.select_only(label.clone());
+            return;
+        };
+        let (low, high) = if start <= end {
+            (start, end)
+        } else {
+            (end, start)
+        };
+        self.selected = Some(label.clone());
+        self.extra_selected = order[low..=high]
+            .iter()
+            .filter(|candidate| *candidate != label)
+            .cloned()
+            .collect();
     }
 
     /// Clears every selected label.
     pub(crate) fn clear_selection(&mut self) {
         self.selected = None;
         self.extra_selected.clear();
+        self.selection_anchor = None;
     }
 }
 
