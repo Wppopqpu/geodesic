@@ -108,14 +108,31 @@ pub fn apply_command(
 
 /// Returns the preset that finally supplies `label`'s style, if any.
 ///
-/// A direct concrete style has no preset. Fallback chains resolve to the
-/// concrete preset at their end; missing or cyclic chains return `None`.
+/// The object's own binding wins; without one, the default preset of its
+/// visual category supplies the style. A direct concrete style has no preset.
+/// Fallback chains resolve to the concrete preset at their end; missing or
+/// cyclic chains return `None`.
 #[must_use]
 pub fn resolved_style_preset(project: &Project, label: &Label) -> Option<Label> {
-    let mut current = match project.object_styles.get(label)? {
-        StyleBinding::Fallback(target) => target.clone(),
-        StyleBinding::Concrete(_) => return None,
-    };
+    if let Some(binding) = project.object_styles.get(label) {
+        return match binding {
+            StyleBinding::Fallback(target) => resolved_preset(project, target),
+            StyleBinding::Concrete(_) => None,
+        };
+    }
+    let category = project
+        .construction
+        .definitions()
+        .find_map(|(candidate, definition)| {
+            (candidate == label).then_some(StyleCategory::for_definition(definition))
+        })
+        .unwrap_or(StyleCategory::Point);
+    resolved_preset(project, project.category_presets.get(&category)?)
+}
+
+/// Returns the concrete preset at the end of `preset`'s fallback chain.
+fn resolved_preset(project: &Project, preset: &Label) -> Option<Label> {
+    let mut current = preset.clone();
     let mut visited = BTreeSet::new();
     while visited.insert(current.clone()) {
         match project.style_presets.get(&current)? {

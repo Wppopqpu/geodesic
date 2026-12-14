@@ -539,6 +539,31 @@ fn resolved_style_preset_follows_fallback_chains() {
 }
 
 #[test]
+fn resolved_style_preset_falls_back_to_the_category_default() {
+    let project = load(
+        "(geodesic 3 (line l 1 0 0) \
+         (style_preset main \"#5A235F\" 7 2.1 0.9 circle solid) \
+         (style_preset_use alias main) \
+         (style_category line alias))",
+    )
+    .expect("project");
+    assert_eq!(
+        crate::resolved_style_preset(&project, &Label::parse("l").expect("label")),
+        Some(Label::parse("main").expect("label"))
+    );
+}
+
+#[test]
+fn resolved_style_preset_is_none_for_direct_styles() {
+    let project = load("(geodesic 3 (point a 0 0) (style a \"#ff0000\" 7 2.1 0.9 circle solid))")
+        .expect("project");
+    assert_eq!(
+        crate::resolved_style_preset(&project, &Label::parse("a").expect("label")),
+        None
+    );
+}
+
+#[test]
 fn persists_complete_point_and_line_appearance() {
     let project =
         load("(geodesic 1 (point point_a 0 0) (style point_a \"#ff0000\" 0.3 0.5 diamond dashed))")

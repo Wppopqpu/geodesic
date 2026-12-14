@@ -917,8 +917,13 @@ pub(crate) fn application_chrome(
                                 }
                             });
                             if let Some(preset) = &edited_preset {
+                                let origin = if bound_preset.is_some() {
+                                    "this object"
+                                } else {
+                                    "category default"
+                                };
                                 ui.weak(format!(
-                                    "Editing preset {preset}: every user changes together."
+                                    "Editing preset {preset} ({origin}): every user changes together."
                                 ));
                                 ui.horizontal(|ui| {
                                     if ui.button(format!("Make {category_name} default")).clicked()
