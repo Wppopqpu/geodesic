@@ -474,15 +474,10 @@ fn locus_parameter(
     world: Vec2,
 ) -> Option<f64> {
     match construction.evaluate().ok()?.object(label)? {
-        GeometricObject::Line(line) => {
-            let geodesic_core::Renderability::Renderable(line) = line.renderability() else {
-                return None;
-            };
-            Some(
-                -line.b * (f64::from(world.x) + line.a * line.c)
-                    + line.a * (f64::from(world.y) + line.b * line.c),
-            )
-        }
+        GeometricObject::Line(line) => line.affine_parameter(geodesic_core::RealAffinePoint {
+            x: f64::from(world.x),
+            y: f64::from(world.y),
+        }),
         GeometricObject::Segment(segment) => {
             Some(affine_locus_parameter(segment.start, segment.end, world).clamp(0.0, 1.0))
         }

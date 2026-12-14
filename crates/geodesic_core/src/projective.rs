@@ -208,6 +208,55 @@ impl ProjectiveLine {
         }
     }
 
+    /// Returns the signed-distance parameter of an affine point along this line.
+    ///
+    /// The parameter follows the stored homogeneous representative's
+    /// orientation: the affine direction is scaled to unit length by a
+    /// positive factor only, so it stays continuous while the stored
+    /// coefficients vary continuously. Returns `None` for a non-real line or
+    /// one without an affine direction.
+    #[must_use]
+    pub fn affine_parameter(&self, point: RealAffinePoint) -> Option<f64> {
+        let [a, b, _] = self.oriented_real_coefficients()?;
+        let length = a.hypot(b);
+        (length > STANDARD_PRECISION).then(|| (b * point.x - a * point.y) / length)
+    }
+
+    /// Evaluates a possibly complex parameter on this real affine line.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProjectiveError::NonRealAffineLine`] when the line has no
+    /// stable real affine direction.
+    pub(crate) fn affine_point_at(
+        &self,
+        parameter: ComplexCoordinate,
+    ) -> Result<ProjectivePoint, ProjectiveError> {
+        let [a, b, c] = self
+            .oriented_real_coefficients()
+            .ok_or(ProjectiveError::NonRealAffineLine)?;
+        let length = a.hypot(b);
+        if length <= STANDARD_PRECISION {
+            return Err(ProjectiveError::NonRealAffineLine);
+        }
+        let (a, b, c) = (a / length, b / length, c / length);
+        ProjectivePoint::new(
+            ComplexCoordinate::new(-a * c, 0.0) + b * parameter,
+            ComplexCoordinate::new(-b * c, 0.0) - a * parameter,
+            ComplexCoordinate::new(1.0, 0.0),
+        )
+    }
+
+    /// Extracts real coefficients oriented like the stored representative.
+    fn oriented_real_coefficients(&self) -> Option<[f64; 3]> {
+        let values = normalized_oriented(self.coefficients).ok()?;
+        let residual = values
+            .iter()
+            .map(|value| value.im.abs())
+            .fold(0.0_f64, f64::max);
+        (residual <= STANDARD_PRECISION).then(|| values.map(|value| value.re))
+    }
+
     /// Returns whether this line is incident with a point under the standard tolerance.
     #[must_use]
     pub fn is_incident_with(&self, point: ProjectivePoint) -> bool {
@@ -264,7 +313,7 @@ pub fn parallel_through(
     line: ProjectiveLine,
 ) -> Result<ProjectiveLine, ProjectiveError> {
     let [coordinate_x, coordinate_y, coordinate_z] = normalized(point.coordinates)?;
-    let [coefficient_x, coefficient_y, _] = normalized(line.coefficients)?;
+    let [coefficient_x, coefficient_y, _] = normalized_oriented(line.coefficients)?;
     ProjectiveLine::new(
         coefficient_x * coordinate_z,
         coefficient_y * coordinate_z,
@@ -284,7 +333,7 @@ pub fn perpendicular_through(
     line: ProjectiveLine,
 ) -> Result<ProjectiveLine, ProjectiveError> {
     let [coordinate_x, coordinate_y, coordinate_z] = normalized(point.coordinates)?;
-    let [coefficient_x, coefficient_y, _] = normalized(line.coefficients)?;
+    let [coefficient_x, coefficient_y, _] = normalized_oriented(line.coefficients)?;
     ProjectiveLine::new(
         coefficient_y * coordinate_z,
         -coefficient_x * coordinate_z,
@@ -386,18 +435,27 @@ pub fn line_angle_bisector(
     second: ProjectiveLine,
     branch: bool,
 ) -> Result<ProjectiveLine, ProjectiveError> {
-    let Renderability::Renderable(first) = first.renderability() else {
-        return Err(ProjectiveError::NonRealAffineLine);
-    };
-    let Renderability::Renderable(second) = second.renderability() else {
-        return Err(ProjectiveError::NonRealAffineLine);
-    };
+    let first = unit_oriented_line(first)?;
+    let second = unit_oriented_line(second)?;
     let sign = if branch { -1.0 } else { 1.0 };
     ProjectiveLine::new(
-        (first.a + sign * second.a).into(),
-        (first.b + sign * second.b).into(),
-        (first.c + sign * second.c).into(),
+        (first[0] + sign * second[0]).into(),
+        (first[1] + sign * second[1]).into(),
+        (first[2] + sign * second[2]).into(),
     )
+}
+
+// Unit real coefficients oriented like the stored representative, so the
+// bisector stays continuous while its input lines move continuously.
+fn unit_oriented_line(line: ProjectiveLine) -> Result<[f64; 3], ProjectiveError> {
+    let [a, b, c] = line
+        .oriented_real_coefficients()
+        .ok_or(ProjectiveError::NonRealAffineLine)?;
+    let length = a.hypot(b);
+    if length <= STANDARD_PRECISION {
+        return Err(ProjectiveError::NonRealAffineLine);
+    }
+    Ok([a / length, b / length, c / length])
 }
 
 fn require_distinct_affine_points(
@@ -446,6 +504,20 @@ pub(crate) fn normalized(
     Ok(scaled.map(|value| value / pivot))
 }
 
+// Keep the stored direction's orientation: a canonical pivot can flip the
+// representative's sign, which would make line parameters jump.
+fn normalized_oriented(
+    values: [ComplexCoordinate; 3],
+) -> Result<[ComplexCoordinate; 3], ProjectiveError> {
+    let normalized = normalized(values)?;
+    let alignment = (normalized[0] * values[0].conj() + normalized[1] * values[1].conj()).re;
+    if alignment < 0.0 {
+        Ok(normalized.map(|value| -value))
+    } else {
+        Ok(normalized)
+    }
+}
+
 fn real_components(values: [ComplexCoordinate; 3]) -> Renderability<[f64; 3]> {
     let Ok(values) = normalized(values) else {
         return Renderability::NumericallyUncertain;
@@ -467,7 +539,7 @@ fn projective_cross_product(
     first: [ComplexCoordinate; 3],
     second: [ComplexCoordinate; 3],
 ) -> Result<[ComplexCoordinate; 3], ProjectiveError> {
-    let result = cross_product(normalized(first)?, normalized(second)?);
+    let result = cross_product(normalized_oriented(first)?, normalized_oriented(second)?);
     if result.iter().all(|value| is_near_zero(*value)) {
         Err(ProjectiveError::NonUniqueIntersection)
     } else {
@@ -616,6 +688,24 @@ mod tests {
         .expect("non-zero coordinates");
 
         assert_eq!(complex_point.renderability(), Renderability::NonReal);
+    }
+
+    #[test]
+    fn affine_parameter_round_trips_without_an_orientation_seam() {
+        for step in 0..720 {
+            let angle = f64::from(step) * std::f64::consts::TAU / 720.0;
+            let (sin, cos) = angle.sin_cos();
+            let line = ProjectiveLine::new(cos.into(), sin.into(), 0.5.into()).expect("line");
+            let expected = line.affine_point_at(0.75.into()).expect("point");
+            let Renderability::Renderable(expected) = expected.renderability() else {
+                panic!("real affine point at angle {angle}");
+            };
+            let parameter = line.affine_parameter(expected).expect("parameter");
+            assert!(
+                (parameter - 0.75).abs() < 1e-12,
+                "parameter round trip failed at angle {angle}: {parameter}"
+            );
+        }
     }
 
     #[test]

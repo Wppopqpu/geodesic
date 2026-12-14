@@ -5,8 +5,8 @@ use crate::projective::{
     perpendicular_bisector, perpendicular_through, real_affine_point,
 };
 use crate::{
-    ComplexCoordinate, EvaluationError, Label, LocusParameter, ProjectiveError, ProjectiveLine,
-    ProjectivePoint, Renderability, STANDARD_PRECISION,
+    EvaluationError, Label, LocusParameter, ProjectiveError, ProjectiveLine, ProjectivePoint,
+    STANDARD_PRECISION,
 };
 
 use super::{
@@ -451,19 +451,7 @@ impl SupportingLocus {
 
     fn point_at(self, parameter: LocusParameter) -> Result<ProjectivePoint, ProjectiveError> {
         match self {
-            Self::Line(line) => {
-                let Renderability::Renderable(line) = line.renderability() else {
-                    return Err(ProjectiveError::NonRealAffineLine);
-                };
-                let [a, b, c] =
-                    [line.a, line.b, line.c].map(|value| ComplexCoordinate::new(value, 0.0));
-                let t = parameter.value();
-                ProjectivePoint::new(
-                    -a * c - b * t,
-                    -b * c + a * t,
-                    ComplexCoordinate::new(1.0, 0.0),
-                )
-            }
+            Self::Line(line) => line.affine_point_at(parameter.value()),
             Self::Segment(segment) => Ok(interpolate(
                 segment.start,
                 segment.end,

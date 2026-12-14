@@ -339,7 +339,9 @@ pub enum LineAngleBisectorBranch {
 /// parameter is accepted on an unbounded straight locus and on a conic: on a
 /// line it parameterizes the complex projective line apart from its point at
 /// infinity, and on a circle it is a complex polar angle. Bounded or
-/// directional loci accept only real parameters.
+/// directional loci accept only real parameters. On a line the parameter
+/// follows the stored homogeneous representative's orientation, so the
+/// evaluated point moves continuously with the locus.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LocusParameter {
     value: ComplexCoordinate,
