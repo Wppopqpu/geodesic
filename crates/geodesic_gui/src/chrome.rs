@@ -438,12 +438,11 @@ fn style_length_editor(
     ui.label(caption);
     let mut changed = false;
     ui.horizontal(|ui| {
+        // No `step_by` here: the slider snaps its bound value to the step on
+        // every frame, which would silently rewrite a default style just by
+        // selecting an object. Coarse increments belong to the drag value.
         changed |= ui
-            .add(
-                egui::Slider::new(value, range.clone())
-                    .step_by(step)
-                    .show_value(false),
-            )
+            .add(egui::Slider::new(value, range.clone()).show_value(false))
             .changed();
         changed |= ui
             .add(
@@ -1395,14 +1394,34 @@ fn draw_captions(
 
 #[cfg(test)]
 mod tests {
-    use super::{TOOL_STACKS, shifted_toolbar_offset, toolbar_scroll_limit};
+    use super::{TOOL_STACKS, shifted_toolbar_offset, style_length_editor, toolbar_scroll_limit};
     use crate::state::ActiveTool;
+    use bevy_egui::egui;
 
     #[test]
     fn tool_stacks_cover_each_available_tool_once() {
         let mut tools: Vec<_> = TOOL_STACKS.into_iter().flatten().copied().collect();
         tools.sort_by_key(|tool| *tool as u8);
         assert_eq!(tools, ActiveTool::ALL);
+    }
+
+    #[test]
+    fn showing_the_length_editor_does_not_snap_a_default_style() {
+        let context = egui::Context::default();
+        let mut value = 2.1;
+        let mut changed = false;
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            changed = style_length_editor(ui, "Line width", &mut value, 0.25..=5.0, 0.25, |_| 0.0);
+        });
+        output.textures_delta.clear();
+        assert!(
+            !changed,
+            "merely showing the editor must not report a change"
+        );
+        assert!(
+            (value - 2.1).abs() < f64::EPSILON,
+            "value was snapped to {value}"
+        );
     }
 
     #[test]
