@@ -1,8 +1,8 @@
 #[cfg(test)]
 mod tests {
     use crate::{
-        GuiState, command_completions, command_hint, execute_command, hex_color, history_next,
-        history_previous, replace_completion, rgb,
+        GuiState, command_completions, command_hint, execute_command, execute_project_command,
+        hex_color, history_next, history_previous, replace_completion, rgb,
     };
     use bevy_egui::egui;
     use geodesic_core::{
@@ -160,6 +160,7 @@ mod tests {
                 "point_on_locus",
                 "move_point_on_locus",
                 "move",
+                "caption",
                 "undo",
                 "redo"
             ]
@@ -775,6 +776,20 @@ mod tests {
         state.toggle_selected(second);
         assert!(state.selected.is_none());
         assert_eq!(state.selection(), Vec::<Label>::new());
+    }
+
+    #[test]
+    fn ex_caption_sets_and_clears_a_project_caption() {
+        let mut project = geodesic_io::Project::default();
+        execute_project_command(&mut project, ":point A 0 0").expect("point");
+        execute_project_command(&mut project, r#":caption A "\alpha + \beta""#).expect("caption");
+        let label = Label::parse("A").expect("label");
+        assert_eq!(
+            project.captions.get(&label),
+            Some(&r"\alpha + \beta".to_owned())
+        );
+        execute_project_command(&mut project, ":caption A").expect("clear");
+        assert!(project.captions.is_empty());
     }
 
     #[test]

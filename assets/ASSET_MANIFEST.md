@@ -37,3 +37,20 @@ are used only by Geodesic's non-commercial desktop toolbar.
 | `geogebra-toolbar/mode_polygon.png` | `mode_polygon.png` | `99f911ac8e040bd538c91373b430c496b81ef21395cba7b8c6c18ad36e86b402` | Filled polygon tool |
 | `geogebra-toolbar/mode_regularpolygon.png` | `mode_regularpolygon.png` | `988cc8d4f2e929e163cf6ca24b411142ee20da7b1ca459af2df3e1b8c1f54323` | Regular polygon tool |
 | `geogebra-toolbar/mode_area.png` | `mode_area.png` | `8a2a55bc0eaaef80d174742808f909957f88ebeb36df823d3da419a83fab5c2a` | Polygon area tool |
+
+## TeX Gyre DejaVu Math
+
+The math face used by the algebra panel, canvas captions, and SVG caption
+export.
+
+- **Source:** CTAN `fonts/tex-gyre-math/opentype/texgyredejavu-math.otf`,
+  <https://mirrors.ctan.org/fonts/tex-gyre-math/opentype/texgyredejavu-math.otf>
+- **CTAN package:** `tex-gyre-math-dejavu`, version 1.106 (2016-05-19)
+- **License:** GUST Font License (GFL); see
+  <https://www.gust.org.pl/projects/e-foundry/licenses>
+- **Copyright notice:** © 2016 B. Jackowski, P. Strzelczyk and P. Pianowski
+- **Purpose:** OpenType math metrics and outlines for LaTeX typesetting.
+
+| Geodesic file | SHA-256 |
+| --- | --- |
+| `fonts/texgyredejavu-math.otf` | `ba91f8855fbaf58b6be6bd385b9342828cf72061f90abe1e69fe9d2cb0514bac` |

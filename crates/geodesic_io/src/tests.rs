@@ -252,6 +252,29 @@ fn round_trips_complex_locus_parameters() {
 }
 
 #[test]
+fn round_trips_latex_captions() {
+    let source = r#"(geodesic 4 (point a 0 0) (caption a "\\alpha + \\beta"))"#;
+    let project = load(source).expect("project");
+    let caption = project
+        .captions
+        .get(&Label::parse("a").expect("label"))
+        .expect("caption");
+    assert_eq!(caption, r"\alpha + \beta");
+    let saved = save(&project);
+    assert!(
+        saved.contains(r#"(caption a "\\alpha + \\beta")"#),
+        "unexpected serialization: {saved}"
+    );
+    assert_eq!(load(&saved).expect("round trip"), project);
+}
+
+#[test]
+fn versions_before_captions_still_load() {
+    let project = load("(geodesic 3 (point a 0 0))").expect("version 3 project");
+    assert!(project.captions.is_empty());
+}
+
+#[test]
 fn imports_supported_objects_and_reports_unsupported_ones() {
     let xml = r#"<geogebra><construction><element type="point" label="point_a"><coords x="1" y="2" z="1"/></element><element type="circle" label="circle_a" definition="Circle"/><script/></construction></geogebra>"#;
     let mut bytes = Cursor::new(Vec::new());

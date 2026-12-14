@@ -19,6 +19,9 @@ fontique = "0.11"
 geodesic_core = { path = "../geodesic_core" }
 geodesic_io = { path = "../geodesic_io" }
 geodesic_svg = { path = "../geodesic_svg" }
+# LaTeX math typesetting for algebra formulas and canvas captions. A pure-Rust
+# renderer avoids shipping a TeX engine or a webview.
+latex-rust = { version = "3.0.3", features = ["egui"] }
 
 [lints]
 workspace = true

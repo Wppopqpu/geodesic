@@ -109,8 +109,126 @@ fn render_with_styles(snapshot: &GeometrySnapshot, project: Option<&Project>) ->
             );
         }
     }
+    if let Some(project) = project {
+        write_captions(&mut svg, project);
+    }
     svg.push_str("</svg>");
     svg
+}
+
+/// Embeds each LaTeX caption as vector paths at its object's anchor.
+///
+/// Captions that cannot be laid out are skipped rather than failing the whole
+/// export.
+fn write_captions(svg: &mut String, project: &Project) {
+    if project.captions.is_empty() {
+        return;
+    }
+    let Ok(font) = latex_rust::MathFont::from_bytes(geodesic_io::TEX_GYRE_DEJAVU_MATH) else {
+        return;
+    };
+    let Ok(snapshot) = project.construction.evaluate() else {
+        return;
+    };
+    for (label, caption) in &project.captions {
+        let Some(anchor) = snapshot
+            .object(label)
+            .and_then(|object| caption_anchor(&object))
+        else {
+            continue;
+        };
+        let options = latex_rust::SvgOptions {
+            font_size_pt: latex_rust::Dim::from_i64(12),
+            color: caption_color(project, label),
+            display: false,
+        };
+        let Ok(document) = latex_rust::latex_to_svg(caption, &font, &options) else {
+            continue;
+        };
+        let Some(body) = svg_group_body(&document) else {
+            continue;
+        };
+        let _ = write!(
+            svg,
+            "<g id=\"caption-{label}\" transform=\"translate({} {}) scale({})\">{body}</g>",
+            anchor.0,
+            -anchor.1,
+            1.0 / flandre::BP_PER_SVG_UNIT
+        );
+    }
+}
+
+/// Extracts the drawable body from a self-contained math SVG document.
+fn svg_group_body(document: &str) -> Option<&str> {
+    let group = document.find("<g ")?;
+    let start = group + document[group..].find('>')? + 1;
+    let end = document.rfind("</g>")?;
+    (end > start).then(|| &document[start..end])
+}
+
+fn caption_color(project: &Project, label: &geodesic_core::Label) -> latex_rust::Color {
+    let hex = geodesic_io::effective_style(project, label).color;
+    let component =
+        |range: std::ops::Range<usize>| u8::from_str_radix(&hex[range], 16).unwrap_or_default();
+    latex_rust::Color::rgb(component(1..3), component(3..5), component(5..7))
+}
+
+/// A real affine anchor for an object's caption, or `None` when it has none.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "Vertex counts are tiny compared with f64's exact integer range."
+)]
+fn caption_anchor(object: &GeometricObject) -> Option<(f64, f64)> {
+    match object {
+        GeometricObject::Point(point) => {
+            let Renderability::Renderable(point) = point.renderability() else {
+                return None;
+            };
+            Some((point.x, point.y))
+        }
+        GeometricObject::Line(line) => {
+            let Renderability::Renderable(line) = line.renderability() else {
+                return None;
+            };
+            let denominator = line.a.mul_add(line.a, line.b * line.b);
+            (denominator > STANDARD_PRECISION).then(|| {
+                (
+                    -line.a * line.c / denominator,
+                    -line.b * line.c / denominator,
+                )
+            })
+        }
+        GeometricObject::Segment(segment) => Some(midpoint(segment.start, segment.end)),
+        GeometricObject::Ray(ray) => Some((ray.origin.x, ray.origin.y)),
+        GeometricObject::Vector(vector) => Some(midpoint(vector.start, vector.end)),
+        GeometricObject::Conic(conic) => {
+            let ConicRenderability::Renderable(circle) = conic.circle_renderability() else {
+                return None;
+            };
+            Some((circle.center.x + circle.radius, circle.center.y))
+        }
+        GeometricObject::CircularArc(arc) => Some((arc.center.x, arc.center.y)),
+        GeometricObject::CircularSector(sector) => Some((sector.center.x, sector.center.y)),
+        GeometricObject::FilledPolygon(polygon) => {
+            let vertices = polygon.vertices();
+            if vertices.is_empty() {
+                return None;
+            }
+            let count = vertices.len() as f64;
+            Some((
+                vertices.iter().map(|vertex| vertex.x).sum::<f64>() / count,
+                vertices.iter().map(|vertex| vertex.y).sum::<f64>() / count,
+            ))
+        }
+        GeometricObject::Measurement(_) => None,
+    }
+}
+
+fn midpoint(
+    start: geodesic_core::RealAffinePoint,
+    end: geodesic_core::RealAffinePoint,
+) -> (f64, f64) {
+    (start.x.midpoint(end.x), start.y.midpoint(end.y))
 }
 
 fn write_arc(
@@ -471,5 +589,23 @@ mod tests {
         let svg = super::render_project(&project).expect("render");
         let radius = 6.0 / (2.0 * geodesic_io::flandre::BP_PER_SVG_UNIT);
         assert!(svg.contains(&format!("r=\"{radius}\" fill=\"#00ff00\"")));
+    }
+
+    #[test]
+    fn renders_latex_captions_as_vector_paths() {
+        let project =
+            geodesic_io::load("(geodesic 4 (point A 1 2) (caption A \"x^2\"))").expect("project");
+        let svg = super::render_project(&project).expect("render");
+        assert!(svg.contains("<g id=\"caption-A\""), "{svg}");
+        assert!(svg.contains("<path"), "{svg}");
+    }
+
+    #[test]
+    fn skips_captions_that_cannot_be_typeset() {
+        let project = geodesic_io::load("(geodesic 4 (point A 1 2) (caption A \"\\\\frac{\"))")
+            .expect("project");
+        let svg = super::render_project(&project).expect("render");
+        assert!(!svg.contains("caption-A"), "{svg}");
+        assert!(svg.ends_with("</svg>"));
     }
 }

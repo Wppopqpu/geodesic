@@ -7,6 +7,7 @@ mod chrome;
 mod command;
 mod document;
 mod fonts;
+mod math;
 mod path_renderer;
 mod presentation;
 mod state;
@@ -25,8 +26,8 @@ pub(crate) use canvas::{
 };
 #[cfg(test)]
 pub(crate) use command::{
-    command_completions, command_hint, execute_command, history_next, history_previous,
-    replace_completion,
+    command_completions, command_hint, execute_command, execute_project_command, history_next,
+    history_previous, replace_completion,
 };
 #[cfg(test)]
 pub(crate) use presentation::{

@@ -469,6 +469,7 @@ pub(crate) fn application_chrome(
     windows: Query<&Window, With<PrimaryWindow>>,
     camera: Query<(&Transform, &Projection), With<Camera2d>>,
     toolbar_icons: Res<ToolbarIcons>,
+    math: Res<crate::math::MathTypesetting>,
     mut state: ResMut<GuiState>,
 ) -> Result {
     let toolbar_icon_ids = ToolbarIconIds::from_assets(&mut contexts, toolbar_icons.as_ref());
@@ -696,7 +697,7 @@ pub(crate) fn application_chrome(
             egui::ScrollArea::vertical()
                 .id_salt("algebra_scroll")
                 .auto_shrink([false, false])
-                .hscroll(false)
+                .hscroll(true)
                 .max_height(content_height)
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                 .show(ui, |ui| {
@@ -731,18 +732,34 @@ pub(crate) fn application_chrome(
                             let order: Vec<_> =
                                 snapshot.iter().map(|(label, _)| label.clone()).collect();
                             for (label, object) in snapshot.iter() {
-                                let text =
-                                    if let geodesic_core::GeometricObject::Measurement(value) =
-                                        object
-                                    {
-                                        format!("{label} = {value}")
-                                    } else {
-                                        format!("{label}: {object:?}")
-                                    };
-                                let response = ui.selectable_label(
-                                    state.is_selected(label),
-                                    egui::RichText::new(text).monospace(),
-                                );
+                                let latex = state
+                                    .project
+                                    .construction
+                                    .definitions()
+                                    .find_map(|(candidate, definition)| {
+                                        (candidate == label)
+                                            .then(|| crate::math::algebra_latex(label, definition))
+                                    })
+                                    .unwrap_or_else(|| label.to_string());
+                                let selected = state.is_selected(label);
+                                let color = if selected {
+                                    ui.visuals().strong_text_color()
+                                } else {
+                                    ui.visuals().text_color()
+                                };
+                                let response = ui
+                                    .horizontal(|ui| {
+                                        crate::math::paint_latex(
+                                            ui,
+                                            &math,
+                                            &latex,
+                                            color,
+                                            11,
+                                            egui::Sense::click(),
+                                            selected,
+                                        )
+                                    })
+                                    .inner;
                                 if response.clicked() {
                                     let modifiers = ui.input(|input| input.modifiers);
                                     if modifiers.shift {
@@ -1113,6 +1130,30 @@ pub(crate) fn application_chrome(
                             }
                             state.sync_lisp_draft();
                         }
+                        if !multi {
+                            ui.separator();
+                            ui.label("Caption (LaTeX)");
+                            let mut caption = state
+                                .project
+                                .captions
+                                .get(&label)
+                                .cloned()
+                                .unwrap_or_default();
+                            let response = ui.add(
+                                egui::TextEdit::singleline(&mut caption)
+                                    .hint_text("e.g. \\alpha + \\beta")
+                                    .desired_width(f32::INFINITY),
+                            );
+                            if response.changed() {
+                                state.record_style_edit(true);
+                                if caption.trim().is_empty() {
+                                    state.project.captions.remove(&label);
+                                } else {
+                                    state.project.captions.insert(label.clone(), caption);
+                                }
+                                state.sync_lisp_draft();
+                            }
+                        }
                         if changed {
                             let coalesce = ui.input(|input| input.pointer.any_down())
                                 || ui.memory(|memory| memory.focused().is_some());
@@ -1283,12 +1324,73 @@ pub(crate) fn application_chrome(
                 ui.label(text);
             });
     }
+    let caption_color = crate::presentation::canvas_palette(system_theme).axis_text;
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE)
         .show(&mut viewport_ui, |ui| {
             draw_axis_labels(ui.painter(), ui.max_rect(), &windows, &camera);
+            draw_captions(ui, &state, &math, &windows, &camera, caption_color);
         });
     Ok(())
+}
+
+/// Paints each object's LaTeX caption at its projected canvas anchor.
+fn draw_captions(
+    ui: &egui::Ui,
+    state: &GuiState,
+    typesetting: &crate::math::MathTypesetting,
+    windows: &Query<&Window, With<PrimaryWindow>>,
+    camera: &Query<(&Transform, &Projection), With<Camera2d>>,
+    color: egui::Color32,
+) {
+    let (Ok(window), Ok((transform, Projection::Orthographic(projection)))) =
+        (windows.single(), camera.single())
+    else {
+        return;
+    };
+    let Some(font) = typesetting.font.as_ref() else {
+        return;
+    };
+    // Follow the drag preview, so a caption moves with its object.
+    let Some(snapshot) = crate::canvas::preview_snapshot(state) else {
+        return;
+    };
+    let origin = transform.translation.truncate();
+    let half = window.size() / 2.0;
+    let painter = ui.painter();
+    for (label, object) in snapshot.iter() {
+        let Some(caption) = state.project.captions.get(label) else {
+            continue;
+        };
+        let Some(anchor) = crate::canvas::caption_anchor(object, origin, projection.scale, half)
+        else {
+            continue;
+        };
+        let position = egui::pos2(anchor.x + half.x, half.y - anchor.y - 12.0);
+        let options = latex_rust::EguiOptions {
+            font_size_pt: latex_rust::Dim::from_i64(13),
+            color: latex_rust::Color::rgb(color.r(), color.g(), color.b()),
+            display: false,
+        };
+        match latex_rust::latex_to_shapes(
+            caption,
+            font,
+            &options,
+            position,
+            ui.ctx().pixels_per_point(),
+        ) {
+            Ok((shapes, _)) => painter.extend(shapes),
+            Err(_) => {
+                painter.text(
+                    position,
+                    egui::Align2::LEFT_BOTTOM,
+                    caption,
+                    egui::FontId::proportional(13.0),
+                    color,
+                );
+            }
+        }
+    }
 }
 
 #[cfg(test)]

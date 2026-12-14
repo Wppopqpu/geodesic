@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod flandre;
+mod fonts;
 mod format;
 mod ggb;
 mod model;
@@ -10,6 +11,7 @@ mod style;
 #[cfg(test)]
 mod tests;
 
+pub use fonts::TEX_GYRE_DEJAVU_MATH;
 pub use format::{load, save};
 pub use ggb::import_ggb;
 pub use model::{
@@ -22,6 +24,7 @@ pub use style::{
 
 /// Current native document schema version.
 ///
-/// Version 3 stores point diameters and line widths independently in
-/// PostScript points; versions 1 and 2 used one shared size value.
-pub const SCHEMA_VERSION: u32 = 3;
+/// Version 4 adds LaTeX captions; version 3 stores point diameters and line
+/// widths independently in PostScript points; versions 1 and 2 used one
+/// shared size value.
+pub const SCHEMA_VERSION: u32 = 4;

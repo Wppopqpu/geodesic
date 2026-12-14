@@ -512,6 +512,7 @@ pub(crate) struct StyleSnapshot {
     object_styles: BTreeMap<Label, StyleBinding>,
     style_presets: BTreeMap<Label, StyleBinding>,
     category_presets: BTreeMap<StyleCategory, Label>,
+    captions: BTreeMap<Label, String>,
 }
 
 impl StyleSnapshot {
@@ -520,6 +521,7 @@ impl StyleSnapshot {
             object_styles: project.object_styles.clone(),
             style_presets: project.style_presets.clone(),
             category_presets: project.category_presets.clone(),
+            captions: project.captions.clone(),
         }
     }
 
@@ -527,6 +529,7 @@ impl StyleSnapshot {
         project.object_styles = self.object_styles;
         project.style_presets = self.style_presets;
         project.category_presets = self.category_presets;
+        project.captions = self.captions;
     }
 }
 

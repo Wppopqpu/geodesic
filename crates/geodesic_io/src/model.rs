@@ -11,6 +11,11 @@ pub struct Project {
     pub scripts: Vec<Script>,
     /// Complete concrete styles or named fallback references indexed by object label.
     pub object_styles: BTreeMap<Label, StyleBinding>,
+    /// Display-only LaTeX captions indexed by object label.
+    ///
+    /// A caption never changes the [`Label`], which remains the canonical
+    /// object identity.
+    pub captions: BTreeMap<Label, String>,
     /// Named complete styles or fallback references.
     pub style_presets: BTreeMap<Label, StyleBinding>,
     /// The named default style for each visual category.

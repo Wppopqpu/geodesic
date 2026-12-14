@@ -4,7 +4,7 @@ use bevy_egui::egui;
 
 use crate::{
     canvas::{grid_step, nice_step, visible_world_bounds},
-    command::execute_command,
+    command::execute_project_command,
     state::GuiState,
 };
 
@@ -52,7 +52,7 @@ pub(crate) fn submit_command(state: &mut GuiState) {
                 "error: nothing to redo".to_owned()
             }
         }
-        _ => execute_command(&mut state.project.construction, &command)
+        _ => execute_project_command(&mut state.project, &command)
             .unwrap_or_else(|error| format!("error: {error}")),
     };
     if !state.message.starts_with("error:") {

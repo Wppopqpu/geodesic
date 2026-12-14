@@ -48,6 +48,10 @@ pub fn save(project: &Project) -> String {
         };
         let _ = write!(output, " (style_category {category} {preset})");
     }
+    for (label, caption) in &project.captions {
+        let escaped = caption.replace('\\', "\\\\").replace('"', "\\\"");
+        let _ = write!(output, " (caption {label} \"{escaped}\")");
+    }
     output.push(')');
     pretty_document(&output)
 }
@@ -360,6 +364,11 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
             project
                 .category_presets
                 .insert(category, parse_label(form, 2)?);
+        }
+        "caption" if form.len() == 3 => {
+            project
+                .captions
+                .insert(parse_label(form, 1)?, string(&form[2])?.to_owned());
         }
         other => {
             return Err(ProjectError::Invalid(format!(

@@ -20,7 +20,14 @@ pub(crate) fn run() {
             PreStartup,
             setup_camera.before(EguiStartupSet::InitContexts),
         )
-        .add_systems(Startup, (setup_ui_resources, install_system_fonts))
+        .add_systems(
+            Startup,
+            (
+                setup_ui_resources,
+                install_system_fonts,
+                setup_math_typesetting,
+            ),
+        )
         .add_systems(
             Update,
             (apply_canvas_theme, canvas_input, draw_canvas).chain(),
@@ -41,6 +48,10 @@ fn setup_camera(mut commands: Commands) {
         Msaa::Sample4,
         Projection::Orthographic(projection),
     ));
+}
+
+fn setup_math_typesetting(mut commands: Commands) {
+    commands.insert_resource(crate::math::MathTypesetting::load());
 }
 
 fn apply_canvas_theme(

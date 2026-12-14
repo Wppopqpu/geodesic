@@ -284,7 +284,41 @@ pub(crate) fn execute_command(
     }
 }
 
-const COMMAND_NAMES: [&str; 25] = [
+/// Executes a command that may also edit project-level metadata.
+///
+/// Geometry commands delegate to [`execute_command`]; `:caption` stores a
+/// display-only LaTeX caption for one object label.
+pub(crate) fn execute_project_command(
+    project: &mut geodesic_io::Project,
+    source: &str,
+) -> Result<String, String> {
+    let trimmed = source.trim().trim_start_matches(':');
+    let (command, remainder) = trimmed
+        .split_once(char::is_whitespace)
+        .map_or((trimmed, ""), |(command, remainder)| {
+            (command, remainder.trim())
+        });
+    if command != "caption" {
+        return execute_command(&mut project.construction, source);
+    }
+    let (label, latex) = remainder
+        .split_once(char::is_whitespace)
+        .map_or((remainder, ""), |(label, latex)| (label, latex.trim()));
+    if label.is_empty() {
+        return Err("usage: :caption label [latex]".into());
+    }
+    let label = parse_label(label)?;
+    if latex.is_empty() {
+        project.captions.remove(&label);
+        Ok(format!("cleared caption {label}"))
+    } else {
+        let latex = latex.trim_matches('"');
+        project.captions.insert(label.clone(), latex.to_owned());
+        Ok(format!("set caption {label}"))
+    }
+}
+
+const COMMAND_NAMES: [&str; 26] = [
     "point",
     "line",
     "segment",
@@ -308,6 +342,7 @@ const COMMAND_NAMES: [&str; 25] = [
     "point_on_locus",
     "move_point_on_locus",
     "move",
+    "caption",
     "undo",
     "redo",
 ];
@@ -352,7 +387,8 @@ fn labels_for_position(construction: &Construction, command: &str, position: usi
     snapshot
         .iter()
         .filter(|(_, object)| match command {
-            "point"
+            "caption"
+            | "point"
             | "line"
             | "segment"
             | "ray"
@@ -476,6 +512,7 @@ pub(crate) fn command_hint(source: &str) -> &'static str {
         }
         Some("move_point_on_locus") => "usage: :move_point_on_locus label parameter",
         Some("move") => "usage: :move free_point_or_line x y",
+        Some("caption") => "usage: :caption label [latex]; omit latex to clear",
         Some("undo") => "usage: :undo",
         Some("redo") => "usage: :redo",
         Some(_) => "unknown command; use a geometry command or :move, :undo, :redo",

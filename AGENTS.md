@@ -62,6 +62,7 @@ errors.
 | `LocusParameter` | A parameter along a supporting locus: real for ordinary affine motion; complex on an unbounded straight locus (the projective line apart from its point at infinity) or on a circle (a complex polar angle), but never on a bounded or directional locus. On a line it is measured against the stored homogeneous orientation, so the evaluated point stays continuous while the locus moves. |
 | `StylePreset` | A named reusable set of point or line visual properties stored in the project. |
 | `CompatibilityPlaceholder` | A read-only representation of a `.ggb` object unsupported by the current native model. |
+| `Caption` | A display-only LaTeX string attached to a `Label`. It never changes object identity and is rendered by the algebra panel, the canvas, and SVG export. |
 | `Script` | A Steel/Scheme program attached to a project event and restricted to registered application primitives. |
 | `GeoCommand` | A validated command that changes a `Construction` or a project-level setting. |
 | `GeometrySnapshot` | An immutable evaluated view of a project used by renderers and adapters. |

@@ -6,6 +6,8 @@ edition = "2024"
 [dependencies]
 geodesic_core = { path = "../geodesic_core" }
 geodesic_io = { path = "../geodesic_io" }
+# Captions export as LaTeX-rendered SVG paths, matching the GUI's math face.
+latex-rust = "3.0.3"
 
 [dev-dependencies]
 num-complex = "0.4.6"
