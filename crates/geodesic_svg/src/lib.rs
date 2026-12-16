@@ -128,19 +128,8 @@ fn content_bounds(
         if let Some(geometry) = geometry {
             pass.include_box(geometry);
         }
-        for (label, caption) in &project.captions {
-            if !project.is_visible(label) {
-                continue;
-            }
-            let Some(object) = snapshot.object(label) else {
-                continue;
-            };
-            let Some(anchor) = caption_anchor(&object, &view) else {
-                continue;
-            };
-            if let Some(bounds) = caption_world_bounds(caption, anchor, &view, &font) {
-                pass.include_box(bounds);
-            }
+        for placed in placed_captions(project, snapshot, &view, &font) {
+            pass.include_box((placed.ink.0, placed.ink.2, -placed.ink.3, -placed.ink.1));
         }
         let Some(next) = pass.tuple() else {
             break;
@@ -157,16 +146,27 @@ fn content_bounds(
     extent
 }
 
-/// World-space box of one typeset caption, using the same layout as the SVG
-/// writer.
-fn caption_world_bounds(
-    caption: &str,
-    anchor: (f64, f64),
-    view: &ViewSpec,
-    font: &latex_rust::MathFont,
-) -> Option<(f64, f64, f64, f64)> {
+/// Ink metrics of one typeset caption in PostScript points.
+struct CaptionMetrics {
+    width: f64,
+    height: f64,
+    /// Ink top relative to the text layout origin, positive downward.
+    top: f64,
+}
+
+/// One caption after automatic direction placement.
+struct PlacedCaption {
+    label: geodesic_core::Label,
+    caption: String,
+    /// Text layout origin in SVG coordinates (y down, world units).
+    origin: (f64, f64),
+    /// Ink box `(min_x, min_y, max_x, max_y)` in SVG coordinates.
+    ink: (f64, f64, f64, f64),
+}
+
+fn caption_metrics(caption: &str, font: &latex_rust::MathFont) -> Option<CaptionMetrics> {
     let options = latex_rust::SvgOptions {
-        font_size_pt: latex_rust::Dim::from_i64(13),
+        font_size_pt: latex_rust::Dim::from_i64(geodesic_presentation::CAPTION_FONT_SIZE_PT),
         color: latex_rust::Color::rgb(0, 0, 0),
         display: false,
     };
@@ -178,19 +178,93 @@ fn caption_world_bounds(
     )
     .ok()?;
     let image = latex_rust::render_svg_with_metrics(&tree, font, &options).ok()?;
-    let width = dim_to_f64(&image.width_pt)?;
-    let height = dim_to_f64(&image.height_pt)?;
-    let baseline = dim_to_f64(&image.baseline_pt)?;
     let em = dim_to_f64(&options.font_size_pt)?;
-    let top = dim_to_f64(&tree.height)? * em - baseline;
+    Some(CaptionMetrics {
+        width: dim_to_f64(&image.width_pt)?,
+        height: dim_to_f64(&image.height_pt)?,
+        top: dim_to_f64(&tree.height)? * em - dim_to_f64(&image.baseline_pt)?,
+    })
+}
+
+/// Places every visible caption with the shared MRV algorithm.
+///
+/// Coordinates are SVG-style: y down, world units. [`caption_anchor`] returns
+/// a y-up world anchor, so it is negated here.
+fn placed_captions(
+    project: &Project,
+    snapshot: &GeometrySnapshot,
+    view: &ViewSpec,
+    font: &latex_rust::MathFont,
+) -> Vec<PlacedCaption> {
     let world_per_pixel = view.world_per_pixel;
-    let baseline_y = anchor.1 + 12.0 * world_per_pixel;
-    Some((
-        anchor.0,
-        anchor.0 + width * world_per_pixel,
-        baseline_y - (top + height) * world_per_pixel,
-        baseline_y - top * world_per_pixel,
-    ))
+    let obstacles: Vec<(f64, f64)> = snapshot
+        .iter()
+        .filter_map(|(label, object)| {
+            if !project.is_visible(label) {
+                return None;
+            }
+            let GeometricObject::Point(point) = object else {
+                return None;
+            };
+            let Renderability::Renderable(point) = point.renderability() else {
+                return None;
+            };
+            Some((point.x, -point.y))
+        })
+        .collect();
+    let mut entries = Vec::new();
+    for (label, caption) in &project.captions {
+        if !project.is_visible(label) {
+            continue;
+        }
+        let Some(object) = snapshot.object(label) else {
+            continue;
+        };
+        let Some(anchor) = caption_anchor(&object, view) else {
+            continue;
+        };
+        let Some(metrics) = caption_metrics(caption, font) else {
+            continue;
+        };
+        entries.push((
+            label.clone(),
+            caption.clone(),
+            (anchor.0, -anchor.1),
+            metrics,
+        ));
+    }
+    let candidates: Vec<geodesic_presentation::LabelCandidate> = entries
+        .iter()
+        .map(
+            |(_, _, anchor, metrics)| geodesic_presentation::LabelCandidate {
+                anchor: *anchor,
+                size: (
+                    metrics.width * world_per_pixel,
+                    metrics.height * world_per_pixel,
+                ),
+            },
+        )
+        .collect();
+    let gap = 4.0 * world_per_pixel;
+    let directions = geodesic_presentation::place_labels(&candidates, &obstacles, gap);
+    entries
+        .into_iter()
+        .zip(directions)
+        .map(|((label, caption, anchor, metrics), direction)| {
+            let size = (
+                metrics.width * world_per_pixel,
+                metrics.height * world_per_pixel,
+            );
+            let (x, y) = direction.corner(size, gap);
+            let ink_min = (anchor.0 + x, anchor.1 + y);
+            PlacedCaption {
+                label,
+                caption,
+                origin: (ink_min.0, ink_min.1 - metrics.top * world_per_pixel),
+                ink: (ink_min.0, ink_min.1, ink_min.0 + size.0, ink_min.1 + size.1),
+            }
+        })
+        .collect()
 }
 
 /// Converts a TeX dimension to an ordinary number through its decimal form.
@@ -482,7 +556,8 @@ fn rendered_line(
     geodesic_presentation::clip_segment((start.x, start.y), (end.x, end.y), view.bounds())
 }
 
-/// Embeds each LaTeX caption as vector paths at its object's anchor.
+/// Embeds each LaTeX caption as vector paths at its automatically chosen
+/// direction.
 ///
 /// Captions that cannot be laid out are skipped rather than failing the whole
 /// export.
@@ -497,25 +572,16 @@ fn write_captions(svg: &mut String, project: &Project, view: &ViewSpec) {
     let Ok(snapshot) = project.construction.evaluate() else {
         return;
     };
-    for (label, caption) in &project.captions {
-        if !project.is_visible(label) {
-            continue;
-        }
-        let Some(anchor) = snapshot
-            .object(label)
-            .and_then(|object| caption_anchor(&object, view))
-        else {
-            continue;
-        };
-        let color = caption_color(project, label, view);
-        let id = format!("caption-{label}");
+    for placed in placed_captions(project, &snapshot, view, &font) {
+        let color = caption_color(project, &placed.label, view);
+        let id = format!("caption-{}", placed.label);
         write_math_at(
             svg,
             Some(&id),
-            caption,
-            anchor.0,
-            -(anchor.1 + view.pixels_to_world(12.0)),
-            13,
+            &placed.caption,
+            placed.origin.0,
+            placed.origin.1,
+            geodesic_presentation::CAPTION_FONT_SIZE_PT,
             color,
             &font,
             view.world_per_pixel,

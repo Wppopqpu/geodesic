@@ -3,6 +3,9 @@
 //! Everything here is expressed in world units or logical pixels; it has no
 //! dependency on the document model or on any renderer.
 
+/// Caption font size in PostScript points, shared by the canvas and SVG export.
+pub const CAPTION_FONT_SIZE_PT: i64 = 16;
+
 /// Logical pixels per PostScript point at the conventional 96 dpi.
 ///
 /// Styles persist physical lengths in points; both renderers convert them to

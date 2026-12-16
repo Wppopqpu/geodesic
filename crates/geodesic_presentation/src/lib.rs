@@ -6,10 +6,12 @@
 #![forbid(unsafe_code)]
 
 mod fonts;
+mod label;
 mod view;
 
 pub use fonts::TEX_GYRE_DEJAVU_MATH;
+pub use label::{LabelCandidate, LabelDirection, place_labels};
 pub use view::{
-    AxisLabel, Bounds2, CanvasChrome, LOGICAL_PIXELS_PER_BP, LabelArea, ViewSpec, axis_labels,
-    clip_segment, format_coordinate, grid_step, nice_step,
+    AxisLabel, Bounds2, CAPTION_FONT_SIZE_PT, CanvasChrome, LOGICAL_PIXELS_PER_BP, LabelArea,
+    ViewSpec, axis_labels, clip_segment, format_coordinate, grid_step, nice_step,
 };

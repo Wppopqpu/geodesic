@@ -118,6 +118,16 @@ pub(crate) fn latex_size(
     typeset(font, latex, font_size_pt, color).map(|formula| formula.rect.size())
 }
 
+/// Lays out `latex` and returns its ink rectangle in egui points.
+pub(crate) fn latex_rect(
+    font: &latex_rust::MathFont,
+    latex: &str,
+    font_size_pt: i64,
+    color: egui::Color32,
+) -> Option<egui::Rect> {
+    typeset(font, latex, font_size_pt, color).map(|formula| formula.rect)
+}
+
 fn paint_formula(painter: &egui::Painter, formula: TypesetFormula, position: egui::Pos2) {
     // Align the layout origin, not the ink bounds, so the canvas and the SVG
     // exporter place the same formula at the same coordinates.
