@@ -116,9 +116,8 @@ fn show_algebra_entries(
     math: &crate::math::MathTypesetting,
     snapshot: &geodesic_core::GeometrySnapshot,
 ) {
-    let order: Vec<_> = snapshot.iter().map(|(label, _)| label.clone()).collect();
     for (label, object) in snapshot.iter() {
-        show_algebra_row(ui, state, math, &order, label, object);
+        show_algebra_row(ui, state, math, snapshot, label, object);
     }
     for (label, error) in snapshot.undefined() {
         ui.monospace(format!("{label}: undefined"));
@@ -130,7 +129,7 @@ fn show_algebra_row(
     ui: &mut egui::Ui,
     state: &mut GuiState,
     math: &crate::math::MathTypesetting,
-    order: &[Label],
+    snapshot: &geodesic_core::GeometrySnapshot,
     label: &Label,
     object: &geodesic_core::GeometricObject,
 ) {
@@ -156,7 +155,9 @@ fn show_algebra_row(
     if response.clicked() {
         let modifiers = ui.input(|input| input.modifiers);
         if modifiers.shift {
-            state.select_range(order, label);
+            // Only a range selection needs the ordered labels.
+            let order: Vec<_> = snapshot.iter().map(|(label, _)| label.clone()).collect();
+            state.select_range(&order, label);
         } else if modifiers.command {
             state.toggle_selected(label.clone());
         } else {

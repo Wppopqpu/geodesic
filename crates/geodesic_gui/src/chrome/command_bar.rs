@@ -114,19 +114,18 @@ fn show_command_input(
         }
         accept_completion = command_bar_tab_pressed;
     } else if focused && input.0 {
-        let history = state.command_history.clone();
-        let mut command = state.command.clone();
-        let mut cursor = state.history_cursor;
-        history_next(&mut command, &mut cursor, &history);
-        state.command = command;
-        state.history_cursor = cursor;
+        // Disjoint field borrows avoid cloning the history every frame.
+        history_next(
+            &mut state.command,
+            &mut state.history_cursor,
+            &state.command_history,
+        );
     } else if focused && input.1 {
-        let history = state.command_history.clone();
-        let mut command = state.command.clone();
-        let mut cursor = state.history_cursor;
-        history_previous(&mut command, &mut cursor, &history);
-        state.command = command;
-        state.history_cursor = cursor;
+        history_previous(
+            &mut state.command,
+            &mut state.history_cursor,
+            &state.command_history,
+        );
     }
     if accept_completion {
         state.command = replace_completion(&state.command, &candidates[state.completion_index]);

@@ -28,9 +28,6 @@ pub(crate) fn submit_command(state: &mut GuiState) {
         return;
     }
     let command = std::mem::take(&mut state.command);
-    if !command.trim().is_empty() {
-        state.command_history.push(command.clone());
-    }
     state.history_cursor = None;
     state.completion_query.clear();
     state.message = match command.trim().trim_start_matches(':') {
@@ -53,6 +50,9 @@ pub(crate) fn submit_command(state: &mut GuiState) {
     };
     if !state.message.starts_with("error:") {
         state.sync_lisp_draft();
+    }
+    if !command.trim().is_empty() {
+        state.command_history.push(command);
     }
     state.command_bar_visible = false;
 }

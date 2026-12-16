@@ -79,7 +79,7 @@ fn deleting_a_multi_selection_is_one_undo_unit() {
     );
     let point = Label::parse("A").expect("label");
     let segment = Label::parse("s").expect("label");
-    state.select_many([segment.clone(), point.clone()]);
+    state.select_many([segment, point]);
     delete_selection(&mut state);
     assert_eq!(state.project.construction.definitions().count(), 1);
     assert_eq!(state.selection(), Vec::<Label>::new());

@@ -724,7 +724,7 @@ mod tests {
             .expect("point");
         state.record_style_edit(false);
         state.project.object_styles.insert(
-            first.clone(),
+            first,
             geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle::default()),
         );
         state

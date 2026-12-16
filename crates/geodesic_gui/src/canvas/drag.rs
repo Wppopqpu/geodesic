@@ -20,14 +20,13 @@ pub(super) fn drag_preview(
         }),
         DragTarget::ConstrainedPoint { label, locus } => {
             let parameter = locus_parameter(construction, locus, world)?;
-            let mut preview = construction.clone();
-            preview
-                .apply(GeoCommand::MovePointOnLocus {
+            let snapshot = construction
+                .evaluate_preview(GeoCommand::MovePointOnLocus {
                     label: label.clone(),
                     parameter: LocusParameter::real(parameter),
                 })
                 .ok()?;
-            let GeometricObject::Point(_) = preview.evaluate().ok()?.object(label)? else {
+            let GeometricObject::Point(_) = snapshot.object(label)? else {
                 return None;
             };
             Some(DragPreview::ConstrainedPoint {
