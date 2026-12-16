@@ -549,7 +549,9 @@ fn rendered_line(
         }
     }
     if !has_mark {
-        return clipped_line(affine.a, affine.b, affine.c, view);
+        // A project line is drawn only through its marks; the canvas reveals
+        // the hidden extent on approach, but an export has no cursor.
+        return None;
     }
     let extension = view.points_to_world(3.0 * flandre::ORDINARY_POINT_DIAMETER_BP);
     let (start, end) = marked_line_span(line, marked_points, extension)?;
@@ -1242,9 +1244,22 @@ mod tests {
     }
 
     #[test]
-    fn unmarked_line_still_spans_the_view() {
+    fn unmarked_line_is_omitted_from_a_project() {
         let project = geodesic_io::load("(geodesic 5 (line l 0 1 0))").expect("project");
-        let svg = super::render_project_in_view(&project, &ViewSpec::default()).expect("svg");
+        let svg = super::render_project(&project).expect("svg");
+        assert!(!svg.contains("id=\"l\""), "{svg}");
+    }
+
+    #[test]
+    fn unmarked_line_still_spans_a_bare_snapshot() {
+        let mut construction = Construction::new();
+        construction
+            .apply(GeoCommand::AddLine {
+                label: Label::parse("l").expect("label"),
+                line: ProjectiveLine::new(0.0.into(), 1.0.into(), 0.0.into()).expect("line"),
+            })
+            .expect("line");
+        let svg = render(&construction.evaluate().expect("snapshot"));
         let (x1, _, x2, _) = line_attributes(&svg, "l");
         assert!((f64::min(x1, x2) + 10.0).abs() < 1e-9, "{svg}");
         assert!((f64::max(x1, x2) - 10.0).abs() < 1e-9, "{svg}");

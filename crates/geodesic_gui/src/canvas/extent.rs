@@ -16,6 +16,14 @@ use super::view::clipped_line;
 pub(crate) const LINE_REVEAL_RADIUS_PIXELS: f32 = 28.0;
 /// Maximum revealed opacity as a fraction of the line's own opacity.
 pub(crate) const LINE_REVEAL_OPACITY: f32 = 0.5;
+/// Minimum revealed opacity as a fraction of the line's own opacity.
+pub(crate) const LINE_REVEAL_MIN_OPACITY: f32 = 0.1;
+
+/// Opacity fraction of a hidden line part for a proximity factor in `[0, 1]`.
+pub(crate) fn reveal_opacity(factor: f32) -> f32 {
+    let factor = factor.clamp(0.0, 1.0);
+    LINE_REVEAL_MIN_OPACITY + (LINE_REVEAL_OPACITY - LINE_REVEAL_MIN_OPACITY) * factor
+}
 
 /// How marks determine the visible part of a line.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,7 +86,7 @@ pub(crate) fn rendered_line(
     scale: f32,
 ) -> Option<(Vec2, Vec2)> {
     match line_extent(project, snapshot, label, line, line_extension(scale)) {
-        LineExtent::Hidden => None,
+        LineExtent::Hidden | LineExtent::Unmarked => None,
         LineExtent::Span(start, end) => {
             let start = affine_to_screen(start, origin, scale);
             let end = affine_to_screen(end, origin, scale);
@@ -97,7 +105,6 @@ pub(crate) fn rendered_line(
                 Vec2::new(x2 as f32, y2 as f32),
             ))
         }
-        LineExtent::Unmarked => full_view_span(line, half, origin, scale),
     }
 }
 
@@ -115,8 +122,7 @@ pub(crate) fn hidden_line_segments(
         return Vec::new();
     };
     let visible = match line_extent(project, snapshot, label, line, line_extension(scale)) {
-        LineExtent::Unmarked => return Vec::new(),
-        LineExtent::Hidden => None,
+        LineExtent::Unmarked | LineExtent::Hidden => None,
         LineExtent::Span(start, end) => Some((
             affine_to_screen(start, origin, scale),
             affine_to_screen(end, origin, scale),

@@ -763,3 +763,39 @@ fn intersection_tool_reaches_far_along_an_angle_bisector() {
         state.message
     );
 }
+
+#[test]
+fn unmarked_lines_are_fully_hidden_but_revealable() {
+    let project = geodesic_io::load("(geodesic 6 (line l 0 1 0))").expect("project");
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    let label = Label::parse("l").expect("label");
+    let Some(GeometricObject::Line(line)) = snapshot.object(&label) else {
+        panic!("expected a line");
+    };
+    let half = Vec2::splat(100.0);
+    assert!(
+        super::extent::rendered_line(&project, &snapshot, &label, line, half, Vec2::ZERO, 1.0)
+            .is_none(),
+        "an unmarked project line has no visible extent"
+    );
+    let segments = super::extent::hidden_line_segments(
+        &project,
+        &snapshot,
+        &label,
+        line,
+        half,
+        Vec2::ZERO,
+        1.0,
+    );
+    assert_eq!(segments.len(), 1);
+    let (start, end) = segments[0];
+    assert!((f32::min(start.x, end.x) + 100.0).abs() < 1e-4);
+    assert!((f32::max(start.x, end.x) - 100.0).abs() < 1e-4);
+}
+
+#[test]
+fn reveal_opacity_fades_between_fixed_limits() {
+    assert!((super::extent::reveal_opacity(0.0) - 0.1).abs() < 1e-6);
+    assert!((super::extent::reveal_opacity(1.0) - super::extent::LINE_REVEAL_OPACITY).abs() < 1e-6);
+    assert!(super::extent::reveal_opacity(0.5) > 0.1);
+}

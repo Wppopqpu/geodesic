@@ -824,6 +824,9 @@ pub(super) fn paint_line(
             style.line_pattern,
         );
     }
+    if state.active_tool == ActiveTool::Mark {
+        return;
+    }
     let segments = super::extent::hidden_line_segments(
         &state.project,
         snapshot,
@@ -833,11 +836,11 @@ pub(super) fn paint_line(
         origin,
         scale,
     );
-    let factor = super::extent::reveal_factor(state.cursor_world, origin, scale, &segments);
-    if factor <= 0.0 {
+    let Some(cursor_world) = state.cursor_world else {
         return;
-    }
-    let alpha = style.opacity as f32 * super::extent::LINE_REVEAL_OPACITY * factor;
+    };
+    let factor = super::extent::reveal_factor(Some(cursor_world), origin, scale, &segments);
+    let alpha = style.opacity as f32 * super::extent::reveal_opacity(factor);
     let color = canvas_color(&style).with_alpha(alpha);
     for (start, end) in segments {
         paint_styled_line(painter, start, end, width, color, style.line_pattern);
