@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
 
 use crate::state::{GuiState, TOOLBAR_HEIGHT};
 
@@ -63,50 +62,7 @@ pub(super) fn clipped_ray(origin: Vec2, through: Vec2, half: Vec2) -> Option<Vec
         .map(|parameter| origin + direction * parameter)
 }
 
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "Convert only viewport-local positions to mesh precision."
-)]
-pub(crate) fn visible_world_bounds(
-    windows: &Query<&Window, With<PrimaryWindow>>,
-    camera: &Query<(&Transform, &Projection), With<Camera2d>>,
-) -> Option<(f32, f32, f32, f32, f32)> {
-    let window = windows.single().ok()?;
-    let (transform, projection) = camera.single().ok()?;
-    let Projection::Orthographic(orthographic) = projection else {
-        return None;
-    };
-    let half_width = window.width() * orthographic.scale / 2.0;
-    let half_height = window.height() * orthographic.scale / 2.0;
-    Some((
-        transform.translation.x - half_width,
-        transform.translation.x + half_width,
-        transform.translation.y - half_height,
-        transform.translation.y + half_height,
-        orthographic.scale,
-    ))
-}
-
-/// Chooses a 1/2/5 grid step that keeps adjacent grid lines about 50 pixels apart.
-pub(crate) fn grid_step(scale: f32) -> f32 {
-    nice_step((50.0 * scale).max(f32::MIN_POSITIVE))
-}
-
-pub(crate) fn nice_step(minimum: f32) -> f32 {
-    let exponent = minimum.log10().floor();
-    let magnitude = 10.0_f32.powf(exponent);
-    let normalized = minimum / magnitude;
-    let multiplier = if normalized <= 1.0 {
-        1.0
-    } else if normalized <= 2.0 {
-        2.0
-    } else if normalized <= 5.0 {
-        5.0
-    } else {
-        10.0
-    };
-    multiplier * magnitude
-}
+pub(crate) use geodesic_svg::grid_step;
 
 pub(crate) fn clipped_line(
     a: f32,

@@ -43,6 +43,17 @@ pub(crate) fn application_chrome(
     let context = contexts.ctx_mut()?;
     let system_theme = crate::presentation::system_theme(&windows);
     apply_theme(context, system_theme);
+    let view = match (windows.single(), camera.single()) {
+        (Ok(window), Ok((transform, Projection::Orthographic(projection)))) => {
+            crate::presentation::canvas_view(
+                window,
+                transform.translation,
+                projection.scale,
+                system_theme,
+            )
+        }
+        _ => geodesic_svg::ViewSpec::default(),
+    };
     dialogs::show_regular_polygon_dialog(context, &mut state);
     let mut viewport_ui = egui::Ui::new(
         context.clone(),
@@ -53,7 +64,7 @@ pub(crate) fn application_chrome(
     );
     let command_bar_tab_pressed = command_bar::handle_command_bar_shortcuts(context, &mut state);
     state.reconcile_lisp_draft(context.input(|input| input.time));
-    toolbar::show_toolbar(&mut viewport_ui, &mut state, &toolbar_icon_ids);
+    toolbar::show_toolbar(&mut viewport_ui, &mut state, &toolbar_icon_ids, &view);
     dialogs::show_attribution_window(context, &mut state.about_dialog);
     context_menu::show_context_menu(context, &mut state);
     algebra::show_algebra_panel(&mut viewport_ui, &mut state, &math);
@@ -64,7 +75,13 @@ pub(crate) fn application_chrome(
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE)
         .show(&mut viewport_ui, |ui| {
-            crate::presentation::draw_axis_labels(ui.painter(), ui.max_rect(), &windows, &camera);
+            crate::presentation::draw_axis_labels(
+                ui.painter(),
+                ui.max_rect(),
+                &windows,
+                &camera,
+                &math,
+            );
             captions::draw_captions(ui, &state, &math, &windows, &camera, caption_color);
         });
     Ok(())

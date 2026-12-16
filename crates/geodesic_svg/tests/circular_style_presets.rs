@@ -26,8 +26,10 @@ fn conic_category_preset_and_object_overrides_reach_svg() {
             .next()
             .expect("element end")
     };
-    // Styles persist PostScript points; the SVG view box uses centimetres.
-    let units = |points: f64| points / geodesic_io::flandre::BP_PER_SVG_UNIT;
+    // Styles persist PostScript points; the default view converts them at
+    // the application's default camera scale.
+    let view = geodesic_svg::ViewSpec::default();
+    let units = |points: f64| view.points_to_world(points);
     let dashed = format!(
         "stroke-dasharray=\"{} {}\"",
         units(geodesic_io::flandre::DASHED_BP.0),

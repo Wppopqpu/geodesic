@@ -43,7 +43,6 @@ struct FormulaKey {
     latex: String,
     font_size_pt: i64,
     color: [u8; 4],
-    pixels_per_point: u32,
 }
 
 thread_local! {
@@ -60,13 +59,11 @@ fn typeset(
     latex: &str,
     font_size_pt: i64,
     color: egui::Color32,
-    pixels_per_point: f32,
 ) -> Option<TypesetFormula> {
     let key = FormulaKey {
         latex: latex.to_owned(),
         font_size_pt,
         color: color.to_array(),
-        pixels_per_point: pixels_per_point.to_bits(),
     };
     if let Some(cached) = FORMULA_CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
         return cached;
@@ -76,10 +73,12 @@ fn typeset(
         color: latex_rust::Color::rgb(color.r(), color.g(), color.b()),
         display: false,
     };
-    let value =
-        latex_rust::latex_to_shapes(latex, font, &options, egui::Pos2::ZERO, pixels_per_point)
-            .ok()
-            .map(|(shapes, rect)| TypesetFormula { shapes, rect });
+    // The egui backend sizes glyphs in device pixels (`em * pixels_per_point`),
+    // but egui painters work in points. Ask for a ratio of one so the shapes
+    // keep their logical size on every display.
+    let value = latex_rust::latex_to_shapes(latex, font, &options, egui::Pos2::ZERO, 1.0)
+        .ok()
+        .map(|(shapes, rect)| TypesetFormula { shapes, rect });
     FORMULA_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         if cache.len() >= MAX_CACHED_FORMULAS {
@@ -101,21 +100,27 @@ pub(crate) fn paint_latex_at(
     color: egui::Color32,
     position: egui::Pos2,
 ) -> bool {
-    let Some(formula) = typeset(
-        font,
-        latex,
-        font_size_pt,
-        color,
-        painter.ctx().pixels_per_point(),
-    ) else {
+    let Some(formula) = typeset(font, latex, font_size_pt, color) else {
         return false;
     };
     paint_formula(painter, formula, position);
     true
 }
 
+/// Lays out `latex` and returns its size in egui points.
+pub(crate) fn latex_size(
+    font: &latex_rust::MathFont,
+    latex: &str,
+    font_size_pt: i64,
+    color: egui::Color32,
+) -> Option<egui::Vec2> {
+    typeset(font, latex, font_size_pt, color).map(|formula| formula.rect.size())
+}
+
 fn paint_formula(painter: &egui::Painter, formula: TypesetFormula, position: egui::Pos2) {
-    let offset = position.to_vec2() - formula.rect.min.to_vec2();
+    // Align the layout origin, not the ink bounds, so the canvas and the SVG
+    // exporter place the same formula at the same coordinates.
+    let offset = position.to_vec2();
     let mut shapes = formula.shapes;
     for shape in &mut shapes {
         shape.translate(offset);
@@ -139,13 +144,7 @@ pub(crate) fn paint_latex(
     let Some(font) = typesetting.font.as_ref() else {
         return ui.add(egui::Label::new(egui::RichText::new(latex).monospace()).sense(sense));
     };
-    let Some(formula) = typeset(
-        font,
-        latex,
-        font_size_pt,
-        color,
-        ui.ctx().pixels_per_point(),
-    ) else {
+    let Some(formula) = typeset(font, latex, font_size_pt, color) else {
         return ui.add(egui::Label::new(egui::RichText::new(latex).monospace()).sense(sense));
     };
     let (allocated, response) = ui.allocate_exact_size(formula.rect.size(), sense);

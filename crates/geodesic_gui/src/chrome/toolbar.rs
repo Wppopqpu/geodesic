@@ -233,8 +233,13 @@ fn tool_stack(
     }
 }
 
-fn toolbar_contents(ui: &mut egui::Ui, state: &mut GuiState, icons: &ToolbarIconIds) {
-    file_menu(ui, state);
+fn toolbar_contents(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    icons: &ToolbarIconIds,
+    view: &geodesic_svg::ViewSpec,
+) {
+    file_menu(ui, state, view);
     ui.separator();
     for tools in TOOL_STACKS {
         tool_stack(ui, state, icons, tools);
@@ -248,7 +253,7 @@ fn toolbar_contents(ui: &mut egui::Ui, state: &mut GuiState, icons: &ToolbarIcon
     }
 }
 
-fn file_menu(ui: &mut egui::Ui, state: &mut GuiState) {
+fn file_menu(ui: &mut egui::Ui, state: &mut GuiState, view: &geodesic_svg::ViewSpec) {
     ui.menu_button("File", |ui| {
         if ui.button("Open…").clicked() {
             if let Some(path) = rfd::FileDialog::new()
@@ -295,7 +300,7 @@ fn file_menu(ui: &mut egui::Ui, state: &mut GuiState) {
                 .set_file_name("untitled.svg")
                 .save_file()
             {
-                state.message = export_svg(&path, &state.project).map_or_else(
+                state.message = export_svg(&path, &state.project, view).map_or_else(
                     |error| format!("error: {error}"),
                     |()| format!("exported {}", path.display()),
                 );
@@ -334,6 +339,7 @@ pub(super) fn show_toolbar(
     ui: &mut egui::Ui,
     state: &mut GuiState,
     toolbar_icon_ids: &ToolbarIconIds,
+    view: &geodesic_svg::ViewSpec,
 ) {
     let context = ui.ctx().clone();
     egui::Panel::top("toolbar")
@@ -372,7 +378,7 @@ pub(super) fn show_toolbar(
                     })
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            toolbar_contents(ui, state, toolbar_icon_ids);
+                            toolbar_contents(ui, state, toolbar_icon_ids, view);
                         });
                     });
                 let scroll_limit =

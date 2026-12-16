@@ -1,10 +1,6 @@
 //! Projection, selection, dragging, and painter output for the geometry canvas.
 
-/// Logical pixels per PostScript point at the conventional 96 dpi.
-///
-/// Styles persist physical lengths in points; the canvas converts them to
-/// screen pixels and keeps that size constant as the camera zooms.
-const LOGICAL_PIXELS_PER_BP: f32 = 4.0 / 3.0;
+pub(crate) use geodesic_svg::LOGICAL_PIXELS_PER_BP;
 const MIN_POINT_RADIUS_PIXELS: f32 = 1.0;
 const MAX_POINT_RADIUS_PIXELS: f32 = 9.0;
 const POINT_SELECTION_RADIUS_PIXELS: f32 = 15.0;
@@ -48,5 +44,6 @@ pub(crate) use selection::caption_anchor;
 pub(crate) use selection::{context_menu_alternatives, context_menu_is_click, context_menu_target};
 pub(crate) use tools::next_tool_label;
 #[cfg(test)]
+pub(crate) use view::grid_step;
+#[cfg(test)]
 pub(crate) use view::{canvas_contains, clipped_line, next_zoom_scale};
-pub(crate) use view::{grid_step, nice_step, visible_world_bounds};

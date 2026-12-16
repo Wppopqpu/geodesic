@@ -2,11 +2,7 @@ use bevy::prelude::{Camera2d, Color, Projection, Query, Transform, Window, With}
 use bevy::window::{PrimaryWindow, WindowTheme};
 use bevy_egui::egui;
 
-use crate::{
-    canvas::{grid_step, nice_step, visible_world_bounds},
-    command::execute_project_command,
-    state::GuiState,
-};
+use crate::{command::execute_project_command, state::GuiState};
 
 pub(crate) fn wrapped_text_height(
     context: &egui::Context,
@@ -72,118 +68,40 @@ pub(crate) fn draw_axis_labels(
     canvas_rect: egui::Rect,
     windows: &Query<&Window, With<PrimaryWindow>>,
     camera: &Query<(&Transform, &Projection), With<Camera2d>>,
+    typesetting: &crate::math::MathTypesetting,
 ) {
-    let Some((left, right, bottom, top, scale)) = visible_world_bounds(windows, camera) else {
+    let (Ok(window), Ok((transform, Projection::Orthographic(orthographic)))) =
+        (windows.single(), camera.single())
+    else {
         return;
     };
-    let Ok(window) = windows.single() else {
+    let Some(font) = typesetting.font.as_ref() else {
         return;
     };
-    let Ok((transform, Projection::Orthographic(orthographic))) = camera.single() else {
-        return;
+    let view = geodesic_svg::ViewSpec {
+        center_x: f64::from(transform.translation.x),
+        center_y: f64::from(transform.translation.y),
+        half_width: f64::from(window.width() / 2.0 * orthographic.scale),
+        half_height: f64::from(window.height() / 2.0 * orthographic.scale),
+        world_per_pixel: f64::from(orthographic.scale),
+        chrome: None,
     };
-    let grid_step = grid_step(scale);
-    let label_step = nice_step((70.0 * scale).max(grid_step));
-    let first_x = (left / label_step).ceil() * label_step;
-    let first_y = (bottom / label_step).ceil() * label_step;
+    let area = geodesic_svg::LabelArea {
+        left: f64::from(canvas_rect.left()),
+        right: f64::from(canvas_rect.right()),
+        top: f64::from(canvas_rect.top()),
+        bottom: f64::from(canvas_rect.bottom()),
+    };
     let axis_color = canvas_palette(system_theme(windows)).axis_text;
-
-    let x_axis_y = world_to_screen_y(
-        0.0,
-        transform.translation.y,
-        window.height(),
-        orthographic.scale,
-    );
-    let y_axis_x = window.width() / 2.0 - transform.translation.x / orthographic.scale;
-    let label_margin = 16.0;
-    let x_label_y = if x_axis_y < canvas_rect.top() {
-        canvas_rect.top() + 2.0
-    } else if x_axis_y > canvas_rect.bottom() {
-        canvas_rect.bottom() - 16.0
-    } else {
-        x_axis_y + 3.0
-    };
-    for index in 0..=((right - first_x) / label_step).floor().max(0.0) as usize {
-        let value = first_x + index as f32 * label_step;
-        if value.abs() < grid_step * 0.5 {
-            continue;
-        }
-        let screen_x =
-            window.width() / 2.0 + (value - transform.translation.x) / orthographic.scale;
-        if !(canvas_rect.left() + label_margin..=canvas_rect.right() - label_margin)
-            .contains(&screen_x)
-        {
-            continue;
-        }
-        axis_label(
-            painter,
+    for label in geodesic_svg::axis_labels(&view, area) {
+        let size = crate::math::latex_size(font, &label.text, 11, axis_color).unwrap_or_default();
+        let position = clamp_label_position(
+            egui::pos2(label.x as f32, label.y as f32),
+            size,
             canvas_rect,
-            egui::pos2(screen_x + 3.0, x_label_y),
-            value,
-            label_step,
-            axis_color,
-            "x",
         );
+        crate::math::paint_latex_at(painter, font, &label.text, 11, axis_color, position);
     }
-    let y_label_x = if y_axis_x < canvas_rect.left() {
-        canvas_rect.left() + 2.0
-    } else if y_axis_x > canvas_rect.right() {
-        canvas_rect.right() - 50.0
-    } else {
-        y_axis_x + 3.0
-    };
-    for index in 0..=((top - first_y) / label_step).floor().max(0.0) as usize {
-        let value = first_y + index as f32 * label_step;
-        if value.abs() < grid_step * 0.5 {
-            continue;
-        }
-        let screen_y = world_to_screen_y(
-            value,
-            transform.translation.y,
-            window.height(),
-            orthographic.scale,
-        );
-        if !(canvas_rect.top() + label_margin..=canvas_rect.bottom() - label_margin)
-            .contains(&screen_y)
-        {
-            continue;
-        }
-        axis_label(
-            painter,
-            canvas_rect,
-            egui::pos2(y_label_x, screen_y - 8.0),
-            value,
-            label_step,
-            axis_color,
-            "y",
-        );
-    }
-}
-
-pub(crate) fn world_to_screen_y(
-    world_y: f32,
-    camera_y: f32,
-    screen_height: f32,
-    scale: f32,
-) -> f32 {
-    screen_height / 2.0 - (world_y - camera_y) / scale
-}
-
-fn axis_label(
-    painter: &egui::Painter,
-    canvas_rect: egui::Rect,
-    position: egui::Pos2,
-    value: f32,
-    step: f32,
-    color: egui::Color32,
-    _axis: &str,
-) {
-    let font = egui::FontId::proportional(11.0);
-    let galley = painter.layout_no_wrap(format_coordinate(value, step), font, color);
-    let position = clamp_label_position(position, galley.size(), canvas_rect);
-    painter
-        .with_clip_rect(canvas_rect)
-        .galley(position, galley, color);
 }
 
 pub(crate) fn clamp_label_position(
@@ -197,48 +115,6 @@ pub(crate) fn clamp_label_position(
         position.x.clamp(bounds.left(), max_x),
         position.y.clamp(bounds.top(), max_y),
     )
-}
-
-pub(crate) fn format_coordinate(value: f32, step: f32) -> String {
-    let value = if value.abs() < step * 1e-4 {
-        0.0
-    } else {
-        value
-    };
-    if value.abs() >= 1e6 || (value != 0.0 && value.abs() < 1e-4) {
-        return scientific_coordinate(value);
-    }
-    let decimals = if step >= 1.0 {
-        0
-    } else if step >= 0.1 {
-        1
-    } else if step >= 0.01 {
-        2
-    } else if step >= 0.001 {
-        3
-    } else if step >= 0.0001 {
-        4
-    } else if step >= 0.00001 {
-        5
-    } else {
-        6
-    };
-    let fixed = format!("{value:.decimals$}");
-    if decimals == 0 {
-        fixed
-    } else {
-        fixed.trim_end_matches('0').trim_end_matches('.').to_owned()
-    }
-}
-
-fn scientific_coordinate(value: f32) -> String {
-    let formatted = format!("{value:.3e}");
-    let Some((mantissa, exponent)) = formatted.split_once('e') else {
-        return formatted;
-    };
-    let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
-    let exponent = exponent.parse::<i32>().unwrap_or_default();
-    format!("{mantissa}e{exponent}")
 }
 
 pub(crate) fn apply_theme(context: &egui::Context, system_theme: Option<WindowTheme>) {
@@ -338,6 +214,45 @@ pub(crate) fn bevy_color(color: &str) -> Color {
 
 pub(crate) fn hex_color(color: egui::Color32) -> String {
     format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "Clamped color channels are exactly representable as u8."
+)]
+fn palette_hex(color: Color) -> String {
+    let color = color.to_srgba();
+    let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        channel(color.red),
+        channel(color.green),
+        channel(color.blue)
+    )
+}
+
+/// Mirrors the live camera and canvas palette into an SVG export view.
+pub(crate) fn canvas_view(
+    window: &Window,
+    translation: bevy::math::Vec3,
+    scale: f32,
+    system_theme: Option<WindowTheme>,
+) -> geodesic_svg::ViewSpec {
+    let palette = canvas_palette(system_theme);
+    geodesic_svg::ViewSpec {
+        center_x: f64::from(translation.x),
+        center_y: f64::from(translation.y),
+        half_width: f64::from(window.width() / 2.0 * scale),
+        half_height: f64::from(window.height() / 2.0 * scale),
+        world_per_pixel: f64::from(scale),
+        chrome: Some(geodesic_svg::CanvasChrome {
+            background: palette_hex(palette.background),
+            grid: palette_hex(palette.grid),
+            axes: palette_hex(palette.axes),
+            text_color: hex_color(palette.axis_text),
+        }),
+    }
 }
 
 pub(crate) fn rgb(color: &str) -> [u8; 3] {

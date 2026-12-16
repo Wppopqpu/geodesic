@@ -30,9 +30,9 @@ pub(crate) use command::{
     history_previous, replace_completion,
 };
 #[cfg(test)]
-pub(crate) use presentation::{
-    clamp_label_position, format_coordinate, hex_color, rgb, submit_command, world_to_screen_y,
-};
+pub(crate) use geodesic_svg::format_coordinate;
+#[cfg(test)]
+pub(crate) use presentation::{clamp_label_position, hex_color, rgb, submit_command};
 #[cfg(test)]
 pub(crate) use state::{GuiState, MAX_COMPLETIONS};
 

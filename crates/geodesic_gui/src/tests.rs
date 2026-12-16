@@ -469,11 +469,6 @@ mod tests {
     }
 
     #[test]
-    fn projects_horizontal_axis_using_camera_translation_direction() {
-        assert!((crate::world_to_screen_y(0.0, 1.0, 100.0, 0.5) - 52.0).abs() < f32::EPSILON);
-    }
-
-    #[test]
     fn clamps_label_rect_inside_each_canvas_edge() {
         let bounds = egui::Rect::from_min_max(egui::pos2(10.0, 20.0), egui::pos2(90.0, 80.0));
         let size = egui::vec2(20.0, 10.0);

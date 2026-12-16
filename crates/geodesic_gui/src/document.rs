@@ -52,8 +52,12 @@ pub(crate) fn save_project(path: &Path, project: &Project) -> Result<(), String>
         .map_err(|error| format!("could not save {}: {error}", path.display()))
 }
 
-pub(crate) fn export_svg(path: &Path, project: &Project) -> Result<(), String> {
-    geodesic_svg::render_project(project)
+pub(crate) fn export_svg(
+    path: &Path,
+    project: &Project,
+    view: &geodesic_svg::ViewSpec,
+) -> Result<(), String> {
+    geodesic_svg::render_project_in_view(project, view)
         .map_err(|error| format!("could not export SVG: {error}"))
         .and_then(|svg| {
             fs::write(path, svg)
@@ -94,7 +98,7 @@ mod tests {
         save_project(&project_path, &project).expect("save");
         let (loaded, _) = load_project(&project_path).expect("load");
         assert_eq!(loaded, project);
-        export_svg(&svg_path, &project).expect("export");
+        export_svg(&svg_path, &project, &geodesic_svg::ViewSpec::default()).expect("export");
         assert!(
             fs::read_to_string(&svg_path)
                 .expect("svg")
