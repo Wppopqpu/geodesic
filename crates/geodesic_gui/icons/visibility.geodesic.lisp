@@ -1,0 +1,10 @@
+(geodesic 6
+  (point L -1 0)
+  (point R 1 0)
+  (point CL 0 -0.6)
+  (point CU 0 0.6)
+  (circular_arc upper CL R L)
+  (circular_arc lower CU L R)
+  (point P 0 0)
+  (circle_center_radius pupil P 0.3)
+  (hide L) (hide R) (hide CL) (hide CU))

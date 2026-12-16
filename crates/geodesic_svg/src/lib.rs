@@ -79,7 +79,7 @@ fn content_bounds(
     snapshot: &GeometrySnapshot,
     base: &ViewSpec,
 ) -> Option<(f64, f64, f64, f64)> {
-    let mut geometry = ContentBounds::default();
+    let mut geometry = geodesic_presentation::Bounds2::default();
     for (label, object) in snapshot.iter() {
         if !project.is_visible(label) {
             continue;
@@ -87,20 +87,20 @@ fn content_bounds(
         match object {
             GeometricObject::Point(point) => {
                 if let Renderability::Renderable(point) = point.renderability() {
-                    geometry.include_point(point);
+                    geometry.include(point.x, point.y);
                 }
             }
             GeometricObject::Segment(segment) => {
-                geometry.include_point(segment.start);
-                geometry.include_point(segment.end);
+                geometry.include(segment.start.x, segment.start.y);
+                geometry.include(segment.end.x, segment.end.y);
             }
             GeometricObject::Vector(vector) => {
-                geometry.include_point(vector.start);
-                geometry.include_point(vector.end);
+                geometry.include(vector.start.x, vector.start.y);
+                geometry.include(vector.end.x, vector.end.y);
             }
             GeometricObject::FilledPolygon(polygon) => {
                 for vertex in polygon.vertices() {
-                    geometry.include_point(*vertex);
+                    geometry.include(vertex.x, vertex.y);
                 }
             }
             GeometricObject::Line(_)
@@ -124,7 +124,7 @@ fn content_bounds(
     // Caption anchors of unmarked lines depend on the viewport, so refit until
     // the union stops moving.
     for _ in 0..2 {
-        let mut pass = ContentBounds::default();
+        let mut pass = geodesic_presentation::Bounds2::default();
         if let Some(geometry) = geometry {
             pass.include_box(geometry);
         }
@@ -155,50 +155,6 @@ fn content_bounds(
         view.half_height = ((next.3 - next.2) / 2.0).max(view.world_per_pixel);
     }
     extent
-}
-
-/// One accumulating world-space rectangle.
-#[derive(Clone, Copy, Debug, Default)]
-struct ContentBounds {
-    left: f64,
-    right: f64,
-    bottom: f64,
-    top: f64,
-    any: bool,
-}
-
-impl ContentBounds {
-    fn include(&mut self, x: f64, y: f64) {
-        if !x.is_finite() || !y.is_finite() {
-            return;
-        }
-        if self.any {
-            self.left = f64::min(self.left, x);
-            self.right = f64::max(self.right, x);
-            self.bottom = f64::min(self.bottom, y);
-            self.top = f64::max(self.top, y);
-        } else {
-            self.left = x;
-            self.right = x;
-            self.bottom = y;
-            self.top = y;
-            self.any = true;
-        }
-    }
-
-    fn include_point(&mut self, point: geodesic_core::RealAffinePoint) {
-        self.include(point.x, point.y);
-    }
-
-    fn include_box(&mut self, bounds: (f64, f64, f64, f64)) {
-        self.include(bounds.0, bounds.2);
-        self.include(bounds.1, bounds.3);
-    }
-
-    fn tuple(self) -> Option<(f64, f64, f64, f64)> {
-        self.any
-            .then_some((self.left, self.right, self.bottom, self.top))
-    }
 }
 
 /// World-space box of one typeset caption, using the same layout as the SVG

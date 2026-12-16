@@ -9,6 +9,7 @@ mod context_menu;
 mod dialogs;
 mod mark_tool;
 mod style_panel;
+mod tool_icons;
 mod toolbar;
 
 #[cfg(test)]
@@ -25,7 +26,7 @@ use bevy::{
 use bevy_egui::{EguiContexts, egui};
 
 use crate::presentation::apply_theme;
-use crate::state::{GuiState, ToolbarIcons};
+use crate::state::GuiState;
 
 #[allow(
     clippy::needless_pass_by_value,
@@ -35,12 +36,9 @@ pub(crate) fn application_chrome(
     mut contexts: EguiContexts,
     windows: Query<&Window, With<PrimaryWindow>>,
     camera: Query<(&Transform, &Projection), With<Camera2d>>,
-    toolbar_icons: Res<ToolbarIcons>,
     math: Res<crate::math::MathTypesetting>,
     mut state: ResMut<GuiState>,
 ) -> Result {
-    let toolbar_icon_ids =
-        toolbar::ToolbarIconIds::from_assets(&mut contexts, toolbar_icons.as_ref());
     let context = contexts.ctx_mut()?;
     let system_theme = crate::presentation::system_theme(&windows);
     apply_theme(context, system_theme);
@@ -66,13 +64,7 @@ pub(crate) fn application_chrome(
     );
     let command_bar_tab_pressed = command_bar::handle_command_bar_shortcuts(context, &mut state);
     state.reconcile_lisp_draft(context.input(|input| input.time));
-    toolbar::show_toolbar(
-        &mut viewport_ui,
-        &mut state,
-        &toolbar_icon_ids,
-        &view,
-        &math,
-    );
+    toolbar::show_toolbar(&mut viewport_ui, &mut state, &view, &math);
     dialogs::show_attribution_window(context, &mut state.about_dialog);
     context_menu::show_context_menu(context, &mut state);
     algebra::show_algebra_panel(&mut viewport_ui, &mut state, &math);

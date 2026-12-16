@@ -24,16 +24,13 @@ respecting the licensing constraints below.
 
 ## Product and License Constraints
 
-- This project is distributed only for non-commercial use while it reuses
-  GeoGebra UI assets.
-- GeoGebra UI images, icons, logos, styles, language files, and documentation
-  are subject to CC BY-NC-SA 4.0 or later. Preserve provenance for every reused
-  asset and include attribution, a copyright notice, a GeoGebra website link,
-  and `Made with GeoGebra®` in the product attribution surface.
+- This project is distributed only for non-commercial use.
+- No GeoGebra UI assets are bundled. Toolbar icons are vector drawings generated
+  from the geodesic sources in `crates/geodesic_gui/icons/`.
 - Do not add GeoGebra assets or language files without recording their source
-  path and license in an asset manifest.
+  path and license in an asset manifest and restoring the required attribution.
 - Do not imply that GeoGebra endorses this project. Do not use GeoGebra
-  trademarks beyond the license and attribution requirements.
+  trademarks beyond any applicable license and attribution requirements.
 - GeoGebra source code is EUPL 1.2. Do not copy source code into this project
   without checking the resulting licensing obligations. Reimplement behavior
   from documented semantics and tests where possible.

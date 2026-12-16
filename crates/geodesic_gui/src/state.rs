@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use bevy::prelude::{Handle, Image, Resource, Vec2};
+use bevy::prelude::{Resource, Vec2};
 use geodesic_core::{Construction, Label, ProjectiveLine, ProjectivePoint};
 use geodesic_document::{MarkKey, MarkKind, Project, StyleBinding, StyleCategory};
 
@@ -195,32 +195,6 @@ impl GuiState {
     }
 }
 
-/// Loaded toolbar icons with their provenance recorded in `assets/ASSET_MANIFEST.md`.
-#[derive(Resource)]
-pub(crate) struct ToolbarIcons {
-    pub(crate) move_tool: Handle<Image>,
-    pub(crate) point: Handle<Image>,
-    pub(crate) segment: Handle<Image>,
-    pub(crate) ray: Handle<Image>,
-    pub(crate) vector: Handle<Image>,
-    pub(crate) midpoint: Handle<Image>,
-    pub(crate) perpendicular_bisector: Handle<Image>,
-    pub(crate) angle_bisector: Handle<Image>,
-    pub(crate) line: Handle<Image>,
-    pub(crate) intersection: Handle<Image>,
-    pub(crate) parallel: Handle<Image>,
-    pub(crate) perpendicular: Handle<Image>,
-    pub(crate) point_on_locus: Handle<Image>,
-    pub(crate) circle: Handle<Image>,
-    pub(crate) circle_three_points: Handle<Image>,
-    pub(crate) circular_arc: Handle<Image>,
-    pub(crate) circular_sector: Handle<Image>,
-    pub(crate) semicircle: Handle<Image>,
-    pub(crate) polygon: Handle<Image>,
-    pub(crate) regular_polygon: Handle<Image>,
-    pub(crate) polygon_area: Handle<Image>,
-}
-
 /// A press on an object that becomes a drag only after the pointer moves.
 ///
 /// A plain click keeps its selection effect and must not move the object or
@@ -316,7 +290,6 @@ pub(crate) enum ActiveTool {
 }
 
 impl ActiveTool {
-    #[cfg(test)]
     pub(crate) const ALL: [Self; 23] = [
         Self::Move,
         Self::Point,

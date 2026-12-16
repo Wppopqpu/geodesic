@@ -17,13 +17,6 @@ pub(super) fn show_attribution_window(
             ui.heading("Geodesic");
             ui.label("Real affine canvas · complex projective kernel");
             ui.separator();
-            ui.strong("Made with GeoGebra®");
-            ui.label("This non-commercial application incorporates GeoGebra toolbar icons.");
-            ui.label("© International GeoGebra Institute · CC BY-NC-SA 4.0 or later.");
-            ui.hyperlink_to("GeoGebra website", "https://www.geogebra.org/");
-            ui.hyperlink_to("GeoGebra license", "https://www.geogebra.org/license");
-            ui.small("GeoGebra does not endorse Geodesic.");
-            ui.separator();
             ui.small("Full asset provenance and checksums: assets/ASSET_MANIFEST.md");
         });
     if !open {

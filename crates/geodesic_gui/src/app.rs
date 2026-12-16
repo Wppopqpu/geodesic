@@ -5,7 +5,7 @@ use bevy_egui::{EguiPlugin, EguiPrimaryContextPass, EguiStartupSet};
 use crate::canvas::{canvas_input, draw_canvas, refresh_preview_snapshot};
 use crate::chrome::application_chrome;
 use crate::fonts::install_system_fonts;
-use crate::state::{GuiState, SIDE_PANEL_WIDTH, ToolbarIcons};
+use crate::state::{GuiState, SIDE_PANEL_WIDTH};
 
 pub(crate) fn run() {
     App::new()
@@ -72,35 +72,7 @@ fn apply_canvas_theme(
     clippy::needless_pass_by_value,
     reason = "Bevy systems receive resource wrappers by value."
 )]
-fn setup_ui_resources(
-    mut commands: Commands,
-    asset_server: Res<AssetServer>,
-    mut state: ResMut<GuiState>,
-) {
+fn setup_ui_resources(mut state: ResMut<GuiState>) {
     state.algebra_width = SIDE_PANEL_WIDTH;
     state.style_width = SIDE_PANEL_WIDTH;
-    commands.insert_resource(ToolbarIcons {
-        move_tool: asset_server.load("geogebra-toolbar/mode_move.png"),
-        point: asset_server.load("geogebra-toolbar/mode_point.png"),
-        segment: asset_server.load("geogebra-toolbar/mode_segment.png"),
-        ray: asset_server.load("geogebra-toolbar/mode_ray.png"),
-        vector: asset_server.load("geogebra-toolbar/mode_vector.png"),
-        midpoint: asset_server.load("geogebra-toolbar/mode_midpoint.png"),
-        perpendicular_bisector: asset_server
-            .load("geogebra-toolbar/mode_perpendicularbisector.png"),
-        angle_bisector: asset_server.load("geogebra-toolbar/mode_anglebisector.png"),
-        line: asset_server.load("geogebra-toolbar/mode_join.png"),
-        intersection: asset_server.load("geogebra-toolbar/mode_intersect.png"),
-        parallel: asset_server.load("geogebra-toolbar/mode_parallelline.png"),
-        perpendicular: asset_server.load("geogebra-toolbar/mode_perpendicularline.png"),
-        point_on_locus: asset_server.load("geogebra-toolbar/mode_pointonobject.png"),
-        circle: asset_server.load("geogebra-toolbar/mode_circle2.png"),
-        circle_three_points: asset_server.load("geogebra-toolbar/mode_circle3.png"),
-        circular_arc: asset_server.load("geogebra-toolbar/mode_circulararc.png"),
-        circular_sector: asset_server.load("geogebra-toolbar/mode_circularsector.png"),
-        semicircle: asset_server.load("geogebra-toolbar/mode_semicircle.png"),
-        polygon: asset_server.load("geogebra-toolbar/mode_polygon.png"),
-        regular_polygon: asset_server.load("geogebra-toolbar/mode_regularpolygon.png"),
-        polygon_area: asset_server.load("geogebra-toolbar/mode_area.png"),
-    });
 }

@@ -83,8 +83,7 @@ impl ViewSpec {
     }
 }
 
-/// Clips a segment to an axis-aligned viewport with Liang–Barsky.
-///
+/// Clips a segment to an axis-aligned viewport with Liang–Barsky.///
 /// `bounds` is `(left, right, bottom, top)` in the same coordinate system as
 /// the endpoints. Returns the visible endpoint pair, or `None` when the
 /// segment lies entirely outside.
@@ -295,4 +294,81 @@ pub fn axis_labels(view: &ViewSpec, area: LabelArea) -> Vec<AxisLabel> {
         });
     }
     labels
+}
+
+/// Accumulates an axis-aligned bounding box in world coordinates.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Bounds2 {
+    left: f64,
+    right: f64,
+    bottom: f64,
+    top: f64,
+    any: bool,
+}
+
+impl Bounds2 {
+    /// Includes one finite point.
+    pub fn include(&mut self, x: f64, y: f64) {
+        if !x.is_finite() || !y.is_finite() {
+            return;
+        }
+        if self.any {
+            self.left = f64::min(self.left, x);
+            self.right = f64::max(self.right, x);
+            self.bottom = f64::min(self.bottom, y);
+            self.top = f64::max(self.top, y);
+        } else {
+            self.left = x;
+            self.right = x;
+            self.bottom = y;
+            self.top = y;
+            self.any = true;
+        }
+    }
+
+    /// Includes a rectangle given as `(left, right, bottom, top)`.
+    pub fn include_box(&mut self, bounds: (f64, f64, f64, f64)) {
+        self.include(bounds.0, bounds.2);
+        self.include(bounds.1, bounds.3);
+    }
+
+    /// Includes the exact bounding box of a counterclockwise circular arc.
+    pub fn include_arc(&mut self, center: (f64, f64), start: (f64, f64), end: (f64, f64)) {
+        let radius = (start.0 - center.0).hypot(start.1 - center.1);
+        if radius <= f64::EPSILON {
+            self.include(center.0, center.1);
+            return;
+        }
+        self.include(start.0, start.1);
+        self.include(end.0, end.1);
+        let start_angle = (start.1 - center.1).atan2(start.0 - center.0);
+        let mut sweep = (end.1 - center.1).atan2(end.0 - center.0) - start_angle;
+        while sweep <= 0.0 {
+            sweep += std::f64::consts::TAU;
+        }
+        for crossing in [
+            0.0,
+            std::f64::consts::FRAC_PI_2,
+            std::f64::consts::PI,
+            3.0 * std::f64::consts::FRAC_PI_2,
+        ] {
+            let mut offset = crossing - start_angle;
+            while offset < 0.0 {
+                offset += std::f64::consts::TAU;
+            }
+            if offset <= sweep {
+                self.include(
+                    center.0 + radius * crossing.cos(),
+                    center.1 + radius * crossing.sin(),
+                );
+            }
+        }
+    }
+
+    /// Returns `(left, right, bottom, top)` if anything was included.
+    #[must_use]
+    pub fn tuple(self) -> Option<(f64, f64, f64, f64)> {
+        self.any
+            .then_some((self.left, self.right, self.bottom, self.top))
+    }
 }

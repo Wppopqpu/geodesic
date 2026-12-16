@@ -1,0 +1,10 @@
+(geodesic 6
+  (point V 0 -0.8)
+  (point A 1 0.4)
+  (point B -1 0.4)
+  (point P 0 0.6)
+  (segment s1 V A)
+  (segment s2 V B)
+  (segment s3 V P)
+  (circular_arc arc V A B)
+  (hide V) (hide A) (hide B) (hide P))

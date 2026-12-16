@@ -1,12 +1,13 @@
-use bevy::prelude::{Handle, Image};
-use bevy_egui::{EguiContexts, EguiTextureHandle, egui};
+use bevy_egui::egui;
 
 use crate::{
     document::{
         DEFAULT_PROJECT_FILE_NAME, export_svg, load_project, native_project_path, save_project,
     },
-    state::{AboutDialog, ActiveTool, GuiState, TOOLBAR_HEIGHT, ToolbarIcons},
+    state::{AboutDialog, ActiveTool, GuiState, TOOLBAR_HEIGHT},
 };
+
+use super::tool_icons::IconPainter;
 
 pub(super) const TOOL_STACKS: [&[ActiveTool]; 8] = [
     &[ActiveTool::Move],
@@ -42,6 +43,8 @@ pub(super) const TOOL_STACKS: [&[ActiveTool]; 8] = [
 ];
 const TOOLBAR_SCROLL_STEP: f32 = 180.0;
 const TOOLBAR_SCROLL_BUTTON_WIDTH: f32 = 28.0;
+/// Fixed width for tool entries in a stack's dropdown menu.
+const TOOL_MENU_WIDTH: f32 = 168.0;
 
 /// Whether a canvas context menu must close because it no longer owns input.
 pub(super) fn toolbar_scroll_limit(content_width: f32, viewport_width: f32) -> f32 {
@@ -52,94 +55,12 @@ pub(super) fn shifted_toolbar_offset(offset: f32, delta: f32, limit: f32) -> f32
     (offset + delta).clamp(0.0, limit)
 }
 
-pub(super) struct ToolbarIconIds {
-    move_tool: egui::TextureId,
-    point: egui::TextureId,
-    segment: egui::TextureId,
-    ray: egui::TextureId,
-    vector: egui::TextureId,
-    midpoint: egui::TextureId,
-    perpendicular_bisector: egui::TextureId,
-    angle_bisector: egui::TextureId,
-    line: egui::TextureId,
-    intersection: egui::TextureId,
-    parallel: egui::TextureId,
-    perpendicular: egui::TextureId,
-    point_on_locus: egui::TextureId,
-    circle: egui::TextureId,
-    circle_three_points: egui::TextureId,
-    circular_arc: egui::TextureId,
-    circular_sector: egui::TextureId,
-    semicircle: egui::TextureId,
-    polygon: egui::TextureId,
-    regular_polygon: egui::TextureId,
-    polygon_area: egui::TextureId,
-}
-
-impl ToolbarIconIds {
-    pub(super) fn from_assets(contexts: &mut EguiContexts, icons: &ToolbarIcons) -> Self {
-        Self {
-            move_tool: add_toolbar_image(contexts, &icons.move_tool),
-            point: add_toolbar_image(contexts, &icons.point),
-            segment: add_toolbar_image(contexts, &icons.segment),
-            ray: add_toolbar_image(contexts, &icons.ray),
-            vector: add_toolbar_image(contexts, &icons.vector),
-            midpoint: add_toolbar_image(contexts, &icons.midpoint),
-            perpendicular_bisector: add_toolbar_image(contexts, &icons.perpendicular_bisector),
-            angle_bisector: add_toolbar_image(contexts, &icons.angle_bisector),
-            line: add_toolbar_image(contexts, &icons.line),
-            intersection: add_toolbar_image(contexts, &icons.intersection),
-            parallel: add_toolbar_image(contexts, &icons.parallel),
-            perpendicular: add_toolbar_image(contexts, &icons.perpendicular),
-            point_on_locus: add_toolbar_image(contexts, &icons.point_on_locus),
-            circle: add_toolbar_image(contexts, &icons.circle),
-            circle_three_points: add_toolbar_image(contexts, &icons.circle_three_points),
-            circular_arc: add_toolbar_image(contexts, &icons.circular_arc),
-            circular_sector: add_toolbar_image(contexts, &icons.circular_sector),
-            semicircle: add_toolbar_image(contexts, &icons.semicircle),
-            polygon: add_toolbar_image(contexts, &icons.polygon),
-            regular_polygon: add_toolbar_image(contexts, &icons.regular_polygon),
-            polygon_area: add_toolbar_image(contexts, &icons.polygon_area),
-        }
-    }
-
-    const fn for_tool(&self, tool: ActiveTool) -> egui::TextureId {
-        match tool {
-            ActiveTool::Move => self.move_tool,
-            ActiveTool::Point | ActiveTool::Visibility => self.point,
-            ActiveTool::CircleCenterPoint => self.circle,
-            ActiveTool::CircleThreePoints => self.circle_three_points,
-            ActiveTool::CircularArc => self.circular_arc,
-            ActiveTool::CircularSector => self.circular_sector,
-            ActiveTool::Semicircle => self.semicircle,
-            ActiveTool::FilledPolygon => self.polygon,
-            ActiveTool::RegularPolygon => self.regular_polygon,
-            ActiveTool::PolygonArea => self.polygon_area,
-            ActiveTool::PointOnLocus | ActiveTool::Mark => self.point_on_locus,
-            ActiveTool::Line => self.line,
-            ActiveTool::Intersection => self.intersection,
-            ActiveTool::Segment => self.segment,
-            ActiveTool::Ray => self.ray,
-            ActiveTool::Vector => self.vector,
-            ActiveTool::Parallel => self.parallel,
-            ActiveTool::Perpendicular => self.perpendicular,
-            ActiveTool::Midpoint => self.midpoint,
-            ActiveTool::PerpendicularBisector => self.perpendicular_bisector,
-            ActiveTool::AngleBisector => self.angle_bisector,
-        }
-    }
-}
-
-fn add_toolbar_image(contexts: &mut EguiContexts, image: &Handle<Image>) -> egui::TextureId {
-    contexts.add_image(EguiTextureHandle::Weak(image.id()))
-}
-
-fn toolbar_icon(texture_id: egui::TextureId) -> egui::Image<'static> {
-    egui::Image::new(egui::load::SizedTexture::new(texture_id, [32.0, 32.0]))
-        .fit_to_exact_size(egui::Vec2::splat(22.0))
-}
-
-fn toolbar_eye_button(ui: &mut egui::Ui, selected: bool) -> egui::Response {
+fn toolbar_tool_button(
+    ui: &mut egui::Ui,
+    icons: &mut IconPainter,
+    tool: ActiveTool,
+    selected: bool,
+) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(24.0), egui::Sense::click());
     let visuals = ui.style().interact(&response);
     let fill = if selected {
@@ -148,17 +69,39 @@ fn toolbar_eye_button(ui: &mut egui::Ui, selected: bool) -> egui::Response {
         visuals.bg_fill
     };
     ui.painter().rect_filled(rect, 4.0, fill);
-    let stroke = egui::Stroke::new(1.5, visuals.fg_stroke.color);
-    let center = rect.center();
-    let lens = vec![
-        center + egui::vec2(-8.0, 0.0),
-        center + egui::vec2(0.0, -5.0),
-        center + egui::vec2(8.0, 0.0),
-        center + egui::vec2(0.0, 5.0),
-    ];
-    ui.painter().add(egui::Shape::closed_line(lens, stroke));
-    ui.painter()
-        .circle_filled(center, 2.0, visuals.fg_stroke.color);
+    icons.draw(
+        ui.painter(),
+        rect.shrink(2.0),
+        tool,
+        visuals.fg_stroke.color,
+    );
+    response
+}
+
+fn toolbar_menu_entry(
+    ui: &mut egui::Ui,
+    icons: &mut IconPainter,
+    tool: ActiveTool,
+    selected: bool,
+) -> egui::Response {
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(TOOL_MENU_WIDTH, 22.0), egui::Sense::click());
+    let visuals = ui.style().interact(&response);
+    if selected || response.hovered() {
+        ui.painter().rect_filled(rect, 3.0, visuals.bg_fill);
+    }
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + 11.0, rect.center().y),
+        egui::Vec2::splat(18.0),
+    );
+    icons.draw(ui.painter(), icon_rect, tool, visuals.fg_stroke.color);
+    ui.painter().text(
+        egui::pos2(rect.left() + 24.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        tool.name(),
+        egui::FontId::proportional(13.0),
+        visuals.fg_stroke.color,
+    );
     response
 }
 
@@ -233,7 +176,7 @@ fn select_tool(state: &mut GuiState, tool: ActiveTool) {
 fn tool_stack(
     ui: &mut egui::Ui,
     state: &mut GuiState,
-    icons: &ToolbarIconIds,
+    icons: &mut IconPainter,
     tools: &[ActiveTool],
 ) {
     let active = tools
@@ -241,25 +184,17 @@ fn tool_stack(
         .copied()
         .find(|tool| *tool == state.active_tool)
         .unwrap_or(tools[0]);
-    let response = if active == ActiveTool::Visibility {
-        toolbar_eye_button(ui, state.active_tool == active)
-    } else {
-        ui.add(
-            egui::Button::image(toolbar_icon(icons.for_tool(active)))
-                .selected(state.active_tool == active),
-        )
-    };
-    if response.on_hover_text(active.name()).clicked() {
+    if toolbar_tool_button(ui, icons, active, state.active_tool == active)
+        .on_hover_text(active.name())
+        .clicked()
+    {
         select_tool(state, active);
     }
     if tools.len() > 1 {
         let menu = toolbar_symbol_button(ui, ToolbarSymbol::ChevronDown);
         egui::Popup::menu(&menu).show(|ui| {
             for &tool in tools {
-                let button =
-                    egui::Button::image_and_text(toolbar_icon(icons.for_tool(tool)), tool.name())
-                        .selected(state.active_tool == tool);
-                if ui.add(button).on_hover_text(tool.name()).clicked() {
+                if toolbar_menu_entry(ui, icons, tool, state.active_tool == tool).clicked() {
                     select_tool(state, tool);
                     ui.close();
                 }
@@ -271,18 +206,18 @@ fn tool_stack(
 fn toolbar_contents(
     ui: &mut egui::Ui,
     state: &mut GuiState,
-    icons: &ToolbarIconIds,
     view: &geodesic_presentation::ViewSpec,
     math: &crate::math::MathTypesetting,
 ) {
     file_menu(ui, state, view, math);
     ui.separator();
+    let mut icons = IconPainter::default();
     for tools in TOOL_STACKS {
-        tool_stack(ui, state, icons, tools);
+        tool_stack(ui, state, &mut icons, tools);
         ui.separator();
     }
     if toolbar_symbol_button(ui, ToolbarSymbol::Info)
-        .on_hover_text("About and asset attribution")
+        .on_hover_text("About Geodesic")
         .clicked()
     {
         state.about_dialog = Some(AboutDialog);
@@ -399,7 +334,6 @@ fn save_from_menu(state: &mut GuiState, force_choose_path: bool) {
 pub(super) fn show_toolbar(
     ui: &mut egui::Ui,
     state: &mut GuiState,
-    toolbar_icon_ids: &ToolbarIconIds,
     view: &geodesic_presentation::ViewSpec,
     math: &crate::math::MathTypesetting,
 ) {
@@ -440,7 +374,7 @@ pub(super) fn show_toolbar(
                     })
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            toolbar_contents(ui, state, toolbar_icon_ids, view, math);
+                            toolbar_contents(ui, state, view, math);
                         });
                     });
                 let scroll_limit =
