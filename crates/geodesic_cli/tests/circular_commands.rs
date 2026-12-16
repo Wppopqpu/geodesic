@@ -5,8 +5,8 @@ use std::{
 };
 
 #[test]
-fn applies_circular_commands_through_the_command_line() {
-    let directory = TestDirectory::create();
+fn applies_circular_commands_through_the_command_line() -> Result<(), Box<dyn std::error::Error>> {
+    let directory = TestDirectory::create()?;
     let project = directory.path().join("project.geo");
     fs::write(
         &project,
@@ -73,15 +73,16 @@ fn applies_circular_commands_through_the_command_line() {
     let result: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
     assert_eq!(result["measurements"]["area"], 2.0);
     assert!(final_project.contains("(point O 1 2)"));
+    Ok(())
 }
 
 struct TestDirectory(PathBuf);
 
 impl TestDirectory {
-    fn create() -> Self {
+    fn create() -> std::io::Result<Self> {
         let path = std::env::temp_dir().join(format!("geodesic-cli-{}", std::process::id()));
-        fs::create_dir_all(&path).expect("test directory");
-        Self(path)
+        fs::create_dir_all(&path)?;
+        Ok(Self(path))
     }
 
     fn path(&self) -> &Path {

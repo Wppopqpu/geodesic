@@ -21,7 +21,13 @@ opt-level = 3
 
 [workspace.lints.rust]
 unsafe_code = "warn"
+unreachable_pub = "warn"
 
 [workspace.lints.clippy]
 all = "warn"
 pedantic = "warn"
+# Experimental but useful as a reviewed gate; its findings are candidates.
+redundant_clone = "warn"
+allow_attributes_without_reason = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
