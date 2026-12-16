@@ -45,7 +45,7 @@ pub(crate) fn submit_command(state: &mut GuiState) {
                 "error: nothing to redo".to_owned()
             }
         }
-        _ => execute_project_command(&mut state.project, &command)
+        _ => execute_project_command(state, &command)
             .unwrap_or_else(|error| format!("error: {error}")),
     };
     if !state.message.starts_with("error:") {

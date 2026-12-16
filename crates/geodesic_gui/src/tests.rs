@@ -130,10 +130,15 @@ mod tests {
                 "point",
                 "polygon_area",
                 "perpendicular_bisector",
+                "perpendicular",
+                "parallel",
                 "point_on_locus"
             ]
         );
-        assert_eq!(command_completions(&construction, ":un"), vec!["undo"]);
+        assert_eq!(
+            command_completions(&construction, ":un"),
+            vec!["unmark", "undo"]
+        );
         assert_eq!(
             command_completions(&construction, ":"),
             vec![
@@ -155,12 +160,17 @@ mod tests {
                 "semicircle",
                 "midpoint",
                 "perpendicular_bisector",
+                "perpendicular",
+                "parallel",
+                "intersection",
                 "angle_bisector",
                 "line_angle_bisectors",
                 "point_on_locus",
                 "move_point_on_locus",
                 "move",
                 "caption",
+                "mark",
+                "unmark",
                 "hide",
                 "show",
                 "undo",
@@ -238,7 +248,7 @@ mod tests {
     fn command_hints_describe_the_expected_arguments() {
         assert_eq!(
             command_hint(":"),
-            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :circle_center_point | :circle_center_radius | :circle_three_points | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :undo | :redo"
+            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :circle_center_point | :circle_center_radius | :circle_three_points | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :perpendicular | :parallel | :intersection | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :caption | :mark | :unmark | :hide | :show | :undo | :redo"
         );
         assert_eq!(
             command_hint(":line diagonal"),
@@ -777,16 +787,73 @@ mod tests {
 
     #[test]
     fn ex_caption_sets_and_clears_a_project_caption() {
-        let mut project = geodesic_document::Project::default();
-        execute_project_command(&mut project, ":point A 0 0").expect("point");
-        execute_project_command(&mut project, r#":caption A "\alpha + \beta""#).expect("caption");
+        let mut state = GuiState::default();
+        execute_project_command(&mut state, ":point A 0 0").expect("point");
+        execute_project_command(&mut state, r#":caption A "\alpha + \beta""#).expect("caption");
         let label = Label::parse("A").expect("label");
         assert_eq!(
-            project.captions.get(&label),
+            state.project.captions.get(&label),
             Some(&r"\alpha + \beta".to_owned())
         );
-        execute_project_command(&mut project, ":caption A").expect("clear");
-        assert!(project.captions.is_empty());
+        execute_project_command(&mut state, ":caption A").expect("clear");
+        assert!(state.project.captions.is_empty());
+    }
+
+    #[test]
+    fn every_tool_has_a_gui_command() {
+        for tool in crate::state::ActiveTool::ALL {
+            let commands = crate::command::commands_for_tool(tool);
+            assert!(!commands.is_empty(), "{}", tool.name());
+            for name in commands {
+                assert!(
+                    crate::command::has_command(name),
+                    "{} -> {name}",
+                    tool.name()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ex_mark_commands_edit_marks_and_record_history() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            geodesic_io::load("(geodesic 6 (point P 1 1) (line l 0 1 0))").expect("project"),
+        );
+        execute_project_command(&mut state, ":mark l P ignored").expect("mark");
+        assert_eq!(state.project.marks.len(), 1);
+        execute_project_command(&mut state, ":unmark l P").expect("unmark");
+        assert!(state.project.marks.is_empty());
+        assert!(state.undo_last(), "mark edits join the shared history");
+        assert_eq!(state.project.marks.len(), 1);
+    }
+
+    #[test]
+    fn ex_commands_cover_intersection_parallel_and_perpendicular() {
+        let mut construction = Construction::new();
+        for command in [
+            ":point A 0 0",
+            ":point B 1 0",
+            ":line l1 A B",
+            ":point C 0 -1",
+            ":point D 0 1",
+            ":line l2 C D",
+            ":intersection I l1 l2",
+            ":parallel par C l1",
+            ":perpendicular perp D l1",
+        ] {
+            execute_command(&mut construction, command)
+                .unwrap_or_else(|error| panic!("{command}: {error}"));
+        }
+        let snapshot = construction.evaluate().expect("snapshot");
+        for label in ["I", "par", "perp"] {
+            assert!(
+                snapshot
+                    .object(&Label::parse(label).expect("label"))
+                    .is_some(),
+                "{label}"
+            );
+        }
     }
 
     #[test]

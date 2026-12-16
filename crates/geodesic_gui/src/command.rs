@@ -3,7 +3,9 @@ use geodesic_core::{
     parallel_through,
 };
 
-use crate::state::MAX_COMPLETIONS;
+#[cfg(test)]
+use crate::state::ActiveTool;
+use crate::state::{GuiState, MAX_COMPLETIONS};
 
 #[allow(
     clippy::too_many_lines,
@@ -200,6 +202,33 @@ pub(crate) fn execute_command(
             },
             "perpendicular bisector",
         ),
+        "intersection" if fields.len() == 4 => apply_relation(
+            construction,
+            GeoCommand::AddIntersection {
+                label: parse_label(fields[1])?,
+                first: parse_label(fields[2])?,
+                second: parse_label(fields[3])?,
+            },
+            "intersection",
+        ),
+        "parallel" if fields.len() == 4 => apply_relation(
+            construction,
+            GeoCommand::AddParallelThrough {
+                label: parse_label(fields[1])?,
+                point: parse_label(fields[2])?,
+                line: parse_label(fields[3])?,
+            },
+            "parallel line",
+        ),
+        "perpendicular" if fields.len() == 4 => apply_relation(
+            construction,
+            GeoCommand::AddPerpendicularThrough {
+                label: parse_label(fields[1])?,
+                point: parse_label(fields[2])?,
+                line: parse_label(fields[3])?,
+            },
+            "perpendicular line",
+        ),
         "angle_bisector" if fields.len() == 5 => apply_relation(
             construction,
             GeoCommand::AddAngleBisector {
@@ -289,7 +318,7 @@ pub(crate) fn execute_command(
 /// Geometry commands delegate to [`execute_command`]; `:caption` stores a
 /// display-only LaTeX caption for one object label.
 pub(crate) fn execute_project_command(
-    project: &mut geodesic_document::Project,
+    state: &mut GuiState,
     source: &str,
 ) -> Result<String, String> {
     let trimmed = source.trim().trim_start_matches(':');
@@ -303,21 +332,58 @@ pub(crate) fn execute_project_command(
             return Err(format!("usage: :{command} label"));
         }
         let label = parse_label(remainder)?;
-        if !project
+        if !state
+            .project
             .construction
             .definitions()
             .any(|(candidate, _)| candidate == &label)
         {
             return Err(format!("unknown object `{label}`"));
         }
-        project.set_visible(&label, command == "show");
+        state.toggle_visibility(&label);
+        return Ok(state.message.clone());
+    }
+    if command == "mark" || command == "unmark" {
+        let usage = if command == "mark" {
+            "usage: :mark track point [ordinary|trivial|ignored]"
+        } else {
+            "usage: :unmark track point"
+        };
+        let mut fields = remainder.split_whitespace();
+        let (Some(track), Some(point)) = (fields.next(), fields.next()) else {
+            return Err(usage.to_owned());
+        };
+        let track = parse_label(track)?;
+        let point = parse_label(point)?;
+        let mark = if command == "unmark" {
+            if fields.next().is_some() {
+                return Err(usage.to_owned());
+            }
+            geodesic_document::MarkCommand::Remove { track, point }
+        } else {
+            let kind = match fields.next().unwrap_or("ordinary") {
+                "ordinary" => geodesic_document::MarkKind::Ordinary,
+                "trivial" => geodesic_document::MarkKind::Trivial,
+                "ignored" => geodesic_document::MarkKind::Ignored,
+                other => return Err(format!("unknown mark kind `{other}`")),
+            };
+            if fields.next().is_some() {
+                return Err(usage.to_owned());
+            }
+            geodesic_document::MarkCommand::Add { track, point, kind }
+        };
+        state.edit_mark(mark).map_err(|error| error.to_string())?;
         return Ok(format!(
-            "{} {label}",
-            if command == "show" { "showed" } else { "hid" }
+            "{} mark",
+            if command == "mark" {
+                "added"
+            } else {
+                "removed"
+            }
         ));
     }
     if command != "caption" {
-        return execute_command(&mut project.construction, source);
+        return execute_command(&mut state.project.construction, source);
     }
     let (label, latex) = remainder
         .split_once(char::is_whitespace)
@@ -327,45 +393,330 @@ pub(crate) fn execute_project_command(
     }
     let label = parse_label(label)?;
     if latex.is_empty() {
-        project.captions.remove(&label);
+        state.project.captions.remove(&label);
         Ok(format!("cleared caption {label}"))
     } else {
         let latex = latex.trim_matches('"');
-        project.captions.insert(label.clone(), latex.to_owned());
+        state
+            .project
+            .captions
+            .insert(label.clone(), latex.to_owned());
         Ok(format!("set caption {label}"))
     }
 }
 
-const COMMAND_NAMES: [&str; 28] = [
-    "point",
-    "line",
-    "segment",
-    "ray",
-    "vector",
-    "filled_polygon",
-    "regular_polygon",
-    "polygon_area",
-    "translate_filled_polygon",
-    "translated_polygon",
-    "circle_center_point",
-    "circle_center_radius",
-    "circle_three_points",
-    "circular_arc",
-    "circular_sector",
-    "semicircle",
-    "midpoint",
-    "perpendicular_bisector",
-    "angle_bisector",
-    "line_angle_bisectors",
-    "point_on_locus",
-    "move_point_on_locus",
-    "move",
-    "caption",
-    "hide",
-    "show",
-    "undo",
-    "redo",
+/// How a command argument is completed in the command bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ArgKind {
+    /// A label for a new object.
+    NewLabel,
+    /// Any existing object label.
+    AnyObject,
+    /// A point label.
+    Point,
+    /// A line, segment, or ray.
+    StraightLocus,
+    /// A line, segment, ray, or circle.
+    PointPath,
+    /// A filled polygon.
+    Polygon,
+    /// A free point or line, for `:move`.
+    Movable,
+    /// A finite number.
+    Number,
+    /// Free text such as a mark kind or caption.
+    Text,
+}
+
+/// One command-bar entry: name, usage line, and argument kinds.
+struct CommandSpec {
+    name: &'static str,
+    usage: &'static str,
+    arguments: &'static [ArgKind],
+    /// Whether the last argument kind repeats (polygon vertices).
+    variadic: bool,
+}
+
+const COMMANDS: &[CommandSpec] = &[
+    CommandSpec {
+        name: "point",
+        usage: "usage: :point label x y",
+        arguments: &[ArgKind::NewLabel, ArgKind::Number, ArgKind::Number],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "line",
+        usage: "usage: :line label point_a point_b",
+        arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::Point],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "segment",
+        usage: "usage: :segment label start end",
+        arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::Point],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "ray",
+        usage: "usage: :ray label origin through",
+        arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::Point],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "vector",
+        usage: "usage: :vector label start end",
+        arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::Point],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "filled_polygon",
+        usage: "usage: :filled_polygon label vertex_a vertex_b vertex_c [vertices...]",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Point,
+        ],
+        variadic: true,
+    },
+    CommandSpec {
+        name: "regular_polygon",
+        usage: "usage: :regular_polygon label first second sides",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Number,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "polygon_area",
+        usage: "usage: :polygon_area label polygon",
+        arguments: &[ArgKind::NewLabel, ArgKind::Polygon],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "translate_filled_polygon",
+        usage: "usage: :translate_filled_polygon polygon dx dy",
+        arguments: &[ArgKind::Polygon, ArgKind::Number, ArgKind::Number],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "translated_polygon",
+        usage: "usage: :translated_polygon label polygon dx dy",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::Polygon,
+            ArgKind::Number,
+            ArgKind::Number,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "circle_center_point",
+        usage: "usage: :circle_center_point label center point",
+        arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::Point],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "circle_center_radius",
+        usage: "usage: :circle_center_radius label center radius",
+        arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::Number],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "circle_three_points",
+        usage: "usage: :circle_three_points label first second third",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Point,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "circular_arc",
+        usage: "usage: :circular_arc label center start end",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Point,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "circular_sector",
+        usage: "usage: :circular_sector label center start end",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Point,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "semicircle",
+        usage: "usage: :semicircle label start end",
+        arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::Point],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "midpoint",
+        usage: "usage: :midpoint label first second",
+        arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::Point],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "perpendicular_bisector",
+        usage: "usage: :perpendicular_bisector label first second",
+        arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::Point],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "perpendicular",
+        usage: "usage: :perpendicular label point line",
+        arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::StraightLocus],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "parallel",
+        usage: "usage: :parallel label point line",
+        arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::StraightLocus],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "intersection",
+        usage: "usage: :intersection label first second",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::StraightLocus,
+            ArgKind::StraightLocus,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "angle_bisector",
+        usage: "usage: :angle_bisector label first vertex second",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Point,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "line_angle_bisectors",
+        usage: "usage: :line_angle_bisectors first_label second_label line_a line_b",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::NewLabel,
+            ArgKind::StraightLocus,
+            ArgKind::StraightLocus,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "point_on_locus",
+        usage: "usage: :point_on_locus label line_segment_ray_or_circle parameter",
+        arguments: &[ArgKind::NewLabel, ArgKind::PointPath, ArgKind::Number],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "move_point_on_locus",
+        usage: "usage: :move_point_on_locus label parameter",
+        arguments: &[ArgKind::Point, ArgKind::Number],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "move",
+        usage: "usage: :move free_point_or_line x y",
+        arguments: &[ArgKind::Movable, ArgKind::Number, ArgKind::Number],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "caption",
+        usage: "usage: :caption label [latex]; omit latex to clear",
+        arguments: &[ArgKind::AnyObject, ArgKind::Text],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "mark",
+        usage: "usage: :mark track point [ordinary|trivial|ignored]",
+        arguments: &[ArgKind::AnyObject, ArgKind::Point, ArgKind::Text],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "unmark",
+        usage: "usage: :unmark track point",
+        arguments: &[ArgKind::AnyObject, ArgKind::Point],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "hide",
+        usage: "usage: :hide label",
+        arguments: &[ArgKind::AnyObject],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "show",
+        usage: "usage: :show label",
+        arguments: &[ArgKind::AnyObject],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "undo",
+        usage: "usage: :undo",
+        arguments: &[],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "redo",
+        usage: "usage: :redo",
+        arguments: &[],
+        variadic: false,
+    },
 ];
+
+/// Whether the command bar knows a command name.
+#[cfg(test)]
+pub(crate) fn has_command(name: &str) -> bool {
+    COMMANDS.iter().any(|spec| spec.name == name)
+}
+
+/// Command-bar names that cover a canvas tool.
+#[cfg(test)]
+pub(crate) fn commands_for_tool(tool: ActiveTool) -> &'static [&'static str] {
+    match tool {
+        ActiveTool::Move => &["move"],
+        ActiveTool::Visibility => &["hide", "show"],
+        ActiveTool::Mark => &["mark", "unmark"],
+        ActiveTool::FilledPolygon => &["filled_polygon"],
+        ActiveTool::RegularPolygon => &["regular_polygon"],
+        ActiveTool::PolygonArea => &["polygon_area"],
+        ActiveTool::Point => &["point"],
+        ActiveTool::PointOnLocus => &["point_on_locus"],
+        ActiveTool::Intersection => &["intersection"],
+        ActiveTool::Midpoint => &["midpoint"],
+        ActiveTool::Line => &["line"],
+        ActiveTool::Segment => &["segment"],
+        ActiveTool::Ray => &["ray"],
+        ActiveTool::Vector => &["vector"],
+        ActiveTool::Parallel => &["parallel"],
+        ActiveTool::Perpendicular => &["perpendicular"],
+        ActiveTool::PerpendicularBisector => &["perpendicular_bisector"],
+        ActiveTool::AngleBisector => &["angle_bisector"],
+        ActiveTool::CircleCenterPoint => &["circle_center_point"],
+        ActiveTool::CircleThreePoints => &["circle_three_points"],
+        ActiveTool::CircularArc => &["circular_arc"],
+        ActiveTool::CircularSector => &["circular_sector"],
+        ActiveTool::Semicircle => &["semicircle"],
+    }
+}
 
 pub(crate) fn command_completions(construction: &Construction, source: &str) -> Vec<String> {
     let trimmed = source.trim_start();
@@ -384,8 +735,9 @@ pub(crate) fn command_completions(construction: &Construction, source: &str) -> 
     };
 
     if fields.is_empty() || position == 0 {
-        return COMMAND_NAMES
-            .into_iter()
+        return COMMANDS
+            .iter()
+            .map(|spec| spec.name)
             .filter(|name| name.starts_with(partial))
             .map(str::to_owned)
             .collect();
@@ -401,83 +753,40 @@ pub(crate) fn command_completions(construction: &Construction, source: &str) -> 
 }
 
 fn labels_for_position(construction: &Construction, command: &str, position: usize) -> Vec<String> {
+    let Some(spec) = COMMANDS.iter().find(|spec| spec.name == command) else {
+        return Vec::new();
+    };
+    let Some(argument) = spec
+        .arguments
+        .get(position.saturating_sub(1))
+        .or_else(|| spec.variadic.then(|| spec.arguments.last()).flatten())
+    else {
+        return Vec::new();
+    };
     let Ok(snapshot) = construction.evaluate() else {
         return Vec::new();
     };
     snapshot
         .iter()
-        .filter(|(_, object)| match command {
-            "caption"
-            | "hide"
-            | "show"
-            | "point"
-            | "line"
-            | "segment"
-            | "ray"
-            | "vector"
-            | "filled_polygon"
-            | "regular_polygon"
-            | "polygon_area"
-            | "translated_polygon"
-            | "circle_center_point"
-            | "circle_center_radius"
-            | "circle_three_points"
-            | "circular_arc"
-            | "circular_sector"
-            | "semicircle"
-            | "midpoint"
-            | "perpendicular_bisector"
-            | "angle_bisector"
-            | "line_angle_bisectors"
-                if position == 1 =>
-            {
-                true
-            }
-            "move" if position == 1 => {
-                matches!(object, GeometricObject::Point(_) | GeometricObject::Line(_))
-            }
-            "line"
-            | "segment"
-            | "ray"
-            | "vector"
-            | "filled_polygon"
-            | "circle_center_point"
-            | "circle_three_points"
-            | "circular_arc"
-            | "circular_sector"
-            | "semicircle"
-            | "midpoint"
-            | "perpendicular_bisector"
-            | "angle_bisector"
-                if position >= 2 =>
-            {
-                matches!(object, GeometricObject::Point(_))
-            }
-            "circle_center_radius" if position == 2 => {
-                matches!(object, GeometricObject::Point(_))
-            }
-            "regular_polygon" if position == 2 || position == 3 => {
-                matches!(object, GeometricObject::Point(_))
-            }
-            "polygon_area" if position == 2 => matches!(object, GeometricObject::FilledPolygon(_)),
-            "translated_polygon" if position == 2 => {
-                matches!(object, GeometricObject::FilledPolygon(_))
-            }
-            "translate_filled_polygon" if position == 1 => {
-                matches!(object, GeometricObject::FilledPolygon(_))
-            }
-            "line_angle_bisectors" if position >= 3 => matches!(
+        .filter(|(_, object)| match argument {
+            ArgKind::NewLabel | ArgKind::AnyObject => true,
+            ArgKind::Point => matches!(object, GeometricObject::Point(_)),
+            ArgKind::StraightLocus => matches!(
                 object,
                 GeometricObject::Line(_) | GeometricObject::Segment(_) | GeometricObject::Ray(_)
             ),
-            "point_on_locus" if position == 2 => matches!(
+            ArgKind::PointPath => matches!(
                 object,
                 GeometricObject::Line(_)
                     | GeometricObject::Segment(_)
                     | GeometricObject::Ray(_)
                     | GeometricObject::Conic(_)
             ),
-            _ => false,
+            ArgKind::Polygon => matches!(object, GeometricObject::FilledPolygon(_)),
+            ArgKind::Movable => {
+                matches!(object, GeometricObject::Point(_) | GeometricObject::Line(_))
+            }
+            ArgKind::Number | ArgKind::Text => false,
         })
         .map(|(label, _)| label.to_string())
         .collect()
@@ -502,44 +811,27 @@ pub(crate) fn command_hint(source: &str) -> &'static str {
         .split_whitespace()
         .collect();
     match fields.first().copied() {
-        None => {
-            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :circle_center_point | :circle_center_radius | :circle_three_points | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :undo | :redo"
-        }
-        Some("point") => "usage: :point label x y",
-        Some("line") => "usage: :line label point_a point_b",
-        Some("segment") => "usage: :segment label start end",
-        Some("ray") => "usage: :ray label origin through",
-        Some("vector") => "usage: :vector label start end",
-        Some("filled_polygon") => {
-            "usage: :filled_polygon label vertex_a vertex_b vertex_c [vertices...]"
-        }
-        Some("regular_polygon") => "usage: :regular_polygon label first second sides",
-        Some("polygon_area") => "usage: :polygon_area label polygon",
-        Some("translate_filled_polygon") => "usage: :translate_filled_polygon polygon dx dy",
-        Some("translated_polygon") => "usage: :translated_polygon label polygon dx dy",
-        Some("circle_center_point") => "usage: :circle_center_point label center point",
-        Some("circle_center_radius") => "usage: :circle_center_radius label center radius",
-        Some("circle_three_points") => "usage: :circle_three_points label first second third",
-        Some("circular_arc") => "usage: :circular_arc label center start end",
-        Some("circular_sector") => "usage: :circular_sector label center start end",
-        Some("semicircle") => "usage: :semicircle label start end",
-        Some("midpoint") => "usage: :midpoint label first second",
-        Some("perpendicular_bisector") => "usage: :perpendicular_bisector label first second",
-        Some("angle_bisector") => "usage: :angle_bisector label first vertex second",
-        Some("line_angle_bisectors") => {
-            "usage: :line_angle_bisectors first_label second_label line_a line_b"
-        }
-        Some("point_on_locus") => {
-            "usage: :point_on_locus label line_segment_ray_or_circle parameter"
-        }
-        Some("move_point_on_locus") => "usage: :move_point_on_locus label parameter",
-        Some("move") => "usage: :move free_point_or_line x y",
-        Some("caption") => "usage: :caption label [latex]; omit latex to clear",
-        Some("hide" | "show") => "usage: :hide label or :show label",
-        Some("undo") => "usage: :undo",
-        Some("redo") => "usage: :redo",
-        Some(_) => "unknown command; use a geometry command or :move, :undo, :redo",
+        None => empty_command_hint(),
+        Some(name) => COMMANDS.iter().find(|spec| spec.name == name).map_or(
+            "unknown command; use a geometry command or :move, :undo, :redo",
+            |spec| spec.usage,
+        ),
     }
+}
+
+/// All known command names, generated from [`COMMANDS`].
+fn empty_command_hint() -> &'static str {
+    static HINT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let mut hint = String::from("commands:");
+        for spec in COMMANDS {
+            hint.push_str(" :");
+            hint.push_str(spec.name);
+            hint.push_str(" |");
+        }
+        hint.truncate(hint.len() - 2);
+        hint
+    });
+    &HINT
 }
 
 fn apply_relation(
