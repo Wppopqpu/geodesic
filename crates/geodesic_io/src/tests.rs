@@ -656,3 +656,20 @@ fn saving_drops_marks_whose_objects_were_removed() {
     let saved = save(&project);
     assert!(!saved.contains("(mark l A)"), "{saved}");
 }
+
+#[test]
+fn round_trips_hidden_objects() {
+    let source = "(geodesic 6 (point A 0 0) (point B 1 0) (line_through l A B) (hide B))";
+    let project = load(source).expect("project");
+    assert!(!project.is_visible(&Label::parse("B").expect("label")));
+    let saved = save(&project);
+    assert!(saved.contains("(hide B)"), "{saved}");
+    assert_eq!(load(&saved).expect("round trip"), project);
+}
+
+#[test]
+fn rejects_hidden_unknown_objects() {
+    let error = load("(geodesic 6 (point A 0 0) (hide missing))")
+        .expect_err("dangling hide must be rejected");
+    assert!(error.to_string().contains("does not exist"), "{error}");
+}

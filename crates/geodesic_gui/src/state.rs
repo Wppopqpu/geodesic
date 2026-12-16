@@ -12,6 +12,8 @@ pub(crate) const COMPLETION_ROW_HEIGHT: f32 = 24.0;
 pub(crate) const MESSAGE_BAR_VERTICAL_PADDING: f32 = 8.0;
 pub(crate) const MAX_COMPLETIONS: usize = 8;
 pub(crate) const LISP_DRAFT_DEBOUNCE_SECONDS: f64 = 0.3;
+/// Opacity multiplier for objects hidden while the show/hide tool is active.
+pub(crate) const HIDDEN_OBJECT_OPACITY: f64 = 0.25;
 
 #[derive(Resource, Default)]
 pub(crate) struct GuiState {
@@ -309,11 +311,13 @@ pub(crate) enum ActiveTool {
     PolygonArea,
     /// Record point–trajectory incidences on the canvas.
     Mark,
+    /// Show or hide objects by clicking them.
+    Visibility,
 }
 
 impl ActiveTool {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 22] = [
+    pub(crate) const ALL: [Self; 23] = [
         Self::Move,
         Self::Point,
         Self::PointOnLocus,
@@ -336,6 +340,7 @@ impl ActiveTool {
         Self::RegularPolygon,
         Self::PolygonArea,
         Self::Mark,
+        Self::Visibility,
     ];
 
     pub(crate) const fn name(self) -> &'static str {
@@ -362,12 +367,13 @@ impl ActiveTool {
             Self::RegularPolygon => "Regular polygon",
             Self::PolygonArea => "Area",
             Self::Mark => "Mark",
+            Self::Visibility => "Show/Hide",
         }
     }
 
     pub(crate) const fn input_count(self) -> usize {
         match self {
-            Self::Move | Self::Point | Self::FilledPolygon | Self::Mark => 0,
+            Self::Move | Self::Point | Self::FilledPolygon | Self::Mark | Self::Visibility => 0,
             Self::PointOnLocus | Self::PolygonArea => 1,
             Self::Line
             | Self::Intersection
@@ -411,6 +417,7 @@ impl ActiveTool {
             Self::RegularPolygon => "regular_polygon",
             Self::PolygonArea => "area",
             Self::Mark => "mark",
+            Self::Visibility => "visibility",
         }
     }
 }
@@ -517,6 +524,32 @@ impl GuiState {
         self.history.finish_interaction();
     }
 
+    /// Shows or hides an object and records the change as its own undo unit.
+    pub(crate) fn toggle_visibility(&mut self, label: &Label) {
+        if !self.project_is_editable() {
+            "resolve or discard the Lisp draft before changing visibility"
+                .clone_into(&mut self.message);
+            return;
+        }
+        self.record_style_edit(false);
+        let visible = self.project.is_visible(label);
+        self.project.set_visible(label, !visible);
+        self.message = format!("{} {label}", if visible { "hid" } else { "showed" });
+        self.sync_lisp_draft();
+    }
+
+    /// Resolved style for painting.
+    ///
+    /// While the show/hide tool is active, hidden objects are ghosted instead
+    /// of disappearing so they remain clickable.
+    pub(crate) fn display_style(&self, label: &Label) -> geodesic_document::ObjectStyle {
+        let mut style = geodesic_document::effective_style(&self.project, label);
+        if self.active_tool == ActiveTool::Visibility && !self.project.is_visible(label) {
+            style.opacity *= HIDDEN_OBJECT_OPACITY;
+        }
+        style
+    }
+
     /// Returns whether the shared history has an action to undo.
     pub(crate) fn can_undo(&self) -> bool {
         self.history.can_undo(&self.project.construction)
@@ -554,6 +587,7 @@ pub(crate) struct DocumentSnapshot {
     category_presets: BTreeMap<StyleCategory, Label>,
     captions: BTreeMap<Label, String>,
     marks: BTreeMap<MarkKey, MarkKind>,
+    hidden: BTreeSet<Label>,
 }
 
 impl DocumentSnapshot {
@@ -564,6 +598,7 @@ impl DocumentSnapshot {
             category_presets: project.category_presets.clone(),
             captions: project.captions.clone(),
             marks: project.marks.clone(),
+            hidden: project.hidden.clone(),
         }
     }
 
@@ -573,6 +608,7 @@ impl DocumentSnapshot {
         project.category_presets = self.category_presets;
         project.captions = self.captions;
         project.marks = self.marks;
+        project.hidden = self.hidden;
     }
 }
 

@@ -34,12 +34,21 @@ pub(crate) fn incidence_candidates(
     let mut candidates: BTreeMap<MarkKey, Option<MarkOrigin>> = merged_marks(project)
         .into_iter()
         .filter(|(key, _)| {
-            snapshot.object(&key.track).is_some() && snapshot.object(&key.point).is_some()
+            project.is_visible(&key.track)
+                && project.is_visible(&key.point)
+                && snapshot.object(&key.track).is_some()
+                && snapshot.object(&key.point).is_some()
         })
         .map(|(key, origin)| (key, Some(origin)))
         .collect();
     for (track_label, track) in snapshot.iter() {
+        if !project.is_visible(track_label) {
+            continue;
+        }
         for (point_label, point) in snapshot.iter() {
+            if !project.is_visible(point_label) {
+                continue;
+            }
             let GeometricObject::Point(point) = point else {
                 continue;
             };
@@ -140,7 +149,11 @@ fn click_target(
 ) -> Option<Label> {
     select_canvas_object(&state.project, world, scale).or_else(|| {
         snapshot.iter().find_map(|(label, object)| match object {
-            GeometricObject::Line(line) if line_is_hit(*line, world, scale) => Some(label.clone()),
+            GeometricObject::Line(line)
+                if state.project.is_visible(label) && line_is_hit(*line, world, scale) =>
+            {
+                Some(label.clone())
+            }
             _ => None,
         })
     })

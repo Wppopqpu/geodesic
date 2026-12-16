@@ -82,6 +82,11 @@ pub fn import_ggb(bytes: &[u8]) -> Result<(Project, CompatibilityReport), Import
         };
         if converted {
             report.converted += 1;
+            if element.attribute("visible") == Some("false")
+                && let Ok(label) = Label::parse(source_label)
+            {
+                project.hidden.insert(label);
+            }
         } else {
             report.placeholders.push(CompatibilityPlaceholder {
                 label: source_label.to_owned(),

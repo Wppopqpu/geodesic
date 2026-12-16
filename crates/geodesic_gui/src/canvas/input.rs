@@ -11,7 +11,7 @@ use crate::state::{ActiveTool, CanvasContextMenu, DragGesture, GuiState};
 use super::drag::{apply_drag, drag_preview, drag_target};
 use super::selection::{
     apply_marquee_selection, canvas_candidates, context_menu_alternatives, context_menu_is_click,
-    context_menu_target, select_canvas_object,
+    context_menu_target, select_canvas_object, select_canvas_object_including_hidden,
 };
 use super::tools::{apply_tool_click, tool_hover_target};
 use super::view::{canvas_contains, next_zoom_scale, screen_to_world};
@@ -120,6 +120,27 @@ pub(crate) fn canvas_input(
         }
         if state.hovered.is_some() {
             state.hovered = None;
+        }
+        return;
+    }
+
+    // The show/hide tool only toggles visibility; panning and zooming stay available.
+    if state.active_tool == ActiveTool::Visibility {
+        let target = cursor_is_on_canvas
+            .then(|| {
+                let world =
+                    screen_to_world(cursor, window, transform.translation, orthographic.scale);
+                select_canvas_object_including_hidden(&state.project, world, orthographic.scale)
+            })
+            .flatten();
+        if state.hovered != target {
+            state.hovered.clone_from(&target);
+        }
+        if cursor_is_on_canvas
+            && mouse_buttons.just_pressed(MouseButton::Left)
+            && let Some(label) = target
+        {
+            state.toggle_visibility(&label);
         }
         return;
     }

@@ -28,6 +28,9 @@ pub(super) fn draw_captions(
     let half = window.size() / 2.0;
     let painter = ui.painter();
     for (label, object) in snapshot.iter() {
+        if !state.project.is_visible(label) {
+            continue;
+        }
         let Some(caption) = state.project.captions.get(label) else {
             continue;
         };

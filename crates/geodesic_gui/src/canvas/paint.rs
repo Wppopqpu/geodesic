@@ -148,6 +148,7 @@ pub(super) fn paint_scene(
         return;
     }
     let half = size / 2.0;
+    let ghosting = state.active_tool == ActiveTool::Visibility;
     let step = f64::from(grid_step(scale));
     let spacing = step / f64::from(scale);
     let mut grid = Vec::new();
@@ -193,8 +194,11 @@ pub(super) fn paint_scene(
         painter.line(Vec2::new(minimum.x, maximum.y), minimum, 1.0, color);
     }
     for (label, object) in snapshot.iter() {
+        if !ghosting && !state.project.is_visible(label) {
+            continue;
+        }
         if let GeometricObject::FilledPolygon(polygon) = object {
-            let style = geodesic_document::effective_style(&state.project, label);
+            let style = state.display_style(label);
             let color = canvas_color(&style);
             let vertices: Vec<_> = polygon
                 .vertices()
@@ -213,6 +217,9 @@ pub(super) fn paint_scene(
     }
     // Painter order is explicit: grid, axes, lines, then point markers.
     for (label, object) in snapshot.iter() {
+        if !ghosting && !state.project.is_visible(label) {
+            continue;
+        }
         if let GeometricObject::Line(line) = object {
             paint_line(painter, state, snapshot, label, *line, half, origin, scale);
         }
@@ -244,6 +251,9 @@ pub(super) fn paint_scene(
         }
     }
     for (label, object) in snapshot.iter() {
+        if !ghosting && !state.project.is_visible(label) {
+            continue;
+        }
         if let GeometricObject::Point(point) = object {
             paint_point(painter, state, label, *point, half, origin, scale);
         }
@@ -322,7 +332,7 @@ pub(super) fn paint_bounded_line(
 ) {
     let start = affine_to_screen(start, origin, scale);
     let end = affine_to_screen(end, origin, scale);
-    let style = geodesic_document::effective_style(&state.project, label);
+    let style = state.display_style(label);
     let width = line_width_pixels(style.line_width);
     if is_highlighted(state, label) {
         painter.line(
@@ -552,7 +562,7 @@ pub(super) fn paint_vector(
     let Some(unit) = direction.try_normalize() else {
         return;
     };
-    let style = geodesic_document::effective_style(&state.project, label);
+    let style = state.display_style(label);
     let head = (12.0 + line_width_pixels(style.line_width) * 2.0).min(direction.length() / 2.0);
     let base = end - unit * head;
     let offset = unit.perp() * (head / 2.0);
@@ -574,7 +584,7 @@ pub(super) fn paint_conic(
     let geodesic_core::ConicRenderability::Renderable(circle) = conic.circle_renderability() else {
         return;
     };
-    let style = geodesic_document::effective_style(&state.project, label);
+    let style = state.display_style(label);
     let center = affine_to_screen(circle.center, origin, scale);
     let radius = circle.radius as f32 / scale;
     if radius.is_finite() {
@@ -612,7 +622,7 @@ pub(super) fn paint_arc(
     origin: Vec2,
     scale: f32,
 ) {
-    let style = geodesic_document::effective_style(&state.project, label);
+    let style = state.display_style(label);
     let center = affine_to_screen(arc.center, origin, scale);
     let start = affine_to_screen(arc.start, origin, scale);
     let end = affine_to_screen(arc.end, origin, scale);
@@ -651,7 +661,7 @@ pub(super) fn paint_sector(
     origin: Vec2,
     scale: f32,
 ) {
-    let style = geodesic_document::effective_style(&state.project, label);
+    let style = state.display_style(label);
     let center = affine_to_screen(sector.center, origin, scale);
     let start = affine_to_screen(sector.start, origin, scale);
     let end = affine_to_screen(sector.end, origin, scale);
@@ -729,7 +739,7 @@ pub(super) fn paint_point(
     if !center.is_finite() || (center.abs() - half).max_element() > highlight + 1.0 {
         return;
     }
-    let style = geodesic_document::effective_style(&state.project, label);
+    let style = state.display_style(label);
     let color = canvas_color(&style);
     if is_highlighted(state, label) {
         painter.disk(center, highlight, selected_canvas_color(&style));
@@ -786,7 +796,7 @@ pub(super) fn paint_line(
     else {
         return;
     };
-    let style = geodesic_document::effective_style(&state.project, label);
+    let style = state.display_style(label);
     let width = line_width_pixels(style.line_width);
     if is_highlighted(state, label) {
         painter.line(

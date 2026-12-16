@@ -16,7 +16,7 @@ pub(super) fn tool_hover_target(
         return None;
     }
     match state.active_tool {
-        ActiveTool::Move | ActiveTool::Point | ActiveTool::Mark => None,
+        ActiveTool::Move | ActiveTool::Point | ActiveTool::Mark | ActiveTool::Visibility => None,
         ActiveTool::PolygonArea => canvas_candidates(&state.project, world, camera_scale)
             .into_iter()
             .find(|label| is_area_target(state, label)),
@@ -271,6 +271,7 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
         | ActiveTool::FilledPolygon
         | ActiveTool::RegularPolygon
         | ActiveTool::Mark
+        | ActiveTool::Visibility
         | ActiveTool::PolygonArea => return,
     };
     match state.project.construction.apply(command) {

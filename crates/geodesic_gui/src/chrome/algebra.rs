@@ -178,6 +178,9 @@ fn show_algebra_row(
         | geodesic_core::GeometricObject::FilledPolygon(_)
         | geodesic_core::GeometricObject::Measurement(_) => None,
     };
+    if !state.project.is_visible(label) {
+        ui.small("Hidden from canvas");
+    }
     if let Some(hint) = hint {
         ui.small(hint);
     }

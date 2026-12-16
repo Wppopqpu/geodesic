@@ -8,8 +8,9 @@ use crate::{
     state::{AboutDialog, ActiveTool, GuiState, TOOLBAR_HEIGHT, ToolbarIcons},
 };
 
-pub(super) const TOOL_STACKS: [&[ActiveTool]; 7] = [
+pub(super) const TOOL_STACKS: [&[ActiveTool]; 8] = [
     &[ActiveTool::Move],
+    &[ActiveTool::Visibility],
     &[ActiveTool::FilledPolygon, ActiveTool::RegularPolygon],
     &[ActiveTool::PolygonArea],
     &[
@@ -105,7 +106,7 @@ impl ToolbarIconIds {
     const fn for_tool(&self, tool: ActiveTool) -> egui::TextureId {
         match tool {
             ActiveTool::Move => self.move_tool,
-            ActiveTool::Point => self.point,
+            ActiveTool::Point | ActiveTool::Visibility => self.point,
             ActiveTool::CircleCenterPoint => self.circle,
             ActiveTool::CircleThreePoints => self.circle_three_points,
             ActiveTool::CircularArc => self.circular_arc,
@@ -136,6 +137,29 @@ fn add_toolbar_image(contexts: &mut EguiContexts, image: &Handle<Image>) -> egui
 fn toolbar_icon(texture_id: egui::TextureId) -> egui::Image<'static> {
     egui::Image::new(egui::load::SizedTexture::new(texture_id, [32.0, 32.0]))
         .fit_to_exact_size(egui::Vec2::splat(22.0))
+}
+
+fn toolbar_eye_button(ui: &mut egui::Ui, selected: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(24.0), egui::Sense::click());
+    let visuals = ui.style().interact(&response);
+    let fill = if selected {
+        ui.visuals().selection.bg_fill
+    } else {
+        visuals.bg_fill
+    };
+    ui.painter().rect_filled(rect, 4.0, fill);
+    let stroke = egui::Stroke::new(1.5, visuals.fg_stroke.color);
+    let center = rect.center();
+    let lens = vec![
+        center + egui::vec2(-8.0, 0.0),
+        center + egui::vec2(0.0, -5.0),
+        center + egui::vec2(8.0, 0.0),
+        center + egui::vec2(0.0, 5.0),
+    ];
+    ui.painter().add(egui::Shape::closed_line(lens, stroke));
+    ui.painter()
+        .circle_filled(center, 2.0, visuals.fg_stroke.color);
+    response
 }
 
 fn toolbar_symbol_button(ui: &mut egui::Ui, symbol: ToolbarSymbol) -> egui::Response {
@@ -217,9 +241,15 @@ fn tool_stack(
         .copied()
         .find(|tool| *tool == state.active_tool)
         .unwrap_or(tools[0]);
-    let button = egui::Button::image(toolbar_icon(icons.for_tool(active)))
-        .selected(state.active_tool == active);
-    if ui.add(button).on_hover_text(active.name()).clicked() {
+    let response = if active == ActiveTool::Visibility {
+        toolbar_eye_button(ui, state.active_tool == active)
+    } else {
+        ui.add(
+            egui::Button::image(toolbar_icon(icons.for_tool(active)))
+                .selected(state.active_tool == active),
+        )
+    };
+    if response.on_hover_text(active.name()).clicked() {
         select_tool(state, active);
     }
     if tools.len() > 1 {

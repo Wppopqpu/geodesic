@@ -161,6 +161,8 @@ mod tests {
                 "move_point_on_locus",
                 "move",
                 "caption",
+                "hide",
+                "show",
                 "undo",
                 "redo"
             ]
@@ -834,5 +836,31 @@ mod tests {
         assert!(state.project.marks.is_empty());
         assert!(state.redo_last());
         assert_eq!(state.project.marks.len(), 1);
+    }
+
+    #[test]
+    fn visibility_edits_join_the_shared_history() {
+        let mut state = GuiState::default();
+        state.replace_project(geodesic_io::load("(geodesic 6 (point P 1 1))").expect("project"));
+        let label = Label::parse("P").expect("label");
+        state.toggle_visibility(&label);
+        assert!(!state.project.is_visible(&label));
+        assert!(state.undo_last());
+        assert!(state.project.is_visible(&label));
+        assert!(state.redo_last());
+        assert!(!state.project.is_visible(&label));
+    }
+
+    #[test]
+    fn hidden_objects_are_ghosted_only_in_the_visibility_tool() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            geodesic_io::load("(geodesic 6 (point P 1 1) (hide P))").expect("project"),
+        );
+        let label = Label::parse("P").expect("label");
+        let normal = state.display_style(&label).opacity;
+        state.active_tool = crate::state::ActiveTool::Visibility;
+        let ghosted = state.display_style(&label).opacity;
+        assert!((ghosted - normal * crate::state::HIDDEN_OBJECT_OPACITY).abs() < f64::EPSILON);
     }
 }

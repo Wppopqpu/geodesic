@@ -27,17 +27,18 @@ pub(super) fn apply_marquee_selection(
     let labels: Vec<_> = snapshot
         .iter()
         .filter(|(label, object)| {
-            marquee_captures(
-                &state.project,
-                &snapshot,
-                label,
-                object,
-                minimum,
-                maximum,
-                origin,
-                scale,
-                half,
-            )
+            state.project.is_visible(label)
+                && marquee_captures(
+                    &state.project,
+                    &snapshot,
+                    label,
+                    object,
+                    minimum,
+                    maximum,
+                    origin,
+                    scale,
+                    half,
+                )
         })
         .map(|(label, _)| label.clone())
         .collect();
@@ -194,6 +195,24 @@ pub(super) fn marquee_sample_points(
     }
 }
 
+pub(super) fn select_canvas_object(
+    project: &geodesic_document::Project,
+    world: Vec2,
+    camera_scale: f32,
+) -> Option<geodesic_core::Label> {
+    select_canvas_object_with(project, world, camera_scale, false)
+}
+
+/// Like [`select_canvas_object`] but also hits hidden objects, so the
+/// show/hide tool can restore them.
+pub(super) fn select_canvas_object_including_hidden(
+    project: &geodesic_document::Project,
+    world: Vec2,
+    camera_scale: f32,
+) -> Option<geodesic_core::Label> {
+    select_canvas_object_with(project, world, camera_scale, true)
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "Tool input selection and one-command construction remain together."
@@ -202,14 +221,16 @@ pub(super) fn marquee_sample_points(
     clippy::cast_possible_truncation,
     reason = "Bevy's 2D renderer uses f32 coordinates."
 )]
-pub(super) fn select_canvas_object(
+fn select_canvas_object_with(
     project: &geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
+    include_hidden: bool,
 ) -> Option<geodesic_core::Label> {
     let snapshot = project.construction.evaluate().ok()?;
     snapshot
         .iter()
+        .filter(|(label, _)| include_hidden || project.is_visible(label))
         .find_map(|(label, object)| match object {
             GeometricObject::Point(point) => match point.renderability() {
                 geodesic_core::Renderability::Renderable(point)
@@ -235,70 +256,73 @@ pub(super) fn select_canvas_object(
             | GeometricObject::Measurement(_) => None,
         })
         .or_else(|| {
-            snapshot.iter().find_map(|(label, object)| match object {
-                GeometricObject::Line(line)
-                    if super::extent::marked_line_is_hit(
-                        project,
-                        &snapshot,
-                        label,
-                        *line,
-                        world,
-                        camera_scale,
-                    ) =>
-                {
-                    Some(label.clone())
-                }
-                GeometricObject::Segment(segment)
-                    if bounded_is_hit(segment.start, segment.end, world, camera_scale) =>
-                {
-                    Some(label.clone())
-                }
-                GeometricObject::Vector(vector)
-                    if bounded_is_hit(vector.start, vector.end, world, camera_scale) =>
-                {
-                    Some(label.clone())
-                }
-                GeometricObject::Ray(ray) if ray_is_hit(ray, world, camera_scale) => {
-                    Some(label.clone())
-                }
-                GeometricObject::Conic(conic)
-                    if matches!(
-                        conic.circle_renderability(),
-                        geodesic_core::ConicRenderability::Renderable(circle)
-                            if circle_is_hit(circle.center, circle.radius, world, camera_scale)
-                    ) =>
-                {
-                    Some(label.clone())
-                }
-                GeometricObject::CircularArc(arc)
-                    if arc_is_hit(arc.center, arc.start, arc.end, world, camera_scale) =>
-                {
-                    Some(label.clone())
-                }
-                GeometricObject::CircularSector(sector)
-                    if sector_is_hit(sector, world, camera_scale) =>
-                {
-                    Some(label.clone())
-                }
-                GeometricObject::FilledPolygon(polygon)
-                    if polygon.contains(geodesic_core::RealAffinePoint {
-                        x: f64::from(world.x),
-                        y: f64::from(world.y),
-                    }) =>
-                {
-                    Some(label.clone())
-                }
-                GeometricObject::Point(_)
-                | GeometricObject::Line(_)
-                | GeometricObject::Segment(_)
-                | GeometricObject::Ray(_)
-                | GeometricObject::Vector(_)
-                | GeometricObject::Conic(_)
-                | GeometricObject::CircularArc(_)
-                | GeometricObject::CircularSector(_)
-                | GeometricObject::FilledPolygon(_)
-                | GeometricObject::Measurement(_) => None,
-            })
+            snapshot
+                .iter()
+                .filter(|(label, _)| include_hidden || project.is_visible(label))
+                .find_map(|(label, object)| match object {
+                    GeometricObject::Line(line)
+                        if super::extent::marked_line_is_hit(
+                            project,
+                            &snapshot,
+                            label,
+                            *line,
+                            world,
+                            camera_scale,
+                        ) =>
+                    {
+                        Some(label.clone())
+                    }
+                    GeometricObject::Segment(segment)
+                        if bounded_is_hit(segment.start, segment.end, world, camera_scale) =>
+                    {
+                        Some(label.clone())
+                    }
+                    GeometricObject::Vector(vector)
+                        if bounded_is_hit(vector.start, vector.end, world, camera_scale) =>
+                    {
+                        Some(label.clone())
+                    }
+                    GeometricObject::Ray(ray) if ray_is_hit(ray, world, camera_scale) => {
+                        Some(label.clone())
+                    }
+                    GeometricObject::Conic(conic)
+                        if matches!(
+                            conic.circle_renderability(),
+                            geodesic_core::ConicRenderability::Renderable(circle)
+                                if circle_is_hit(circle.center, circle.radius, world, camera_scale)
+                        ) =>
+                    {
+                        Some(label.clone())
+                    }
+                    GeometricObject::CircularArc(arc)
+                        if arc_is_hit(arc.center, arc.start, arc.end, world, camera_scale) =>
+                    {
+                        Some(label.clone())
+                    }
+                    GeometricObject::CircularSector(sector)
+                        if sector_is_hit(sector, world, camera_scale) =>
+                    {
+                        Some(label.clone())
+                    }
+                    GeometricObject::FilledPolygon(polygon)
+                        if polygon.contains(geodesic_core::RealAffinePoint {
+                            x: f64::from(world.x),
+                            y: f64::from(world.y),
+                        }) =>
+                    {
+                        Some(label.clone())
+                    }
+                    GeometricObject::Point(_)
+                    | GeometricObject::Line(_)
+                    | GeometricObject::Segment(_)
+                    | GeometricObject::Ray(_)
+                    | GeometricObject::Vector(_)
+                    | GeometricObject::Conic(_)
+                    | GeometricObject::CircularArc(_)
+                    | GeometricObject::CircularSector(_)
+                    | GeometricObject::FilledPolygon(_)
+                    | GeometricObject::Measurement(_) => None,
+                })
         })
 }
 
@@ -316,6 +340,9 @@ pub(super) fn canvas_candidates(
     };
     let mut candidates = Vec::new();
     for (label, object) in snapshot.iter() {
+        if !project.is_visible(label) {
+            continue;
+        }
         let hit = match object {
             GeometricObject::Measurement(_) => false,
             GeometricObject::Point(point) => matches!(

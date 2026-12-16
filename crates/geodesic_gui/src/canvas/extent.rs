@@ -39,7 +39,7 @@ pub(crate) fn line_extent(
     let mut has_mark = false;
     let mut marked_points = Vec::new();
     for (key, origin) in merged_marks(project) {
-        if &key.track != label {
+        if &key.track != label || !project.is_visible(&key.point) {
             continue;
         }
         has_mark = true;

@@ -6,7 +6,7 @@ use geodesic_core::{
 
 use geodesic_document::{
     LinePattern, MarkKey, MarkKind, ObjectStyle, PointShape, Project, ProjectError, Script,
-    StyleBinding, StyleCategory, validate_marks, validate_style_references,
+    StyleBinding, StyleCategory, validate_marks, validate_style_references, validate_visibility,
 };
 
 use crate::SCHEMA_VERSION;
@@ -70,6 +70,12 @@ pub fn save(project: &Project) -> String {
             MarkKind::Ignored => " ignored",
         };
         let _ = write!(output, " (mark {} {}{kind})", key.track, key.point);
+    }
+    for label in &project.hidden {
+        if !exists(label) {
+            continue;
+        }
+        let _ = write!(output, " (hide {label})");
     }
     output.push(')');
     pretty_document(&output)
@@ -143,6 +149,7 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
     }
     validate_style_references(&project)?;
     validate_marks(&project)?;
+    validate_visibility(&project)?;
     Ok(project)
 }
 
@@ -411,6 +418,9 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
             if project.marks.insert(key, kind).is_some() {
                 return Err(ProjectError::Invalid("duplicate mark".into()));
             }
+        }
+        "hide" if form.len() == 2 => {
+            project.hidden.insert(parse_label(form, 1)?);
         }
         other => {
             return Err(ProjectError::Invalid(format!(

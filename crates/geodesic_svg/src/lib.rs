@@ -36,6 +36,11 @@ pub fn render_project_in_view(
     Ok(render_with_styles(&snapshot, Some(project), view))
 }
 
+/// Whether a document hides an object from the export.
+fn is_hidden(project: Option<&Project>, label: &geodesic_core::Label) -> bool {
+    project.is_some_and(|project| !project.is_visible(label))
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "One painter order keeps fills, strokes, markers, and captions explicit."
@@ -67,6 +72,9 @@ fn render_with_styles(
     }
     // Painter order matches the canvas: polygon fills, then strokes, then points.
     for (label, object) in snapshot.iter() {
+        if is_hidden(project, label) {
+            continue;
+        }
         if let GeometricObject::FilledPolygon(polygon) = object {
             let style = style_for(project, label);
             let points = polygon
@@ -84,6 +92,9 @@ fn render_with_styles(
         }
     }
     for (label, object) in snapshot.iter() {
+        if is_hidden(project, label) {
+            continue;
+        }
         match object {
             GeometricObject::Line(line) => {
                 write_line(&mut svg, snapshot, label, *line, project, view);
@@ -126,6 +137,9 @@ fn render_with_styles(
         }
     }
     for (label, object) in snapshot.iter() {
+        if is_hidden(project, label) {
+            continue;
+        }
         if let GeometricObject::Point(point) = object
             && let Renderability::Renderable(point) = point.renderability()
         {
@@ -287,7 +301,7 @@ fn rendered_line(
     let mut has_mark = false;
     let mut marked_points = Vec::new();
     for (key, origin) in merged_marks(project) {
-        if &key.track != label {
+        if &key.track != label || !project.is_visible(&key.point) {
             continue;
         }
         has_mark = true;
@@ -322,6 +336,9 @@ fn write_captions(svg: &mut String, project: &Project, view: &ViewSpec) {
         return;
     };
     for (label, caption) in &project.captions {
+        if !project.is_visible(label) {
+            continue;
+        }
         let Some(anchor) = snapshot
             .object(label)
             .and_then(|object| caption_anchor(&object, view))
@@ -1003,5 +1020,27 @@ mod tests {
         let (x1, _, x2, _) = line_attributes(&svg, "l");
         assert!((f64::min(x1, x2) + 10.0).abs() < 1e-9, "{svg}");
         assert!((f64::max(x1, x2) - 10.0).abs() < 1e-9, "{svg}");
+    }
+
+    #[test]
+    fn hidden_points_do_not_trim_lines() {
+        let project = geodesic_io::load(
+            "(geodesic 6 (point A 0 0) (point B 4 0) (line_through AB A B) (hide B))",
+        )
+        .expect("project");
+        let svg = super::render_project(&project).expect("svg");
+        let (x1, _, x2, _) = line_attributes(&svg, "AB");
+        let extension = line_extension();
+        assert!((f64::min(x1, x2) + extension).abs() < 1e-9, "{svg}");
+        assert!((f64::max(x1, x2) - extension).abs() < 1e-9, "{svg}");
+    }
+
+    #[test]
+    fn hidden_objects_are_not_drawn() {
+        let project = geodesic_io::load("(geodesic 6 (point A 0 0) (line l 0 1 0) (hide l))")
+            .expect("project");
+        let svg = super::render_project(&project).expect("svg");
+        assert!(!svg.contains("id=\"l\""), "{svg}");
+        assert!(svg.contains("id=\"A\""), "{svg}");
     }
 }

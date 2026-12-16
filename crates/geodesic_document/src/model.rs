@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use geodesic_core::{Construction, Label, ObjectDefinition};
 
@@ -23,6 +23,11 @@ pub struct Project {
     /// Incidence marks implied by construction dependencies are recomputed at
     /// runtime and are never stored here.
     pub marks: BTreeMap<MarkKey, MarkKind>,
+    /// Objects hidden on the canvas and in exports.
+    ///
+    /// Visibility is a document property: hidden objects keep their
+    /// construction, style, caption, and marks.
+    pub hidden: BTreeSet<Label>,
     /// Named complete styles or fallback references.
     pub style_presets: BTreeMap<Label, StyleBinding>,
     /// The named default style for each visual category.
@@ -197,4 +202,41 @@ pub enum ProjectError {
     /// A coordinate cannot be represented as a finite number.
     #[error("invalid numeric coordinate `{0}`")]
     Number(String),
+}
+
+impl Project {
+    /// Returns whether an object is shown on the canvas and in exports.
+    #[must_use]
+    pub fn is_visible(&self, label: &Label) -> bool {
+        !self.hidden.contains(label)
+    }
+
+    /// Shows or hides an object, returning whether the state changed.
+    pub fn set_visible(&mut self, label: &Label, visible: bool) -> bool {
+        if visible {
+            self.hidden.remove(label)
+        } else {
+            self.hidden.insert(label.clone())
+        }
+    }
+}
+
+/// Validates that every hidden label exists in the construction.
+///
+/// # Errors
+///
+/// Returns [`ProjectError::Invalid`] for an unknown label.
+pub fn validate_visibility(project: &Project) -> Result<(), ProjectError> {
+    for label in &project.hidden {
+        if !project
+            .construction
+            .definitions()
+            .any(|(candidate, _)| candidate == label)
+        {
+            return Err(ProjectError::Invalid(format!(
+                "hidden object `{label}` does not exist"
+            )));
+        }
+    }
+    Ok(())
 }

@@ -55,6 +55,18 @@ pub(super) fn show_context_menu(context: &egui::Context, state: &mut GuiState) {
                         );
                         close = true;
                     }
+                    let visible = state.project.is_visible(&menu.target);
+                    if ui
+                        .button(format!(
+                            "{} {}",
+                            if visible { "Hide" } else { "Show" },
+                            menu.target
+                        ))
+                        .clicked()
+                    {
+                        state.toggle_visibility(&menu.target);
+                        close = true;
+                    }
                     if ui.button(format!("Delete {}", menu.target)).clicked() {
                         if state.project_is_editable() {
                             state.message = geodesic_document::apply_command(

@@ -298,6 +298,24 @@ pub(crate) fn execute_project_command(
         .map_or((trimmed, ""), |(command, remainder)| {
             (command, remainder.trim())
         });
+    if command == "hide" || command == "show" {
+        if remainder.is_empty() {
+            return Err(format!("usage: :{command} label"));
+        }
+        let label = parse_label(remainder)?;
+        if !project
+            .construction
+            .definitions()
+            .any(|(candidate, _)| candidate == &label)
+        {
+            return Err(format!("unknown object `{label}`"));
+        }
+        project.set_visible(&label, command == "show");
+        return Ok(format!(
+            "{} {label}",
+            if command == "show" { "showed" } else { "hid" }
+        ));
+    }
     if command != "caption" {
         return execute_command(&mut project.construction, source);
     }
@@ -318,7 +336,7 @@ pub(crate) fn execute_project_command(
     }
 }
 
-const COMMAND_NAMES: [&str; 26] = [
+const COMMAND_NAMES: [&str; 28] = [
     "point",
     "line",
     "segment",
@@ -343,6 +361,8 @@ const COMMAND_NAMES: [&str; 26] = [
     "move_point_on_locus",
     "move",
     "caption",
+    "hide",
+    "show",
     "undo",
     "redo",
 ];
@@ -388,6 +408,8 @@ fn labels_for_position(construction: &Construction, command: &str, position: usi
         .iter()
         .filter(|(_, object)| match command {
             "caption"
+            | "hide"
+            | "show"
             | "point"
             | "line"
             | "segment"
@@ -513,6 +535,7 @@ pub(crate) fn command_hint(source: &str) -> &'static str {
         Some("move_point_on_locus") => "usage: :move_point_on_locus label parameter",
         Some("move") => "usage: :move free_point_or_line x y",
         Some("caption") => "usage: :caption label [latex]; omit latex to clear",
+        Some("hide" | "show") => "usage: :hide label or :show label",
         Some("undo") => "usage: :undo",
         Some("redo") => "usage: :redo",
         Some(_) => "unknown command; use a geometry command or :move, :undo, :redo",

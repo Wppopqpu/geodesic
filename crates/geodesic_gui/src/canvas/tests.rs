@@ -570,3 +570,31 @@ fn marking_candidates_include_automatic_and_numeric_incidences() {
     );
     assert_eq!(find("C"), Some(None), "C is incident but not a dependency");
 }
+
+#[test]
+fn hidden_points_leave_extent_and_discovery() {
+    let project = geodesic_io::load(
+        "(geodesic 6 (point A 0 0) (point B 4 0) (line_through AB A B) (hide B))",
+    )
+    .expect("project");
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    let label = Label::parse("AB").expect("label");
+    let Some(GeometricObject::Line(line)) = snapshot.object(&label) else {
+        panic!("expected a line");
+    };
+    let super::extent::LineExtent::Span(start, end) =
+        super::extent::line_extent(&project, &snapshot, &label, line, 0.0)
+    else {
+        panic!("expected a span");
+    };
+    assert!((start.x - end.x).abs() < 1e-12, "only A remains visible");
+    assert!(start.x.abs() < 1e-12);
+
+    let hidden = Label::parse("B").expect("label");
+    let candidates = super::marking::incidence_candidates(&project, &snapshot);
+    assert!(
+        !candidates
+            .iter()
+            .any(|candidate| candidate.key.point == hidden)
+    );
+}

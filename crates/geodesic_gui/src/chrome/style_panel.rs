@@ -130,6 +130,7 @@ pub(super) fn show_style_panel(ui: &mut egui::Ui, state: &mut GuiState) {
                         }
                     } else if let Some(target) = StyleEditTarget::new(state) {
                         show_selection_header(ui, state, &target);
+                        show_visibility_toggle(ui, state, &target);
                         show_preset_controls(ui, state, &target);
                         let mut style =
                             geodesic_document::effective_style(&state.project, &target.label);
@@ -167,6 +168,15 @@ fn show_selection_header(ui: &mut egui::Ui, state: &mut GuiState, target: &Style
             state.redo_last();
         }
     });
+}
+
+fn show_visibility_toggle(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
+    let mut visible = state.project.is_visible(&target.label);
+    if ui.checkbox(&mut visible, "Visible").changed() {
+        state.record_style_edit(false);
+        state.project.set_visible(&target.label, visible);
+        state.sync_lisp_draft();
+    }
 }
 
 fn show_preset_controls(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
