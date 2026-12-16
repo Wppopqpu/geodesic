@@ -1,8 +1,24 @@
 use std::io::{Cursor, Read};
 
 use geodesic_core::{GeoCommand, Label, ProjectiveLine, ProjectivePoint};
+use geodesic_document::{CompatibilityPlaceholder, CompatibilityReport, Project, ProjectError};
 
-use crate::{CompatibilityPlaceholder, CompatibilityReport, Project, ProjectError};
+/// Failure while importing a `.ggb` archive.
+#[derive(Debug, thiserror::Error)]
+pub enum ImportError {
+    /// The archive or its construction XML is malformed.
+    #[error("invalid .ggb archive: {0}")]
+    Archive(String),
+    /// A supported object could not be represented as a document command.
+    #[error(transparent)]
+    Project(#[from] ProjectError),
+}
+
+impl From<geodesic_core::CommandError> for ImportError {
+    fn from(error: geodesic_core::CommandError) -> Self {
+        Self::Project(ProjectError::from(error))
+    }
+}
 
 /// Imports supported geometric constructions from a read-only `.ggb` archive.
 ///
@@ -11,17 +27,17 @@ use crate::{CompatibilityPlaceholder, CompatibilityReport, Project, ProjectError
 ///
 /// # Errors
 /// Returns an error for malformed ZIP/XML input or invalid supported objects.
-pub fn import_ggb(bytes: &[u8]) -> Result<(Project, CompatibilityReport), ProjectError> {
+pub fn import_ggb(bytes: &[u8]) -> Result<(Project, CompatibilityReport), ImportError> {
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
-        .map_err(|error| ProjectError::Ggb(error.to_string()))?;
+        .map_err(|error| ImportError::Archive(error.to_string()))?;
     let mut xml = String::new();
     archive
         .by_name("geogebra.xml")
-        .map_err(|error| ProjectError::Ggb(error.to_string()))?
+        .map_err(|error| ImportError::Archive(error.to_string()))?
         .read_to_string(&mut xml)
-        .map_err(|error| ProjectError::Ggb(error.to_string()))?;
-    let document =
-        roxmltree::Document::parse(&xml).map_err(|error| ProjectError::Ggb(error.to_string()))?;
+        .map_err(|error| ImportError::Archive(error.to_string()))?;
+    let document = roxmltree::Document::parse(&xml)
+        .map_err(|error| ImportError::Archive(error.to_string()))?;
     let mut project = Project::default();
     let mut report = CompatibilityReport {
         ignored_ggb_script: document
@@ -282,9 +298,9 @@ fn xml_label(value: &str) -> Option<Label> {
     Label::parse(value).ok()
 }
 
-fn xml_number(node: &roxmltree::Node<'_, '_>, attribute: &str) -> Result<f64, ProjectError> {
+fn xml_number(node: &roxmltree::Node<'_, '_>, attribute: &str) -> Result<f64, ImportError> {
     node.attribute(attribute)
-        .ok_or_else(|| ProjectError::Ggb(format!("missing coordinate `{attribute}`")))?
+        .ok_or_else(|| ImportError::Archive(format!("missing coordinate `{attribute}`")))?
         .parse()
-        .map_err(|_| ProjectError::Number(attribute.to_owned()))
+        .map_err(|_| ImportError::Project(ProjectError::Number(attribute.to_owned())))
 }

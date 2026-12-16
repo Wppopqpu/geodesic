@@ -52,7 +52,7 @@ pub(crate) fn application_chrome(
                 system_theme,
             )
         }
-        _ => geodesic_svg::ViewSpec::default(),
+        _ => geodesic_presentation::ViewSpec::default(),
     };
     dialogs::show_regular_polygon_dialog(context, &mut state);
     let mut viewport_ui = egui::Ui::new(

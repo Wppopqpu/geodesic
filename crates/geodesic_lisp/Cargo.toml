@@ -5,9 +5,12 @@ edition = "2024"
 
 [dependencies]
 geodesic_core = { path = "../geodesic_core" }
-geodesic_io = { path = "../geodesic_io" }
+geodesic_document = { path = "../geodesic_document" }
 steel-core = "0.8.3"
 thiserror = "2.0.17"
+
+[dev-dependencies]
+geodesic_io = { path = "../geodesic_io" }
 
 [lints]
 workspace = true

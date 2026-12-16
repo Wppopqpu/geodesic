@@ -237,7 +237,7 @@ fn toolbar_contents(
     ui: &mut egui::Ui,
     state: &mut GuiState,
     icons: &ToolbarIconIds,
-    view: &geodesic_svg::ViewSpec,
+    view: &geodesic_presentation::ViewSpec,
 ) {
     file_menu(ui, state, view);
     ui.separator();
@@ -253,7 +253,7 @@ fn toolbar_contents(
     }
 }
 
-fn file_menu(ui: &mut egui::Ui, state: &mut GuiState, view: &geodesic_svg::ViewSpec) {
+fn file_menu(ui: &mut egui::Ui, state: &mut GuiState, view: &geodesic_presentation::ViewSpec) {
     ui.menu_button("File", |ui| {
         if ui.button("Open…").clicked() {
             if let Some(path) = rfd::FileDialog::new()
@@ -339,7 +339,7 @@ pub(super) fn show_toolbar(
     ui: &mut egui::Ui,
     state: &mut GuiState,
     toolbar_icon_ids: &ToolbarIconIds,
-    view: &geodesic_svg::ViewSpec,
+    view: &geodesic_presentation::ViewSpec,
 ) {
     let context = ui.ctx().clone();
     egui::Panel::top("toolbar")

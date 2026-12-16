@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use bevy::prelude::{Handle, Image, Resource, Vec2};
 use geodesic_core::{Construction, Label, ProjectiveLine, ProjectivePoint};
-use geodesic_io::{Project, StyleBinding, StyleCategory};
+use geodesic_document::{Project, StyleBinding, StyleCategory};
 
 pub(crate) const SIDE_PANEL_WIDTH: f32 = 220.0;
 pub(crate) const TOOLBAR_HEIGHT: f32 = 36.0;

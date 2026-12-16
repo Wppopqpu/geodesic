@@ -62,7 +62,7 @@ pub(super) fn clipped_ray(origin: Vec2, through: Vec2, half: Vec2) -> Option<Vec
         .map(|parameter| origin + direction * parameter)
 }
 
-pub(crate) use geodesic_svg::grid_step;
+pub(crate) use geodesic_presentation::grid_step;
 
 pub(crate) fn clipped_line(
     a: f32,

@@ -17,7 +17,9 @@ rfd = "0.17.2"
 # DirectWrite elsewhere.
 fontique = "0.11"
 geodesic_core = { path = "../geodesic_core" }
+geodesic_document = { path = "../geodesic_document" }
 geodesic_io = { path = "../geodesic_io" }
+geodesic_presentation = { path = "../geodesic_presentation" }
 geodesic_svg = { path = "../geodesic_svg" }
 # LaTeX math typesetting for algebra formulas and canvas captions. A pure-Rust
 # renderer avoids shipping a TeX engine or a webview.

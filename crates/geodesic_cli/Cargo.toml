@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 clap = { version = "4.5.48", features = ["derive"] }
 geodesic_core = { path = "../geodesic_core" }
+geodesic_document = { path = "../geodesic_document" }
 geodesic_io = { path = "../geodesic_io" }
 geodesic_svg = { path = "../geodesic_svg" }
 num-complex = "0.4.6"

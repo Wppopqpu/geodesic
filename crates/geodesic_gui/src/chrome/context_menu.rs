@@ -57,7 +57,7 @@ pub(super) fn show_context_menu(context: &egui::Context, state: &mut GuiState) {
                     }
                     if ui.button(format!("Delete {}", menu.target)).clicked() {
                         if state.project_is_editable() {
-                            state.message = geodesic_io::apply_command(
+                            state.message = geodesic_document::apply_command(
                                 &mut state.project,
                                 geodesic_core::GeoCommand::Remove {
                                     label: menu.target.clone(),

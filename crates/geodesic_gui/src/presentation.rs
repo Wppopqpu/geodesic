@@ -78,7 +78,7 @@ pub(crate) fn draw_axis_labels(
     let Some(font) = typesetting.font.as_ref() else {
         return;
     };
-    let view = geodesic_svg::ViewSpec {
+    let view = geodesic_presentation::ViewSpec {
         center_x: f64::from(transform.translation.x),
         center_y: f64::from(transform.translation.y),
         half_width: f64::from(window.width() / 2.0 * orthographic.scale),
@@ -86,14 +86,14 @@ pub(crate) fn draw_axis_labels(
         world_per_pixel: f64::from(orthographic.scale),
         chrome: None,
     };
-    let area = geodesic_svg::LabelArea {
+    let area = geodesic_presentation::LabelArea {
         left: f64::from(canvas_rect.left()),
         right: f64::from(canvas_rect.right()),
         top: f64::from(canvas_rect.top()),
         bottom: f64::from(canvas_rect.bottom()),
     };
     let axis_color = canvas_palette(system_theme(windows)).axis_text;
-    for label in geodesic_svg::axis_labels(&view, area) {
+    for label in geodesic_presentation::axis_labels(&view, area) {
         let size = crate::math::latex_size(font, &label.text, 11, axis_color).unwrap_or_default();
         let position = clamp_label_position(
             egui::pos2(label.x as f32, label.y as f32),
@@ -238,15 +238,15 @@ pub(crate) fn canvas_view(
     translation: bevy::math::Vec3,
     scale: f32,
     system_theme: Option<WindowTheme>,
-) -> geodesic_svg::ViewSpec {
+) -> geodesic_presentation::ViewSpec {
     let palette = canvas_palette(system_theme);
-    geodesic_svg::ViewSpec {
+    geodesic_presentation::ViewSpec {
         center_x: f64::from(translation.x),
         center_y: f64::from(translation.y),
         half_width: f64::from(window.width() / 2.0 * scale),
         half_height: f64::from(window.height() / 2.0 * scale),
         world_per_pixel: f64::from(scale),
-        chrome: Some(geodesic_svg::CanvasChrome {
+        chrome: Some(geodesic_presentation::CanvasChrome {
             background: palette_hex(palette.background),
             grid: palette_hex(palette.grid),
             axes: palette_hex(palette.axes),

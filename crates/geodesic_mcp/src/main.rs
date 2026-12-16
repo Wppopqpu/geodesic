@@ -75,7 +75,7 @@ fn dispatch(
 )]
 fn apply_request(
     params: Option<&serde_json::Value>,
-    project: &mut geodesic_io::Project,
+    project: &mut geodesic_document::Project,
 ) -> Result<(), String> {
     let command = params
         .and_then(|params| params.get("command"))
@@ -297,7 +297,7 @@ fn apply_request(
         },
         _ => return Err("unsupported command.op".to_owned()),
     };
-    geodesic_io::apply_command(project, command).map_err(|error| error.to_string())
+    geodesic_document::apply_command(project, command).map_err(|error| error.to_string())
 }
 
 fn json_label(

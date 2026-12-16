@@ -76,10 +76,12 @@ pub(crate) fn line_width_pixels(line_width_bp: f64) -> f32 {
 }
 
 pub(crate) fn point_radius_pixels(
-    project: &geodesic_io::Project,
+    project: &geodesic_document::Project,
     label: &geodesic_core::Label,
 ) -> f32 {
-    point_radius_pixels_from_diameter(geodesic_io::effective_style(project, label).point_diameter)
+    point_radius_pixels_from_diameter(
+        geodesic_document::effective_style(project, label).point_diameter,
+    )
 }
 
 pub(crate) fn line_is_hit(line: ProjectiveLine, cursor: Vec2, camera_scale: f32) -> bool {

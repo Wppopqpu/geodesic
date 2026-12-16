@@ -1,6 +1,8 @@
 [workspace]
 members = [
     "crates/geodesic_core",
+    "crates/geodesic_document",
+    "crates/geodesic_presentation",
     "crates/geodesic_io",
     "crates/geodesic_lisp",
     "crates/geodesic_svg",

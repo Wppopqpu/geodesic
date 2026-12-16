@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use bevy::{color::Alpha, window::PrimaryWindow};
 use geodesic_core::{GeoCommand, GeometricObject, LocusParameter, ProjectiveLine, ProjectivePoint};
-use geodesic_io::{LinePattern, PointShape};
+use geodesic_document::{LinePattern, PointShape};
 
 use crate::path_renderer::{CanvasBatch, CanvasMesh, PathPainter};
 use crate::presentation::bevy_color;
@@ -17,11 +17,11 @@ use super::view::{clipped_line, clipped_ray, grid_step};
     clippy::cast_possible_truncation,
     reason = "Bevy's color alpha channel uses f32."
 )]
-pub(super) fn canvas_color(style: &geodesic_io::ObjectStyle) -> Color {
+pub(super) fn canvas_color(style: &geodesic_document::ObjectStyle) -> Color {
     bevy_color(&style.color).with_alpha(style.opacity.clamp(0.0, 1.0) as f32)
 }
 
-pub(super) fn selected_canvas_color(style: &geodesic_io::ObjectStyle) -> Color {
+pub(super) fn selected_canvas_color(style: &geodesic_document::ObjectStyle) -> Color {
     let color = canvas_color(style);
     color.with_alpha(color.alpha() * 0.2)
 }
@@ -194,7 +194,7 @@ pub(super) fn paint_scene(
     }
     for (label, object) in snapshot.iter() {
         if let GeometricObject::FilledPolygon(polygon) = object {
-            let style = geodesic_io::effective_style(&state.project, label);
+            let style = geodesic_document::effective_style(&state.project, label);
             let color = canvas_color(&style);
             let vertices: Vec<_> = polygon
                 .vertices()
@@ -319,7 +319,7 @@ pub(super) fn paint_bounded_line(
 ) {
     let start = affine_to_screen(start, origin, scale);
     let end = affine_to_screen(end, origin, scale);
-    let style = geodesic_io::effective_style(&state.project, label);
+    let style = geodesic_document::effective_style(&state.project, label);
     let width = line_width_pixels(style.line_width);
     if is_highlighted(state, label) {
         painter.line(
@@ -409,8 +409,8 @@ pub(super) fn paint_styled_stroke(
             rest,
             width,
             color,
-            bp_to_pixels(geodesic_io::flandre::DASHED_BP.0),
-            bp_to_pixels(geodesic_io::flandre::DASHED_BP.1),
+            bp_to_pixels(geodesic_document::flandre::DASHED_BP.0),
+            bp_to_pixels(geodesic_document::flandre::DASHED_BP.1),
         ),
         LinePattern::Dotted => paint_dotted_stroke(painter, first, rest, width, color),
     }
@@ -424,7 +424,7 @@ pub(super) fn paint_dotted_stroke(
     width: f32,
     color: Color,
 ) {
-    let gap = bp_to_pixels(geodesic_io::flandre::DOTTED_BP.1);
+    let gap = bp_to_pixels(geodesic_document::flandre::DOTTED_BP.1);
     if gap <= f32::EPSILON {
         return;
     }
@@ -549,7 +549,7 @@ pub(super) fn paint_vector(
     let Some(unit) = direction.try_normalize() else {
         return;
     };
-    let style = geodesic_io::effective_style(&state.project, label);
+    let style = geodesic_document::effective_style(&state.project, label);
     let head = (12.0 + line_width_pixels(style.line_width) * 2.0).min(direction.length() / 2.0);
     let base = end - unit * head;
     let offset = unit.perp() * (head / 2.0);
@@ -571,7 +571,7 @@ pub(super) fn paint_conic(
     let geodesic_core::ConicRenderability::Renderable(circle) = conic.circle_renderability() else {
         return;
     };
-    let style = geodesic_io::effective_style(&state.project, label);
+    let style = geodesic_document::effective_style(&state.project, label);
     let center = affine_to_screen(circle.center, origin, scale);
     let radius = circle.radius as f32 / scale;
     if radius.is_finite() {
@@ -609,7 +609,7 @@ pub(super) fn paint_arc(
     origin: Vec2,
     scale: f32,
 ) {
-    let style = geodesic_io::effective_style(&state.project, label);
+    let style = geodesic_document::effective_style(&state.project, label);
     let center = affine_to_screen(arc.center, origin, scale);
     let start = affine_to_screen(arc.start, origin, scale);
     let end = affine_to_screen(arc.end, origin, scale);
@@ -648,7 +648,7 @@ pub(super) fn paint_sector(
     origin: Vec2,
     scale: f32,
 ) {
-    let style = geodesic_io::effective_style(&state.project, label);
+    let style = geodesic_document::effective_style(&state.project, label);
     let center = affine_to_screen(sector.center, origin, scale);
     let start = affine_to_screen(sector.start, origin, scale);
     let end = affine_to_screen(sector.end, origin, scale);
@@ -726,7 +726,7 @@ pub(super) fn paint_point(
     if !center.is_finite() || (center.abs() - half).max_element() > highlight + 1.0 {
         return;
     }
-    let style = geodesic_io::effective_style(&state.project, label);
+    let style = geodesic_document::effective_style(&state.project, label);
     let color = canvas_color(&style);
     if is_highlighted(state, label) {
         painter.disk(center, highlight, selected_canvas_color(&style));
@@ -795,7 +795,7 @@ pub(super) fn paint_line(
     ) else {
         return;
     };
-    let style = geodesic_io::effective_style(&state.project, label);
+    let style = geodesic_document::effective_style(&state.project, label);
     let width = line_width_pixels(style.line_width);
     if is_highlighted(state, label) {
         painter.line(

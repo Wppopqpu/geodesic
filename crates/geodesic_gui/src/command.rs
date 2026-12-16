@@ -289,7 +289,7 @@ pub(crate) fn execute_command(
 /// Geometry commands delegate to [`execute_command`]; `:caption` stores a
 /// display-only LaTeX caption for one object label.
 pub(crate) fn execute_project_command(
-    project: &mut geodesic_io::Project,
+    project: &mut geodesic_document::Project,
     source: &str,
 ) -> Result<String, String> {
     let trimmed = source.trim().trim_start_matches(':');

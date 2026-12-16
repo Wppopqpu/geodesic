@@ -3247,6 +3247,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "geodesic_core",
+ "geodesic_document",
  "geodesic_io",
  "geodesic_svg",
  "num-complex",
@@ -3262,6 +3263,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "geodesic_document"
+version = "0.1.0"
+dependencies = [
+ "geodesic_core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "geodesic_gui"
 version = "0.1.0"
 dependencies = [
@@ -3269,7 +3278,9 @@ dependencies = [
  "bevy_egui",
  "fontique",
  "geodesic_core",
+ "geodesic_document",
  "geodesic_io",
+ "geodesic_presentation",
  "geodesic_svg",
  "latex-rust",
  "lyon_tessellation",
@@ -3281,6 +3292,7 @@ name = "geodesic_io"
 version = "0.1.0"
 dependencies = [
  "geodesic_core",
+ "geodesic_document",
  "lexpr",
  "num-complex",
  "roxmltree 0.20.0",
@@ -3293,6 +3305,7 @@ name = "geodesic_lisp"
 version = "0.1.0"
 dependencies = [
  "geodesic_core",
+ "geodesic_document",
  "geodesic_io",
  "steel-core",
  "thiserror 2.0.21",
@@ -3303,6 +3316,7 @@ name = "geodesic_mcp"
 version = "0.1.0"
 dependencies = [
  "geodesic_core",
+ "geodesic_document",
  "geodesic_io",
  "geodesic_svg",
  "num-complex",
@@ -3310,11 +3324,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "geodesic_presentation"
+version = "0.1.0"
+
+[[package]]
 name = "geodesic_svg"
 version = "0.1.0"
 dependencies = [
  "geodesic_core",
+ "geodesic_document",
  "geodesic_io",
+ "geodesic_presentation",
  "latex-rust",
  "num-complex",
 ]

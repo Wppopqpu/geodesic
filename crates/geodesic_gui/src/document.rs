@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use geodesic_io::Project;
+use geodesic_document::Project;
 
 pub(crate) const PROJECT_EXTENSION: &str = "geodesic.lisp";
 pub(crate) const DEFAULT_PROJECT_FILE_NAME: &str = "untitled.geodesic.lisp";
@@ -55,7 +55,7 @@ pub(crate) fn save_project(path: &Path, project: &Project) -> Result<(), String>
 pub(crate) fn export_svg(
     path: &Path,
     project: &Project,
-    view: &geodesic_svg::ViewSpec,
+    view: &geodesic_presentation::ViewSpec,
 ) -> Result<(), String> {
     geodesic_svg::render_project_in_view(project, view)
         .map_err(|error| format!("could not export SVG: {error}"))
@@ -68,7 +68,7 @@ pub(crate) fn export_svg(
 #[cfg(test)]
 mod tests {
     use super::{PROJECT_EXTENSION, export_svg, load_project, native_project_path, save_project};
-    use geodesic_io::Project;
+    use geodesic_document::Project;
     use std::{fs, path::PathBuf};
 
     #[test]
@@ -98,7 +98,12 @@ mod tests {
         save_project(&project_path, &project).expect("save");
         let (loaded, _) = load_project(&project_path).expect("load");
         assert_eq!(loaded, project);
-        export_svg(&svg_path, &project, &geodesic_svg::ViewSpec::default()).expect("export");
+        export_svg(
+            &svg_path,
+            &project,
+            &geodesic_presentation::ViewSpec::default(),
+        )
+        .expect("export");
         assert!(
             fs::read_to_string(&svg_path)
                 .expect("svg")

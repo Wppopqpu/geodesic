@@ -364,7 +364,7 @@ mod tests {
 
     #[test]
     fn point_radius_is_constant_in_screen_pixels_across_zoom_levels() {
-        let diameter = geodesic_io::flandre::DEFAULT_POINT_DIAMETER_BP;
+        let diameter = geodesic_document::flandre::DEFAULT_POINT_DIAMETER_BP;
         let zoomed_out = crate::point_radius_world(diameter, 0.01);
         let zoomed_in = crate::point_radius_world(diameter, 0.04);
 
@@ -378,7 +378,7 @@ mod tests {
         for (actual, expected) in [
             (
                 crate::point_radius_pixels_from_diameter(
-                    geodesic_io::flandre::DEFAULT_POINT_DIAMETER_BP,
+                    geodesic_document::flandre::DEFAULT_POINT_DIAMETER_BP,
                 ),
                 14.0 / 3.0,
             ),
@@ -392,7 +392,7 @@ mod tests {
     #[test]
     fn point_hit_target_has_a_zoom_independent_minimum_radius() {
         let point = bevy::prelude::Vec2::ZERO;
-        let diameter = geodesic_io::flandre::ORDINARY_POINT_DIAMETER_BP;
+        let diameter = geodesic_document::flandre::ORDINARY_POINT_DIAMETER_BP;
         for scale in [0.01, 0.04] {
             assert!(crate::point_is_hit(
                 point,
@@ -665,7 +665,7 @@ mod tests {
             state.record_style_edit(true);
             state.project.object_styles.insert(
                 Label::parse(name).expect("label"),
-                geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle::default()),
+                geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle::default()),
             );
         }
         state.finish_style_edit();
@@ -687,22 +687,22 @@ mod tests {
         state.record_style_edit(false);
         state.project.object_styles.insert(
             label.clone(),
-            geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle::default()),
+            geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle::default()),
         );
         state.record_style_edit(false);
         state.project.object_styles.insert(
             label.clone(),
-            geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle {
+            geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle {
                 opacity: 0.5,
-                ..geodesic_io::ObjectStyle::default()
+                ..geodesic_document::ObjectStyle::default()
             }),
         );
 
         assert!(state.undo_last());
         assert_eq!(
             state.project.object_styles.get(&label),
-            Some(&geodesic_io::StyleBinding::Concrete(
-                geodesic_io::ObjectStyle::default()
+            Some(&geodesic_document::StyleBinding::Concrete(
+                geodesic_document::ObjectStyle::default()
             ))
         );
         assert!(state.undo_last());
@@ -725,7 +725,7 @@ mod tests {
         state.record_style_edit(false);
         state.project.object_styles.insert(
             first,
-            geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle::default()),
+            geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle::default()),
         );
         state
             .project
@@ -775,7 +775,7 @@ mod tests {
 
     #[test]
     fn ex_caption_sets_and_clears_a_project_caption() {
-        let mut project = geodesic_io::Project::default();
+        let mut project = geodesic_document::Project::default();
         execute_project_command(&mut project, ":point A 0 0").expect("point");
         execute_project_command(&mut project, r#":caption A "\alpha + \beta""#).expect("caption");
         let label = Label::parse("A").expect("label");

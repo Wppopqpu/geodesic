@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 geodesic_core = { path = "../geodesic_core" }
+geodesic_document = { path = "../geodesic_document" }
 lexpr = "0.2.7"
 num-complex = "0.4.6"
 roxmltree = "0.20.0"

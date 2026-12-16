@@ -2,7 +2,8 @@ use std::io::{Cursor, Write as _};
 
 use geodesic_core::Label;
 
-use crate::{effective_style, import_ggb, load, save};
+use crate::{import_ggb, load, save};
+use geodesic_document::effective_style;
 
 #[test]
 fn empty_project_form_is_a_validation_error() {
@@ -485,20 +486,23 @@ fn default_styles_follow_flandre_pens() {
     let project = load("(geodesic 3 (point p 0 0) (line l 1 0 0) (circle_center_radius c p 2))")
         .expect("project");
     let point = effective_style(&project, &Label::parse("p").expect("label"));
-    assert_eq!(point.color, crate::flandre::PLUM);
+    assert_eq!(point.color, geodesic_document::flandre::PLUM);
     assert_eq!(
         point.point_diameter,
-        crate::flandre::DEFAULT_POINT_DIAMETER_BP
+        geodesic_document::flandre::DEFAULT_POINT_DIAMETER_BP
     );
-    assert_eq!(point.opacity, crate::flandre::OPACITY);
+    assert_eq!(point.opacity, geodesic_document::flandre::OPACITY);
     let line = effective_style(&project, &Label::parse("l").expect("label"));
-    assert_eq!(line.color, crate::flandre::PLUM);
-    assert_eq!(line.line_width, crate::flandre::DEFAULT_LINE_WIDTH_BP);
+    assert_eq!(line.color, geodesic_document::flandre::PLUM);
+    assert_eq!(
+        line.line_width,
+        geodesic_document::flandre::DEFAULT_LINE_WIDTH_BP
+    );
     let conic = effective_style(&project, &Label::parse("c").expect("label"));
-    assert_eq!(conic.color, crate::flandre::ROSE);
+    assert_eq!(conic.color, geodesic_document::flandre::ROSE);
     assert_eq!(
         conic.line_width,
-        crate::flandre::DEFAULT_HIGHLIGHT_LINE_WIDTH_BP
+        geodesic_document::flandre::DEFAULT_HIGHLIGHT_LINE_WIDTH_BP
     );
 }
 
@@ -515,28 +519,32 @@ fn renames_and_deletes_style_presets_with_references() {
     .expect("project");
     let base = Label::parse("base").expect("label");
     let renamed = Label::parse("renamed").expect("label");
-    assert!(crate::rename_style_preset(&mut project, &base, &renamed));
+    assert!(geodesic_document::rename_style_preset(
+        &mut project,
+        &base,
+        &renamed
+    ));
     assert!(!project.style_presets.contains_key(&base));
     assert_eq!(
         project
             .object_styles
             .get(&Label::parse("a").expect("label")),
-        Some(&crate::StyleBinding::Fallback(renamed.clone()))
+        Some(&geodesic_document::StyleBinding::Fallback(renamed.clone()))
     );
     assert_eq!(
         project
             .category_presets
-            .get(&crate::StyleCategory::Point)
+            .get(&geodesic_document::StyleCategory::Point)
             .cloned(),
         Some(renamed.clone())
     );
-    assert!(!crate::rename_style_preset(
+    assert!(!geodesic_document::rename_style_preset(
         &mut project,
         &renamed,
         &Label::parse("shared").expect("label")
     ));
 
-    crate::delete_style_preset(&mut project, &renamed);
+    geodesic_document::delete_style_preset(&mut project, &renamed);
     assert!(project.style_presets.is_empty());
     assert!(project.object_styles.is_empty());
     assert!(project.category_presets.is_empty());
@@ -556,7 +564,7 @@ fn resolved_style_preset_follows_fallback_chains() {
     )
     .expect("project");
     assert_eq!(
-        crate::resolved_style_preset(&project, &Label::parse("a").expect("label")),
+        geodesic_document::resolved_style_preset(&project, &Label::parse("a").expect("label")),
         Some(Label::parse("base").expect("label"))
     );
 }
@@ -571,7 +579,7 @@ fn resolved_style_preset_falls_back_to_the_category_default() {
     )
     .expect("project");
     assert_eq!(
-        crate::resolved_style_preset(&project, &Label::parse("l").expect("label")),
+        geodesic_document::resolved_style_preset(&project, &Label::parse("l").expect("label")),
         Some(Label::parse("main").expect("label"))
     );
 }
@@ -581,7 +589,7 @@ fn resolved_style_preset_is_none_for_direct_styles() {
     let project = load("(geodesic 3 (point a 0 0) (style a \"#ff0000\" 7 2.1 0.9 circle solid))")
         .expect("project");
     assert_eq!(
-        crate::resolved_style_preset(&project, &Label::parse("a").expect("label")),
+        geodesic_document::resolved_style_preset(&project, &Label::parse("a").expect("label")),
         None
     );
 }
@@ -592,8 +600,8 @@ fn persists_complete_point_and_line_appearance() {
         load("(geodesic 1 (point point_a 0 0) (style point_a \"#ff0000\" 0.3 0.5 diamond dashed))")
             .expect("project");
     let style = effective_style(&project, &Label::parse("point_a").expect("label"));
-    assert_eq!(style.point_shape, crate::PointShape::Diamond);
-    assert_eq!(style.line_pattern, crate::LinePattern::Dashed);
+    assert_eq!(style.point_shape, geodesic_document::PointShape::Diamond);
+    assert_eq!(style.line_pattern, geodesic_document::LinePattern::Dashed);
     assert_eq!(load(&save(&project)).expect("round trip"), project);
 }
 

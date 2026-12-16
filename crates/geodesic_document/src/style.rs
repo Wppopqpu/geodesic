@@ -30,7 +30,11 @@ pub fn effective_style(project: &Project, label: &Label) -> ObjectStyle {
 ///
 /// Object styles may reference only named styles. Category defaults likewise
 /// reference named styles, so every resolved appearance remains complete.
-pub(crate) fn validate_style_references(project: &Project) -> Result<(), ProjectError> {
+///
+/// # Errors
+///
+/// Returns [`ProjectError::Invalid`] for a dangling reference or a cycle.
+pub fn validate_style_references(project: &Project) -> Result<(), ProjectError> {
     for binding in project.object_styles.values() {
         validate_binding_target(project, binding)?;
     }

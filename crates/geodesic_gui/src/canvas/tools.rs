@@ -286,7 +286,7 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
 }
 
 pub(super) fn select_canvas_supporting_locus(
-    project: &geodesic_io::Project,
+    project: &geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
 ) -> Option<geodesic_core::Label> {
@@ -299,7 +299,7 @@ pub(super) fn select_canvas_supporting_locus(
 }
 
 pub(super) fn select_canvas_point_path(
-    project: &geodesic_io::Project,
+    project: &geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
 ) -> Option<geodesic_core::Label> {

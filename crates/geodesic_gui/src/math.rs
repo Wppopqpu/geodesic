@@ -22,7 +22,8 @@ pub(crate) struct MathTypesetting {
 impl MathTypesetting {
     pub(crate) fn load() -> Self {
         Self {
-            font: latex_rust::MathFont::from_bytes(geodesic_io::TEX_GYRE_DEJAVU_MATH).ok(),
+            font: latex_rust::MathFont::from_bytes(geodesic_presentation::TEX_GYRE_DEJAVU_MATH)
+                .ok(),
         }
     }
 }

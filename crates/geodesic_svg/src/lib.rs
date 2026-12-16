@@ -3,244 +3,9 @@
 use geodesic_core::{
     ConicRenderability, GeometricObject, GeometrySnapshot, Renderability, STANDARD_PRECISION,
 };
-use geodesic_io::{LinePattern, ObjectStyle, PointShape, Project, flandre};
+use geodesic_document::{LinePattern, ObjectStyle, PointShape, Project, flandre};
+use geodesic_presentation::{LOGICAL_PIXELS_PER_BP, LabelArea, ViewSpec, axis_labels, grid_step};
 use std::fmt::Write;
-
-/// Logical pixels per PostScript point at the conventional 96 dpi.
-///
-/// Styles persist physical lengths in points; both renderers convert them to
-/// logical pixels before applying their own pixel scale.
-pub const LOGICAL_PIXELS_PER_BP: f32 = 4.0 / 3.0;
-
-/// The viewport an SVG export mirrors.
-///
-/// The default matches the application's default camera: a 20 by 20
-/// world-unit view centered at the origin with 0.02 world units per logical
-/// pixel. Lengths that are constant on screen (line widths, point radii,
-/// dashes, caption text) are converted through [`Self::world_per_pixel`].
-#[derive(Clone, Debug, PartialEq)]
-pub struct ViewSpec {
-    /// World x of the viewport center.
-    pub center_x: f64,
-    /// World y of the viewport center.
-    pub center_y: f64,
-    /// Half the viewport width in world units.
-    pub half_width: f64,
-    /// Half the viewport height in world units.
-    pub half_height: f64,
-    /// World units per logical screen pixel.
-    pub world_per_pixel: f64,
-    /// Canvas chrome to mirror, or `None` for geometry only.
-    pub chrome: Option<CanvasChrome>,
-}
-
-impl Default for ViewSpec {
-    fn default() -> Self {
-        Self {
-            center_x: 0.0,
-            center_y: 0.0,
-            half_width: 10.0,
-            half_height: 10.0,
-            world_per_pixel: 0.02,
-            chrome: None,
-        }
-    }
-}
-
-impl ViewSpec {
-    /// Visible world bounds as `(left, right, bottom, top)`.
-    fn bounds(&self) -> (f64, f64, f64, f64) {
-        (
-            self.center_x - self.half_width,
-            self.center_x + self.half_width,
-            self.center_y - self.half_height,
-            self.center_y + self.half_height,
-        )
-    }
-
-    /// Converts logical screen pixels to world units.
-    #[must_use]
-    pub fn pixels_to_world(&self, pixels: f64) -> f64 {
-        pixels * self.world_per_pixel
-    }
-
-    /// Converts PostScript points to world units at the canvas pixel scale.
-    #[must_use]
-    pub fn points_to_world(&self, points: f64) -> f64 {
-        points * f64::from(LOGICAL_PIXELS_PER_BP) * self.world_per_pixel
-    }
-}
-
-/// On-screen canvas colors mirrored by an SVG export.
-#[derive(Clone, Debug, PartialEq)]
-pub struct CanvasChrome {
-    /// Canvas background as `#RRGGBB`.
-    pub background: String,
-    /// Grid line color as `#RRGGBB`.
-    pub grid: String,
-    /// Axis line color as `#RRGGBB`.
-    pub axes: String,
-    /// Color for captions and axis tick labels as `#RRGGBB`.
-    pub text_color: String,
-}
-
-/// World-unit grid spacing for a canvas scale, targeting about 50 pixels.
-#[must_use]
-pub fn grid_step(scale: f32) -> f32 {
-    nice_step((50.0 * scale).max(f32::MIN_POSITIVE))
-}
-
-/// Rounds a minimum spacing up to 1, 2, or 5 times a power of ten.
-#[must_use]
-pub fn nice_step(minimum: f32) -> f32 {
-    let exponent = minimum.log10().floor();
-    let magnitude = 10.0_f32.powf(exponent);
-    let normalized = minimum / magnitude;
-    let multiplier = if normalized <= 1.0 {
-        1.0
-    } else if normalized <= 2.0 {
-        2.0
-    } else if normalized <= 5.0 {
-        5.0
-    } else {
-        10.0
-    };
-    multiplier * magnitude
-}
-
-/// A pixel rectangle for axis-label placement, with the origin at the
-/// viewport's top-left and y pointing down.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LabelArea {
-    pub left: f64,
-    pub right: f64,
-    pub top: f64,
-    pub bottom: f64,
-}
-
-/// One axis tick label with its top-left pixel position.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AxisLabel {
-    pub text: String,
-    pub x: f64,
-    pub y: f64,
-}
-
-/// Formats an axis coordinate with the precision implied by `step`.
-#[must_use]
-pub fn format_coordinate(value: f32, step: f32) -> String {
-    let value = if value.abs() < step * 1e-4 {
-        0.0
-    } else {
-        value
-    };
-    if value.abs() >= 1e6 || (value != 0.0 && value.abs() < 1e-4) {
-        return scientific_coordinate(value);
-    }
-    let decimals = if step >= 1.0 {
-        0
-    } else if step >= 0.1 {
-        1
-    } else if step >= 0.01 {
-        2
-    } else if step >= 0.001 {
-        3
-    } else if step >= 0.0001 {
-        4
-    } else if step >= 0.00001 {
-        5
-    } else {
-        6
-    };
-    let fixed = format!("{value:.decimals$}");
-    if decimals == 0 {
-        fixed
-    } else {
-        fixed.trim_end_matches('0').trim_end_matches('.').to_owned()
-    }
-}
-
-fn scientific_coordinate(value: f32) -> String {
-    let formatted = format!("{value:.3e}");
-    let Some((mantissa, exponent)) = formatted.split_once('e') else {
-        return formatted;
-    };
-    let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
-    let exponent = exponent.parse::<i32>().unwrap_or_default();
-    format!("{mantissa}e{exponent}")
-}
-
-/// Computes the axis tick labels for a view, matching the canvas overlay.
-///
-/// `area` is the pixel rectangle the labels are kept inside; the SVG export
-/// uses the whole viewport and the desktop canvas uses its central panel.
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_precision_loss,
-    clippy::cast_sign_loss,
-    reason = "Tick indices are small counters and the view is a canvas-scale f32."
-)]
-#[must_use]
-pub fn axis_labels(view: &ViewSpec, area: LabelArea) -> Vec<AxisLabel> {
-    let scale = view.world_per_pixel as f32;
-    let window_width = (view.half_width * 2.0 / view.world_per_pixel) as f32;
-    let window_height = (view.half_height * 2.0 / view.world_per_pixel) as f32;
-    let (left, right, bottom, top) = view.bounds();
-    let (left, right, bottom, top) = (left as f32, right as f32, bottom as f32, top as f32);
-    let grid = grid_step(scale);
-    let step = nice_step((70.0 * scale).max(grid));
-    let first_x = (left / step).ceil() * step;
-    let first_y = (bottom / step).ceil() * step;
-    let x_axis_y = window_height / 2.0 + view.center_y as f32 / scale;
-    let y_axis_x = window_width / 2.0 - view.center_x as f32 / scale;
-    let margin = 16.0;
-    let mut labels = Vec::new();
-    let x_label_y = if f64::from(x_axis_y) < area.top {
-        area.top + 2.0
-    } else if f64::from(x_axis_y) > area.bottom {
-        area.bottom - 16.0
-    } else {
-        f64::from(x_axis_y) + 3.0
-    };
-    for index in 0..=((right - first_x) / step).floor().max(0.0) as usize {
-        let value = first_x + index as f32 * step;
-        if value.abs() < grid * 0.5 {
-            continue;
-        }
-        let screen_x = window_width / 2.0 + (value - view.center_x as f32) / scale;
-        if !(area.left + margin..=area.right - margin).contains(&f64::from(screen_x)) {
-            continue;
-        }
-        labels.push(AxisLabel {
-            text: format_coordinate(value, step),
-            x: f64::from(screen_x + 3.0),
-            y: x_label_y,
-        });
-    }
-    let y_label_x = if f64::from(y_axis_x) < area.left {
-        area.left + 2.0
-    } else if f64::from(y_axis_x) > area.right {
-        area.right - 50.0
-    } else {
-        f64::from(y_axis_x) + 3.0
-    };
-    for index in 0..=((top - first_y) / step).floor().max(0.0) as usize {
-        let value = first_y + index as f32 * step;
-        if value.abs() < grid * 0.5 {
-            continue;
-        }
-        let screen_y = window_height / 2.0 - (value - view.center_y as f32) / scale;
-        if !(area.top + margin..=area.bottom - margin).contains(&f64::from(screen_y)) {
-            continue;
-        }
-        labels.push(AxisLabel {
-            text: format_coordinate(value, step),
-            x: y_label_x,
-            y: f64::from(screen_y - 8.0),
-        });
-    }
-    labels
-}
 
 /// Renders real finite points and real affine lines; non-real objects are omitted.
 #[must_use]
@@ -426,7 +191,8 @@ fn write_axis_labels(svg: &mut String, view: &ViewSpec) {
     let Some(chrome) = &view.chrome else {
         return;
     };
-    let Ok(font) = latex_rust::MathFont::from_bytes(geodesic_io::TEX_GYRE_DEJAVU_MATH) else {
+    let Ok(font) = latex_rust::MathFont::from_bytes(geodesic_presentation::TEX_GYRE_DEJAVU_MATH)
+    else {
         return;
     };
     let area = LabelArea {
@@ -509,7 +275,8 @@ fn write_captions(svg: &mut String, project: &Project, view: &ViewSpec) {
     if project.captions.is_empty() {
         return;
     }
-    let Ok(font) = latex_rust::MathFont::from_bytes(geodesic_io::TEX_GYRE_DEJAVU_MATH) else {
+    let Ok(font) = latex_rust::MathFont::from_bytes(geodesic_presentation::TEX_GYRE_DEJAVU_MATH)
+    else {
         return;
     };
     let Ok(snapshot) = project.construction.evaluate() else {
@@ -586,7 +353,7 @@ fn caption_color(
     view: &ViewSpec,
 ) -> latex_rust::Color {
     let hex = view.chrome.as_ref().map_or_else(
-        || geodesic_io::effective_style(project, label).color,
+        || geodesic_document::effective_style(project, label).color,
         |chrome| chrome.text_color.clone(),
     );
     parse_hex(&hex)
@@ -723,7 +490,7 @@ fn write_arc(
 
 fn style_for(project: Option<&Project>, label: &geodesic_core::Label) -> ObjectStyle {
     project.map_or_else(ObjectStyle::default, |project| {
-        geodesic_io::effective_style(project, label)
+        geodesic_document::effective_style(project, label)
     })
 }
 
@@ -1053,7 +820,7 @@ mod tests {
 
     #[test]
     fn view_box_tracks_the_view() {
-        let project = geodesic_io::Project::default();
+        let project = geodesic_document::Project::default();
         let view = ViewSpec {
             center_x: 1.0,
             center_y: 2.0,
@@ -1091,13 +858,13 @@ mod tests {
 
     #[test]
     fn chrome_is_only_drawn_when_requested() {
-        let project = geodesic_io::Project::default();
+        let project = geodesic_document::Project::default();
         let plain = render_project_in_view(&project, &ViewSpec::default()).expect("plain");
         assert!(!plain.contains("<rect"));
         let themed = render_project_in_view(
             &project,
             &ViewSpec {
-                chrome: Some(super::CanvasChrome {
+                chrome: Some(geodesic_presentation::CanvasChrome {
                     background: "#f7f7fa".to_owned(),
                     grid: "#e0e0e6".to_owned(),
                     axes: "#595966".to_owned(),

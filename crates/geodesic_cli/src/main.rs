@@ -251,9 +251,12 @@ fn main() -> ExitCode {
     clippy::too_many_lines,
     reason = "Clap operations map directly to the shared command boundary."
 )]
-fn apply_operation(project: &mut geodesic_io::Project, operation: Operation) -> Result<(), String> {
+fn apply_operation(
+    project: &mut geodesic_document::Project,
+    operation: Operation,
+) -> Result<(), String> {
     match operation {
-        Operation::AddPoint { label, x, y } => geodesic_io::apply_command(
+        Operation::AddPoint { label, x, y } => geodesic_document::apply_command(
             project,
             geodesic_core::GeoCommand::AddPoint {
                 label: parse_label(&label)?,
@@ -269,7 +272,7 @@ fn apply_operation(project: &mut geodesic_io::Project, operation: Operation) -> 
             y_im,
             z_re,
             z_im,
-        } => geodesic_io::apply_command(
+        } => geodesic_document::apply_command(
             project,
             geodesic_core::GeoCommand::AddPoint {
                 label: parse_label(&label)?,
@@ -286,7 +289,7 @@ fn apply_operation(project: &mut geodesic_io::Project, operation: Operation) -> 
             label,
             first,
             second,
-        } => geodesic_io::apply_command(
+        } => geodesic_document::apply_command(
             project,
             geodesic_core::GeoCommand::AddLineThrough {
                 label: parse_label(&label)?,
@@ -295,7 +298,7 @@ fn apply_operation(project: &mut geodesic_io::Project, operation: Operation) -> 
             },
         )
         .map_err(|error| error.to_string()),
-        Operation::MovePoint { label, x, y } => geodesic_io::apply_command(
+        Operation::MovePoint { label, x, y } => geodesic_document::apply_command(
             project,
             geodesic_core::GeoCommand::MovePoint {
                 label: parse_label(&label)?,
@@ -308,7 +311,7 @@ fn apply_operation(project: &mut geodesic_io::Project, operation: Operation) -> 
             label,
             first,
             second,
-        } => geodesic_io::apply_command(
+        } => geodesic_document::apply_command(
             project,
             geodesic_core::GeoCommand::AddIntersection {
                 label: parse_label(&label)?,
@@ -317,7 +320,7 @@ fn apply_operation(project: &mut geodesic_io::Project, operation: Operation) -> 
             },
         )
         .map_err(|error| error.to_string()),
-        Operation::AddParallelThrough { label, point, line } => geodesic_io::apply_command(
+        Operation::AddParallelThrough { label, point, line } => geodesic_document::apply_command(
             project,
             geodesic_core::GeoCommand::AddParallelThrough {
                 label: parse_label(&label)?,
@@ -326,15 +329,17 @@ fn apply_operation(project: &mut geodesic_io::Project, operation: Operation) -> 
             },
         )
         .map_err(|error| error.to_string()),
-        Operation::AddPerpendicularThrough { label, point, line } => geodesic_io::apply_command(
-            project,
-            geodesic_core::GeoCommand::AddPerpendicularThrough {
-                label: parse_label(&label)?,
-                point: parse_label(&point)?,
-                line: parse_label(&line)?,
-            },
-        )
-        .map_err(|error| error.to_string()),
+        Operation::AddPerpendicularThrough { label, point, line } => {
+            geodesic_document::apply_command(
+                project,
+                geodesic_core::GeoCommand::AddPerpendicularThrough {
+                    label: parse_label(&label)?,
+                    point: parse_label(&point)?,
+                    line: parse_label(&line)?,
+                },
+            )
+            .map_err(|error| error.to_string())
+        }
         Operation::AddSegment { label, start, end } => apply_relation(
             project,
             geodesic_core::GeoCommand::AddSegment {
@@ -554,7 +559,7 @@ fn apply_operation(project: &mut geodesic_io::Project, operation: Operation) -> 
                 parameter: geodesic_core::LocusParameter::real(parameter),
             },
         ),
-        Operation::MovePointOnLocus { label, parameter } => geodesic_io::apply_command(
+        Operation::MovePointOnLocus { label, parameter } => geodesic_document::apply_command(
             project,
             geodesic_core::GeoCommand::MovePointOnLocus {
                 label: parse_label(&label)?,
@@ -574,14 +579,14 @@ fn apply_operation(project: &mut geodesic_io::Project, operation: Operation) -> 
 }
 
 fn apply_relation(
-    project: &mut geodesic_io::Project,
+    project: &mut geodesic_document::Project,
     command: geodesic_core::GeoCommand,
 ) -> Result<(), String> {
-    geodesic_io::apply_command(project, command).map_err(|error| error.to_string())
+    geodesic_document::apply_command(project, command).map_err(|error| error.to_string())
 }
 
 fn move_free_line(
-    project: &mut geodesic_io::Project,
+    project: &mut geodesic_document::Project,
     label: &str,
     x: f64,
     y: f64,
@@ -612,7 +617,7 @@ fn move_free_line(
     let line =
         geodesic_core::parallel_through(geodesic_core::ProjectivePoint::real_affine(x, y), line)
             .map_err(|error| error.to_string())?;
-    geodesic_io::apply_command(project, geodesic_core::GeoCommand::MoveLine { label, line })
+    geodesic_document::apply_command(project, geodesic_core::GeoCommand::MoveLine { label, line })
         .map_err(|error| error.to_string())
 }
 

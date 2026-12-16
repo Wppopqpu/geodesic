@@ -178,7 +178,7 @@ pub struct CompatibilityReport {
     pub ignored_ggb_script: bool,
 }
 
-/// Persistence failure.
+/// Failure while reading, validating, or mutating a project document.
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectError {
     /// The S-expression source cannot be parsed or validated.
@@ -190,7 +190,4 @@ pub enum ProjectError {
     /// A coordinate cannot be represented as a finite number.
     #[error("invalid numeric coordinate `{0}`")]
     Number(String),
-    /// The `.ggb` archive is malformed or has no construction XML.
-    #[error("invalid .ggb archive: {0}")]
-    Ggb(String),
 }

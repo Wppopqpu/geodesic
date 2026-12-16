@@ -4,10 +4,12 @@ use geodesic_core::{
     GeoCommand, Label, LocusParameter, ObjectDefinition, ProjectiveLine, ProjectivePoint,
 };
 
-use crate::{
-    LinePattern, ObjectStyle, PointShape, Project, ProjectError, SCHEMA_VERSION, Script,
-    StyleBinding, StyleCategory,
+use geodesic_document::{
+    LinePattern, ObjectStyle, PointShape, Project, ProjectError, Script, StyleBinding,
+    StyleCategory, validate_style_references,
 };
+
+use crate::SCHEMA_VERSION;
 
 /// Serializes a project into canonical deterministic S-expression text.
 #[must_use]
@@ -122,7 +124,7 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
     for form in &root[2..] {
         load_form(&mut project, list(form, "project form")?.as_slice())?;
     }
-    crate::style::validate_style_references(&project)?;
+    validate_style_references(&project)?;
     Ok(project)
 }
 

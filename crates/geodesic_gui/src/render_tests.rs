@@ -46,11 +46,11 @@ fn capture_canvas_paths() {
             .expect("point");
         state.project.object_styles.insert(
             label,
-            geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle {
+            geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle {
                 point_diameter: size * 50.0,
                 color: color.to_owned(),
                 opacity,
-                ..geodesic_io::ObjectStyle::default()
+                ..geodesic_document::ObjectStyle::default()
             }),
         );
     }
@@ -100,11 +100,11 @@ fn capture_canvas_paths() {
             .expect("add line");
         state.project.object_styles.insert(
             label,
-            geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle {
+            geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle {
                 line_width: size * 12.5,
                 color: color.to_owned(),
                 opacity,
-                ..geodesic_io::ObjectStyle::default()
+                ..geodesic_document::ObjectStyle::default()
             }),
         );
     }
@@ -144,12 +144,12 @@ fn capture_canvas_paths() {
             .expect("bounded object");
         state.project.object_styles.insert(
             Label::parse(label).expect("label"),
-            geodesic_io::StyleBinding::Concrete(geodesic_io::ObjectStyle {
+            geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle {
                 color: color.to_owned(),
                 point_diameter: 6.0,
                 line_width: 2.0,
                 opacity: 1.0,
-                ..geodesic_io::ObjectStyle::default()
+                ..geodesic_document::ObjectStyle::default()
             }),
         );
     }

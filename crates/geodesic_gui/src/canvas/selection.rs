@@ -168,7 +168,7 @@ pub(super) fn marquee_sample_points(
     reason = "Bevy's 2D renderer uses f32 coordinates."
 )]
 pub(super) fn select_canvas_object(
-    project: &geodesic_io::Project,
+    project: &geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
 ) -> Option<geodesic_core::Label> {
@@ -263,7 +263,7 @@ pub(super) fn select_canvas_object(
     reason = "Canvas hit testing is performed in Bevy's f32 world coordinates."
 )]
 pub(super) fn canvas_candidates(
-    project: &geodesic_io::Project,
+    project: &geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
 ) -> Vec<geodesic_core::Label> {
@@ -352,7 +352,7 @@ pub(crate) fn context_menu_alternatives(
     reason = "Canvas hit testing is performed in Bevy's f32 world coordinates."
 )]
 pub(super) fn select_canvas_point(
-    project: &geodesic_io::Project,
+    project: &geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
 ) -> Option<geodesic_core::Label> {

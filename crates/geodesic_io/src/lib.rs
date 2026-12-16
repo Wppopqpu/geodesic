@@ -1,26 +1,17 @@
 //! Versioned S-expression persistence and read-only `GeoGebra` import reporting.
+//!
+//! The document model itself lives in `geodesic_document`; this crate only
+//! turns documents into text and back, and imports foreign archives.
 #![forbid(unsafe_code)]
 
-pub mod flandre;
-mod fonts;
 mod format;
 mod ggb;
-mod model;
-mod style;
 
 #[cfg(test)]
 mod tests;
 
-pub use fonts::TEX_GYRE_DEJAVU_MATH;
 pub use format::{load, save};
-pub use ggb::import_ggb;
-pub use model::{
-    CompatibilityPlaceholder, CompatibilityReport, LinePattern, ObjectStyle, PointShape, Project,
-    ProjectError, Script, StyleBinding, StyleCategory,
-};
-pub use style::{
-    apply_command, delete_style_preset, effective_style, rename_style_preset, resolved_style_preset,
-};
+pub use ggb::{ImportError, import_ggb};
 
 /// Current native document schema version.
 ///

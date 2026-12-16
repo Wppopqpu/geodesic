@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 use geodesic_core::Construction;
-use geodesic_io::Project;
+use geodesic_document::Project;
 
 use crate::{ScriptError, ScriptLimits, dispatch};
 

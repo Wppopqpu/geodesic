@@ -1,0 +1,8 @@
+[package]
+name = "geodesic_presentation"
+version = "0.1.0"
+edition = "2024"
+description = "Shared view geometry, axis labels, and embedded fonts for Geodesic renderers"
+
+[lints]
+workspace = true

@@ -28,12 +28,12 @@ fn conic_category_preset_and_object_overrides_reach_svg() {
     };
     // Styles persist PostScript points; the default view converts them at
     // the application's default camera scale.
-    let view = geodesic_svg::ViewSpec::default();
+    let view = geodesic_presentation::ViewSpec::default();
     let units = |points: f64| view.points_to_world(points);
     let dashed = format!(
         "stroke-dasharray=\"{} {}\"",
-        units(geodesic_io::flandre::DASHED_BP.0),
-        units(geodesic_io::flandre::DASHED_BP.1)
+        units(geodesic_document::flandre::DASHED_BP.0),
+        units(geodesic_document::flandre::DASHED_BP.1)
     );
 
     for label in ["circle", "semi"] {
@@ -50,7 +50,7 @@ fn conic_category_preset_and_object_overrides_reach_svg() {
     assert!(arc.contains("stroke=\"#abcdef\""));
     assert!(arc.contains(&format!(
         "stroke-dasharray=\"0 {}\"",
-        units(geodesic_io::flandre::DOTTED_BP.1)
+        units(geodesic_document::flandre::DOTTED_BP.1)
     )));
     assert!(arc.contains("stroke-linecap=\"round\""));
     let sector = element("sector");
@@ -58,5 +58,5 @@ fn conic_category_preset_and_object_overrides_reach_svg() {
     assert!(sector.contains("fill-opacity=\"0.1\""));
     assert!(sector.contains(&format!("stroke-width=\"{}\"", units(5.0))));
     assert!(!sector.contains("stroke-dasharray"));
-    assert!(element("A").contains(&format!("fill=\"{}\"", geodesic_io::flandre::PLUM)));
+    assert!(element("A").contains(&format!("fill=\"{}\"", geodesic_document::flandre::PLUM)));
 }

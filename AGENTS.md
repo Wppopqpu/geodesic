@@ -208,13 +208,15 @@ Keep workspace crates dependency-directional. The following names describe the
 intended responsibilities; adjust only with a documented reason.
 
 ```text
-geodesic_core  <- domain model, construction graph, evaluation, tolerances
-geodesic_lisp  <- project schema bridge and Steel adapter/primitives
-geodesic_io    <- project persistence and read-only .ggb import/reporting
-geodesic_svg   <- deterministic SVG rendering from GeometrySnapshot
-geodesic_cli   <- clap commands and JSON automation protocol
-geodesic_mcp   <- MCP/JSON-RPC adapter over core/CLI command semantics
-geodesic_gui   <- Bevy canvas and bevy_egui desktop application
+geodesic_core         <- domain model, construction graph, evaluation, tolerances
+geodesic_document     <- project document model, styles, presets, captions, visual constants
+geodesic_presentation <- view geometry, axis labels, embedded math font shared by renderers
+geodesic_io           <- S-expression persistence and read-only .ggb import/reporting
+geodesic_lisp         <- Steel adapter and registered geometry primitives
+geodesic_svg          <- deterministic SVG rendering from GeometrySnapshot
+geodesic_cli          <- clap commands and JSON automation protocol
+geodesic_mcp          <- MCP/JSON-RPC adapter over core/CLI command semantics
+geodesic_gui          <- Bevy canvas and bevy_egui desktop application
 ```
 
 Rules:
