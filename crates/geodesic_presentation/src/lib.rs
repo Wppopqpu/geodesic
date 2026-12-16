@@ -10,6 +10,6 @@ mod view;
 
 pub use fonts::TEX_GYRE_DEJAVU_MATH;
 pub use view::{
-    AxisLabel, CanvasChrome, LOGICAL_PIXELS_PER_BP, LabelArea, ViewSpec, axis_labels,
+    AxisLabel, CanvasChrome, LOGICAL_PIXELS_PER_BP, LabelArea, ViewSpec, axis_labels, clip_segment,
     format_coordinate, grid_step, nice_step,
 };

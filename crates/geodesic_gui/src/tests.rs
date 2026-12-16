@@ -815,4 +815,24 @@ mod tests {
         assert!(state.is_selected(&first) && state.is_selected(&second));
         assert_eq!(state.selection_anchor, Some(first));
     }
+
+    #[test]
+    fn mark_edits_join_the_shared_history() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            geodesic_io::load("(geodesic 5 (point P 1 1) (line l 0 1 0))").expect("project"),
+        );
+        state
+            .edit_mark(geodesic_document::MarkCommand::Add {
+                track: Label::parse("l").expect("label"),
+                point: Label::parse("P").expect("label"),
+                kind: geodesic_document::MarkKind::Ordinary,
+            })
+            .expect("mark");
+        assert_eq!(state.project.marks.len(), 1);
+        assert!(state.undo_last());
+        assert!(state.project.marks.is_empty());
+        assert!(state.redo_last());
+        assert_eq!(state.project.marks.len(), 1);
+    }
 }

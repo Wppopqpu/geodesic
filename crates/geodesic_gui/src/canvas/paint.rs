@@ -5,13 +5,13 @@ use geodesic_document::{LinePattern, PointShape};
 
 use crate::path_renderer::{CanvasBatch, CanvasMesh, PathPainter};
 use crate::presentation::bevy_color;
-use crate::state::{DragPreview, GuiState};
+use crate::state::{ActiveTool, DragPreview, GuiState};
 
 use super::hit::{
     bp_to_pixels, line_width_pixels, point_radius_pixels, selection_highlight_radius,
     selection_highlight_width,
 };
-use super::view::{clipped_line, clipped_ray, grid_step};
+use super::view::{clipped_ray, grid_step};
 
 #[allow(
     clippy::cast_possible_truncation,
@@ -214,7 +214,7 @@ pub(super) fn paint_scene(
     // Painter order is explicit: grid, axes, lines, then point markers.
     for (label, object) in snapshot.iter() {
         if let GeometricObject::Line(line) = object {
-            paint_line(painter, state, label, *line, half, origin, scale);
+            paint_line(painter, state, snapshot, label, *line, half, origin, scale);
         }
         if let GeometricObject::Segment(segment) = object {
             paint_bounded_line(
@@ -247,6 +247,9 @@ pub(super) fn paint_scene(
         if let GeometricObject::Point(point) = object {
             paint_point(painter, state, label, *point, half, origin, scale);
         }
+    }
+    if state.active_tool == ActiveTool::Mark {
+        super::marking::paint_overlay(painter, state, snapshot, origin, scale);
     }
 }
 
@@ -765,34 +768,22 @@ pub(super) fn paint_point(
 
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "Transform in f64 before producing viewport-local f32 coefficients."
+    clippy::too_many_arguments,
+    reason = "Transform in f64 before producing viewport-local f32 coefficients, and one painter call needs the view and snapshot context."
 )]
 pub(super) fn paint_line(
     painter: &mut PathPainter,
     state: &GuiState,
+    snapshot: &geodesic_core::GeometrySnapshot,
     label: &geodesic_core::Label,
     line: ProjectiveLine,
     half: Vec2,
     origin: Vec2,
     scale: f32,
 ) {
-    let geodesic_core::Renderability::Renderable(line) = line.renderability() else {
-        return;
-    };
-    let constant =
-        (line.a * f64::from(origin.x) + line.b * f64::from(origin.y) + line.c) / f64::from(scale);
-    if !constant.is_finite() || constant.abs() > f64::from(half.length()) {
-        return;
-    }
-    let Some((start, end)) = clipped_line(
-        line.a as f32,
-        line.b as f32,
-        constant as f32,
-        -half.x,
-        half.x,
-        -half.y,
-        half.y,
-    ) else {
+    let Some((start, end)) =
+        super::extent::rendered_line(&state.project, snapshot, label, line, half, origin, scale)
+    else {
         return;
     };
     let style = geodesic_document::effective_style(&state.project, label);

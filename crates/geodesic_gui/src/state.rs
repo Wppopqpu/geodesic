@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use bevy::prelude::{Handle, Image, Resource, Vec2};
 use geodesic_core::{Construction, Label, ProjectiveLine, ProjectivePoint};
-use geodesic_document::{Project, StyleBinding, StyleCategory};
+use geodesic_document::{MarkKey, MarkKind, Project, StyleBinding, StyleCategory};
 
 pub(crate) const SIDE_PANEL_WIDTH: f32 = 220.0;
 pub(crate) const TOOLBAR_HEIGHT: f32 = 36.0;
@@ -64,6 +64,10 @@ pub(crate) struct GuiState {
     pub(crate) about_dialog: Option<AboutDialog>,
     pub(crate) active_tool: ActiveTool,
     pub(crate) tool_inputs: Vec<Label>,
+    /// Kind recorded by the marking tool.
+    pub(crate) mark_kind: MarkKind,
+    /// First object chosen by the marking tool, awaiting its counterpart.
+    pub(crate) mark_pending: Option<Label>,
     /// Two chosen vertices while the regular-polygon dialog is open.
     pub(crate) regular_polygon_input: Option<(Label, Label)>,
     pub(crate) regular_polygon_sides: u32,
@@ -303,11 +307,13 @@ pub(crate) enum ActiveTool {
     RegularPolygon,
     /// Measure the area of a filled polygon.
     PolygonArea,
+    /// Record point–trajectory incidences on the canvas.
+    Mark,
 }
 
 impl ActiveTool {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 21] = [
+    pub(crate) const ALL: [Self; 22] = [
         Self::Move,
         Self::Point,
         Self::PointOnLocus,
@@ -329,6 +335,7 @@ impl ActiveTool {
         Self::FilledPolygon,
         Self::RegularPolygon,
         Self::PolygonArea,
+        Self::Mark,
     ];
 
     pub(crate) const fn name(self) -> &'static str {
@@ -354,12 +361,13 @@ impl ActiveTool {
             Self::FilledPolygon => "Polygon",
             Self::RegularPolygon => "Regular polygon",
             Self::PolygonArea => "Area",
+            Self::Mark => "Mark",
         }
     }
 
     pub(crate) const fn input_count(self) -> usize {
         match self {
-            Self::Move | Self::Point | Self::FilledPolygon => 0,
+            Self::Move | Self::Point | Self::FilledPolygon | Self::Mark => 0,
             Self::PointOnLocus | Self::PolygonArea => 1,
             Self::Line
             | Self::Intersection
@@ -402,6 +410,7 @@ impl ActiveTool {
             Self::FilledPolygon => "polygon",
             Self::RegularPolygon => "regular_polygon",
             Self::PolygonArea => "area",
+            Self::Mark => "mark",
         }
     }
 }
@@ -483,16 +492,29 @@ impl GuiState {
 }
 
 impl GuiState {
-    /// Records the style maps before an edit; `coalesce` joins an ongoing drag.
+    /// Records the document maps before an edit; `coalesce` joins an ongoing drag.
     pub(crate) fn record_style_edit(&mut self, coalesce: bool) {
-        let snapshot = StyleSnapshot::capture(&self.project);
+        let snapshot = DocumentSnapshot::capture(&self.project);
         self.history
-            .record_style(&mut self.project.construction, snapshot, coalesce);
+            .record_document(&mut self.project.construction, snapshot, coalesce);
+    }
+
+    /// Applies a mark edit and records it as its own undo unit.
+    pub(crate) fn edit_mark(
+        &mut self,
+        command: geodesic_document::MarkCommand,
+    ) -> Result<(), geodesic_document::MarkError> {
+        let before = DocumentSnapshot::capture(&self.project);
+        geodesic_document::apply_mark_command(&mut self.project, command)?;
+        self.history
+            .record_document(&mut self.project.construction, before, false);
+        self.sync_lisp_draft();
+        Ok(())
     }
 
     /// Ends the current style interaction so the next change is a new unit.
     pub(crate) fn finish_style_edit(&mut self) {
-        self.history.finish_style();
+        self.history.finish_interaction();
     }
 
     /// Returns whether the shared history has an action to undo.
@@ -524,22 +546,24 @@ impl GuiState {
     }
 }
 
-/// Project style maps captured for one undo unit.
+/// Project document maps captured for one undo unit.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct StyleSnapshot {
+pub(crate) struct DocumentSnapshot {
     object_styles: BTreeMap<Label, StyleBinding>,
     style_presets: BTreeMap<Label, StyleBinding>,
     category_presets: BTreeMap<StyleCategory, Label>,
     captions: BTreeMap<Label, String>,
+    marks: BTreeMap<MarkKey, MarkKind>,
 }
 
-impl StyleSnapshot {
+impl DocumentSnapshot {
     fn capture(project: &Project) -> Self {
         Self {
             object_styles: project.object_styles.clone(),
             style_presets: project.style_presets.clone(),
             category_presets: project.category_presets.clone(),
             captions: project.captions.clone(),
+            marks: project.marks.clone(),
         }
     }
 
@@ -548,6 +572,7 @@ impl StyleSnapshot {
         project.style_presets = self.style_presets;
         project.category_presets = self.category_presets;
         project.captions = self.captions;
+        project.marks = self.marks;
     }
 }
 
@@ -555,10 +580,10 @@ impl StyleSnapshot {
 enum HistoryEntry {
     /// A construction command tracked by the construction's own history.
     Construction,
-    /// A style edit with the maps before and after it.
-    Style {
-        before: StyleSnapshot,
-        after: StyleSnapshot,
+    /// A document edit with the maps before and after it.
+    DocumentEdit {
+        before: Box<DocumentSnapshot>,
+        after: Box<DocumentSnapshot>,
     },
 }
 
@@ -610,10 +635,10 @@ impl History {
         construction.undo_len() == self.tracked_construction() && self.position < self.entries.len()
     }
 
-    fn record_style(
+    fn record_document(
         &mut self,
         construction: &mut Construction,
-        snapshot: StyleSnapshot,
+        snapshot: DocumentSnapshot,
         coalesce: bool,
     ) {
         self.sync(construction);
@@ -622,15 +647,15 @@ impl History {
         }
         self.entries.truncate(self.position);
         construction.discard_redo();
-        self.entries.push(HistoryEntry::Style {
-            before: snapshot.clone(),
-            after: snapshot,
+        self.entries.push(HistoryEntry::DocumentEdit {
+            before: Box::new(snapshot.clone()),
+            after: Box::new(snapshot),
         });
         self.position = self.entries.len();
         self.open = coalesce;
     }
 
-    fn finish_style(&mut self) {
+    fn finish_interaction(&mut self) {
         self.open = false;
     }
 
@@ -645,9 +670,9 @@ impl History {
                     return false;
                 }
             }
-            HistoryEntry::Style { before, after } => {
-                *after = StyleSnapshot::capture(project);
-                before.clone().restore(project);
+            HistoryEntry::DocumentEdit { before, after } => {
+                **after = DocumentSnapshot::capture(project);
+                before.as_ref().clone().restore(project);
             }
         }
         self.position = index;
@@ -666,7 +691,7 @@ impl History {
                     return false;
                 }
             }
-            HistoryEntry::Style { after, .. } => after.clone().restore(project),
+            HistoryEntry::DocumentEdit { after, .. } => after.as_ref().clone().restore(project),
         }
         self.position += 1;
         true

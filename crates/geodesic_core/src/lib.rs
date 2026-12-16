@@ -8,6 +8,7 @@
 
 mod construction;
 mod error;
+mod incidence;
 mod label;
 mod polygon;
 mod projective;
@@ -20,6 +21,7 @@ pub use construction::{
 pub use error::{
     CommandError, EvaluationError, HistoryError, LabelError, PreviewError, ProjectiveError,
 };
+pub use incidence::marked_line_span;
 pub use label::Label;
 pub use polygon::{FilledPolygon, PolygonError};
 pub use projective::{

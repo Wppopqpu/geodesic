@@ -20,8 +20,10 @@ const DRAG_START_THRESHOLD_PIXELS: f32 = 4.0;
 const CANVAS_CHROME_GUTTER: f32 = 4.0;
 
 mod drag;
+mod extent;
 mod hit;
 mod input;
+mod marking;
 mod paint;
 mod selection;
 mod tools;

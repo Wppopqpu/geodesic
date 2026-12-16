@@ -17,6 +17,7 @@ pub(super) const TOOL_STACKS: [&[ActiveTool]; 7] = [
         ActiveTool::PointOnLocus,
         ActiveTool::Intersection,
         ActiveTool::Midpoint,
+        ActiveTool::Mark,
     ],
     &[
         ActiveTool::Line,
@@ -113,7 +114,7 @@ impl ToolbarIconIds {
             ActiveTool::FilledPolygon => self.polygon,
             ActiveTool::RegularPolygon => self.regular_polygon,
             ActiveTool::PolygonArea => self.polygon_area,
-            ActiveTool::PointOnLocus => self.point_on_locus,
+            ActiveTool::PointOnLocus | ActiveTool::Mark => self.point_on_locus,
             ActiveTool::Line => self.line,
             ActiveTool::Intersection => self.intersection,
             ActiveTool::Segment => self.segment,
@@ -190,7 +191,11 @@ fn select_tool(state: &mut GuiState, tool: ActiveTool) {
     state.active_tool = tool;
     state.tool_inputs.clear();
     state.regular_polygon_input = None;
+    state.mark_pending = None;
     state.message = match tool.input_count() {
+        _ if tool == ActiveTool::Mark => {
+            "click a point and a trajectory to mark their incidence".to_owned()
+        }
         _ if tool == ActiveTool::PolygonArea => "select a filled polygon".to_owned(),
         _ if tool == ActiveTool::FilledPolygon => {
             "select vertices and close at the first vertex".to_owned()

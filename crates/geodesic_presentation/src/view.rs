@@ -69,6 +69,49 @@ impl ViewSpec {
     }
 }
 
+/// Clips a segment to an axis-aligned viewport with Liang–Barsky.
+///
+/// `bounds` is `(left, right, bottom, top)` in the same coordinate system as
+/// the endpoints. Returns the visible endpoint pair, or `None` when the
+/// segment lies entirely outside.
+#[must_use]
+pub fn clip_segment(
+    start: (f64, f64),
+    end: (f64, f64),
+    bounds: (f64, f64, f64, f64),
+) -> Option<((f64, f64), (f64, f64))> {
+    let (left, right, bottom, top) = bounds;
+    let (dx, dy) = (end.0 - start.0, end.1 - start.1);
+    let (mut low, mut high) = (0.0_f64, 1.0_f64);
+    for (direction, distance) in [
+        (-dx, start.0 - left),
+        (dx, right - start.0),
+        (-dy, start.1 - bottom),
+        (dy, top - start.1),
+    ] {
+        if direction == 0.0 {
+            if distance < 0.0 {
+                return None;
+            }
+            continue;
+        }
+        let ratio = distance / direction;
+        if direction < 0.0 {
+            if ratio > high {
+                return None;
+            }
+            low = f64::max(low, ratio);
+        } else {
+            if ratio < low {
+                return None;
+            }
+            high = f64::min(high, ratio);
+        }
+    }
+    let at = |parameter: f64| (start.0 + parameter * dx, start.1 + parameter * dy);
+    Some((at(low), at(high)))
+}
+
 /// On-screen canvas colors mirrored by an SVG export.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CanvasChrome {

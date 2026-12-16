@@ -1,9 +1,10 @@
 //! Deterministic SVG rendering from immutable geometry snapshots.
 #![forbid(unsafe_code)]
 use geodesic_core::{
-    ConicRenderability, GeometricObject, GeometrySnapshot, Renderability, STANDARD_PRECISION,
+    ConicRenderability, GeometricObject, GeometrySnapshot, ProjectiveLine, Renderability,
+    STANDARD_PRECISION, marked_line_span,
 };
-use geodesic_document::{LinePattern, ObjectStyle, PointShape, Project, flandre};
+use geodesic_document::{LinePattern, ObjectStyle, PointShape, Project, flandre, merged_marks};
 use geodesic_presentation::{LOGICAL_PIXELS_PER_BP, LabelArea, ViewSpec, axis_labels, grid_step};
 use std::fmt::Write;
 
@@ -85,7 +86,7 @@ fn render_with_styles(
     for (label, object) in snapshot.iter() {
         match object {
             GeometricObject::Line(line) => {
-                write_line(&mut svg, label, *line, project, view);
+                write_line(&mut svg, snapshot, label, *line, project, view);
             }
             GeometricObject::Segment(segment) => {
                 write_bounded_line(&mut svg, label, segment.start, segment.end, project, view);
@@ -243,15 +244,13 @@ fn write_conic(
 
 fn write_line(
     svg: &mut String,
+    snapshot: &GeometrySnapshot,
     label: &geodesic_core::Label,
-    line: geodesic_core::ProjectiveLine,
+    line: ProjectiveLine,
     project: Option<&Project>,
     view: &ViewSpec,
 ) {
-    let Renderability::Renderable(line) = line.renderability() else {
-        return;
-    };
-    let Some(((x1, y1), (x2, y2))) = clipped_line(line.a, line.b, line.c, view) else {
+    let Some(((x1, y1), (x2, y2))) = rendered_line(snapshot, label, line, project, view) else {
         return;
     };
     let style = style_for(project, label);
@@ -265,6 +264,46 @@ fn write_line(
         style.opacity,
         dash_attributes(&style, view)
     );
+}
+
+/// Computes the drawn extent of an infinite line.
+///
+/// A line without marks spans the viewport. Once any mark exists, only
+/// extent-participating marks determine the span, which is extended by a fixed
+/// printed length; a line whose marks are all ignored or hidden is omitted.
+fn rendered_line(
+    snapshot: &GeometrySnapshot,
+    label: &geodesic_core::Label,
+    line: ProjectiveLine,
+    project: Option<&Project>,
+    view: &ViewSpec,
+) -> Option<((f64, f64), (f64, f64))> {
+    let Renderability::Renderable(affine) = line.renderability() else {
+        return None;
+    };
+    let Some(project) = project else {
+        return clipped_line(affine.a, affine.b, affine.c, view);
+    };
+    let mut has_mark = false;
+    let mut marked_points = Vec::new();
+    for (key, origin) in merged_marks(project) {
+        if &key.track != label {
+            continue;
+        }
+        has_mark = true;
+        if !origin.participates_in_extent() {
+            continue;
+        }
+        if let Some(GeometricObject::Point(point)) = snapshot.object(&key.point) {
+            marked_points.push(point);
+        }
+    }
+    if !has_mark {
+        return clipped_line(affine.a, affine.b, affine.c, view);
+    }
+    let extension = view.points_to_world(3.0 * flandre::ORDINARY_POINT_DIAMETER_BP);
+    let (start, end) = marked_line_span(line, marked_points, extension)?;
+    geodesic_presentation::clip_segment((start.x, start.y), (end.x, end.y), view.bounds())
 }
 
 /// Embeds each LaTeX caption as vector paths at its object's anchor.
@@ -896,5 +935,73 @@ mod tests {
         let svg = super::render_project(&project).expect("render");
         assert!(!svg.contains("caption-A"), "{svg}");
         assert!(svg.ends_with("</svg>"));
+    }
+
+    fn line_attributes(svg: &str, id: &str) -> (f64, f64, f64, f64) {
+        let element = svg
+            .split(&format!("id=\"{id}\""))
+            .nth(1)
+            .expect("line element");
+        let attribute = |name: &str| -> f64 {
+            element
+                .split(&format!("{name}=\""))
+                .nth(1)
+                .and_then(|rest| rest.split('"').next())
+                .and_then(|value| value.parse().ok())
+                .unwrap_or_else(|| panic!("missing {name} in {element}"))
+        };
+        (
+            attribute("x1"),
+            attribute("y1"),
+            attribute("x2"),
+            attribute("y2"),
+        )
+    }
+
+    fn line_extension() -> f64 {
+        3.0 * geodesic_document::flandre::ORDINARY_POINT_DIAMETER_BP
+            * f64::from(super::LOGICAL_PIXELS_PER_BP)
+            * 0.02
+    }
+
+    #[test]
+    fn automatic_marks_trim_a_line_to_its_defining_points() {
+        let project =
+            geodesic_io::load("(geodesic 5 (point A 0 0) (point B 4 0) (line_through AB A B))")
+                .expect("project");
+        let svg = super::render_project(&project).expect("svg");
+        let (x1, _, x2, _) = line_attributes(&svg, "AB");
+        let extension = line_extension();
+        assert!((f64::min(x1, x2) + extension).abs() < 1e-9, "{svg}");
+        assert!((f64::max(x1, x2) - (4.0 + extension)).abs() < 1e-9, "{svg}");
+    }
+
+    #[test]
+    fn one_visible_mark_centers_the_line() {
+        let project = geodesic_io::load("(geodesic 5 (point P 2 0) (line l 0 1 0) (mark l P))")
+            .expect("project");
+        let svg = super::render_project(&project).expect("svg");
+        let (x1, _, x2, _) = line_attributes(&svg, "l");
+        let extension = line_extension();
+        assert!((f64::min(x1, x2) - (2.0 - extension)).abs() < 1e-9, "{svg}");
+        assert!((f64::max(x1, x2) - (2.0 + extension)).abs() < 1e-9, "{svg}");
+    }
+
+    #[test]
+    fn ignored_only_marks_hide_the_line() {
+        let project =
+            geodesic_io::load("(geodesic 5 (point P 2 0) (line l 0 1 0) (mark l P ignored))")
+                .expect("project");
+        let svg = super::render_project(&project).expect("svg");
+        assert!(!svg.contains("id=\"l\""), "{svg}");
+    }
+
+    #[test]
+    fn unmarked_line_still_spans_the_view() {
+        let project = geodesic_io::load("(geodesic 5 (line l 0 1 0))").expect("project");
+        let svg = super::render_project(&project).expect("svg");
+        let (x1, _, x2, _) = line_attributes(&svg, "l");
+        assert!((f64::min(x1, x2) + 10.0).abs() < 1e-9, "{svg}");
+        assert!((f64::max(x1, x2) - 10.0).abs() < 1e-9, "{svg}");
     }
 }

@@ -7,6 +7,7 @@ mod captions;
 mod command_bar;
 mod context_menu;
 mod dialogs;
+mod mark_tool;
 mod style_panel;
 mod toolbar;
 
@@ -55,6 +56,7 @@ pub(crate) fn application_chrome(
         _ => geodesic_presentation::ViewSpec::default(),
     };
     dialogs::show_regular_polygon_dialog(context, &mut state);
+    mark_tool::show_mark_window(context, &mut state);
     let mut viewport_ui = egui::Ui::new(
         context.clone(),
         "viewport".into(),

@@ -4,9 +4,10 @@ use geodesic_core::GeometricObject;
 use crate::state::GuiState;
 
 use super::CONTEXT_MENU_DRAG_THRESHOLD_PIXELS;
+use super::extent::{LineExtent, line_extension, line_extent};
 use super::hit::{
-    arc_is_hit, bounded_is_hit, circle_is_hit, line_is_hit, point_is_hit_radius,
-    point_radius_pixels, ray_is_hit, sector_is_hit,
+    arc_is_hit, bounded_is_hit, circle_is_hit, point_is_hit_radius, point_radius_pixels,
+    ray_is_hit, sector_is_hit,
 };
 use super::paint::affine_to_screen;
 use super::view::{clipped_line, clipped_ray};
@@ -25,7 +26,19 @@ pub(super) fn apply_marquee_selection(
     let (minimum, maximum) = marquee.bounds();
     let labels: Vec<_> = snapshot
         .iter()
-        .filter(|(_, object)| marquee_captures(object, minimum, maximum, origin, scale, half))
+        .filter(|(label, object)| {
+            marquee_captures(
+                &state.project,
+                &snapshot,
+                label,
+                object,
+                minimum,
+                maximum,
+                origin,
+                scale,
+                half,
+            )
+        })
         .map(|(label, _)| label.clone())
         .collect();
     if labels.is_empty() {
@@ -36,7 +49,14 @@ pub(super) fn apply_marquee_selection(
 }
 
 /// Whether every sampled point of an object lies inside the marquee rectangle.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "The sampler needs the document, snapshot, object identity, and viewport."
+)]
 pub(super) fn marquee_captures(
+    project: &geodesic_document::Project,
+    snapshot: &geodesic_core::GeometrySnapshot,
+    label: &geodesic_core::Label,
     object: &GeometricObject,
     minimum: Vec2,
     maximum: Vec2,
@@ -44,7 +64,8 @@ pub(super) fn marquee_captures(
     scale: f32,
     half: Vec2,
 ) -> bool {
-    let Some(points) = marquee_sample_points(object, origin, scale, half) else {
+    let Some(points) = marquee_sample_points(project, snapshot, label, object, origin, scale, half)
+    else {
         return false;
     };
     !points.is_empty()
@@ -63,6 +84,9 @@ pub(super) fn marquee_captures(
     reason = "Caption anchors only need screen-space precision."
 )]
 pub(crate) fn caption_anchor(
+    project: &geodesic_document::Project,
+    snapshot: &geodesic_core::GeometrySnapshot,
+    label: &geodesic_core::Label,
     object: &GeometricObject,
     origin: Vec2,
     scale: f32,
@@ -76,7 +100,7 @@ pub(crate) fn caption_anchor(
         let center = affine_to_screen(circle.center, origin, scale);
         return Some(center + Vec2::X * (circle.radius as f32 / scale));
     }
-    let points = marquee_sample_points(object, origin, scale, half)?;
+    let points = marquee_sample_points(project, snapshot, label, object, origin, scale, half)?;
     (!points.is_empty()).then(|| points.iter().copied().sum::<Vec2>() / points.len() as f32)
 }
 
@@ -86,6 +110,9 @@ pub(crate) fn caption_anchor(
     reason = "Canvas rendering uses Bevy f32 mesh coordinates."
 )]
 pub(super) fn marquee_sample_points(
+    project: &geodesic_document::Project,
+    snapshot: &geodesic_core::GeometrySnapshot,
+    label: &geodesic_core::Label,
     object: &GeometricObject,
     origin: Vec2,
     scale: f32,
@@ -102,24 +129,32 @@ pub(super) fn marquee_sample_points(
             Some(vec![affine_to_screen(point_object, origin, scale)])
         }
         GeometricObject::Line(line) => {
-            let geodesic_core::Renderability::Renderable(line) = line.renderability() else {
-                return None;
-            };
-            let constant = (line.a * f64::from(origin.x) + line.b * f64::from(origin.y) + line.c)
-                / f64::from(scale);
-            if !constant.is_finite() || constant.abs() > f64::from(half.length()) {
-                return None;
+            match line_extent(project, snapshot, label, *line, line_extension(scale)) {
+                LineExtent::Hidden => None,
+                LineExtent::Span(start, end) => Some(vec![point(start), point(end)]),
+                LineExtent::Unmarked => {
+                    let geodesic_core::Renderability::Renderable(line) = line.renderability()
+                    else {
+                        return None;
+                    };
+                    let constant =
+                        (line.a * f64::from(origin.x) + line.b * f64::from(origin.y) + line.c)
+                            / f64::from(scale);
+                    if !constant.is_finite() || constant.abs() > f64::from(half.length()) {
+                        return None;
+                    }
+                    let (start, end) = clipped_line(
+                        line.a as f32,
+                        line.b as f32,
+                        constant as f32,
+                        -half.x,
+                        half.x,
+                        -half.y,
+                        half.y,
+                    )?;
+                    Some(vec![start, end])
+                }
             }
-            let (start, end) = clipped_line(
-                line.a as f32,
-                line.b as f32,
-                constant as f32,
-                -half.x,
-                half.x,
-                -half.y,
-                half.y,
-            )?;
-            Some(vec![start, end])
         }
         GeometricObject::Segment(segment) => Some(vec![point(segment.start), point(segment.end)]),
         GeometricObject::Ray(ray) => {
@@ -201,7 +236,16 @@ pub(super) fn select_canvas_object(
         })
         .or_else(|| {
             snapshot.iter().find_map(|(label, object)| match object {
-                GeometricObject::Line(line) if line_is_hit(*line, world, camera_scale) => {
+                GeometricObject::Line(line)
+                    if super::extent::marked_line_is_hit(
+                        project,
+                        &snapshot,
+                        label,
+                        *line,
+                        world,
+                        camera_scale,
+                    ) =>
+                {
                     Some(label.clone())
                 }
                 GeometricObject::Segment(segment)
@@ -284,7 +328,14 @@ pub(super) fn canvas_candidates(
                         camera_scale,
                     )
             ),
-            GeometricObject::Line(line) => line_is_hit(*line, world, camera_scale),
+            GeometricObject::Line(line) => super::extent::marked_line_is_hit(
+                project,
+                &snapshot,
+                label,
+                *line,
+                world,
+                camera_scale,
+            ),
             GeometricObject::Segment(segment) => {
                 bounded_is_hit(segment.start, segment.end, world, camera_scale)
             }

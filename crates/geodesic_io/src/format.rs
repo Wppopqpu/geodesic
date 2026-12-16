@@ -5,8 +5,8 @@ use geodesic_core::{
 };
 
 use geodesic_document::{
-    LinePattern, ObjectStyle, PointShape, Project, ProjectError, Script, StyleBinding,
-    StyleCategory, validate_style_references,
+    LinePattern, MarkKey, MarkKind, ObjectStyle, PointShape, Project, ProjectError, Script,
+    StyleBinding, StyleCategory, validate_marks, validate_style_references,
 };
 
 use crate::SCHEMA_VERSION;
@@ -53,6 +53,23 @@ pub fn save(project: &Project) -> String {
     for (label, caption) in &project.captions {
         let escaped = caption.replace('\\', "\\\\").replace('"', "\\\"");
         let _ = write!(output, " (caption {label} \"{escaped}\")");
+    }
+    let exists = |label: &geodesic_core::Label| {
+        project
+            .construction
+            .definitions()
+            .any(|(candidate, _)| candidate == label)
+    };
+    for (key, kind) in &project.marks {
+        if !exists(&key.track) || !exists(&key.point) {
+            continue;
+        }
+        let kind = match kind {
+            MarkKind::Ordinary => "",
+            MarkKind::Trivial => " trivial",
+            MarkKind::Ignored => " ignored",
+        };
+        let _ = write!(output, " (mark {} {}{kind})", key.track, key.point);
     }
     output.push(')');
     pretty_document(&output)
@@ -125,6 +142,7 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
         load_form(&mut project, list(form, "project form")?.as_slice())?;
     }
     validate_style_references(&project)?;
+    validate_marks(&project)?;
     Ok(project)
 }
 
@@ -371,6 +389,28 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
             project
                 .captions
                 .insert(parse_label(form, 1)?, string(&form[2])?.to_owned());
+        }
+        "mark" if matches!(form.len(), 3..=4) => {
+            let kind = if form.len() == 4 {
+                match symbol(&form[3])? {
+                    "trivial" => MarkKind::Trivial,
+                    "ignored" => MarkKind::Ignored,
+                    other => {
+                        return Err(ProjectError::Invalid(format!(
+                            "unknown mark kind `{other}`"
+                        )));
+                    }
+                }
+            } else {
+                MarkKind::Ordinary
+            };
+            let key = MarkKey {
+                track: parse_label(form, 1)?,
+                point: parse_label(form, 2)?,
+            };
+            if project.marks.insert(key, kind).is_some() {
+                return Err(ProjectError::Invalid("duplicate mark".into()));
+            }
         }
         other => {
             return Err(ProjectError::Invalid(format!(

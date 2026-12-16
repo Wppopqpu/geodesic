@@ -40,7 +40,13 @@ fn selection_highlight_grows_by_a_fixed_amount() {
 fn marquee_requires_the_whole_object() {
     let point = GeometricObject::Point(ProjectivePoint::real_affine(1.0, 1.0));
     let half = Vec2::splat(100.0);
+    let project = geodesic_document::Project::default();
+    let snapshot = geodesic_core::GeometrySnapshot::default();
+    let label = geodesic_core::Label::parse("P").expect("label");
     assert!(marquee_captures(
+        &project,
+        &snapshot,
+        &label,
         &point,
         Vec2::ZERO,
         Vec2::splat(2.0),
@@ -49,6 +55,9 @@ fn marquee_requires_the_whole_object() {
         half
     ));
     assert!(!marquee_captures(
+        &project,
+        &snapshot,
+        &label,
         &point,
         Vec2::ZERO,
         Vec2::splat(0.5),
@@ -61,6 +70,9 @@ fn marquee_requires_the_whole_object() {
         end: geodesic_core::RealAffinePoint { x: 2.0, y: 0.0 },
     });
     assert!(!marquee_captures(
+        &project,
+        &snapshot,
+        &label,
         &segment,
         Vec2::ZERO,
         Vec2::splat(1.0),
@@ -500,4 +512,61 @@ fn arc_hit_tolerance_uses_the_arc_radius() {
     assert!(arc_is_hit(center, start, end, near_end, 0.01));
     assert!(!arc_is_hit(center, start, end, outside_end, 0.01));
     assert!(arc_is_hit(center, start, end, before_start, 0.01));
+}
+
+#[test]
+fn line_extent_prefers_marks_and_hides_ignored_only_lines() {
+    let automatic =
+        geodesic_io::load("(geodesic 5 (point A 0 0) (point B 4 0) (line_through AB A B))")
+            .expect("project");
+    let snapshot = automatic.construction.evaluate().expect("snapshot");
+    let label = Label::parse("AB").expect("label");
+    let Some(GeometricObject::Line(line)) = snapshot.object(&label) else {
+        panic!("expected a line");
+    };
+    assert!(matches!(
+        super::extent::line_extent(&automatic, &snapshot, &label, line, 1.0),
+        super::extent::LineExtent::Span(..)
+    ));
+
+    let ignored = geodesic_io::load("(geodesic 5 (point P 2 0) (line l 0 1 0) (mark l P ignored))")
+        .expect("project");
+    let snapshot = ignored.construction.evaluate().expect("snapshot");
+    let label = Label::parse("l").expect("label");
+    let Some(GeometricObject::Line(line)) = snapshot.object(&label) else {
+        panic!("expected a line");
+    };
+    assert_eq!(
+        super::extent::line_extent(&ignored, &snapshot, &label, line, 1.0),
+        super::extent::LineExtent::Hidden
+    );
+}
+
+#[test]
+fn marking_candidates_include_automatic_and_numeric_incidences() {
+    let project = geodesic_io::load(
+        "(geodesic 5 (point A 0 0) (point B 4 0) (point C 2 0) (line_through AB A B))",
+    )
+    .expect("project");
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    let candidates = super::marking::incidence_candidates(&project, &snapshot);
+    let track = Label::parse("AB").expect("label");
+    let find = |point: &str| {
+        candidates
+            .iter()
+            .find(|candidate| {
+                candidate.key.track == track
+                    && candidate.key.point == Label::parse(point).expect("label")
+            })
+            .map(|candidate| candidate.origin)
+    };
+    assert_eq!(
+        find("A"),
+        Some(Some(geodesic_document::MarkOrigin::Automatic))
+    );
+    assert_eq!(
+        find("B"),
+        Some(Some(geodesic_document::MarkOrigin::Automatic))
+    );
+    assert_eq!(find("C"), Some(None), "C is incident but not a dependency");
 }

@@ -136,6 +136,7 @@ pub(super) fn show_style_panel(ui: &mut egui::Ui, state: &mut GuiState) {
                         let changed = show_style_controls(ui, &mut style, target.category);
                         show_reset_button(ui, state, &target);
                         show_caption_editor(ui, state, &target);
+                        show_marks_section(ui, state, &target);
                         commit_style_changes(ui, state, &target, style, changed);
                         finish_style_interaction(ui, state);
                     } else {
@@ -492,6 +493,78 @@ fn show_caption_editor(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEd
             state.project.captions.insert(target.label.clone(), caption);
         }
         state.sync_lisp_draft();
+    }
+}
+
+const fn mark_kind_name(kind: geodesic_document::MarkKind) -> &'static str {
+    match kind {
+        geodesic_document::MarkKind::Ordinary => "ordinary",
+        geodesic_document::MarkKind::Trivial => "trivial",
+        geodesic_document::MarkKind::Ignored => "ignored",
+    }
+}
+
+/// Lists marks involving the selected object and edits explicit ones.
+fn show_marks_section(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
+    ui.separator();
+    ui.label("Marks");
+    let rows = geodesic_document::mark_rows(&state.project, &target.label);
+    if rows.is_empty() {
+        ui.weak("No incidences involve this object.");
+        return;
+    }
+    let mut pending = None;
+    for row in rows {
+        let counterpart = if row.key.track == target.label {
+            &row.key.point
+        } else {
+            &row.key.track
+        };
+        ui.horizontal(|ui| {
+            ui.label(counterpart.to_string());
+            match row.origin {
+                geodesic_document::MarkOrigin::Automatic => {
+                    ui.weak("construction");
+                }
+                geodesic_document::MarkOrigin::Explicit(kind) => {
+                    let mut chosen = kind;
+                    egui::ComboBox::from_id_salt(("mark_kind", &row.key.track, &row.key.point))
+                        .selected_text(mark_kind_name(chosen))
+                        .show_ui(ui, |ui| {
+                            for candidate in [
+                                geodesic_document::MarkKind::Ordinary,
+                                geodesic_document::MarkKind::Trivial,
+                                geodesic_document::MarkKind::Ignored,
+                            ] {
+                                ui.selectable_value(
+                                    &mut chosen,
+                                    candidate,
+                                    mark_kind_name(candidate),
+                                );
+                            }
+                        });
+                    if chosen != kind {
+                        pending = Some(geodesic_document::MarkCommand::SetKind {
+                            track: row.key.track.clone(),
+                            point: row.key.point.clone(),
+                            kind: chosen,
+                        });
+                    }
+                    if ui.small_button("Remove").clicked() {
+                        pending = Some(geodesic_document::MarkCommand::Remove {
+                            track: row.key.track.clone(),
+                            point: row.key.point.clone(),
+                        });
+                    }
+                }
+            }
+        });
+    }
+    if let Some(command) = pending {
+        state.message = match state.edit_mark(command) {
+            Ok(()) => "updated marks".to_owned(),
+            Err(error) => format!("error: {error}"),
+        };
     }
 }
 

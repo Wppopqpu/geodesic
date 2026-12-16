@@ -615,3 +615,44 @@ fn rejects_missing_and_cyclic_style_fallbacks() {
         assert!(error.to_string().contains("style"));
     }
 }
+
+#[test]
+fn round_trips_explicit_marks_without_persisting_automatic_ones() {
+    let source = "(geodesic 5 (point A 0 0) (point B 4 0) (point C 2 2) (line_through AB A B) (mark AB C ignored))";
+    let project = load(source).expect("project");
+    let saved = save(&project);
+    assert!(saved.contains("(mark AB C ignored)"), "{saved}");
+    assert!(
+        !saved.contains("(mark AB A)") && !saved.contains("(mark AB B)"),
+        "automatic marks must not be persisted: {saved}"
+    );
+    assert_eq!(load(&saved).expect("round trip"), project);
+}
+
+#[test]
+fn rejects_marks_for_unknown_objects() {
+    let error = load("(geodesic 5 (point A 0 0) (mark missing A))")
+        .expect_err("dangling mark must be rejected");
+    assert!(error.to_string().contains("does not exist"), "{error}");
+}
+
+#[test]
+fn rejects_duplicate_mark_forms() {
+    let error = load("(geodesic 5 (point A 0 0) (line l 0 1 0) (mark l A) (mark l A ignored))")
+        .expect_err("duplicate mark must be rejected");
+    assert!(error.to_string().contains("duplicate mark"), "{error}");
+}
+
+#[test]
+fn saving_drops_marks_whose_objects_were_removed() {
+    let mut project =
+        load("(geodesic 5 (point A 0 0) (line l 0 1 0) (mark l A))").expect("project");
+    project
+        .construction
+        .apply(geodesic_core::GeoCommand::Remove {
+            label: Label::parse("A").expect("label"),
+        })
+        .expect("remove");
+    let saved = save(&project);
+    assert!(!saved.contains("(mark l A)"), "{saved}");
+}

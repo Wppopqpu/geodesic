@@ -112,6 +112,18 @@ pub(crate) fn canvas_input(
         state.middle_pan_cursor = None;
     }
 
+    // The marking tool locks the canvas: only pan, zoom, and marking clicks.
+    if state.active_tool == ActiveTool::Mark {
+        if cursor_is_on_canvas && mouse_buttons.just_pressed(MouseButton::Left) {
+            let world = screen_to_world(cursor, window, transform.translation, orthographic.scale);
+            super::marking::handle_click(state.as_mut(), world, orthographic.scale);
+        }
+        if state.hovered.is_some() {
+            state.hovered = None;
+        }
+        return;
+    }
+
     if mouse_buttons.just_pressed(MouseButton::Right) && cursor_is_on_canvas {
         state.context_click_origin = Some(cursor);
         return;

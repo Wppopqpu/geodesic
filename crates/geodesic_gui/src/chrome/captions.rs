@@ -31,8 +31,15 @@ pub(super) fn draw_captions(
         let Some(caption) = state.project.captions.get(label) else {
             continue;
         };
-        let Some(anchor) = crate::canvas::caption_anchor(object, origin, projection.scale, half)
-        else {
+        let Some(anchor) = crate::canvas::caption_anchor(
+            &state.project,
+            snapshot,
+            label,
+            object,
+            origin,
+            projection.scale,
+            half,
+        ) else {
             continue;
         };
         let position = egui::pos2(anchor.x + half.x, half.y - anchor.y - 12.0);

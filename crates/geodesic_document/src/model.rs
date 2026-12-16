@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 
 use geodesic_core::{Construction, Label, ObjectDefinition};
 
+use crate::{MarkKey, MarkKind};
+
 /// A complete persisted project document.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Project {
@@ -16,6 +18,11 @@ pub struct Project {
     /// A caption never changes the [`Label`], which remains the canonical
     /// object identity.
     pub captions: BTreeMap<Label, String>,
+    /// Explicit user-authored marks indexed by track and point.
+    ///
+    /// Incidence marks implied by construction dependencies are recomputed at
+    /// runtime and are never stored here.
+    pub marks: BTreeMap<MarkKey, MarkKind>,
     /// Named complete styles or fallback references.
     pub style_presets: BTreeMap<Label, StyleBinding>,
     /// The named default style for each visual category.
