@@ -66,7 +66,13 @@ pub(crate) fn application_chrome(
     );
     let command_bar_tab_pressed = command_bar::handle_command_bar_shortcuts(context, &mut state);
     state.reconcile_lisp_draft(context.input(|input| input.time));
-    toolbar::show_toolbar(&mut viewport_ui, &mut state, &toolbar_icon_ids, &view);
+    toolbar::show_toolbar(
+        &mut viewport_ui,
+        &mut state,
+        &toolbar_icon_ids,
+        &view,
+        &math,
+    );
     dialogs::show_attribution_window(context, &mut state.about_dialog);
     context_menu::show_context_menu(context, &mut state);
     algebra::show_algebra_panel(&mut viewport_ui, &mut state, &math);

@@ -198,21 +198,7 @@ pub(super) fn paint_scene(
             continue;
         }
         if let GeometricObject::FilledPolygon(polygon) = object {
-            let style = state.display_style(label);
-            let color = canvas_color(&style);
-            let vertices: Vec<_> = polygon
-                .vertices()
-                .iter()
-                .map(|point| affine_to_screen(*point, origin, scale))
-                .collect();
-            if is_highlighted(state, label) {
-                painter.polygon_outline(
-                    &vertices,
-                    selection_highlight_width(line_width_pixels(style.line_width)),
-                    selected_canvas_color(&style),
-                );
-            }
-            painter.polygon(&vertices, color.with_alpha(color.alpha() * 0.25));
+            paint_filled_polygon(painter, state, label, polygon, origin, scale);
         }
     }
     // Painter order is explicit: grid, axes, lines, then point markers.
@@ -319,6 +305,31 @@ pub(super) fn affine_to_screen(
         ((point.x - f64::from(origin.x)) / f64::from(scale)) as f32,
         ((point.y - f64::from(origin.y)) / f64::from(scale)) as f32,
     )
+}
+
+pub(super) fn paint_filled_polygon(
+    painter: &mut PathPainter,
+    state: &GuiState,
+    label: &geodesic_core::Label,
+    polygon: &geodesic_core::FilledPolygon,
+    origin: Vec2,
+    scale: f32,
+) {
+    let style = state.display_style(label);
+    let color = canvas_color(&style);
+    let vertices: Vec<_> = polygon
+        .vertices()
+        .iter()
+        .map(|point| affine_to_screen(*point, origin, scale))
+        .collect();
+    if is_highlighted(state, label) {
+        painter.polygon_outline(
+            &vertices,
+            selection_highlight_width(line_width_pixels(style.line_width)),
+            selected_canvas_color(&style),
+        );
+    }
+    painter.polygon(&vertices, color.with_alpha(color.alpha() * 0.25));
 }
 
 pub(super) fn paint_bounded_line(

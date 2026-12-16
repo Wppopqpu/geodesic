@@ -14,13 +14,16 @@ pub fn render(snapshot: &GeometrySnapshot) -> String {
     render_with_styles(snapshot, None, &ViewSpec::default())
 }
 
+/// Fixed empty margin in logical pixels around exported SVG views.
+pub const EXPORT_MARGIN_PIXELS: f64 = 16.0;
+
 /// Renders an evaluated project using its direct object-style overrides.
 ///
 /// # Errors
 ///
 /// Returns evaluation failures from the project's construction.
 pub fn render_project(project: &Project) -> Result<String, geodesic_core::EvaluationError> {
-    render_project_in_view(project, &ViewSpec::default())
+    render_project_for_export(project, &ViewSpec::default())
 }
 
 /// Renders an evaluated project as seen through `view`.
@@ -34,6 +37,209 @@ pub fn render_project_in_view(
 ) -> Result<String, geodesic_core::EvaluationError> {
     let snapshot = project.construction.evaluate()?;
     Ok(render_with_styles(&snapshot, Some(project), view))
+}
+
+/// Expands a base view to include every drawable object and caption text,
+/// then adds the fixed export margin.
+///
+/// The pixel scale is preserved: expanding the viewport never magnifies
+/// objects. Circles and circular arcs are excluded from the content extent.
+#[must_use]
+pub fn export_view(project: &Project, snapshot: &GeometrySnapshot, base: &ViewSpec) -> ViewSpec {
+    let mut view = base.clone();
+    if let Some((left, right, bottom, top)) = content_bounds(project, snapshot, base) {
+        view.center_x = f64::midpoint(left, right);
+        view.center_y = f64::midpoint(bottom, top);
+        view.half_width = ((right - left) / 2.0).max(view.world_per_pixel);
+        view.half_height = ((top - bottom) / 2.0).max(view.world_per_pixel);
+    }
+    view.padded(EXPORT_MARGIN_PIXELS)
+}
+
+/// Renders a project into the shared export viewport derived from `base`.
+///
+/// # Errors
+///
+/// Returns evaluation failures from the project's construction.
+pub fn render_project_for_export(
+    project: &Project,
+    base: &ViewSpec,
+) -> Result<String, geodesic_core::EvaluationError> {
+    let snapshot = project.construction.evaluate()?;
+    let view = export_view(project, &snapshot, base);
+    Ok(render_with_styles(&snapshot, Some(project), &view))
+}
+
+/// World bounds of visible drawable objects and caption text.
+///
+/// Points, segments, vectors, and polygons are included; unbounded lines and
+/// rays, circles and circular arcs, measurements, and hidden objects are not.
+fn content_bounds(
+    project: &Project,
+    snapshot: &GeometrySnapshot,
+    base: &ViewSpec,
+) -> Option<(f64, f64, f64, f64)> {
+    let mut geometry = ContentBounds::default();
+    for (label, object) in snapshot.iter() {
+        if !project.is_visible(label) {
+            continue;
+        }
+        match object {
+            GeometricObject::Point(point) => {
+                if let Renderability::Renderable(point) = point.renderability() {
+                    geometry.include_point(point);
+                }
+            }
+            GeometricObject::Segment(segment) => {
+                geometry.include_point(segment.start);
+                geometry.include_point(segment.end);
+            }
+            GeometricObject::Vector(vector) => {
+                geometry.include_point(vector.start);
+                geometry.include_point(vector.end);
+            }
+            GeometricObject::FilledPolygon(polygon) => {
+                for vertex in polygon.vertices() {
+                    geometry.include_point(*vertex);
+                }
+            }
+            GeometricObject::Line(_)
+            | GeometricObject::Ray(_)
+            | GeometricObject::Conic(_)
+            | GeometricObject::CircularArc(_)
+            | GeometricObject::CircularSector(_)
+            | GeometricObject::Measurement(_) => {}
+        }
+    }
+    let geometry = geometry.tuple();
+    if project.captions.is_empty() {
+        return geometry;
+    }
+    let Ok(font) = latex_rust::MathFont::from_bytes(geodesic_presentation::TEX_GYRE_DEJAVU_MATH)
+    else {
+        return geometry;
+    };
+    let mut view = base.clone();
+    let mut extent = geometry;
+    // Caption anchors of unmarked lines depend on the viewport, so refit until
+    // the union stops moving.
+    for _ in 0..2 {
+        let mut pass = ContentBounds::default();
+        if let Some(geometry) = geometry {
+            pass.include_box(geometry);
+        }
+        for (label, caption) in &project.captions {
+            if !project.is_visible(label) {
+                continue;
+            }
+            let Some(object) = snapshot.object(label) else {
+                continue;
+            };
+            let Some(anchor) = caption_anchor(&object, &view) else {
+                continue;
+            };
+            if let Some(bounds) = caption_world_bounds(caption, anchor, &view, &font) {
+                pass.include_box(bounds);
+            }
+        }
+        let Some(next) = pass.tuple() else {
+            break;
+        };
+        if extent == Some(next) {
+            break;
+        }
+        extent = Some(next);
+        view.center_x = f64::midpoint(next.0, next.1);
+        view.center_y = f64::midpoint(next.2, next.3);
+        view.half_width = ((next.1 - next.0) / 2.0).max(view.world_per_pixel);
+        view.half_height = ((next.3 - next.2) / 2.0).max(view.world_per_pixel);
+    }
+    extent
+}
+
+/// One accumulating world-space rectangle.
+#[derive(Clone, Copy, Debug, Default)]
+struct ContentBounds {
+    left: f64,
+    right: f64,
+    bottom: f64,
+    top: f64,
+    any: bool,
+}
+
+impl ContentBounds {
+    fn include(&mut self, x: f64, y: f64) {
+        if !x.is_finite() || !y.is_finite() {
+            return;
+        }
+        if self.any {
+            self.left = f64::min(self.left, x);
+            self.right = f64::max(self.right, x);
+            self.bottom = f64::min(self.bottom, y);
+            self.top = f64::max(self.top, y);
+        } else {
+            self.left = x;
+            self.right = x;
+            self.bottom = y;
+            self.top = y;
+            self.any = true;
+        }
+    }
+
+    fn include_point(&mut self, point: geodesic_core::RealAffinePoint) {
+        self.include(point.x, point.y);
+    }
+
+    fn include_box(&mut self, bounds: (f64, f64, f64, f64)) {
+        self.include(bounds.0, bounds.2);
+        self.include(bounds.1, bounds.3);
+    }
+
+    fn tuple(self) -> Option<(f64, f64, f64, f64)> {
+        self.any
+            .then_some((self.left, self.right, self.bottom, self.top))
+    }
+}
+
+/// World-space box of one typeset caption, using the same layout as the SVG
+/// writer.
+fn caption_world_bounds(
+    caption: &str,
+    anchor: (f64, f64),
+    view: &ViewSpec,
+    font: &latex_rust::MathFont,
+) -> Option<(f64, f64, f64, f64)> {
+    let options = latex_rust::SvgOptions {
+        font_size_pt: latex_rust::Dim::from_i64(13),
+        color: latex_rust::Color::rgb(0, 0, 0),
+        display: false,
+    };
+    let tree = latex_rust::layout_with_em_size_pt(
+        &latex_rust::parse(caption).ok()?,
+        font,
+        latex_rust::MathStyle::Text,
+        &options.font_size_pt,
+    )
+    .ok()?;
+    let image = latex_rust::render_svg_with_metrics(&tree, font, &options).ok()?;
+    let width = dim_to_f64(&image.width_pt)?;
+    let height = dim_to_f64(&image.height_pt)?;
+    let baseline = dim_to_f64(&image.baseline_pt)?;
+    let em = dim_to_f64(&options.font_size_pt)?;
+    let top = dim_to_f64(&tree.height)? * em - baseline;
+    let world_per_pixel = view.world_per_pixel;
+    let baseline_y = anchor.1 + 12.0 * world_per_pixel;
+    Some((
+        anchor.0,
+        anchor.0 + width * world_per_pixel,
+        baseline_y - (top + height) * world_per_pixel,
+        baseline_y - top * world_per_pixel,
+    ))
+}
+
+/// Converts a TeX dimension to an ordinary number through its decimal form.
+fn dim_to_f64(dimension: &latex_rust::Dim) -> Option<f64> {
+    dimension.to_dec_string().parse().ok()
 }
 
 /// Whether a document hides an object from the export.
@@ -986,7 +1192,7 @@ mod tests {
         let project =
             geodesic_io::load("(geodesic 5 (point A 0 0) (point B 4 0) (line_through AB A B))")
                 .expect("project");
-        let svg = super::render_project(&project).expect("svg");
+        let svg = super::render_project_in_view(&project, &ViewSpec::default()).expect("svg");
         let (x1, _, x2, _) = line_attributes(&svg, "AB");
         let extension = line_extension();
         assert!((f64::min(x1, x2) + extension).abs() < 1e-9, "{svg}");
@@ -1016,7 +1222,7 @@ mod tests {
     #[test]
     fn unmarked_line_still_spans_the_view() {
         let project = geodesic_io::load("(geodesic 5 (line l 0 1 0))").expect("project");
-        let svg = super::render_project(&project).expect("svg");
+        let svg = super::render_project_in_view(&project, &ViewSpec::default()).expect("svg");
         let (x1, _, x2, _) = line_attributes(&svg, "l");
         assert!((f64::min(x1, x2) + 10.0).abs() < 1e-9, "{svg}");
         assert!((f64::max(x1, x2) - 10.0).abs() < 1e-9, "{svg}");
@@ -1042,5 +1248,50 @@ mod tests {
         let svg = super::render_project(&project).expect("svg");
         assert!(!svg.contains("id=\"l\""), "{svg}");
         assert!(svg.contains("id=\"A\""), "{svg}");
+    }
+
+    #[test]
+    fn export_view_expands_to_content_outside_the_base() {
+        let project =
+            geodesic_io::load("(geodesic 6 (point A -20 0) (point B 20 0))").expect("project");
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        let view = super::export_view(&project, &snapshot, &ViewSpec::default());
+        assert!(view.center_x.abs() < 1e-9, "{}", view.center_x);
+        assert!(
+            (view.half_width - 20.32).abs() < 1e-9,
+            "{}",
+            view.half_width
+        );
+    }
+
+    #[test]
+    fn export_view_tightly_frames_content_with_a_fixed_margin() {
+        let project = geodesic_io::load("(geodesic 6 (point A 0 0))").expect("project");
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        let view = super::export_view(&project, &snapshot, &ViewSpec::default());
+        assert!(view.center_x.abs() < 1e-9, "{}", view.center_x);
+        assert!((view.half_width - 0.34).abs() < 1e-9, "{}", view.half_width);
+    }
+
+    #[test]
+    fn export_view_includes_caption_text() {
+        let base = ViewSpec {
+            half_width: 0.05,
+            half_height: 0.05,
+            ..ViewSpec::default()
+        };
+        let plain = geodesic_io::load("(geodesic 6 (point A 0 0))").expect("project");
+        let plain_snapshot = plain.construction.evaluate().expect("snapshot");
+        let without_text = super::export_view(&plain, &plain_snapshot, &base);
+        let captioned =
+            geodesic_io::load("(geodesic 6 (point A 0 0) (caption A \"x\"))").expect("project");
+        let captioned_snapshot = captioned.construction.evaluate().expect("snapshot");
+        let with_text = super::export_view(&captioned, &captioned_snapshot, &base);
+        assert!(
+            with_text.half_height > without_text.half_height,
+            "{} vs {}",
+            with_text.half_height,
+            without_text.half_height
+        );
     }
 }

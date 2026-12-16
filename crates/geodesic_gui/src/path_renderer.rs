@@ -9,6 +9,7 @@ use bevy::{
     prelude::*,
     render::mesh::{Indices, PrimitiveTopology},
 };
+use bevy_egui::egui;
 use lyon_tessellation::{
     BuffersBuilder, FillOptions, FillTessellator, FillVertex, StrokeOptions, StrokeTessellator,
     StrokeVertex, VertexBuffers,
@@ -193,6 +194,45 @@ impl PathPainter {
         }));
         mesh
     }
+
+    /// Converts the same tessellated batch into an egui mesh.
+    ///
+    /// Toolbar icons and other egui overlays reuse the canvas tessellator, so
+    /// they share curve flattening, triangulation, and the central tolerance.
+    pub(crate) fn egui_mesh(&self) -> egui::Mesh {
+        let mut mesh = egui::Mesh::default();
+        if self.error.is_some() {
+            return mesh;
+        }
+        mesh.vertices = self
+            .geometry
+            .vertices
+            .iter()
+            .map(|vertex| egui::epaint::Vertex {
+                pos: egui::pos2(vertex.position[0], vertex.position[1]),
+                uv: egui::epaint::WHITE_UV,
+                color: egui_color(vertex.color),
+            })
+            .collect();
+        mesh.indices.clone_from(&self.geometry.indices);
+        mesh
+    }
+}
+
+/// Converts one stored linear RGBA vertex color to egui's sRGB color space.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "Normalized color channels are rounded into egui's 0-255 bytes."
+)]
+pub(crate) fn egui_color(linear: [f32; 4]) -> egui::Color32 {
+    let color = Color::linear_rgba(linear[0], linear[1], linear[2], linear[3]).to_srgba();
+    egui::Color32::from_rgba_unmultiplied(
+        (color.red * 255.0).round() as u8,
+        (color.green * 255.0).round() as u8,
+        (color.blue * 255.0).round() as u8,
+        (color.alpha * 255.0).round() as u8,
+    )
 }
 
 #[allow(
@@ -314,5 +354,19 @@ mod tests {
                 .all(|vertex| vertex.position.iter().all(|value| value.is_finite()))
         );
         assert!(area(&painter) > 250.0);
+    }
+
+    #[test]
+    fn egui_mesh_preserves_the_tessellated_batch() {
+        let mut painter = PathPainter::default();
+        painter.line(Vec2::ZERO, Vec2::new(10.0, 0.0), 2.0, Color::WHITE);
+        let mesh = painter.egui_mesh();
+        assert_eq!(mesh.vertices.len(), painter.geometry.vertices.len());
+        assert_eq!(mesh.indices, painter.geometry.indices);
+        assert!(
+            mesh.vertices
+                .iter()
+                .all(|vertex| vertex.pos.x.is_finite() && vertex.pos.y.is_finite())
+        );
     }
 }

@@ -25,6 +25,7 @@ mod hit;
 mod input;
 mod marking;
 mod paint;
+mod preview;
 mod selection;
 mod tools;
 mod view;
@@ -41,6 +42,7 @@ pub(crate) use input::canvas_input;
 #[cfg(test)]
 pub(crate) use paint::preview_snapshot;
 pub(crate) use paint::{draw_canvas, refresh_preview_snapshot};
+pub(crate) use preview::paint_svg_preview;
 pub(crate) use selection::caption_anchor;
 #[cfg(test)]
 pub(crate) use selection::{context_menu_alternatives, context_menu_is_click, context_menu_target};

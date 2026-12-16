@@ -598,3 +598,36 @@ fn hidden_points_leave_extent_and_discovery() {
             .any(|candidate| candidate.key.point == hidden)
     );
 }
+
+#[test]
+fn svg_preview_fits_the_view_aspect() {
+    use bevy_egui::egui;
+    let size = super::preview::preview_size(4.0, egui::vec2(220.0, 220.0));
+    assert!((size.x - 220.0).abs() < 1e-6);
+    assert!((size.y - 55.0).abs() < 1e-6);
+    let factor =
+        super::preview::preview_factor(egui::vec2(1000.0, 500.0), egui::vec2(200.0, 200.0));
+    assert!((factor - 0.2).abs() < 1e-6);
+}
+
+#[test]
+fn svg_preview_mirrors_the_canvas_y_axis() {
+    use bevy_egui::egui;
+    let vertex = |x, y| egui::epaint::Vertex {
+        pos: egui::pos2(x, y),
+        uv: egui::epaint::WHITE_UV,
+        color: egui::Color32::WHITE,
+    };
+    let mut mesh = egui::Mesh {
+        vertices: vec![vertex(1.0, 2.0), vertex(3.0, 4.0), vertex(5.0, 6.0)],
+        indices: vec![0, 1, 2],
+        ..egui::Mesh::default()
+    };
+    super::preview::place_for_egui(&mut mesh, 0.5, egui::vec2(10.0, 10.0));
+    assert_eq!(mesh.vertices[0].pos, egui::pos2(10.5, 9.0));
+    assert_eq!(
+        mesh.indices,
+        vec![0, 2, 1],
+        "winding is reversed with the mirror"
+    );
+}

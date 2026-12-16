@@ -273,8 +273,9 @@ fn toolbar_contents(
     state: &mut GuiState,
     icons: &ToolbarIconIds,
     view: &geodesic_presentation::ViewSpec,
+    math: &crate::math::MathTypesetting,
 ) {
-    file_menu(ui, state, view);
+    file_menu(ui, state, view, math);
     ui.separator();
     for tools in TOOL_STACKS {
         tool_stack(ui, state, icons, tools);
@@ -288,7 +289,12 @@ fn toolbar_contents(
     }
 }
 
-fn file_menu(ui: &mut egui::Ui, state: &mut GuiState, view: &geodesic_presentation::ViewSpec) {
+fn file_menu(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    view: &geodesic_presentation::ViewSpec,
+    math: &crate::math::MathTypesetting,
+) {
     ui.menu_button("File", |ui| {
         if ui.button("Open…").clicked() {
             if let Some(path) = rfd::FileDialog::new()
@@ -323,13 +329,11 @@ fn file_menu(ui: &mut egui::Ui, state: &mut GuiState, view: &geodesic_presentati
             ui.close();
         }
         ui.separator();
-        if ui
-            .add_enabled(
-                state.project_is_editable(),
-                egui::Button::new("Export SVG…"),
-            )
-            .clicked()
-        {
+        let export = ui.add_enabled(
+            state.project_is_editable(),
+            egui::Button::new("Export SVG…"),
+        );
+        if export.clicked() {
             if let Some(path) = rfd::FileDialog::new()
                 .add_filter("Scalable Vector Graphics", &["svg"])
                 .set_file_name("untitled.svg")
@@ -342,7 +346,29 @@ fn file_menu(ui: &mut egui::Ui, state: &mut GuiState, view: &geodesic_presentati
             }
             ui.close();
         }
+        if export.hovered() {
+            show_svg_preview(ui, state, view, export.rect, math);
+        }
     });
+}
+
+/// Shows the SVG viewport next to a hovered export entry.
+fn show_svg_preview(
+    ui: &egui::Ui,
+    state: &GuiState,
+    view: &geodesic_presentation::ViewSpec,
+    anchor: egui::Rect,
+    math: &crate::math::MathTypesetting,
+) {
+    egui::Area::new("svg_export_preview".into())
+        .order(egui::Order::Tooltip)
+        .fixed_pos(anchor.right_top() + egui::vec2(8.0, 0.0))
+        .show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.label("SVG viewport");
+                crate::canvas::paint_svg_preview(ui, state, view, egui::vec2(220.0, 220.0), math);
+            });
+        });
 }
 
 fn save_from_menu(state: &mut GuiState, force_choose_path: bool) {
@@ -375,6 +401,7 @@ pub(super) fn show_toolbar(
     state: &mut GuiState,
     toolbar_icon_ids: &ToolbarIconIds,
     view: &geodesic_presentation::ViewSpec,
+    math: &crate::math::MathTypesetting,
 ) {
     let context = ui.ctx().clone();
     egui::Panel::top("toolbar")
@@ -413,7 +440,7 @@ pub(super) fn show_toolbar(
                     })
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            toolbar_contents(ui, state, toolbar_icon_ids, view);
+                            toolbar_contents(ui, state, toolbar_icon_ids, view, math);
                         });
                     });
                 let scroll_limit =

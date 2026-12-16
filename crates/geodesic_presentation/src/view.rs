@@ -56,6 +56,20 @@ impl ViewSpec {
         )
     }
 
+    /// Returns this view expanded by `pixels` logical pixels on every side.
+    ///
+    /// The pixel scale, center, and chrome are preserved, so the gap keeps a
+    /// constant printed size.
+    #[must_use]
+    pub fn padded(&self, pixels: f64) -> Self {
+        let margin = pixels.max(0.0) * self.world_per_pixel;
+        Self {
+            half_width: self.half_width + margin,
+            half_height: self.half_height + margin,
+            ..self.clone()
+        }
+    }
+
     /// Converts logical screen pixels to world units.
     #[must_use]
     pub fn pixels_to_world(&self, pixels: f64) -> f64 {

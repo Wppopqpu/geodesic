@@ -57,7 +57,7 @@ pub(crate) fn export_svg(
     project: &Project,
     view: &geodesic_presentation::ViewSpec,
 ) -> Result<(), String> {
-    geodesic_svg::render_project_in_view(project, view)
+    geodesic_svg::render_project_for_export(project, view)
         .map_err(|error| format!("could not export SVG: {error}"))
         .and_then(|svg| {
             fs::write(path, svg)
