@@ -58,6 +58,9 @@ pub(crate) fn canvas_input(
         if state.hovered.is_some() {
             state.hovered = None;
         }
+        if state.cursor_world.is_some() {
+            state.cursor_world = None;
+        }
         return;
     }
     if !cursor_is_on_canvas && !canvas_gesture_active {
@@ -68,12 +71,14 @@ pub(crate) fn canvas_input(
             || state.pan_cursor.is_some()
             || state.middle_pan_cursor.is_some()
             || state.hovered.is_some()
+            || state.cursor_world.is_some()
         {
             state.dragging = None;
             state.preview = None;
             state.pan_cursor = None;
             state.middle_pan_cursor = None;
             state.hovered = None;
+            state.cursor_world = None;
         }
         return;
     }
@@ -111,11 +116,18 @@ pub(crate) fn canvas_input(
     if mouse_buttons.just_released(MouseButton::Middle) {
         state.middle_pan_cursor = None;
     }
+    let world = screen_to_world(cursor, window, transform.translation, orthographic.scale);
+    if cursor_is_on_canvas {
+        if state.cursor_world != Some(world) {
+            state.cursor_world = Some(world);
+        }
+    } else if state.cursor_world.is_some() {
+        state.cursor_world = None;
+    }
 
     // The marking tool locks the canvas: only pan, zoom, and marking clicks.
     if state.active_tool == ActiveTool::Mark {
         if cursor_is_on_canvas && mouse_buttons.just_pressed(MouseButton::Left) {
-            let world = screen_to_world(cursor, window, transform.translation, orthographic.scale);
             super::marking::handle_click(state.as_mut(), world, orthographic.scale);
         }
         if state.hovered.is_some() {
@@ -128,8 +140,6 @@ pub(crate) fn canvas_input(
     if state.active_tool == ActiveTool::Visibility {
         let target = cursor_is_on_canvas
             .then(|| {
-                let world =
-                    screen_to_world(cursor, window, transform.translation, orthographic.scale);
                 select_canvas_object_including_hidden(&state.project, world, orthographic.scale)
             })
             .flatten();
@@ -156,7 +166,6 @@ pub(crate) fn canvas_input(
         if !cursor_is_on_canvas || !context_menu_is_click(origin, cursor) {
             return;
         }
-        let world = screen_to_world(cursor, window, transform.translation, orthographic.scale);
         let candidates = canvas_candidates(&state.project, world, orthographic.scale);
         let Some(target) = context_menu_target(state.selected.as_ref(), &candidates) else {
             state.context_menu = None;
@@ -171,7 +180,6 @@ pub(crate) fn canvas_input(
         return;
     }
 
-    let world = screen_to_world(cursor, window, transform.translation, orthographic.scale);
     let hovered = cursor_is_on_canvas
         .then(|| tool_hover_target(state.as_ref(), world, orthographic.scale))
         .flatten();

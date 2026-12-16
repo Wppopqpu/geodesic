@@ -631,3 +631,135 @@ fn svg_preview_mirrors_the_canvas_y_axis() {
         "winding is reversed with the mirror"
     );
 }
+
+#[test]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "The test compares viewport-local f32 coordinates."
+)]
+fn hidden_line_segments_are_the_complement_of_the_trimmed_span() {
+    let project =
+        geodesic_io::load("(geodesic 6 (point A -1 0) (point B 1 0) (line_through AB A B))")
+            .expect("project");
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    let label = Label::parse("AB").expect("label");
+    let Some(GeometricObject::Line(line)) = snapshot.object(&label) else {
+        panic!("expected a line");
+    };
+    let segments = super::extent::hidden_line_segments(
+        &project,
+        &snapshot,
+        &label,
+        line,
+        Vec2::splat(100.0),
+        Vec2::ZERO,
+        1.0,
+    );
+    assert_eq!(segments.len(), 2, "{segments:?}");
+    let extension = super::extent::line_extension(1.0) as f32;
+    assert!(
+        (segments[0].1.x + 1.0 + extension).abs() < 1e-4,
+        "{segments:?}"
+    );
+    assert!(
+        (segments[1].0.x - 1.0 - extension).abs() < 1e-4,
+        "{segments:?}"
+    );
+}
+
+#[test]
+fn reveal_factor_fades_with_distance() {
+    let segments = [(Vec2::new(-10.0, 0.0), Vec2::new(10.0, 0.0))];
+    let near = super::extent::reveal_factor(Some(Vec2::ZERO), Vec2::ZERO, 1.0, &segments);
+    assert!((near - 1.0).abs() < 1e-6);
+    let middle =
+        super::extent::reveal_factor(Some(Vec2::new(0.0, 14.0)), Vec2::ZERO, 1.0, &segments);
+    assert!(middle > 0.0 && middle < 1.0, "{middle}");
+    let far = super::extent::reveal_factor(Some(Vec2::new(0.0, 28.0)), Vec2::ZERO, 1.0, &segments);
+    assert_eq!(far, 0.0);
+    assert_eq!(
+        super::extent::reveal_factor(None, Vec2::ZERO, 1.0, &segments),
+        0.0
+    );
+}
+
+#[test]
+fn trimmed_continuation_stays_hittable_along_the_line() {
+    let project =
+        geodesic_io::load("(geodesic 6 (point A -1 0) (point B 1 0) (line_through AB A B))")
+            .expect("project");
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    let label = Label::parse("AB").expect("label");
+    let Some(GeometricObject::Line(line)) = snapshot.object(&label) else {
+        panic!("expected a line");
+    };
+    for x in [1.5, 2.5, 8.0] {
+        assert!(
+            super::extent::marked_line_is_hit(
+                &project,
+                &snapshot,
+                &label,
+                line,
+                Vec2::new(x, 0.0),
+                0.02,
+            ),
+            "hidden continuation at {x} must stay selectable"
+        );
+    }
+    assert!(!super::extent::marked_line_is_hit(
+        &project,
+        &snapshot,
+        &label,
+        line,
+        Vec2::new(2.0, 0.5),
+        0.02,
+    ));
+}
+
+#[test]
+fn intersection_tool_uses_a_line_hidden_extension() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 6 (point A -1 0) (point B 1 0) (line_through AB A B) (point C 0 -1) (point D 0 1) (line_through CD C D))",
+        )
+        .expect("project"),
+    );
+    state.active_tool = ActiveTool::Intersection;
+    super::tools::apply_tool_click(&mut state, Vec2::new(1.5, 0.0), 0.02);
+    assert_eq!(
+        state.tool_inputs,
+        vec![Label::parse("AB").expect("label")],
+        "{}",
+        state.message
+    );
+    super::tools::apply_tool_click(&mut state, Vec2::new(0.0, 1.5), 0.02);
+    assert_eq!(
+        state.project.construction.definitions().count(),
+        7,
+        "{}",
+        state.message
+    );
+}
+
+#[test]
+fn intersection_tool_reaches_far_along_an_angle_bisector() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 6 (point A -1 -1) (point V 0 0) (point B 1 -1) (angle_bisector bisector A V B) (point C -1 -3) (point D 1 -3) (line_through CD C D))",
+        )
+        .expect("project"),
+    );
+    state.active_tool = ActiveTool::Intersection;
+    super::tools::apply_tool_click(&mut state, Vec2::new(0.5, -3.0), 0.02);
+    assert_eq!(state.tool_inputs, vec![Label::parse("CD").expect("label")]);
+    // The bisector is only marked at V; this click is 2.5 world units away.
+    super::tools::apply_tool_click(&mut state, Vec2::new(0.0, -2.5), 0.02);
+    assert_eq!(
+        state.project.construction.definitions().count(),
+        8,
+        "{}",
+        state.message
+    );
+}

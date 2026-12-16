@@ -802,27 +802,44 @@ pub(super) fn paint_line(
     origin: Vec2,
     scale: f32,
 ) {
-    let Some((start, end)) =
-        super::extent::rendered_line(&state.project, snapshot, label, line, half, origin, scale)
-    else {
-        return;
-    };
+    let visible =
+        super::extent::rendered_line(&state.project, snapshot, label, line, half, origin, scale);
     let style = state.display_style(label);
     let width = line_width_pixels(style.line_width);
-    if is_highlighted(state, label) {
-        painter.line(
+    if let Some((start, end)) = visible {
+        if is_highlighted(state, label) {
+            painter.line(
+                start,
+                end,
+                selection_highlight_width(width),
+                selected_canvas_color(&style),
+            );
+        }
+        paint_styled_line(
+            painter,
             start,
             end,
-            selection_highlight_width(width),
-            selected_canvas_color(&style),
+            width,
+            canvas_color(&style),
+            style.line_pattern,
         );
     }
-    paint_styled_line(
-        painter,
-        start,
-        end,
-        width,
-        canvas_color(&style),
-        style.line_pattern,
+    let segments = super::extent::hidden_line_segments(
+        &state.project,
+        snapshot,
+        label,
+        line,
+        half,
+        origin,
+        scale,
     );
+    let factor = super::extent::reveal_factor(state.cursor_world, origin, scale, &segments);
+    if factor <= 0.0 {
+        return;
+    }
+    let alpha = style.opacity as f32 * super::extent::LINE_REVEAL_OPACITY * factor;
+    let color = canvas_color(&style).with_alpha(alpha);
+    for (start, end) in segments {
+        paint_styled_line(painter, start, end, width, color, style.line_pattern);
+    }
 }

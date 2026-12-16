@@ -54,6 +54,8 @@ pub(crate) struct GuiState {
     /// Latest evaluated view with any drag preview applied, shared by the
     /// painter, captions, and panels so each frame evaluates it once.
     pub(crate) preview_snapshot: Option<geodesic_core::GeometrySnapshot>,
+    /// Latest cursor position in world coordinates while over the canvas.
+    pub(crate) cursor_world: Option<Vec2>,
     pub(crate) pan_cursor: Option<Vec2>,
     /// Present only while a middle-button pan that began on the canvas is active.
     pub(crate) middle_pan_cursor: Option<Vec2>,
