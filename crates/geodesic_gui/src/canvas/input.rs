@@ -125,11 +125,23 @@ pub(crate) fn canvas_input(
         state.cursor_world = None;
     }
 
-    // The marking tool locks the canvas: only pan, zoom, and marking clicks.
+    // The marking tool locks construction, but panning and zooming stay available.
     if state.active_tool == ActiveTool::Mark {
         if cursor_is_on_canvas && mouse_buttons.just_pressed(MouseButton::Left) {
-            super::marking::handle_click(state.as_mut(), world, orthographic.scale);
+            if select_canvas_object(&state.project, world, orthographic.scale).is_some() {
+                super::marking::handle_click(state.as_mut(), world, orthographic.scale);
+                state.pan_cursor = None;
+            } else {
+                state.pan_cursor = Some(cursor);
+            }
         }
+        continue_pan(
+            &mut transform,
+            orthographic.scale,
+            state.as_mut(),
+            cursor,
+            &mouse_buttons,
+        );
         if state.hovered.is_some() {
             state.hovered = None;
         }
@@ -146,12 +158,21 @@ pub(crate) fn canvas_input(
         if state.hovered != target {
             state.hovered.clone_from(&target);
         }
-        if cursor_is_on_canvas
-            && mouse_buttons.just_pressed(MouseButton::Left)
-            && let Some(label) = target
-        {
-            state.toggle_visibility(&label);
+        if cursor_is_on_canvas && mouse_buttons.just_pressed(MouseButton::Left) {
+            if let Some(label) = target {
+                state.toggle_visibility(&label);
+                state.pan_cursor = None;
+            } else {
+                state.pan_cursor = Some(cursor);
+            }
         }
+        continue_pan(
+            &mut transform,
+            orthographic.scale,
+            state.as_mut(),
+            cursor,
+            &mouse_buttons,
+        );
         return;
     }
 
@@ -304,6 +325,27 @@ pub(super) fn extend_selection_pressed(keyboard: &ButtonInput<KeyCode>) -> bool 
 /// A drag never becomes a click again, even if the pointer returns to its origin.
 pub(super) fn advance_drag(gesture: &mut DragGesture, cursor: Vec2) {
     gesture.active |= cursor.distance(gesture.origin) > super::DRAG_START_THRESHOLD_PIXELS;
+}
+
+/// Continues a left-button pan started on empty canvas.
+fn continue_pan(
+    transform: &mut Transform,
+    scale: f32,
+    state: &mut GuiState,
+    cursor: Vec2,
+    mouse_buttons: &ButtonInput<MouseButton>,
+) {
+    if mouse_buttons.pressed(MouseButton::Left)
+        && let Some(previous) = state.pan_cursor
+    {
+        let delta = cursor - previous;
+        transform.translation.x -= delta.x * scale;
+        transform.translation.y += delta.y * scale;
+        state.pan_cursor = Some(cursor);
+    }
+    if mouse_buttons.just_released(MouseButton::Left) {
+        state.pan_cursor = None;
+    }
 }
 
 /// Converts a window cursor position to viewport-local canvas pixels.
