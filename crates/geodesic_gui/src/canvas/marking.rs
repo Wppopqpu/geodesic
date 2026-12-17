@@ -1,21 +1,21 @@
 //! Marking tool: candidate incidences, click marking, and canvas overlay.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::color::Alpha;
-use bevy::prelude::Vec2;
+use bevy::prelude::{Color, Vec2};
 use geodesic_core::{
-    GeometricObject, GeometrySnapshot, Label, ProjectivePoint, Renderability, marked_line_span,
+    ConicRenderability, GeometricObject, GeometrySnapshot, Label, ProjectivePoint, Renderability,
+    marked_line_span,
 };
-use geodesic_document::{MarkCommand, MarkKey, MarkOrigin, Project, flandre, merged_marks};
+use geodesic_document::{MarkCommand, MarkKey, MarkOrigin, Project, merged_marks};
 
 use crate::path_renderer::PathPainter;
-use crate::presentation::bevy_color;
 use crate::state::GuiState;
 
 use super::extent::line_extension;
 use super::hit::line_is_hit;
-use super::paint::affine_to_screen;
+use super::paint::{affine_to_screen, canvas_color};
 use super::selection::select_canvas_object;
 
 /// One point–trajectory pair the marking tool can show or mark.
@@ -159,58 +159,172 @@ fn click_target(
     })
 }
 
-/// Draws candidate markers and light spans over every incidence.
+/// Draws a pulsing color hint around points and trajectories that still have
+/// an unmarked incidence.
 pub(crate) fn paint_overlay(
     painter: &mut PathPainter,
     state: &GuiState,
     snapshot: &GeometrySnapshot,
+    half: Vec2,
     origin: Vec2,
     scale: f32,
+    time: f32,
 ) {
+    let pulse = pulse_at(time);
     let candidates = incidence_candidates(&state.project, snapshot);
-    let accent = bevy_color(flandre::EMPHASIS);
-    let mut points_by_track: BTreeMap<Label, Vec<ProjectivePoint>> = BTreeMap::new();
+    let mut tracks: BTreeMap<Label, TrackHint> = BTreeMap::new();
+    let mut unmarked_points: BTreeSet<Label> = BTreeSet::new();
     for candidate in &candidates {
-        if let Some(GeometricObject::Point(point)) = snapshot.object(&candidate.key.point) {
-            points_by_track
-                .entry(candidate.key.track.clone())
-                .or_default()
-                .push(point);
-        }
-    }
-    for (track, points) in points_by_track {
-        let Some(GeometricObject::Line(line)) = snapshot.object(&track) else {
+        let Some(GeometricObject::Point(point)) = snapshot.object(&candidate.key.point) else {
             continue;
         };
-        let Some((start, end)) = marked_line_span(line, points, line_extension(scale)) else {
-            continue;
-        };
-        painter.line(
-            affine_to_screen(start, origin, scale),
-            affine_to_screen(end, origin, scale),
-            1.0,
-            accent.with_alpha(0.25),
-        );
-    }
-    let mut by_point: BTreeMap<Label, Option<MarkOrigin>> = BTreeMap::new();
-    for candidate in candidates {
-        let entry = by_point.entry(candidate.key.point).or_insert(None);
-        if entry.is_none() {
-            *entry = candidate.origin;
+        let track = tracks.entry(candidate.key.track.clone()).or_default();
+        track.points.push(point);
+        if candidate.origin.is_none() {
+            track.unmarked = true;
+            unmarked_points.insert(candidate.key.point.clone());
         }
     }
-    for (label, mark) in by_point {
+    for label in unmarked_points {
         let Some(GeometricObject::Point(point)) = snapshot.object(&label) else {
             continue;
         };
         let Renderability::Renderable(point) = point.renderability() else {
             continue;
         };
-        let position = affine_to_screen(point, origin, scale);
-        match mark {
-            Some(MarkOrigin::Automatic) => painter.disk(position, 3.5, accent),
-            Some(MarkOrigin::Explicit(_)) => painter.circle(position, 4.0, 1.5, accent),
-            None => painter.circle(position, 5.5, 1.0, accent.with_alpha(0.7)),
+        let color = jittered_color(canvas_color(&state.display_style(&label)), pulse);
+        hint_disk(painter, affine_to_screen(point, origin, scale), 4.0, color);
+    }
+    for (label, hint) in tracks {
+        if !hint.unmarked {
+            continue;
         }
+        let Some(object) = snapshot.object(&label) else {
+            continue;
+        };
+        let color = jittered_color(canvas_color(&state.display_style(&label)), pulse);
+        hint_track(painter, object, &hint.points, half, origin, scale, color);
+    }
+}
+
+/// Incidences collected for one trajectory.
+#[derive(Default)]
+struct TrackHint {
+    points: Vec<ProjectivePoint>,
+    unmarked: bool,
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "The canvas is drawn in Bevy's f32 pixel coordinates."
+)]
+fn hint_track(
+    painter: &mut PathPainter,
+    object: GeometricObject,
+    points: &[ProjectivePoint],
+    half: Vec2,
+    origin: Vec2,
+    scale: f32,
+    color: Color,
+) {
+    let at = |point: geodesic_core::RealAffinePoint| affine_to_screen(point, origin, scale);
+    match object {
+        GeometricObject::Line(line) => {
+            let Some((start, end)) =
+                marked_line_span(line, points.iter().copied(), line_extension(scale))
+            else {
+                return;
+            };
+            hint_line(painter, at(start), at(end), color);
+        }
+        GeometricObject::Segment(segment) => {
+            hint_line(painter, at(segment.start), at(segment.end), color);
+        }
+        GeometricObject::Vector(vector) => {
+            hint_line(painter, at(vector.start), at(vector.end), color);
+        }
+        GeometricObject::Ray(ray) => {
+            let start = at(ray.origin);
+            let through = at(ray.through);
+            if let Some(end) = super::view::clipped_ray(start, through, half) {
+                hint_line(painter, start, end, color);
+            }
+        }
+        GeometricObject::Conic(conic) => {
+            if let ConicRenderability::Renderable(circle) = conic.circle_renderability() {
+                hint_circle(
+                    painter,
+                    at(circle.center),
+                    (circle.radius / f64::from(scale)) as f32,
+                    color,
+                );
+            }
+        }
+        GeometricObject::CircularArc(arc) => {
+            hint_arc(painter, at(arc.center), at(arc.start), at(arc.end), color);
+        }
+        GeometricObject::CircularSector(sector) => {
+            hint_sector(
+                painter,
+                at(sector.center),
+                at(sector.start),
+                at(sector.end),
+                color,
+            );
+        }
+        GeometricObject::FilledPolygon(polygon) => {
+            let vertices: Vec<Vec2> = polygon
+                .vertices()
+                .iter()
+                .map(|vertex| at(*vertex))
+                .collect();
+            hint_polygon(painter, &vertices, color);
+        }
+        GeometricObject::Point(_) | GeometricObject::Measurement(_) => {}
+    }
+}
+
+/// A slow oscillation in `[0, 1]`.
+fn pulse_at(time: f32) -> f32 {
+    (time * 3.0).sin() * 0.5 + 0.5
+}
+
+/// Shifts hue, saturation, lightness, and alpha around the base color.
+pub(super) fn jittered_color(color: Color, pulse: f32) -> Color {
+    let hsla = bevy::color::Hsla::from(color);
+    Color::hsla(
+        (hsla.hue + 24.0 * (pulse - 0.5)).rem_euclid(360.0),
+        (hsla.saturation + 0.2 * (pulse - 0.5)).clamp(0.0, 1.0),
+        (hsla.lightness + 0.3 * (pulse - 0.5)).clamp(0.0, 1.0),
+        hsla.alpha * (0.6 + 0.4 * pulse),
+    )
+}
+
+fn hint_line(painter: &mut PathPainter, start: Vec2, end: Vec2, color: Color) {
+    painter.line(start, end, 1.5, color);
+}
+
+fn hint_disk(painter: &mut PathPainter, center: Vec2, radius: f32, color: Color) {
+    painter.circle(center, radius, 1.5, color);
+}
+
+fn hint_circle(painter: &mut PathPainter, center: Vec2, radius: f32, color: Color) {
+    painter.circle(center, radius, 1.5, color);
+}
+
+fn hint_arc(painter: &mut PathPainter, center: Vec2, start: Vec2, end: Vec2, color: Color) {
+    painter.arc(center, start, end, 1.5, color);
+}
+
+fn hint_sector(painter: &mut PathPainter, center: Vec2, start: Vec2, end: Vec2, color: Color) {
+    painter.sector(center, start, end, color.with_alpha(color.alpha() * 0.12));
+    painter.arc(center, start, end, 1.5, color);
+    painter.line(center, start, 1.5, color);
+    painter.line(center, end, 1.5, color);
+}
+
+fn hint_polygon(painter: &mut PathPainter, vertices: &[Vec2], color: Color) {
+    if vertices.len() >= 2 {
+        painter.polygon_outline(vertices, 1.5, color);
     }
 }

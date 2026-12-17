@@ -92,6 +92,7 @@ pub(crate) fn paint_svg_preview(
         origin,
         export.world_per_pixel as f32,
         palette,
+        0.0,
     );
     let mut mesh = paths.egui_mesh();
     let factor = preview_factor(canvas, thumbnail);

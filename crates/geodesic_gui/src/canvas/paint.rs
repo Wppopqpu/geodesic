@@ -59,6 +59,7 @@ pub(crate) fn draw_canvas(
     windows: Query<&Window, With<PrimaryWindow>>,
     camera: Query<(&Transform, &Projection), With<Camera2d>>,
     state: Res<GuiState>,
+    time: Res<Time>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
     mut batch: Local<CanvasBatch>,
@@ -77,7 +78,11 @@ pub(crate) fn draw_canvas(
         camera_scale: projection.scale,
         palette,
     };
-    if batch.mesh.is_some() && !state.is_changed() && cache.inputs.as_ref() == Some(&inputs) {
+    if batch.mesh.is_some()
+        && state.active_tool != ActiveTool::Mark
+        && !state.is_changed()
+        && cache.inputs.as_ref() == Some(&inputs)
+    {
         return;
     }
     cache.inputs = Some(inputs);
@@ -90,6 +95,7 @@ pub(crate) fn draw_canvas(
         transform.translation.truncate(),
         projection.scale,
         palette,
+        time.elapsed_secs(),
     );
     let error = batch.painter.error().map(str::to_owned);
     if error != batch.last_error {
@@ -143,6 +149,7 @@ pub(super) fn paint_scene(
     origin: Vec2,
     scale: f32,
     palette: crate::presentation::CanvasPalette,
+    time: f32,
 ) {
     if !scale.is_finite() || scale <= 0.0 || !origin.is_finite() || !size.is_finite() {
         return;
@@ -245,7 +252,7 @@ pub(super) fn paint_scene(
         }
     }
     if state.active_tool == ActiveTool::Mark {
-        super::marking::paint_overlay(painter, state, snapshot, origin, scale);
+        super::marking::paint_overlay(painter, state, snapshot, half, origin, scale, time);
     }
 }
 
@@ -823,9 +830,6 @@ pub(super) fn paint_line(
             canvas_color(&style),
             style.line_pattern,
         );
-    }
-    if state.active_tool == ActiveTool::Mark {
-        return;
     }
     let segments = super::extent::hidden_line_segments(
         &state.project,

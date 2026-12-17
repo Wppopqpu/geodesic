@@ -799,3 +799,17 @@ fn reveal_opacity_fades_between_fixed_limits() {
     assert!((super::extent::reveal_opacity(1.0) - super::extent::LINE_REVEAL_OPACITY).abs() < 1e-6);
     assert!(super::extent::reveal_opacity(0.5) > 0.1);
 }
+
+#[test]
+fn mark_hint_color_jitters_within_a_range() {
+    let base = bevy::color::Color::srgb(0.3, 0.2, 0.6);
+    let low = super::marking::jittered_color(base, 0.0);
+    let high = super::marking::jittered_color(base, 1.0);
+    assert_ne!(low, high);
+    let base_hue = bevy::color::Hsla::from(base).hue;
+    for color in [low, high] {
+        let hue = bevy::color::Hsla::from(color).hue;
+        let delta = (hue - base_hue).abs();
+        assert!(delta < 20.0, "{hue} vs {base_hue}");
+    }
+}
