@@ -9,6 +9,7 @@ use crate::{
     STANDARD_PRECISION,
 };
 
+use super::intersection::{conic_conic, line_conic};
 use super::{
     AffineCircularArc, AffineCircularSector, AffineRay, AffineSegment, AffineVector,
     ComplexProjectiveConic, Construction, GeometricObject, GeometrySnapshot, ObjectDefinition,
@@ -75,28 +76,37 @@ impl Construction {
                 )
                 .map_err(|source| projective_error(label, source))?,
             ),
-            ObjectDefinition::Intersection { first, second } => {
+            ObjectDefinition::Intersection {
+                first,
+                second,
+                branch,
+            } => {
                 let first_locus =
                     self.supporting_locus_dependency(label, first, objects, undefined)?;
                 let second_locus =
                     self.supporting_locus_dependency(label, second, objects, undefined)?;
-                let intersection = first_locus
-                    .line()
-                    .and_then(|first_line| {
-                        second_locus
-                            .line()
-                            .and_then(|second_line| first_line.intersection(second_line))
-                    })
+                let solutions = first_locus
+                    .intersections(second_locus)
                     .map_err(|source| projective_error(label, source))?;
-                let affine = real_affine_point(intersection)
-                    .map_err(|source| projective_error(label, source))?;
-                if !first_locus.contains(affine) || !second_locus.contains(affine) {
+                if solutions.is_empty() {
+                    return Err(projective_error(label, ProjectiveError::NoIntersection));
+                }
+                let index = usize::try_from(*branch)
+                    .ok()
+                    .and_then(|branch| branch.checked_sub(1));
+                let Some(point) = index.and_then(|index| solutions.get(index)).copied() else {
+                    return Err(projective_error(
+                        label,
+                        ProjectiveError::IntersectionBranchMissing,
+                    ));
+                };
+                if !first_locus.contains(point) || !second_locus.contains(point) {
                     return Err(projective_error(
                         label,
                         ProjectiveError::IntersectionOutsideLocus,
                     ));
                 }
-                GeometricObject::Point(intersection)
+                GeometricObject::Point(point)
             }
             ObjectDefinition::ParallelThrough { point, line } => GeometricObject::Line(
                 parallel_through(
@@ -301,6 +311,39 @@ impl Construction {
         Ok(object)
     }
 
+    /// Returns the currently defined intersection branches of two objects.
+    ///
+    /// Branches are numbered from one in canonical order, matching
+    /// [`GeoCommand::AddIntersection`](super::GeoCommand::AddIntersection).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvaluationError`] when either object cannot be evaluated as an
+    /// intersectable locus.
+    pub fn intersection_candidates(
+        &self,
+        first: &Label,
+        second: &Label,
+    ) -> Result<Vec<(u32, ProjectivePoint)>, EvaluationError> {
+        let mut objects = BTreeMap::new();
+        let mut undefined = BTreeMap::new();
+        let first_locus =
+            self.supporting_locus_dependency(first, first, &mut objects, &mut undefined)?;
+        let second_locus =
+            self.supporting_locus_dependency(second, second, &mut objects, &mut undefined)?;
+        let solutions = first_locus
+            .intersections(second_locus)
+            .map_err(|source| projective_error(first, source))?;
+        Ok(solutions
+            .into_iter()
+            .enumerate()
+            .filter(|(_, point)| first_locus.contains(*point) && second_locus.contains(*point))
+            .filter_map(|(index, point)| {
+                u32::try_from(index + 1).ok().map(|branch| (branch, point))
+            })
+            .collect())
+    }
+
     fn point_dependency(
         &self,
         label: &Label,
@@ -436,17 +479,23 @@ impl SupportingLocus {
         }
     }
 
-    fn contains(self, point: crate::RealAffinePoint) -> bool {
-        let (start, end, minimum, maximum) = match self {
-            Self::Line(_) => return true,
-            Self::Segment(segment) => (segment.start, segment.end, 0.0, 1.0),
-            Self::Ray(ray) => (ray.origin, ray.through, 0.0, f64::INFINITY),
-            Self::Conic(conic) => return conic.is_incident_with(point.projective()),
-        };
-        let dx = end.x - start.x;
-        let dy = end.y - start.y;
-        let parameter = ((point.x - start.x) * dx + (point.y - start.y) * dy) / (dx * dx + dy * dy);
-        parameter >= minimum - STANDARD_PRECISION && parameter <= maximum + STANDARD_PRECISION
+    fn contains(self, point: ProjectivePoint) -> bool {
+        match self {
+            Self::Line(_) => true,
+            Self::Conic(conic) => conic.is_incident_with(point),
+            Self::Segment(segment) => bounded_contains(segment.start, segment.end, point, 0.0, 1.0),
+            Self::Ray(ray) => bounded_contains(ray.origin, ray.through, point, 0.0, f64::INFINITY),
+        }
+    }
+
+    fn intersections(self, other: Self) -> Result<Vec<ProjectivePoint>, ProjectiveError> {
+        match (self, other) {
+            (Self::Conic(first), Self::Conic(second)) => conic_conic(first, second),
+            (Self::Conic(conic), straight) | (straight, Self::Conic(conic)) => {
+                line_conic(straight.line()?, conic)
+            }
+            (first, second) => Ok(vec![first.line()?.intersection(second.line()?)?]),
+        }
     }
 
     fn point_at(self, parameter: LocusParameter) -> Result<ProjectivePoint, ProjectiveError> {
@@ -486,6 +535,27 @@ fn interpolate(
         x: start.x + (end.x - start.x) * parameter,
         y: start.y + (end.y - start.y) * parameter,
     }
+}
+
+/// Whether a point's affine projection falls within a bounded path parameter range.
+fn bounded_contains(
+    start: crate::RealAffinePoint,
+    end: crate::RealAffinePoint,
+    point: ProjectivePoint,
+    minimum: f64,
+    maximum: f64,
+) -> bool {
+    let Ok(point) = real_affine_point(point) else {
+        return false;
+    };
+    let dx = end.x - start.x;
+    let dy = end.y - start.y;
+    let length_squared = dx.mul_add(dx, dy * dy);
+    if length_squared <= STANDARD_PRECISION * STANDARD_PRECISION {
+        return false;
+    }
+    let parameter = ((point.x - start.x).mul_add(dx, (point.y - start.y) * dy)) / length_squared;
+    parameter >= minimum - STANDARD_PRECISION && parameter <= maximum + STANDARD_PRECISION
 }
 
 impl GeometrySnapshot {

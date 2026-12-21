@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 use geodesic_core::{
-    GeoCommand, GeometricObject, LocusParameter, ObjectDefinition, ProjectivePoint,
+    Construction, GeoCommand, GeometricObject, GeometrySnapshot, Label, LocusParameter,
+    ObjectDefinition, ProjectivePoint, RealAffinePoint, Renderability,
 };
 
 use crate::state::{ActiveTool, GuiState};
@@ -20,9 +21,8 @@ pub(super) fn tool_hover_target(
         ActiveTool::PolygonArea => canvas_candidates(&state.project, world, camera_scale)
             .into_iter()
             .find(|label| is_area_target(state, label)),
-        ActiveTool::PointOnLocus => select_canvas_point_path(&state.project, world, camera_scale),
-        ActiveTool::Intersection => {
-            select_canvas_supporting_locus(&state.project, world, camera_scale)
+        ActiveTool::PointOnLocus | ActiveTool::Intersection => {
+            select_canvas_point_path(&state.project, world, camera_scale)
         }
         ActiveTool::Parallel | ActiveTool::Perpendicular if !state.tool_inputs.is_empty() => {
             select_canvas_supporting_locus(&state.project, world, camera_scale)
@@ -101,14 +101,14 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
         }
         return;
     }
+    if state.active_tool == ActiveTool::Intersection {
+        apply_intersection_click(state, world, camera_scale);
+        return;
+    }
     let expects_supporting_locus = matches!(
         state.active_tool,
-        ActiveTool::Intersection
-            | ActiveTool::PointOnLocus
-            | ActiveTool::Parallel
-            | ActiveTool::Perpendicular
-    ) && (state.active_tool == ActiveTool::Intersection
-        || state.active_tool == ActiveTool::PointOnLocus
+        ActiveTool::PointOnLocus | ActiveTool::Parallel | ActiveTool::Perpendicular
+    ) && (state.active_tool == ActiveTool::PointOnLocus
         || !state.tool_inputs.is_empty());
     let input = if state.active_tool == ActiveTool::PointOnLocus {
         select_canvas_point_path(&state.project, world, camera_scale)
@@ -181,11 +181,6 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
     };
     let command = match state.active_tool {
         ActiveTool::Line => GeoCommand::AddLineThrough {
-            label: label.clone(),
-            first: inputs[0].clone(),
-            second: inputs[1].clone(),
-        },
-        ActiveTool::Intersection => GeoCommand::AddIntersection {
             label: label.clone(),
             first: inputs[0].clone(),
             second: inputs[1].clone(),
@@ -268,6 +263,7 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
         },
         ActiveTool::Move
         | ActiveTool::Point
+        | ActiveTool::Intersection
         | ActiveTool::FilledPolygon
         | ActiveTool::RegularPolygon
         | ActiveTool::Mark
@@ -280,6 +276,163 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
             state.message = format!(
                 "created {} {label}",
                 state.active_tool.name().to_lowercase()
+            );
+            state.sync_lisp_draft();
+        }
+        Err(error) => state.message = format!("error: {error}"),
+    }
+}
+
+/// Handles one click of the intersection tool.
+///
+/// A click that hits two loci at once defines only the intersection closest to
+/// the cursor, matching a click on an existing crossing. Clicks on two loci in
+/// turn define every branch.
+fn apply_intersection_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
+    let Ok(snapshot) = state.project.construction.evaluate() else {
+        "error: unable to evaluate the construction".clone_into(&mut state.message);
+        return;
+    };
+    let candidates: Vec<_> = canvas_candidates(&state.project, world, camera_scale)
+        .into_iter()
+        .filter(|label| is_intersectable(&snapshot, label))
+        .collect();
+    let Some(input) = candidates.first().cloned() else {
+        "select a line, segment, ray, or circle".clone_into(&mut state.message);
+        return;
+    };
+    if state.tool_inputs.is_empty()
+        && candidates.len() >= 2
+        && let Some((first, second)) = best_pair(&snapshot, &candidates)
+    {
+        create_closest_intersection(state, first, second, world);
+        return;
+    }
+    if state.tool_inputs.contains(&input) {
+        state.tool_inputs.clear();
+        "intersection selection cleared".clone_into(&mut state.message);
+        return;
+    }
+    state.tool_inputs.push(input);
+    if state.tool_inputs.len() < 2 {
+        "select a second object".clone_into(&mut state.message);
+        return;
+    }
+    let first = state.tool_inputs[0].clone();
+    let second = state.tool_inputs[1].clone();
+    state.tool_inputs.clear();
+    create_all_intersections(state, first, second);
+}
+
+fn is_intersectable(snapshot: &GeometrySnapshot, label: &Label) -> bool {
+    matches!(
+        snapshot.object(label),
+        Some(
+            GeometricObject::Line(_)
+                | GeometricObject::Segment(_)
+                | GeometricObject::Ray(_)
+                | GeometricObject::Conic(_)
+        )
+    )
+}
+
+/// Prefers a straight locus paired with a conic when a click hits several
+/// objects, otherwise keeps the hit order.
+fn best_pair(snapshot: &GeometrySnapshot, candidates: &[Label]) -> Option<(Label, Label)> {
+    let is_conic =
+        |label: &Label| matches!(snapshot.object(label), Some(GeometricObject::Conic(_)));
+    let conic = candidates.iter().find(|label| is_conic(label));
+    let straight = candidates.iter().find(|label| !is_conic(label));
+    if let (Some(conic), Some(straight)) = (conic, straight) {
+        return Some((straight.clone(), conic.clone()));
+    }
+    let mut remaining = candidates.iter();
+    Some((remaining.next()?.clone(), remaining.next()?.clone()))
+}
+
+fn create_closest_intersection(state: &mut GuiState, first: Label, second: Label, world: Vec2) {
+    let branch = closest_branch(state, &first, &second, world);
+    let Some(label) = next_tool_label(&state.project.construction, ActiveTool::Intersection) else {
+        "error: unable to create an object label".clone_into(&mut state.message);
+        return;
+    };
+    match state
+        .project
+        .construction
+        .apply(GeoCommand::AddIntersection {
+            label: label.clone(),
+            first,
+            second,
+            branch,
+        }) {
+        Ok(()) => {
+            state.select_only(label.clone());
+            state.message = format!("created intersection {label}");
+            state.sync_lisp_draft();
+        }
+        Err(error) => state.message = format!("error: {error}"),
+    }
+}
+
+fn closest_branch(state: &GuiState, first: &Label, second: &Label, world: Vec2) -> u32 {
+    let cursor = RealAffinePoint {
+        x: f64::from(world.x),
+        y: f64::from(world.y),
+    };
+    state
+        .project
+        .construction
+        .intersection_candidates(first, second)
+        .unwrap_or_default()
+        .into_iter()
+        .min_by(|(_, left), (_, right)| {
+            distance_to_cursor(*left, cursor).total_cmp(&distance_to_cursor(*right, cursor))
+        })
+        .map_or(1, |(branch, _)| branch)
+}
+
+fn distance_to_cursor(point: ProjectivePoint, cursor: RealAffinePoint) -> f64 {
+    match point.renderability() {
+        Renderability::Renderable(point) => point.distance_to(cursor),
+        _ => f64::INFINITY,
+    }
+}
+
+fn create_all_intersections(state: &mut GuiState, first: Label, second: Label) {
+    let count = match state
+        .project
+        .construction
+        .intersection_branch_limit(&first, &second)
+    {
+        Ok(count) => count,
+        Err(error) => {
+            state.message = format!("error: {error}");
+            return;
+        }
+    };
+    let Some(labels) =
+        next_tool_labels(&state.project.construction, ActiveTool::Intersection, count)
+    else {
+        "error: unable to create object labels".clone_into(&mut state.message);
+        return;
+    };
+    match state
+        .project
+        .construction
+        .apply(GeoCommand::AddIntersections {
+            labels: labels.clone(),
+            first,
+            second,
+        }) {
+        Ok(()) => {
+            state.select_many(labels.iter().cloned());
+            state.message = format!(
+                "created intersections {}",
+                labels
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" ")
             );
             state.sync_lisp_draft();
         }
@@ -362,15 +515,28 @@ pub(super) fn affine_locus_parameter(
         / (dx * dx + dy * dy)
 }
 
-pub(crate) fn next_tool_label(
-    construction: &geodesic_core::Construction,
+pub(crate) fn next_tool_label(construction: &Construction, tool: ActiveTool) -> Option<Label> {
+    next_tool_labels(construction, tool, 1)?.first().cloned()
+}
+
+/// Reserves `count` fresh labels with the tool's prefix.
+pub(crate) fn next_tool_labels(
+    construction: &Construction,
     tool: ActiveTool,
-) -> Option<geodesic_core::Label> {
-    (1_u32..).find_map(|index| {
-        let label = geodesic_core::Label::parse(format!("{}_{index}", tool.label_prefix())).ok()?;
-        construction
+    count: u32,
+) -> Option<Vec<Label>> {
+    let mut labels = Vec::new();
+    for index in 1_u32.. {
+        if u32::try_from(labels.len()).ok()? >= count {
+            break;
+        }
+        let label = Label::parse(format!("{}_{index}", tool.label_prefix())).ok()?;
+        if construction
             .definitions()
             .all(|(existing, _)| existing != &label)
-            .then_some(label)
-    })
+        {
+            labels.push(label);
+        }
+    }
+    Some(labels)
 }

@@ -177,7 +177,15 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
         ObjectDefinition::FreePoint(point) => format!("= {}", point_latex(point)),
         ObjectDefinition::FreeLine(line) => format!("= {}", line_latex(line)),
         ObjectDefinition::LineThrough { first, second } => call("Line", &[first, second]),
-        ObjectDefinition::Intersection { first, second } => call("Intersect", &[first, second]),
+        ObjectDefinition::Intersection {
+            first,
+            second,
+            branch,
+        } => format!(
+            "= \\mathrm{{Intersect}}\\left({},\\ {},\\ {branch}\\right)",
+            label_latex(first),
+            label_latex(second)
+        ),
         ObjectDefinition::ParallelThrough { point, line } => call("Parallel", &[line, point]),
         ObjectDefinition::PerpendicularThrough { point, line } => {
             call("Perpendicular", &[line, point])

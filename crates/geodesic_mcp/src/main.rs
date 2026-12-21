@@ -163,6 +163,12 @@ fn apply_request(
             label: json_label(command, "label")?,
             first: json_label(command, "first")?,
             second: json_label(command, "second")?,
+            branch: json_branch(command)?,
+        },
+        "add_intersections" => geodesic_core::GeoCommand::AddIntersections {
+            labels: json_labels(command, "labels")?,
+            first: json_label(command, "first")?,
+            second: json_label(command, "second")?,
         },
         "add_parallel_through" => geodesic_core::GeoCommand::AddParallelThrough {
             label: json_label(command, "label")?,
@@ -224,20 +230,7 @@ fn apply_request(
         },
         "add_filled_polygon" => geodesic_core::GeoCommand::AddFilledPolygon {
             label: json_label(command, "label")?,
-            vertices: command
-                .get("vertices")
-                .and_then(serde_json::Value::as_array)
-                .ok_or_else(|| "command.vertices must be an array of labels".to_owned())?
-                .iter()
-                .map(|value| {
-                    value
-                        .as_str()
-                        .ok_or_else(|| "polygon vertex must be a label string".to_owned())
-                        .and_then(|value| {
-                            geodesic_core::Label::parse(value).map_err(|error| error.to_string())
-                        })
-                })
-                .collect::<Result<_, _>>()?,
+            vertices: json_labels(command, "vertices")?,
         },
         "add_polygon_area" => geodesic_core::GeoCommand::AddPolygonArea {
             label: json_label(command, "label")?,
@@ -320,6 +313,36 @@ fn json_number(
         .and_then(serde_json::Value::as_f64)
         .filter(|value| value.is_finite())
         .ok_or_else(|| format!("command.{field} must be a finite number"))
+}
+
+fn json_branch(command: &serde_json::Map<String, serde_json::Value>) -> Result<u32, String> {
+    match command.get("branch") {
+        None | Some(serde_json::Value::Null) => Ok(1),
+        Some(value) => value
+            .as_u64()
+            .and_then(|branch| u32::try_from(branch).ok())
+            .ok_or_else(|| "command.branch must be an unsigned integer".to_owned()),
+    }
+}
+
+fn json_labels(
+    command: &serde_json::Map<String, serde_json::Value>,
+    field: &str,
+) -> Result<Vec<geodesic_core::Label>, String> {
+    command
+        .get(field)
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| format!("command.{field} must be an array of labels"))?
+        .iter()
+        .map(|value| {
+            value
+                .as_str()
+                .ok_or_else(|| format!("command.{field} entries must be label strings"))
+                .and_then(|value| {
+                    geodesic_core::Label::parse(value).map_err(|error| error.to_string())
+                })
+        })
+        .collect()
 }
 
 fn success_response(id: serde_json::Value, result: serde_json::Value) -> serde_json::Value {

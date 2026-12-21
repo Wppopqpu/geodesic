@@ -765,6 +765,69 @@ fn intersection_tool_reaches_far_along_an_angle_bisector() {
 }
 
 #[test]
+fn intersection_tool_creates_every_circle_branch() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 1 (point O 0 0) (circle_center_radius c O 2) (line l 1 0 -1))",
+        )
+        .expect("project"),
+    );
+    state.active_tool = ActiveTool::Intersection;
+    apply_tool_click(&mut state, Vec2::new(1.0, 3.0), 0.01);
+    apply_tool_click(&mut state, Vec2::new(2.0, 0.0), 0.01);
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    let mut ys = ["intersection_1", "intersection_2"].map(|name| {
+        let label = Label::parse(name).expect("label");
+        match snapshot.object(&label) {
+            Some(GeometricObject::Point(point)) => match point.renderability() {
+                geodesic_core::Renderability::Renderable(point) => {
+                    assert!((point.x - 1.0).abs() < 1e-9);
+                    point.y
+                }
+                other => panic!("expected a renderable point, got {other:?}"),
+            },
+            other => panic!("expected point {name}, got {other:?}"),
+        }
+    });
+    ys.sort_by(f64::total_cmp);
+    assert!((ys[0] + 3.0_f64.sqrt()).abs() < 1e-9);
+    assert!((ys[1] - 3.0_f64.sqrt()).abs() < 1e-9);
+    assert_eq!(state.selection().len(), 2, "both branches are selected");
+}
+
+#[test]
+fn intersection_tool_on_a_crossing_defines_the_closest_branch() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 1 (point O 0 0) (circle_center_radius c O 2) (line l 1 0 0))")
+            .expect("project"),
+    );
+    state.active_tool = ActiveTool::Intersection;
+    apply_tool_click(&mut state, Vec2::new(0.0, 2.0), 0.01);
+    assert_eq!(
+        state.project.construction.definitions().count(),
+        4,
+        "a direct click defines one branch: {}",
+        state.message
+    );
+    let label = Label::parse("intersection_1").expect("label");
+    let Some(GeometricObject::Point(point)) = state
+        .project
+        .construction
+        .evaluate()
+        .expect("snapshot")
+        .object(&label)
+    else {
+        panic!("expected an intersection point");
+    };
+    let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+        panic!("expected a renderable point");
+    };
+    assert!(point.x.abs() < 1e-9 && (point.y - 2.0).abs() < 1e-9);
+}
+
+#[test]
 fn unmarked_lines_are_fully_hidden_but_revealable() {
     let project = geodesic_io::load("(geodesic 6 (line l 0 1 0))").expect("project");
     let snapshot = project.construction.evaluate().expect("snapshot");

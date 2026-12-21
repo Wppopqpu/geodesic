@@ -174,6 +174,26 @@ fn translates_point_line_primitives_into_one_construction() {
 }
 
 #[test]
+fn dispatches_indexed_intersection_primitives() {
+    let mut construction = Construction::new();
+    let source = "(geo::point o 0 0) (geo::circle_center_radius c o 2) \
+        (geo::point a 0 0) (geo::point b 0 1) (geo::line_through l a b) \
+        (geo::intersection first l c 1) (geo::intersection second l c 2)";
+    assert_eq!(
+        dispatch(source, &mut construction, ScriptLimits::default())
+            .expect("intersection commands"),
+        7
+    );
+    let snapshot = construction.evaluate().expect("evaluation");
+    for name in ["first", "second"] {
+        assert!(matches!(
+            snapshot.object(&Label::parse(name).expect("label")),
+            Some(geodesic_core::GeometricObject::Point(_))
+        ));
+    }
+}
+
+#[test]
 fn rejects_unbalanced_and_deep_script_sources() {
     let mut construction = Construction::new();
     assert!(matches!(

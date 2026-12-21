@@ -282,7 +282,7 @@ fn replace_column(
     matrix
 }
 
-fn normalized_real_coefficients(
+pub(super) fn normalized_real_coefficients(
     coefficients: [ComplexCoordinate; 6],
 ) -> Option<[ComplexCoordinate; 6]> {
     let scale = coefficients.iter().fold(0.0_f64, |scale, value| {
@@ -398,8 +398,12 @@ pub enum ObjectDefinition {
     FreeLine(ProjectiveLine),
     /// A line derived from two existing points.
     LineThrough { first: Label, second: Label },
-    /// A point derived from two existing lines.
-    Intersection { first: Label, second: Label },
+    /// One canonical branch of the intersection of two existing loci.
+    Intersection {
+        first: Label,
+        second: Label,
+        branch: u32,
+    },
     /// A line parallel to an existing line through an existing point.
     ParallelThrough { point: Label, line: Label },
     /// A Euclidean-affine perpendicular to an existing line through an existing point.

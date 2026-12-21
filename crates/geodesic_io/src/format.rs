@@ -198,11 +198,20 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
             first: parse_label(form, 2)?,
             second: parse_label(form, 3)?,
         })?,
-        "intersection" => project.construction.apply(GeoCommand::AddIntersection {
-            label: parse_label(form, 1)?,
-            first: parse_label(form, 2)?,
-            second: parse_label(form, 3)?,
-        })?,
+        "intersection" => {
+            let branch = match form.get(4) {
+                Some(value) => u32::try_from(integer(value)?).map_err(|_| {
+                    ProjectError::Invalid("intersection branch must be a positive integer".into())
+                })?,
+                None => 1,
+            };
+            project.construction.apply(GeoCommand::AddIntersection {
+                label: parse_label(form, 1)?,
+                first: parse_label(form, 2)?,
+                second: parse_label(form, 3)?,
+                branch,
+            })?;
+        }
         "parallel_through" => project.construction.apply(GeoCommand::AddParallelThrough {
             label: parse_label(form, 1)?,
             point: parse_label(form, 2)?,
@@ -441,7 +450,7 @@ fn dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<Label>
         | ObjectDefinition::TranslatedPolygon { polygon, .. } => written.contains(polygon),
         ObjectDefinition::RegularPolygon { first, second, .. }
         | ObjectDefinition::LineThrough { first, second }
-        | ObjectDefinition::Intersection { first, second }
+        | ObjectDefinition::Intersection { first, second, .. }
         | ObjectDefinition::LineAngleBisector { first, second, .. } => {
             written.contains(first) && written.contains(second)
         }
@@ -550,8 +559,12 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
         ObjectDefinition::LineThrough { first, second } => {
             let _ = write!(output, " (line_through {label} {first} {second})");
         }
-        ObjectDefinition::Intersection { first, second } => {
-            let _ = write!(output, " (intersection {label} {first} {second})");
+        ObjectDefinition::Intersection {
+            first,
+            second,
+            branch,
+        } => {
+            let _ = write!(output, " (intersection {label} {first} {second} {branch})");
         }
         ObjectDefinition::ParallelThrough { point, line } => {
             let _ = write!(output, " (parallel_through {label} {point} {line})");

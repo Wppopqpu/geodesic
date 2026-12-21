@@ -23,9 +23,16 @@ pub enum GeoCommand {
         first: Label,
         second: Label,
     },
-    /// Adds an intersection point derived from two lines.
+    /// Adds one canonical branch of an intersection point derived from two loci.
     AddIntersection {
         label: Label,
+        first: Label,
+        second: Label,
+        branch: u32,
+    },
+    /// Adds every canonical intersection branch of two loci in one undo unit.
+    AddIntersections {
+        labels: Vec<Label>,
         first: Label,
         second: Label,
     },

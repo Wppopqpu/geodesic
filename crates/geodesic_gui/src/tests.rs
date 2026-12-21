@@ -857,6 +857,36 @@ mod tests {
     }
 
     #[test]
+    fn ex_intersection_accepts_a_branch() {
+        let mut construction = Construction::new();
+        for command in [
+            ":point O 0 0",
+            ":circle_center_radius c O 2",
+            ":point A 0 0",
+            ":point B 0 1",
+            ":line l A B",
+            ":intersection I l c 2",
+        ] {
+            execute_command(&mut construction, command)
+                .unwrap_or_else(|error| panic!("{command}: {error}"));
+        }
+        let snapshot = construction.evaluate().expect("snapshot");
+        let Some(GeometricObject::Point(point)) =
+            snapshot.object(&Label::parse("I").expect("label"))
+        else {
+            panic!("expected an intersection point");
+        };
+        let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+            panic!("expected a renderable point");
+        };
+        assert!(point.x.abs() < 1e-9);
+        assert!(
+            (point.y - 2.0).abs() < 1e-9,
+            "branch 2 is the second solution along the line, got {point:?}"
+        );
+    }
+
+    #[test]
     fn shift_range_selection_spans_the_anchor() {
         let mut state = GuiState::default();
         let labels: Vec<Label> = ["a", "b", "c", "d"]

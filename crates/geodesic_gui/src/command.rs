@@ -202,15 +202,25 @@ pub(crate) fn execute_command(
             },
             "perpendicular bisector",
         ),
-        "intersection" if fields.len() == 4 => apply_relation(
-            construction,
-            GeoCommand::AddIntersection {
-                label: parse_label(fields[1])?,
-                first: parse_label(fields[2])?,
-                second: parse_label(fields[3])?,
-            },
-            "intersection",
-        ),
+        "intersection" if matches!(fields.len(), 4 | 5) => {
+            let branch = if fields.len() == 5 {
+                fields[4]
+                    .parse()
+                    .map_err(|_| "invalid intersection branch".to_owned())?
+            } else {
+                1
+            };
+            apply_relation(
+                construction,
+                GeoCommand::AddIntersection {
+                    label: parse_label(fields[1])?,
+                    first: parse_label(fields[2])?,
+                    second: parse_label(fields[3])?,
+                    branch,
+                },
+                "intersection",
+            )
+        }
         "parallel" if fields.len() == 4 => apply_relation(
             construction,
             GeoCommand::AddParallelThrough {
@@ -590,11 +600,12 @@ const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "intersection",
-        usage: "usage: :intersection label first second",
+        usage: "usage: :intersection label first second [branch]",
         arguments: &[
             ArgKind::NewLabel,
-            ArgKind::StraightLocus,
-            ArgKind::StraightLocus,
+            ArgKind::PointPath,
+            ArgKind::PointPath,
+            ArgKind::Number,
         ],
         variadic: false,
     },

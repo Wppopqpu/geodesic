@@ -40,6 +40,15 @@ pub enum ProjectiveError {
     /// Supporting lines meet outside a bounded locus.
     #[error("intersection lies outside a bounded locus")]
     IntersectionOutsideLocus,
+    /// The two loci share no point.
+    #[error("objects do not intersect")]
+    NoIntersection,
+    /// The intersection has fewer points than the requested branch.
+    #[error("intersection does not have the requested branch")]
+    IntersectionBranchMissing,
+    /// Conic intersection currently requires two circles.
+    #[error("conic intersection requires circles")]
+    UnsupportedConicIntersection,
     /// A circle needs a finite affine center, even when it is complex.
     #[error("circle construction requires a finite affine center")]
     NonFiniteConicCenter,
@@ -92,6 +101,16 @@ pub enum CommandError {
         "polygon `{label}` requires distinct free real-affine vertices and a finite translation"
     )]
     PolygonNotMovable { label: Label },
+    /// An intersection branch is zero or beyond the pair's maximum.
+    #[error("intersection `{label}` requires a branch between 1 and {maximum}")]
+    InvalidIntersectionBranch {
+        label: Label,
+        branch: u32,
+        maximum: u32,
+    },
+    /// A multi-point intersection command received the wrong number of labels.
+    #[error("intersection needs {expected} labels, received {count}")]
+    InvalidIntersectionLabels { count: usize, expected: u32 },
 }
 
 /// Failure while evaluating a construction definition.

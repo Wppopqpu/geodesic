@@ -145,7 +145,7 @@ fn collect_definition_marks(
             push(marks, label, first);
             push(marks, label, second);
         }
-        ObjectDefinition::Intersection { first, second } => {
+        ObjectDefinition::Intersection { first, second, .. } => {
             push(marks, first, label);
             push(marks, second, label);
         }

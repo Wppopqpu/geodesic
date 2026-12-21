@@ -163,10 +163,57 @@ impl Construction {
                 label,
                 first,
                 second,
+                branch,
             } => {
-                self.require_intersectable_locus(&first)?;
-                self.require_intersectable_locus(&second)?;
-                self.insert(label, ObjectDefinition::Intersection { first, second })
+                let maximum = self.intersection_branch_limit(&first, &second)?;
+                if branch == 0 || branch > maximum {
+                    return Err(CommandError::InvalidIntersectionBranch {
+                        label,
+                        branch,
+                        maximum,
+                    });
+                }
+                self.insert(
+                    label,
+                    ObjectDefinition::Intersection {
+                        first,
+                        second,
+                        branch,
+                    },
+                )
+            }
+            GeoCommand::AddIntersections {
+                labels,
+                first,
+                second,
+            } => {
+                let maximum = self.intersection_branch_limit(&first, &second)?;
+                if labels.len() != usize::try_from(maximum).unwrap_or(usize::MAX) {
+                    return Err(CommandError::InvalidIntersectionLabels {
+                        count: labels.len(),
+                        expected: maximum,
+                    });
+                }
+                let mut unique = std::collections::BTreeSet::new();
+                for label in &labels {
+                    if !unique.insert(label.clone()) || self.definitions.contains_key(label) {
+                        return Err(CommandError::DuplicateLabel {
+                            label: label.clone(),
+                        });
+                    }
+                }
+                for (index, label) in labels.into_iter().enumerate() {
+                    let branch = u32::try_from(index + 1).unwrap_or(u32::MAX);
+                    self.definitions.insert(
+                        label,
+                        ObjectDefinition::Intersection {
+                            first: first.clone(),
+                            second: second.clone(),
+                            branch,
+                        },
+                    );
+                }
+                Ok(())
             }
             GeoCommand::AddParallelThrough { label, point, line } => {
                 self.require_point(&point)?;
@@ -541,17 +588,7 @@ impl Construction {
 
     fn require_supporting_line(&self, label: &Label) -> Result<(), CommandError> {
         match self.definitions.get(label) {
-            Some(
-                ObjectDefinition::FreeLine(_)
-                | ObjectDefinition::LineThrough { .. }
-                | ObjectDefinition::ParallelThrough { .. }
-                | ObjectDefinition::PerpendicularThrough { .. }
-                | ObjectDefinition::PerpendicularBisector { .. }
-                | ObjectDefinition::AngleBisector { .. }
-                | ObjectDefinition::LineAngleBisector { .. }
-                | ObjectDefinition::Segment { .. }
-                | ObjectDefinition::Ray { .. },
-            ) => Ok(()),
+            Some(definition) if is_supporting_line(definition) => Ok(()),
             Some(_) => Err(CommandError::WrongObjectKind {
                 label: label.clone(),
                 expected: "line, segment, or ray",
@@ -562,20 +599,45 @@ impl Construction {
         }
     }
 
-    fn require_intersectable_locus(&self, label: &Label) -> Result<(), CommandError> {
-        self.require_supporting_line(label)
+    /// Returns how many canonical intersection branches a pair of objects has.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommandError`] when either label is not an intersectable locus.
+    pub fn intersection_branch_limit(
+        &self,
+        first: &Label,
+        second: &Label,
+    ) -> Result<u32, CommandError> {
+        let first = self.intersectable_kind(first)?;
+        let second = self.intersectable_kind(second)?;
+        Ok(match (first, second) {
+            (IntersectableKind::Straight, IntersectableKind::Straight) => 1,
+            // A straight locus meets a circle in two points, and the current
+            // conic slice only constructs circles, which share at most two
+            // points.
+            (IntersectableKind::Straight | IntersectableKind::Conic, IntersectableKind::Conic)
+            | (IntersectableKind::Conic, IntersectableKind::Straight) => 2,
+        })
+    }
+
+    fn intersectable_kind(&self, label: &Label) -> Result<IntersectableKind, CommandError> {
+        match self.definitions.get(label) {
+            Some(definition) if is_supporting_line(definition) => Ok(IntersectableKind::Straight),
+            Some(definition) if is_conic(definition) => Ok(IntersectableKind::Conic),
+            Some(_) => Err(CommandError::WrongObjectKind {
+                label: label.clone(),
+                expected: "line, segment, ray, or circle",
+            }),
+            None => Err(CommandError::UnknownLabel {
+                label: label.clone(),
+            }),
+        }
     }
 
     fn require_locus(&self, label: &Label) -> Result<(), CommandError> {
-        if self.require_supporting_line(label).is_ok() {
-            return Ok(());
-        }
         match self.definitions.get(label) {
-            Some(
-                ObjectDefinition::CircleCenterPoint { .. }
-                | ObjectDefinition::CircleCenterRadius { .. }
-                | ObjectDefinition::CircleThreePoints { .. },
-            ) => Ok(()),
+            Some(definition) if is_supporting_line(definition) || is_conic(definition) => Ok(()),
             Some(_) => Err(CommandError::WrongObjectKind {
                 label: label.clone(),
                 expected: "line, segment, ray, or circle",
@@ -653,7 +715,7 @@ fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
         | ObjectDefinition::TranslatedPolygon { polygon, .. } => vec![polygon],
         ObjectDefinition::RegularPolygon { first, second, .. }
         | ObjectDefinition::LineThrough { first, second }
-        | ObjectDefinition::Intersection { first, second }
+        | ObjectDefinition::Intersection { first, second, .. }
         | ObjectDefinition::Segment {
             start: first,
             end: second,
@@ -687,4 +749,37 @@ fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
             second,
         } => vec![first, vertex, second],
     }
+}
+
+/// Geometric kind of an object accepted by intersection commands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum IntersectableKind {
+    /// A line, segment, or ray.
+    Straight,
+    /// A conic, currently always a circle.
+    Conic,
+}
+
+fn is_supporting_line(definition: &ObjectDefinition) -> bool {
+    matches!(
+        definition,
+        ObjectDefinition::FreeLine(_)
+            | ObjectDefinition::LineThrough { .. }
+            | ObjectDefinition::ParallelThrough { .. }
+            | ObjectDefinition::PerpendicularThrough { .. }
+            | ObjectDefinition::PerpendicularBisector { .. }
+            | ObjectDefinition::AngleBisector { .. }
+            | ObjectDefinition::LineAngleBisector { .. }
+            | ObjectDefinition::Segment { .. }
+            | ObjectDefinition::Ray { .. }
+    )
+}
+
+fn is_conic(definition: &ObjectDefinition) -> bool {
+    matches!(
+        definition,
+        ObjectDefinition::CircleCenterPoint { .. }
+            | ObjectDefinition::CircleCenterRadius { .. }
+            | ObjectDefinition::CircleThreePoints { .. }
+    )
 }

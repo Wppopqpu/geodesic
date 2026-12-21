@@ -71,6 +71,8 @@ enum Operation {
         label: String,
         first: String,
         second: String,
+        /// 1-based intersection branch; defaults to the first.
+        branch: Option<u32>,
     },
     AddParallelThrough {
         label: String,
@@ -311,12 +313,14 @@ fn apply_operation(
             label,
             first,
             second,
+            branch,
         } => geodesic_document::apply_command(
             project,
             geodesic_core::GeoCommand::AddIntersection {
                 label: parse_label(&label)?,
                 first: parse_label(&first)?,
                 second: parse_label(&second)?,
+                branch: branch.unwrap_or(1),
             },
         )
         .map_err(|error| error.to_string()),

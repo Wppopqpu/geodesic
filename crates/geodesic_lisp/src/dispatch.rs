@@ -189,6 +189,15 @@ fn parse_command(
             label: label(object)?,
             first: label(first)?,
             second: label(second)?,
+            branch: 1,
+        }),
+        ["geo::intersection", object, first, second, branch] => Ok(GeoCommand::AddIntersection {
+            label: label(object)?,
+            first: label(first)?,
+            second: label(second)?,
+            branch: branch
+                .parse()
+                .map_err(|_| ScriptError::Invalid(source.to_owned()))?,
         }),
         ["geo::parallel_through", object, point, line] => Ok(GeoCommand::AddParallelThrough {
             label: label(object)?,
@@ -399,6 +408,14 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
             first,
             second,
         ] => Ok(format!("({name} \"{object}\" \"{first}\" \"{second}\")")),
+        ["geo::intersection", object, first, second, branch] => {
+            let branch: u32 = branch
+                .parse()
+                .map_err(|_| ScriptError::Invalid(fields.join(" ")))?;
+            Ok(format!(
+                "(geo::intersection \"{object}\" \"{first}\" \"{second}\" {branch})"
+            ))
+        }
         ["geo::circle_center_radius", object, center, radius] => {
             let radius = parse_number(radius, "number")?;
             Ok(format!(

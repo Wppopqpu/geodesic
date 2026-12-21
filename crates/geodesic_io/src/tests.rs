@@ -232,6 +232,22 @@ fn round_trips_both_line_angle_bisector_outputs_once() {
 }
 
 #[test]
+fn round_trips_intersection_branches_and_defaults_legacy_forms_to_the_first() {
+    let project = load(
+        "(geodesic 1 (point O 0 0) (circle_center_radius c O 2) (line l 0 1 0) (intersection first l c) (intersection second l c 2))",
+    )
+    .expect("project");
+    let saved = save(&project);
+    assert!(saved.contains("(intersection first l c 1)"), "{saved}");
+    assert!(saved.contains("(intersection second l c 2)"), "{saved}");
+    let restored = load(&saved).expect("round trip");
+    assert_eq!(
+        restored.construction.definitions().collect::<Vec<_>>(),
+        project.construction.definitions().collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn round_trips_points_constrained_to_loci() {
     let source = "(geodesic 1 (point a 0 0) (point b 2 0) (segment segment a b) (point_on_locus constrained segment 0.25))";
     let project = load(source).expect("project");

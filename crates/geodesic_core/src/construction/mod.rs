@@ -1,6 +1,7 @@
 mod apply;
 mod command;
 mod evaluate;
+mod intersection;
 mod object;
 
 #[cfg(test)]
