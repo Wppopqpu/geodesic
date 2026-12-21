@@ -155,7 +155,7 @@ pub(super) fn paint_scene(
         return;
     }
     let half = size / 2.0;
-    let ghosting = state.active_tool == ActiveTool::Visibility;
+    let show_hidden = state.cursor_world.is_some();
     let step = f64::from(grid_step(scale));
     let spacing = step / f64::from(scale);
     let mut grid = Vec::new();
@@ -201,7 +201,7 @@ pub(super) fn paint_scene(
         painter.line(Vec2::new(minimum.x, maximum.y), minimum, 1.0, color);
     }
     for (label, object) in snapshot.iter() {
-        if !ghosting && !state.project.is_visible(label) {
+        if !show_hidden && !state.project.is_visible(label) {
             continue;
         }
         if let GeometricObject::FilledPolygon(polygon) = object {
@@ -210,7 +210,7 @@ pub(super) fn paint_scene(
     }
     // Painter order is explicit: grid, axes, lines, then point markers.
     for (label, object) in snapshot.iter() {
-        if !ghosting && !state.project.is_visible(label) {
+        if !show_hidden && !state.project.is_visible(label) {
             continue;
         }
         if let GeometricObject::Line(line) = object {
@@ -244,7 +244,7 @@ pub(super) fn paint_scene(
         }
     }
     for (label, object) in snapshot.iter() {
-        if !ghosting && !state.project.is_visible(label) {
+        if !show_hidden && !state.project.is_visible(label) {
             continue;
         }
         if let GeometricObject::Point(point) = object {
@@ -843,8 +843,14 @@ pub(super) fn paint_line(
     let Some(cursor_world) = state.cursor_world else {
         return;
     };
-    let factor = super::extent::reveal_factor(Some(cursor_world), origin, scale, &segments);
-    let alpha = style.opacity as f32 * super::extent::reveal_opacity(factor);
+    let hidden = !state.project.is_visible(label);
+    let alpha = if hidden {
+        // A hidden line keeps the uniform ghost opacity of other hidden objects.
+        style.opacity as f32
+    } else {
+        let factor = super::extent::reveal_factor(Some(cursor_world), origin, scale, &segments);
+        style.opacity as f32 * super::extent::reveal_opacity(factor)
+    };
     let color = canvas_color(&style).with_alpha(alpha);
     for (start, end) in segments {
         paint_styled_line(painter, start, end, width, color, style.line_pattern);

@@ -919,15 +919,21 @@ mod tests {
     }
 
     #[test]
-    fn hidden_objects_are_ghosted_only_in_the_visibility_tool() {
+    fn hidden_objects_ghost_fainter_outside_the_visibility_tool() {
         let mut state = GuiState::default();
         state.replace_project(
             geodesic_io::load("(geodesic 6 (point P 1 1) (hide P))").expect("project"),
         );
         let label = Label::parse("P").expect("label");
+        let base = geodesic_document::effective_style(&state.project, &label).opacity;
         let normal = state.display_style(&label).opacity;
+        assert!((normal - base * crate::state::HIDDEN_OBJECT_OPACITY).abs() < f64::EPSILON);
         state.active_tool = crate::state::ActiveTool::Visibility;
         let ghosted = state.display_style(&label).opacity;
-        assert!((ghosted - normal * crate::state::HIDDEN_OBJECT_OPACITY).abs() < f64::EPSILON);
+        assert!((ghosted - base * crate::state::HIDDEN_OBJECT_TOOL_OPACITY).abs() < f64::EPSILON);
+        assert!(
+            ghosted > normal,
+            "the show/hide tool must strengthen the ghost"
+        );
     }
 }

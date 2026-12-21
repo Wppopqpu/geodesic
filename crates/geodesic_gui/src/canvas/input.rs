@@ -44,6 +44,9 @@ pub(crate) fn canvas_input(
         return;
     };
     let Some(cursor) = window.cursor_position() else {
+        if state.cursor_world.is_some() {
+            state.cursor_world = None;
+        }
         return;
     };
     let cursor_is_on_canvas = canvas_contains(cursor, window, state.as_ref());

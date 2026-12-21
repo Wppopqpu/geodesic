@@ -12,8 +12,10 @@ pub(crate) const COMPLETION_ROW_HEIGHT: f32 = 24.0;
 pub(crate) const MESSAGE_BAR_VERTICAL_PADDING: f32 = 8.0;
 pub(crate) const MAX_COMPLETIONS: usize = 8;
 pub(crate) const LISP_DRAFT_DEBOUNCE_SECONDS: f64 = 0.3;
-/// Opacity multiplier for objects hidden while the show/hide tool is active.
-pub(crate) const HIDDEN_OBJECT_OPACITY: f64 = 0.25;
+/// Opacity multiplier for hidden objects on the canvas.
+pub(crate) const HIDDEN_OBJECT_OPACITY: f64 = 0.1;
+/// Opacity multiplier for hidden objects while the show/hide tool is active.
+pub(crate) const HIDDEN_OBJECT_TOOL_OPACITY: f64 = 0.25;
 
 #[derive(Resource, Default)]
 pub(crate) struct GuiState {
@@ -515,12 +517,17 @@ impl GuiState {
 
     /// Resolved style for painting.
     ///
-    /// While the show/hide tool is active, hidden objects are ghosted instead
-    /// of disappearing so they remain clickable.
+    /// Hidden objects stay faintly visible on the canvas while the cursor is
+    /// inside it, with a stronger ghost while the show/hide tool is active.
     pub(crate) fn display_style(&self, label: &Label) -> geodesic_document::ObjectStyle {
         let mut style = geodesic_document::effective_style(&self.project, label);
-        if self.active_tool == ActiveTool::Visibility && !self.project.is_visible(label) {
-            style.opacity *= HIDDEN_OBJECT_OPACITY;
+        if !self.project.is_visible(label) {
+            let opacity = if self.active_tool == ActiveTool::Visibility {
+                HIDDEN_OBJECT_TOOL_OPACITY
+            } else {
+                HIDDEN_OBJECT_OPACITY
+            };
+            style.opacity *= opacity;
         }
         style
     }

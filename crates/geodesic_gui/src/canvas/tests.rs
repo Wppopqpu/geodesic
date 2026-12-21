@@ -801,6 +801,80 @@ fn reveal_opacity_fades_between_fixed_limits() {
 }
 
 #[test]
+fn hidden_objects_ghost_only_inside_the_canvas() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 6 (point P -2 0) (point O 0 0) (point A 1 0) (circle_center_point c O A) (hide P) (hide c))",
+        )
+        .expect("project"),
+    );
+    state.preview_snapshot = state.project.construction.evaluate().ok();
+    let palette = crate::presentation::canvas_palette(Some(bevy::window::WindowTheme::Light));
+    let alphas = |state: &GuiState| {
+        let mut painter = PathPainter::default();
+        super::paint::paint_scene(
+            &mut painter,
+            state,
+            Vec2::splat(200.0),
+            Vec2::ZERO,
+            20.0,
+            palette,
+            0.0,
+        );
+        let mesh = painter.mesh();
+        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!("color attribute");
+        };
+        colors.iter().map(|color| color[3]).collect::<Vec<_>>()
+    };
+    let has_alpha = |alphas: &[f32], expected: f64| {
+        alphas
+            .iter()
+            .any(|alpha| (f64::from(*alpha) - expected).abs() < 0.0001)
+    };
+    let label = Label::parse("P").expect("label");
+    let base = geodesic_document::effective_style(&state.project, &label).opacity;
+
+    state.cursor_world = Some(Vec2::ZERO);
+    let in_canvas = alphas(&state);
+    assert!(has_alpha(
+        &in_canvas,
+        base * crate::state::HIDDEN_OBJECT_OPACITY
+    ));
+    assert!(!has_alpha(
+        &in_canvas,
+        base * crate::state::HIDDEN_OBJECT_TOOL_OPACITY
+    ));
+
+    state.active_tool = ActiveTool::Visibility;
+    let tool = alphas(&state);
+    assert!(has_alpha(
+        &tool,
+        base * crate::state::HIDDEN_OBJECT_TOOL_OPACITY
+    ));
+
+    state.cursor_world = None;
+    let outside = alphas(&state);
+    assert!(
+        outside.iter().all(|alpha| *alpha > 0.5),
+        "hidden objects must vanish outside the canvas: {outside:?}"
+    );
+
+    let mut preview = GuiState {
+        project: state.project.clone(),
+        ..GuiState::default()
+    };
+    preview.preview_snapshot = state.preview_snapshot.clone();
+    let preview_alphas = alphas(&preview);
+    assert!(
+        preview_alphas.iter().all(|alpha| *alpha > 0.5),
+        "the SVG preview must not paint hidden objects"
+    );
+}
+
+#[test]
 fn mark_hint_color_jitters_within_a_range() {
     let base = bevy::color::Color::srgb(0.3, 0.2, 0.6);
     let low = super::marking::jittered_color(base, 0.0);

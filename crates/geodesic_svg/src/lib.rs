@@ -1280,10 +1280,15 @@ mod tests {
 
     #[test]
     fn hidden_objects_are_not_drawn() {
-        let project = geodesic_io::load("(geodesic 6 (point A 0 0) (line l 0 1 0) (hide l))")
-            .expect("project");
+        let project = geodesic_io::load(
+            "(geodesic 6 (point A 0 0) (point B 1 0) (circle_center_point c A B) (line l 0 1 0) (caption B \"ghost\") (hide l) (hide B) (hide c))",
+        )
+        .expect("project");
         let svg = super::render_project(&project).expect("svg");
         assert!(!svg.contains("id=\"l\""), "{svg}");
+        assert!(!svg.contains("id=\"B\""), "{svg}");
+        assert!(!svg.contains("id=\"c\""), "{svg}");
+        assert!(!svg.contains("caption-B"), "{svg}");
         assert!(svg.contains("id=\"A\""), "{svg}");
     }
 
