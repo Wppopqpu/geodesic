@@ -611,6 +611,84 @@ fn svg_preview_fits_the_view_aspect() {
 }
 
 #[test]
+fn preview_canvas_is_not_cropped_at_large_sizes() {
+    use bevy_egui::egui;
+    let view = geodesic_presentation::ViewSpec {
+        half_width: 200.0,
+        half_height: 100.0,
+        ..geodesic_presentation::ViewSpec::default()
+    };
+    let canvas = super::preview::preview_canvas(&view);
+    assert!((canvas.x - 20_000.0).abs() < 1e-3, "{canvas:?}");
+    assert!((canvas.y - 10_000.0).abs() < 1e-3, "{canvas:?}");
+    let thumbnail = super::preview::preview_size(canvas.x / canvas.y, egui::vec2(220.0, 220.0));
+    assert!((thumbnail.x - 220.0).abs() < 1e-3, "{thumbnail:?}");
+    assert!((thumbnail.y - 110.0).abs() < 1e-3, "{thumbnail:?}");
+    let render_scale = super::preview::preview_render_scale(canvas);
+    assert!((render_scale - 0.2048).abs() < 1e-6, "{render_scale}");
+    let factor = super::preview::preview_factor(canvas, thumbnail);
+    let mesh_factor = factor / render_scale;
+    let painted = canvas * render_scale * mesh_factor;
+    assert!((painted.x - thumbnail.x).abs() < 1e-2, "{painted:?}");
+    assert!((painted.y - thumbnail.y).abs() < 1e-2, "{painted:?}");
+}
+
+#[test]
+fn preview_scales_up_small_views() {
+    use bevy_egui::egui;
+    let view = geodesic_presentation::ViewSpec {
+        half_width: 0.5,
+        half_height: 0.25,
+        ..geodesic_presentation::ViewSpec::default()
+    };
+    let canvas = super::preview::preview_canvas(&view);
+    assert!((canvas.x - 50.0).abs() < 1e-4, "{canvas:?}");
+    assert!((canvas.y - 25.0).abs() < 1e-4, "{canvas:?}");
+    let thumbnail = super::preview::preview_size(canvas.x / canvas.y, egui::vec2(220.0, 220.0));
+    assert!((thumbnail.x - 220.0).abs() < 1e-3, "{thumbnail:?}");
+    assert!((thumbnail.y - 110.0).abs() < 1e-3, "{thumbnail:?}");
+    let factor = super::preview::preview_factor(canvas, thumbnail);
+    assert!(factor > 1.0);
+    assert!((factor - 4.4).abs() < 1e-4, "{factor}");
+    assert!((super::preview::preview_render_scale(canvas) - 1.0).abs() < f32::EPSILON);
+}
+
+#[test]
+fn preview_captions_follow_svg_placement() {
+    use bevy_egui::egui;
+    let view = geodesic_presentation::ViewSpec::default();
+    let rect = egui::Rect::from_center_size(egui::pos2(100.0, 100.0), egui::vec2(200.0, 200.0));
+    // The viewport center maps to the thumbnail center.
+    assert_eq!(
+        super::preview::caption_position((0.0, 0.0), &view, 1.0, rect),
+        egui::pos2(100.0, 100.0)
+    );
+    // One world unit right and one up is 50 pixels each way, doubled here.
+    assert_eq!(
+        super::preview::caption_position((1.0, -1.0), &view, 2.0, rect),
+        egui::pos2(200.0, 0.0)
+    );
+    assert_eq!(super::preview::caption_font_size(1.0), 16);
+    assert_eq!(super::preview::caption_font_size(0.5), 8);
+    assert_eq!(super::preview::caption_font_size(0.0), 1);
+
+    let project =
+        geodesic_io::load("(geodesic 6 (point A 0 0) (caption A \"x\"))").expect("project");
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    assert_eq!(
+        geodesic_svg::caption_placements(&project, &snapshot, &view).len(),
+        1
+    );
+    let hidden = geodesic_io::load("(geodesic 6 (point A 0 0) (caption A \"x\") (hide A))")
+        .expect("project");
+    let hidden_snapshot = hidden.construction.evaluate().expect("snapshot");
+    assert_eq!(
+        geodesic_svg::caption_placements(&hidden, &hidden_snapshot, &view),
+        Vec::new()
+    );
+}
+
+#[test]
 fn svg_preview_mirrors_the_canvas_y_axis() {
     use bevy_egui::egui;
     let vertex = |x, y| egui::epaint::Vertex {

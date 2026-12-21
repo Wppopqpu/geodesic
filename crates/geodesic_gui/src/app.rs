@@ -44,11 +44,12 @@ pub(crate) fn run() {
 
 #[allow(
     clippy::needless_pass_by_value,
-    reason = "Bevy systems receive resource wrappers by value."
+    clippy::cast_possible_truncation,
+    reason = "Bevy systems receive resource wrappers by value, and the camera projection is f32."
 )]
 fn setup_camera(mut commands: Commands) {
     let mut projection = OrthographicProjection::default_2d();
-    projection.scale = 0.02;
+    projection.scale = geodesic_presentation::NORMAL_WORLD_PER_PIXEL as f32;
     commands.spawn((
         Camera2d,
         Msaa::Sample4,

@@ -1,4 +1,4 @@
-use super::{ViewSpec, render, render_project_in_view};
+use super::{ViewSpec, export_view, render, render_project_for_export, render_project_in_view};
 use geodesic_core::{Construction, GeoCommand, Label, ProjectiveLine, ProjectivePoint};
 #[test]
 fn renders_real_geometry_and_hides_non_real_points() {
@@ -327,6 +327,98 @@ fn export_view_tightly_frames_content_with_a_fixed_margin() {
     let view = super::export_view(&project, &snapshot, &ViewSpec::default());
     assert!(view.center_x.abs() < 1e-9, "{}", view.center_x);
     assert!((view.half_width - 0.34).abs() < 1e-9, "{}", view.half_width);
+}
+
+#[test]
+fn export_view_normalizes_pixel_scale() {
+    let project = geodesic_io::load("(geodesic 6 (point A -3 1) (point B 4 -2))").expect("project");
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    let normal = export_view(&project, &snapshot, &ViewSpec::default());
+    let zoomed = export_view(
+        &project,
+        &snapshot,
+        &ViewSpec {
+            center_x: 2.0,
+            center_y: -1.0,
+            half_width: 1.0,
+            half_height: 0.5,
+            world_per_pixel: 0.4,
+            chrome: None,
+        },
+    );
+    assert_eq!(normal, zoomed);
+    assert_eq!(
+        normal.world_per_pixel,
+        geodesic_presentation::NORMAL_WORLD_PER_PIXEL
+    );
+
+    let empty = geodesic_document::Project::default();
+    let empty_snapshot = empty.construction.evaluate().expect("snapshot");
+    let default_empty = export_view(&empty, &empty_snapshot, &ViewSpec::default());
+    let zoomed_empty = export_view(
+        &empty,
+        &empty_snapshot,
+        &ViewSpec {
+            half_width: 1.0,
+            half_height: 1.0,
+            world_per_pixel: 0.5,
+            ..ViewSpec::default()
+        },
+    );
+    assert_eq!(default_empty, zoomed_empty);
+}
+
+#[test]
+fn svg_root_size_matches_normal_scale() {
+    let project = geodesic_io::load("(geodesic 6 (point A 0 0) (point B 4 3))").expect("project");
+    let svg = super::render_project(&project).expect("svg");
+    let root = svg.split('>').next().expect("root element");
+    let value = |name: &str| -> String {
+        root.split(&format!("{name}=\""))
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap_or_else(|| panic!("missing {name} in {root}"))
+            .to_owned()
+    };
+    let width: f64 = value("width").parse().expect("width");
+    let height: f64 = value("height").parse().expect("height");
+    let view_box: Vec<f64> = value("viewBox")
+        .split_whitespace()
+        .map(|part| part.parse().expect("viewBox component"))
+        .collect();
+    let normal = geodesic_presentation::NORMAL_WORLD_PER_PIXEL;
+    assert!((width - view_box[2] / normal).abs() < 1e-9, "{root}");
+    assert!((height - view_box[3] / normal).abs() < 1e-9, "{root}");
+}
+
+#[test]
+fn strokes_and_margins_use_normal_scale() {
+    let project = geodesic_io::load("(geodesic 6 (point A 0 0) (point B 4 0) (segment s A B))")
+        .expect("project");
+    let near = render_project_for_export(&project, &ViewSpec::default()).expect("near");
+    let far = render_project_for_export(
+        &project,
+        &ViewSpec {
+            half_width: 5.0,
+            half_height: 5.0,
+            world_per_pixel: 0.5,
+            ..ViewSpec::default()
+        },
+    )
+    .expect("far");
+    assert_eq!(near, far);
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    let view = export_view(&project, &snapshot, &ViewSpec::default());
+    // Two points four units apart plus the fixed 16-pixel margin; a flat
+    // extent keeps one pixel of half height before the margin.
+    assert!(
+        (view.half_width - (2.0 + 16.0 * 0.02)).abs() < 1e-9,
+        "{view:?}"
+    );
+    assert!(
+        (view.half_height - (0.02 + 16.0 * 0.02)).abs() < 1e-9,
+        "{view:?}"
+    );
 }
 
 #[test]

@@ -26,18 +26,41 @@ struct Vertex {
 }
 
 /// One painter-ordered batch. Reused across frames, including tessellator storage.
-#[derive(Default)]
 pub(crate) struct PathPainter {
     fill: FillTessellator,
     stroke: StrokeTessellator,
     geometry: VertexBuffers<Vertex, u32>,
     error: Option<String>,
     pixel_scale: f32,
+    draw_scale: f32,
+}
+
+impl Default for PathPainter {
+    fn default() -> Self {
+        Self {
+            fill: FillTessellator::default(),
+            stroke: StrokeTessellator::default(),
+            geometry: VertexBuffers::default(),
+            error: None,
+            pixel_scale: 0.0,
+            draw_scale: 1.0,
+        }
+    }
 }
 
 impl PathPainter {
     pub(crate) fn set_pixel_scale(&mut self, scale: f32) {
         self.pixel_scale = scale;
+    }
+
+    /// Sets the factor applied to screen-space lengths (stroke widths and
+    /// marker radii), for painting a reduced-resolution copy of a scene.
+    pub(crate) fn set_draw_scale(&mut self, scale: f32) {
+        self.draw_scale = scale;
+    }
+
+    pub(crate) fn draw_scale(&self) -> f32 {
+        self.draw_scale
     }
 
     pub(crate) fn clear(&mut self) {
@@ -70,7 +93,7 @@ impl PathPainter {
         if let Err(error) = self.stroke.tessellate_path(
             path,
             &StrokeOptions::default()
-                .with_line_width(width)
+                .with_line_width(width * self.draw_scale)
                 .with_tolerance(PATH_TOLERANCE / self.pixel_scale.max(1.0)),
             &mut BuffersBuilder::new(&mut self.geometry, |vertex: StrokeVertex<'_, '_>| Vertex {
                 position: [vertex.position().x, vertex.position().y, 0.0],
@@ -83,7 +106,11 @@ impl PathPainter {
 
     pub(crate) fn disk(&mut self, center: Vec2, radius: f32, color: Color) {
         let mut builder = Path::builder();
-        builder.add_circle(point(center.x, center.y), radius, Winding::Positive);
+        builder.add_circle(
+            point(center.x, center.y),
+            radius * self.draw_scale,
+            Winding::Positive,
+        );
         self.fill_path(&builder.build(), color);
     }
 

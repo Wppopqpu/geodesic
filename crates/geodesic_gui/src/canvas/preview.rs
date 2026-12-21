@@ -1,8 +1,8 @@
 //! Thumbnail preview of the SVG viewport.
 //!
-//! The scene is painted at the canvas's own pixel scale over the same export
-//! viewport the SVG writer uses, then the whole mesh is scaled into the
-//! thumbnail so proportions stay identical.
+//! The scene is painted at the normal 1x scale over the same export viewport
+//! the SVG writer uses, then the whole mesh is scaled into the thumbnail so
+//! proportions stay identical at any canvas zoom.
 
 use bevy::prelude::*;
 use bevy_egui::egui;
@@ -12,8 +12,10 @@ use crate::path_renderer::PathPainter;
 use crate::presentation::{CanvasPalette, bevy_color, egui_color};
 use crate::state::GuiState;
 
-/// Upper bound for the intermediate canvas so extreme zoom cannot explode
-/// tessellation work while the thumbnail is small.
+/// Upper bound for the resolution the preview is tessellated at.
+///
+/// Larger normal-scale canvases are painted at this cap and then scaled, so
+/// extreme zoom cannot explode tessellation work while the thumbnail is small.
 const MAX_PREVIEW_CANVAS: f32 = 4096.0;
 
 /// Aspect-preserving thumbnail size.
@@ -28,7 +30,11 @@ pub(crate) fn preview_size(aspect: f32, maximum: egui::Vec2) -> egui::Vec2 {
     size
 }
 
-/// Intermediate canvas in logical points for the shared export viewport.
+/// Full normal-scale canvas in logical points for the shared export viewport.
+///
+/// The size is intentionally uncapped: the aspect and the final thumbnail
+/// factor are derived from the complete viewport, and oversized content is
+/// downsampled while painting instead of being cropped here.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "The thumbnail is laid out in egui's f32 points."
@@ -38,12 +44,28 @@ pub(crate) fn preview_canvas(view: &ViewSpec) -> egui::Vec2 {
         (view.half_width * 2.0 / view.world_per_pixel) as f32,
         (view.half_height * 2.0 / view.world_per_pixel) as f32,
     )
-    .min(egui::vec2(MAX_PREVIEW_CANVAS, MAX_PREVIEW_CANVAS))
 }
 
 /// Uniform factor that maps the intermediate canvas into the thumbnail.
 pub(crate) fn preview_factor(canvas: egui::Vec2, thumbnail: egui::Vec2) -> f32 {
     f32::min(thumbnail.x / canvas.x, thumbnail.y / canvas.y)
+}
+
+/// Resolution factor for painting an oversized canvas within the cap.
+///
+/// One means the canvas is painted at full normal scale.
+pub(crate) fn preview_render_scale(canvas: egui::Vec2) -> f32 {
+    (MAX_PREVIEW_CANVAS / canvas.x.max(canvas.y)).min(1.0)
+}
+
+/// Caption font size in points for a thumbnail factor.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    reason = "Caption sizing rounds a bounded point size into an integer."
+)]
+pub(crate) fn caption_font_size(factor: f32) -> i64 {
+    ((geodesic_presentation::CAPTION_FONT_SIZE_PT as f32 * factor).round() as i64).max(1)
 }
 
 /// Paints the SVG viewport into a small egui area.
@@ -83,24 +105,28 @@ pub(crate) fn paint_svg_preview(
     };
     clean.preview_snapshot = Some(snapshot.clone());
     let origin = Vec2::new(export.center_x as f32, export.center_y as f32);
+    // Paint the full scene at the normal scale. Past the tessellation cap the
+    // scene is painted at reduced resolution with proportionally scaled
+    // strokes and markers, then the mesh is scaled as if it had been painted
+    // at full size, so the thumbnail is never cropped.
+    let factor = preview_factor(canvas, thumbnail);
+    let render_scale = preview_render_scale(canvas);
     let mut paths = PathPainter::default();
     paths.set_pixel_scale(1.0);
+    paths.set_draw_scale(render_scale);
     super::paint::paint_scene(
         &mut paths,
         &clean,
-        Vec2::new(canvas.x, canvas.y),
+        Vec2::new(canvas.x, canvas.y) * render_scale,
         origin,
-        export.world_per_pixel as f32,
+        export.world_per_pixel as f32 / render_scale,
         palette,
         0.0,
     );
     let mut mesh = paths.egui_mesh();
-    let factor = preview_factor(canvas, thumbnail);
-    place_for_egui(&mut mesh, factor, rect.center().to_vec2());
+    place_for_egui(&mut mesh, factor / render_scale, rect.center().to_vec2());
     painter.add(egui::Shape::mesh(mesh));
-    paint_captions(
-        &painter, state, &snapshot, &export, canvas, factor, rect, math,
-    );
+    paint_captions(&painter, state, &snapshot, &export, factor, rect, math);
 }
 
 /// Converts canvas coordinates (y up) to egui coordinates (y down), scaling
@@ -117,19 +143,17 @@ pub(super) fn place_for_egui(mesh: &mut egui::Mesh, factor: f32, offset: egui::V
     }
 }
 
-/// Draws captions at the same anchors and colors as the main canvas.
+/// Draws captions with the SVG writer's shared layout and color rules.
 #[allow(
-    clippy::too_many_arguments,
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
-    reason = "The preview needs the full view context and egui uses f32 points."
+    reason = "The preview is painted in egui's f32 points."
 )]
 fn paint_captions(
     painter: &egui::Painter,
     state: &GuiState,
     snapshot: &geodesic_core::GeometrySnapshot,
     view: &ViewSpec,
-    canvas: egui::Vec2,
     factor: f32,
     rect: egui::Rect,
     math: &crate::math::MathTypesetting,
@@ -137,49 +161,46 @@ fn paint_captions(
     let Some(font) = math.font.as_ref() else {
         return;
     };
-    let font_size = ((13.0 * factor).round() as i64).max(1);
-    let origin = Vec2::new(view.center_x as f32, view.center_y as f32);
-    let half = Vec2::new(canvas.x / 2.0, canvas.y / 2.0);
-    for (label, caption) in &state.project.captions {
-        if !state.project.is_visible(label) {
-            continue;
-        }
-        let Some(object) = snapshot.object(label) else {
-            continue;
-        };
-        let Some(anchor) = super::selection::caption_anchor(
-            &state.project,
-            snapshot,
-            label,
-            &object,
-            origin,
-            view.world_per_pixel as f32,
-            half,
-        ) else {
-            continue;
-        };
-        let position = egui::pos2(
-            anchor.x * factor + rect.center().x,
-            (-anchor.y - 12.0) * factor + rect.center().y,
-        );
+    let font_size = caption_font_size(factor);
+    for placed in geodesic_svg::caption_placements(&state.project, snapshot, view) {
+        let position = caption_position(placed.origin, view, factor, rect);
         let color = view.chrome.as_ref().map_or_else(
             || {
                 crate::presentation::egui_color(
-                    &geodesic_document::effective_style(&state.project, label).color,
+                    &geodesic_document::effective_style(&state.project, &placed.label).color,
                 )
             },
             |chrome| crate::presentation::egui_color(&chrome.text_color),
         );
-        if !crate::math::paint_latex_at(painter, font, caption, font_size, color, position) {
+        if !crate::math::paint_latex_at(painter, font, &placed.caption, font_size, color, position)
+        {
             painter.text(
                 position,
                 egui::Align2::LEFT_TOP,
-                caption,
+                &placed.caption,
                 egui::FontId::proportional(font_size as f32),
                 color,
             );
         }
     }
+}
+
+/// Maps an SVG-space caption origin (world units, y down) into the thumbnail.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "The thumbnail is laid out in egui's f32 points."
+)]
+pub(crate) fn caption_position(
+    origin: (f64, f64),
+    view: &ViewSpec,
+    factor: f32,
+    rect: egui::Rect,
+) -> egui::Pos2 {
+    let offset = egui::vec2(
+        ((origin.0 - view.center_x) / view.world_per_pixel) as f32,
+        ((origin.1 + view.center_y) / view.world_per_pixel) as f32,
+    );
+    rect.center() + offset * factor
 }
 
 /// Palette for the thumbnail, preferring the chrome mirrored by the export.

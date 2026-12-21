@@ -26,6 +26,39 @@ pub(super) struct PlacedCaption {
     pub(super) ink: (f64, f64, f64, f64),
 }
 
+/// A visible caption laid out at its automatically chosen direction.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaptionPlacement {
+    /// Object the caption belongs to.
+    pub label: geodesic_core::Label,
+    /// LaTeX source of the caption.
+    pub caption: String,
+    /// Text layout origin in SVG coordinates (y down, world units).
+    pub origin: (f64, f64),
+}
+
+/// Lays out every visible caption with the same MRV placement as the SVG
+/// writer and the canvas.
+#[must_use]
+pub fn caption_placements(
+    project: &Project,
+    snapshot: &GeometrySnapshot,
+    view: &ViewSpec,
+) -> Vec<CaptionPlacement> {
+    let Ok(font) = latex_rust::MathFont::from_bytes(geodesic_presentation::TEX_GYRE_DEJAVU_MATH)
+    else {
+        return Vec::new();
+    };
+    placed_captions(project, snapshot, view, &font)
+        .into_iter()
+        .map(|placed| CaptionPlacement {
+            label: placed.label,
+            caption: placed.caption,
+            origin: placed.origin,
+        })
+        .collect()
+}
+
 fn caption_metrics(caption: &str, font: &latex_rust::MathFont) -> Option<CaptionMetrics> {
     let options = latex_rust::SvgOptions {
         font_size_pt: latex_rust::Dim::from_i64(geodesic_presentation::CAPTION_FONT_SIZE_PT),

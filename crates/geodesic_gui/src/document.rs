@@ -85,6 +85,49 @@ mod tests {
     }
 
     #[test]
+    fn document_export_writes_dimensions() {
+        let directory = PathBuf::from(format!(
+            "/tmp/opencode/geodesic-dimensions-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&directory).expect("test directory");
+        let svg_path = directory.join("diagram.svg");
+        let project = Project::default();
+        export_svg(
+            &svg_path,
+            &project,
+            &geodesic_presentation::ViewSpec {
+                half_width: 1.0,
+                half_height: 1.0,
+                world_per_pixel: 0.5,
+                ..geodesic_presentation::ViewSpec::default()
+            },
+        )
+        .expect("export");
+        let svg = fs::read_to_string(&svg_path).expect("svg");
+        assert!(svg.starts_with("<svg"), "{svg}");
+        let root = svg.split('>').next().expect("root");
+        let value = |name: &str| -> String {
+            root.split(&format!("{name}=\""))
+                .nth(1)
+                .and_then(|rest| rest.split('"').next())
+                .unwrap_or_else(|| panic!("missing {name} in {root}"))
+                .to_owned()
+        };
+        let width: f64 = value("width").parse().expect("width");
+        let height: f64 = value("height").parse().expect("height");
+        let view_box: Vec<f64> = value("viewBox")
+            .split_whitespace()
+            .map(|part| part.parse().expect("viewBox component"))
+            .collect();
+        let normal = geodesic_presentation::NORMAL_WORLD_PER_PIXEL;
+        assert!((width - view_box[2] / normal).abs() < 1e-9, "{root}");
+        assert!((height - view_box[3] / normal).abs() < 1e-9, "{root}");
+
+        fs::remove_dir_all(directory).expect("clean test directory");
+    }
+
+    #[test]
     fn native_files_round_trip_and_export_svg() {
         let directory = PathBuf::from(format!(
             "/tmp/opencode/geodesic-document-{}",

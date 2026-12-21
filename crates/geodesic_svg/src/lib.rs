@@ -10,6 +10,8 @@ use std::fmt::Write;
 
 mod caption;
 
+pub use caption::{CaptionPlacement, caption_placements};
+
 #[cfg(test)]
 mod tests;
 
@@ -47,16 +49,24 @@ pub fn render_project_in_view(
 /// Expands a base view to include every drawable object and caption text,
 /// then adds the fixed export margin.
 ///
-/// The pixel scale is preserved: expanding the viewport never magnifies
-/// objects. Circles and circular arcs are excluded from the content extent.
+/// Framing happens at the normal 1x scale ([`geodesic_presentation::NORMAL_WORLD_PER_PIXEL`]),
+/// so the canvas zoom carried by `base` never changes exported proportions,
+/// strokes, margins, or the pixel size of the result. Only the center and
+/// chrome of `base` are kept. Circles and circular arcs are excluded from the
+/// content extent.
 #[must_use]
 pub fn export_view(project: &Project, snapshot: &GeometrySnapshot, base: &ViewSpec) -> ViewSpec {
     let mut view = base.clone();
-    if let Some((left, right, bottom, top)) = content_bounds(project, snapshot, base) {
+    view.world_per_pixel = geodesic_presentation::NORMAL_WORLD_PER_PIXEL;
+    if let Some((left, right, bottom, top)) = content_bounds(project, snapshot, &view) {
         view.center_x = f64::midpoint(left, right);
         view.center_y = f64::midpoint(bottom, top);
         view.half_width = ((right - left) / 2.0).max(view.world_per_pixel);
         view.half_height = ((top - bottom) / 2.0).max(view.world_per_pixel);
+    } else {
+        let default = ViewSpec::default();
+        view.half_width = default.half_width;
+        view.half_height = default.half_height;
     }
     view.padded(EXPORT_MARGIN_PIXELS)
 }
@@ -166,8 +176,10 @@ fn render_with_styles(
     view: &ViewSpec,
 ) -> String {
     let (left, right, bottom, top) = view.bounds();
+    let width_px = (right - left) / view.world_per_pixel;
+    let height_px = (top - bottom) / view.world_per_pixel;
     let mut svg = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{} {} {} {}\">",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width_px}\" height=\"{height_px}\" viewBox=\"{} {} {} {}\">",
         left,
         -top,
         right - left,

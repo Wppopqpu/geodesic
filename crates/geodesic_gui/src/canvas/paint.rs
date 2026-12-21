@@ -426,6 +426,8 @@ pub(super) fn paint_styled_stroke(
     let Some((&first, rest)) = points.split_first() else {
         return;
     };
+    // Stroke widths scale inside the painter; pattern lengths are scaled here.
+    let draw_scale = painter.draw_scale();
     match pattern {
         LinePattern::Solid => {
             let mut from = first;
@@ -440,8 +442,8 @@ pub(super) fn paint_styled_stroke(
             rest,
             width,
             color,
-            bp_to_pixels(geodesic_document::flandre::DASHED_BP.0),
-            bp_to_pixels(geodesic_document::flandre::DASHED_BP.1),
+            bp_to_pixels(geodesic_document::flandre::DASHED_BP.0) * draw_scale,
+            bp_to_pixels(geodesic_document::flandre::DASHED_BP.1) * draw_scale,
         ),
         LinePattern::Dotted => paint_dotted_stroke(painter, first, rest, width, color),
     }
@@ -455,7 +457,7 @@ pub(super) fn paint_dotted_stroke(
     width: f32,
     color: Color,
 ) {
-    let gap = bp_to_pixels(geodesic_document::flandre::DOTTED_BP.1);
+    let gap = bp_to_pixels(geodesic_document::flandre::DOTTED_BP.1) * painter.draw_scale();
     if gap <= f32::EPSILON {
         return;
     }
@@ -581,7 +583,8 @@ pub(super) fn paint_vector(
         return;
     };
     let style = state.display_style(label);
-    let head = (12.0 + line_width_pixels(style.line_width) * 2.0).min(direction.length() / 2.0);
+    let head = ((12.0 + line_width_pixels(style.line_width) * 2.0) * painter.draw_scale())
+        .min(direction.length() / 2.0);
     let base = end - unit * head;
     let offset = unit.perp() * (head / 2.0);
     painter.triangle(end, base + offset, base - offset, canvas_color(&style));
@@ -763,32 +766,34 @@ pub(super) fn paint_point(
         painter.disk(center, highlight, selected_canvas_color(&style));
         painter.circle(center, highlight, 2.0, color);
     }
+    // `disk` applies the draw scale itself; polygon markers are sized here.
+    let marker = radius * painter.draw_scale();
     match style.point_shape {
         PointShape::Circle => {
             painter.disk(center, radius, color);
         }
         PointShape::Square => painter.polygon(
             &[
-                center + Vec2::new(-radius, -radius),
-                center + Vec2::new(radius, -radius),
-                center + Vec2::new(radius, radius),
-                center + Vec2::new(-radius, radius),
+                center + Vec2::new(-marker, -marker),
+                center + Vec2::new(marker, -marker),
+                center + Vec2::new(marker, marker),
+                center + Vec2::new(-marker, marker),
             ],
             color,
         ),
         PointShape::Diamond => painter.polygon(
             &[
-                center + Vec2::new(0.0, -radius),
-                center + Vec2::new(radius, 0.0),
-                center + Vec2::new(0.0, radius),
-                center + Vec2::new(-radius, 0.0),
+                center + Vec2::new(0.0, -marker),
+                center + Vec2::new(marker, 0.0),
+                center + Vec2::new(0.0, marker),
+                center + Vec2::new(-marker, 0.0),
             ],
             color,
         ),
         PointShape::Triangle => painter.triangle(
-            center + Vec2::new(0.0, -radius),
-            center + Vec2::new(radius, radius),
-            center + Vec2::new(-radius, radius),
+            center + Vec2::new(0.0, -marker),
+            center + Vec2::new(marker, marker),
+            center + Vec2::new(-marker, marker),
             color,
         ),
     }

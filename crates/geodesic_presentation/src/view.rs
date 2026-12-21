@@ -12,6 +12,9 @@ pub const CAPTION_FONT_SIZE_PT: i64 = 16;
 /// logical pixels before applying their own pixel scale.
 pub const LOGICAL_PIXELS_PER_BP: f32 = 4.0 / 3.0;
 
+/// Normal 1x camera scale shared by the default view and SVG export.
+pub const NORMAL_WORLD_PER_PIXEL: f64 = 0.02;
+
 /// The viewport an SVG export mirrors.
 ///
 /// The default matches the application's default camera: a 20 by 20
@@ -41,7 +44,7 @@ impl Default for ViewSpec {
             center_y: 0.0,
             half_width: 10.0,
             half_height: 10.0,
-            world_per_pixel: 0.02,
+            world_per_pixel: NORMAL_WORLD_PER_PIXEL,
             chrome: None,
         }
     }
