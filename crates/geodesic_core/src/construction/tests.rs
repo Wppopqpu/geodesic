@@ -3,6 +3,7 @@ use crate::{
     ProjectivePoint,
 };
 
+mod builtin;
 mod conic;
 mod history;
 mod intersection;

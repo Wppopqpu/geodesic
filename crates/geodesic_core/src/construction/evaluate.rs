@@ -26,7 +26,7 @@ impl Construction {
     pub fn evaluate(&self) -> Result<GeometrySnapshot, EvaluationError> {
         let mut objects = BTreeMap::new();
         let mut undefined = BTreeMap::new();
-        for label in self.definitions.keys() {
+        for label in self.builtins.keys().chain(self.definitions.keys()) {
             if objects.contains_key(label) || undefined.contains_key(label) {
                 continue;
             }
@@ -60,8 +60,7 @@ impl Construction {
             return Err(error.clone());
         }
         let definition =
-            self.definitions
-                .get(label)
+            self.definition(label)
                 .ok_or_else(|| EvaluationError::MissingDependency {
                     label: label.clone(),
                     dependency: label.clone(),
@@ -106,6 +105,38 @@ impl Construction {
                         ProjectiveError::IntersectionOutsideLocus,
                     ));
                 }
+                GeometricObject::Point(point)
+            }
+            ObjectDefinition::RemainingIntersection {
+                first,
+                second,
+                excluded,
+                index,
+            } => {
+                let points =
+                    self.intersection_branches(label, first, second, objects, undefined)?;
+                if points.is_empty() {
+                    return Err(projective_error(label, ProjectiveError::NoIntersection));
+                }
+                let excluded = self.excluded_point_values(excluded, objects, undefined);
+                let remaining: Vec<_> = points
+                    .into_iter()
+                    .map(|(_, point)| point)
+                    .filter(|point| {
+                        !excluded
+                            .iter()
+                            .any(|excluded| point.is_equivalent_to(*excluded))
+                    })
+                    .collect();
+                let index = usize::try_from(*index)
+                    .ok()
+                    .and_then(|index| index.checked_sub(1));
+                let Some(point) = index.and_then(|index| remaining.get(index)).copied() else {
+                    return Err(projective_error(
+                        label,
+                        ProjectiveError::IntersectionBranchMissing,
+                    ));
+                };
                 GeometricObject::Point(point)
             }
             ObjectDefinition::ParallelThrough { point, line } => GeometricObject::Line(
@@ -327,21 +358,85 @@ impl Construction {
     ) -> Result<Vec<(u32, ProjectivePoint)>, EvaluationError> {
         let mut objects = BTreeMap::new();
         let mut undefined = BTreeMap::new();
-        let first_locus =
-            self.supporting_locus_dependency(first, first, &mut objects, &mut undefined)?;
-        let second_locus =
-            self.supporting_locus_dependency(second, second, &mut objects, &mut undefined)?;
-        let solutions = first_locus
-            .intersections(second_locus)
-            .map_err(|source| projective_error(first, source))?;
-        Ok(solutions
+        self.intersection_branches(first, first, second, &mut objects, &mut undefined)
+    }
+
+    /// Returns the canonical intersection branches of two objects that remain
+    /// after excluding the listed points.
+    ///
+    /// Branch numbers are the same as for
+    /// [`GeoCommand::AddIntersection`](super::GeoCommand::AddIntersection),
+    /// so excluded branches leave gaps. Excluded labels that are undefined or
+    /// have no point value are ignored.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvaluationError`] when either object cannot be evaluated as an
+    /// intersectable locus.
+    pub fn remaining_intersection_candidates(
+        &self,
+        first: &Label,
+        second: &Label,
+        excluded: &[Label],
+    ) -> Result<Vec<(u32, ProjectivePoint)>, EvaluationError> {
+        let mut objects = BTreeMap::new();
+        let mut undefined = BTreeMap::new();
+        let branches =
+            self.intersection_branches(first, first, second, &mut objects, &mut undefined)?;
+        let excluded = self.excluded_point_values(excluded, &mut objects, &mut undefined);
+        Ok(branches
             .into_iter()
-            .enumerate()
-            .filter(|(_, point)| first_locus.contains(*point) && second_locus.contains(*point))
-            .filter_map(|(index, point)| {
-                u32::try_from(index + 1).ok().map(|branch| (branch, point))
+            .filter(|(_, point)| {
+                !excluded
+                    .iter()
+                    .any(|excluded| point.is_equivalent_to(*excluded))
             })
             .collect())
+    }
+
+    /// Returns the actual intersection branches of two loci in canonical order.
+    fn intersection_branches(
+        &self,
+        label: &Label,
+        first: &Label,
+        second: &Label,
+        objects: &mut BTreeMap<Label, GeometricObject>,
+        undefined: &mut BTreeMap<Label, EvaluationError>,
+    ) -> Result<Vec<(u32, ProjectivePoint)>, EvaluationError> {
+        let first_locus = self.supporting_locus_dependency(label, first, objects, undefined)?;
+        let second_locus = self.supporting_locus_dependency(label, second, objects, undefined)?;
+        first_locus
+            .intersections(second_locus)
+            .map(|solutions| {
+                solutions
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, point)| {
+                        first_locus.contains(*point) && second_locus.contains(*point)
+                    })
+                    .filter_map(|(index, point)| {
+                        u32::try_from(index + 1).ok().map(|branch| (branch, point))
+                    })
+                    .collect()
+            })
+            .map_err(|source| projective_error(label, source))
+    }
+
+    /// Evaluates excluded labels to point values, ignoring failures.
+    fn excluded_point_values(
+        &self,
+        excluded: &[Label],
+        objects: &mut BTreeMap<Label, GeometricObject>,
+        undefined: &mut BTreeMap<Label, EvaluationError>,
+    ) -> Vec<ProjectivePoint> {
+        excluded
+            .iter()
+            .filter_map(|dependency| {
+                self.evaluate_label(dependency, objects, undefined)
+                    .ok()?
+                    .point_value()
+            })
+            .collect()
     }
 
     fn point_dependency(
@@ -351,23 +446,21 @@ impl Construction {
         objects: &mut BTreeMap<Label, GeometricObject>,
         undefined: &mut BTreeMap<Label, EvaluationError>,
     ) -> Result<ProjectivePoint, EvaluationError> {
-        match self
+        let object = self
             .evaluate_label(dependency, objects, undefined)
-            .map_err(|error| dependency_error(label, dependency, error))?
-        {
-            GeometricObject::Point(point) => Ok(point),
-            GeometricObject::Line(_)
-            | GeometricObject::Segment(_)
-            | GeometricObject::Ray(_)
-            | GeometricObject::Vector(_)
-            | GeometricObject::Conic(_)
-            | GeometricObject::CircularArc(_)
-            | GeometricObject::CircularSector(_)
-            | GeometricObject::FilledPolygon(_)
-            | GeometricObject::Measurement(_) => Err(EvaluationError::WrongDependencyKind {
+            .map_err(|error| dependency_error(label, dependency, error))?;
+        match object.point_value() {
+            Some(point) => Ok(point),
+            None if matches!(object, GeometricObject::Line(_)) => {
+                Err(EvaluationError::Projective {
+                    label: label.clone(),
+                    source: ProjectiveError::UndefinedInfinityPoint,
+                })
+            }
+            None => Err(EvaluationError::WrongDependencyKind {
                 label: label.clone(),
                 dependency: dependency.clone(),
-                expected: "point",
+                expected: "point or directed straight object",
             }),
         }
     }

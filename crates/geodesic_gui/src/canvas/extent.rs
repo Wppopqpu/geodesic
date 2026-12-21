@@ -2,8 +2,7 @@
 
 use bevy::prelude::Vec2;
 use geodesic_core::{
-    GeometricObject, GeometrySnapshot, Label, ProjectiveLine, RealAffinePoint, Renderability,
-    marked_line_span,
+    GeometrySnapshot, Label, ProjectiveLine, RealAffinePoint, Renderability, marked_line_span,
 };
 use geodesic_document::{Project, flandre, merged_marks};
 use geodesic_presentation::{LOGICAL_PIXELS_PER_BP, clip_segment};
@@ -59,7 +58,10 @@ pub(crate) fn line_extent(
         if !origin.participates_in_extent() {
             continue;
         }
-        if let Some(GeometricObject::Point(point)) = snapshot.object(&key.point) {
+        if let Some(point) = snapshot
+            .object(&key.point)
+            .and_then(|object| object.point_value())
+        {
             marked_points.push(point);
         }
     }

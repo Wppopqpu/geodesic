@@ -36,6 +36,22 @@ pub enum GeoCommand {
         first: Label,
         second: Label,
     },
+    /// Adds the n-th canonical intersection branch after excluding points.
+    AddRemainingIntersection {
+        label: Label,
+        first: Label,
+        second: Label,
+        excluded: Vec<Label>,
+        index: u32,
+    },
+    /// Adds every canonical intersection branch after excluding points in one
+    /// undo unit.
+    AddRemainingIntersections {
+        labels: Vec<Label>,
+        first: Label,
+        second: Label,
+        excluded: Vec<Label>,
+    },
     /// Adds a line parallel to an existing line through an existing point.
     AddParallelThrough {
         label: Label,

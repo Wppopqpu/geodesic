@@ -9,26 +9,27 @@ mod tests {
         Construction, GeoCommand, GeometricObject, Label, ProjectiveLine, ProjectivePoint,
     };
 
+    /// Counts evaluated objects that are not supplied by the construction.
+    fn evaluated_object_count(construction: &Construction) -> usize {
+        construction
+            .evaluate()
+            .expect("evaluation")
+            .iter()
+            .filter(|(label, _)| !construction.is_builtin(label))
+            .count()
+    }
+
     #[test]
     fn ex_commands_share_core_history() {
         let mut construction = Construction::new();
         execute_command(&mut construction, ":point point_a 0 0").expect("point a");
         execute_command(&mut construction, ":point point_b 1 1").expect("point b");
         execute_command(&mut construction, ":line diagonal point_a point_b").expect("line");
-        assert_eq!(
-            construction.evaluate().expect("evaluation").iter().count(),
-            3
-        );
+        assert_eq!(evaluated_object_count(&construction), 3);
         execute_command(&mut construction, ":undo").expect("undo");
-        assert_eq!(
-            construction.evaluate().expect("evaluation").iter().count(),
-            2
-        );
+        assert_eq!(evaluated_object_count(&construction), 2);
         execute_command(&mut construction, ":redo").expect("redo");
-        assert_eq!(
-            construction.evaluate().expect("evaluation").iter().count(),
-            3
-        );
+        assert_eq!(evaluated_object_count(&construction), 3);
         execute_command(&mut construction, ":move point_a 2 3").expect("move");
     }
 
@@ -163,6 +164,7 @@ mod tests {
                 "perpendicular",
                 "parallel",
                 "intersection",
+                "intersection_remaining",
                 "angle_bisector",
                 "line_angle_bisectors",
                 "point_on_locus",
@@ -248,7 +250,7 @@ mod tests {
     fn command_hints_describe_the_expected_arguments() {
         assert_eq!(
             command_hint(":"),
-            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :circle_center_point | :circle_center_radius | :circle_three_points | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :perpendicular | :parallel | :intersection | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :caption | :mark | :unmark | :hide | :show | :undo | :redo"
+            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :circle_center_point | :circle_center_radius | :circle_three_points | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :perpendicular | :parallel | :intersection | :intersection_remaining | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :caption | :mark | :unmark | :hide | :show | :undo | :redo"
         );
         assert_eq!(
             command_hint(":line diagonal"),
@@ -280,10 +282,7 @@ mod tests {
         ] {
             execute_command(&mut construction, command).expect("construction");
         }
-        assert_eq!(
-            construction.evaluate().expect("evaluation").iter().count(),
-            9
-        );
+        assert_eq!(evaluated_object_count(&construction), 9);
     }
 
     #[test]
@@ -304,7 +303,13 @@ mod tests {
         }
 
         let evaluation = construction.evaluate().expect("evaluation");
-        assert_eq!(evaluation.iter().count(), 9);
+        assert_eq!(
+            evaluation
+                .iter()
+                .filter(|(label, _)| !construction.is_builtin(label))
+                .count(),
+            9
+        );
         assert!(matches!(
             evaluation.object(&geodesic_core::Label::parse("circle").expect("label")),
             Some(GeometricObject::Conic(_))
@@ -350,16 +355,7 @@ mod tests {
         };
         crate::submit_command(&mut state);
         assert!(!state.command_bar_visible);
-        assert_eq!(
-            state
-                .project
-                .construction
-                .evaluate()
-                .expect("evaluation")
-                .iter()
-                .count(),
-            1
-        );
+        assert_eq!(evaluated_object_count(&state.project.construction), 1);
     }
 
     #[test]
@@ -829,6 +825,28 @@ mod tests {
     }
 
     #[test]
+    fn ex_intersection_remaining_replaces_default_exclusions() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            geodesic_io::load(
+                "(geodesic 6 (point O 0 0) (circle_center_radius c O 2) (line l 1 0 0) (intersection x1 l c 1))",
+            )
+            .expect("project"),
+        );
+        execute_project_command(&mut state, ":intersection_remaining x2 l c")
+            .expect("all remaining");
+        execute_project_command(&mut state, ":intersection_remaining x3 l c 1 x2")
+            .expect("explicit exclusions replace marks");
+        let snapshot = state.project.construction.evaluate().expect("snapshot");
+        let point = |name: &str| match snapshot.object(&Label::parse(name).expect("label")) {
+            Some(GeometricObject::Point(point)) => point,
+            other => panic!("expected point {name}, got {other:?}"),
+        };
+        assert!(!point("x2").is_equivalent_to(point("x1")));
+        assert!(point("x3").is_equivalent_to(point("x1")));
+    }
+
+    #[test]
     fn ex_commands_cover_intersection_parallel_and_perpendicular() {
         let mut construction = Construction::new();
         for command in [
@@ -838,7 +856,7 @@ mod tests {
             ":point C 0 -1",
             ":point D 0 1",
             ":line l2 C D",
-            ":intersection I l1 l2",
+            ":intersection X l1 l2",
             ":parallel par C l1",
             ":perpendicular perp D l1",
         ] {
@@ -846,7 +864,7 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{command}: {error}"));
         }
         let snapshot = construction.evaluate().expect("snapshot");
-        for label in ["I", "par", "perp"] {
+        for label in ["X", "par", "perp"] {
             assert!(
                 snapshot
                     .object(&Label::parse(label).expect("label"))
@@ -865,14 +883,14 @@ mod tests {
             ":point A 0 0",
             ":point B 0 1",
             ":line l A B",
-            ":intersection I l c 2",
+            ":intersection X l c 2",
         ] {
             execute_command(&mut construction, command)
                 .unwrap_or_else(|error| panic!("{command}: {error}"));
         }
         let snapshot = construction.evaluate().expect("snapshot");
         let Some(GeometricObject::Point(point)) =
-            snapshot.object(&Label::parse("I").expect("label"))
+            snapshot.object(&Label::parse("X").expect("label"))
         else {
             panic!("expected an intersection point");
         };

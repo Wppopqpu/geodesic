@@ -2,6 +2,16 @@ use geodesic_core::{Construction, Label};
 
 use crate::{ScriptError, ScriptLimits, dispatch, dispatch_event};
 
+/// Counts evaluated objects that are not construction built-ins.
+fn evaluated_object_count(construction: &Construction) -> usize {
+    construction
+        .evaluate()
+        .expect("evaluation")
+        .iter()
+        .filter(|(label, _)| !construction.is_builtin(label))
+        .count()
+}
+
 #[test]
 fn constructs_filled_polygon_through_steel_dispatch() {
     let mut construction = Construction::new();
@@ -120,6 +130,7 @@ fn keeps_prior_commands_when_later_command_fails() {
             .evaluate()
             .expect("first command persists")
             .iter()
+            .filter(|(label, _)| !construction.is_builtin(label))
             .count(),
         1
     );
@@ -139,10 +150,7 @@ fn dispatches_only_matching_project_event_scripts() {
         .expect("dispatch"),
         1
     );
-    assert_eq!(
-        construction.evaluate().expect("evaluation").iter().count(),
-        1
-    );
+    assert_eq!(evaluated_object_count(&construction), 1);
 }
 
 #[test]
@@ -167,10 +175,7 @@ fn translates_point_line_primitives_into_one_construction() {
         dispatch(source, &mut construction, ScriptLimits::default()).expect("dispatch"),
         3
     );
-    assert_eq!(
-        construction.evaluate().expect("evaluation").iter().count(),
-        3
-    );
+    assert_eq!(evaluated_object_count(&construction), 3);
 }
 
 #[test]

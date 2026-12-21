@@ -1,4 +1,5 @@
 mod apply;
+mod builtin;
 mod command;
 mod evaluate;
 mod intersection;
@@ -9,6 +10,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 
+pub use builtin::{CIRCULAR_POINT_I, CIRCULAR_POINT_J, LINE_AT_INFINITY};
 pub use command::GeoCommand;
 pub use object::{
     AffineCircle, AffineCircularArc, AffineCircularSector, AffineRay, AffineSegment, AffineVector,
@@ -18,12 +20,31 @@ pub use object::{
 
 use crate::Label;
 
+use self::builtin::BuiltinObject;
+
 /// The ordered, labeled graph of construction definitions.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Construction {
     pub(super) definitions: BTreeMap<Label, ObjectDefinition>,
+    /// Definitions supplied by the construction itself. They are never part of
+    /// the undo history or the persisted document.
+    pub(super) builtins: BTreeMap<Label, ObjectDefinition>,
     pub(super) undo_stack: Vec<BTreeMap<Label, ObjectDefinition>>,
     pub(super) redo_stack: Vec<BTreeMap<Label, ObjectDefinition>>,
+}
+
+impl Default for Construction {
+    fn default() -> Self {
+        Self {
+            definitions: BTreeMap::new(),
+            builtins: BuiltinObject::ALL
+                .into_iter()
+                .map(|builtin| (builtin.label(), builtin.definition()))
+                .collect(),
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+        }
+    }
 }
 
 /// An immutable evaluated view used by renderers and adapters.
@@ -64,7 +85,30 @@ impl Construction {
     }
 
     /// Iterates over definitions in deterministic label order.
+    ///
+    /// Built-in objects are not part of the persisted or undoable definition
+    /// graph and are not yielded.
     pub fn definitions(&self) -> impl Iterator<Item = (&Label, &ObjectDefinition)> {
         self.definitions.iter()
+    }
+
+    /// Returns the stored or built-in definition of a label.
+    #[must_use]
+    pub fn definition(&self, label: &Label) -> Option<&ObjectDefinition> {
+        self.definitions
+            .get(label)
+            .or_else(|| self.builtins.get(label))
+    }
+
+    /// Returns whether a label names a stored or built-in object.
+    #[must_use]
+    pub fn contains_label(&self, label: &Label) -> bool {
+        self.definition(label).is_some()
+    }
+
+    /// Returns whether a label is reserved for a built-in object.
+    #[must_use]
+    pub fn is_builtin(&self, label: &Label) -> bool {
+        self.builtins.contains_key(label)
     }
 }

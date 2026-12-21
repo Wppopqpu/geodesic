@@ -12,7 +12,7 @@ mod style;
 
 pub use mark::{
     MarkCommand, MarkError, MarkKey, MarkKind, MarkOrigin, MarkRow, apply_mark_command,
-    automatic_marks, mark_rows, merged_marks, validate_marks,
+    automatic_marks, mark_rows, marked_intersections, merged_marks, validate_marks,
 };
 pub use model::{
     CompatibilityPlaceholder, CompatibilityReport, LinePattern, ObjectStyle, PointShape, Project,

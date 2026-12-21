@@ -3,9 +3,7 @@ use geodesic_core::{
     parallel_through,
 };
 
-#[cfg(test)]
-use crate::state::ActiveTool;
-use crate::state::{GuiState, MAX_COMPLETIONS};
+use crate::state::{ActiveTool, GuiState, MAX_COMPLETIONS};
 
 #[allow(
     clippy::too_many_lines,
@@ -323,6 +321,100 @@ pub(crate) fn execute_command(
     }
 }
 
+/// Executes `:intersection_remaining label first second [n] [excluded...]`.
+///
+/// Without explicit excluded labels the marked intersections of the pair are
+/// excluded. An omitted index creates every remaining branch; the first uses
+/// the supplied label and the others receive generated labels.
+fn execute_remaining_intersection(state: &mut GuiState, remainder: &str) -> Result<String, String> {
+    let mut fields = remainder.split_whitespace();
+    let (Some(label), Some(first), Some(second)) = (fields.next(), fields.next(), fields.next())
+    else {
+        return Err(
+            "usage: :intersection_remaining label first second [n] [excluded...]".to_owned(),
+        );
+    };
+    let label = parse_label(label)?;
+    let first = parse_label(first)?;
+    let second = parse_label(second)?;
+    let mut rest = fields.peekable();
+    let index = match rest.peek().and_then(|token| token.parse::<u32>().ok()) {
+        Some(index) => {
+            rest.next();
+            Some(index)
+        }
+        None => None,
+    };
+    let explicit = rest.map(parse_label).collect::<Result<Vec<_>, _>>()?;
+    let excluded = if explicit.is_empty() {
+        geodesic_document::marked_intersections(&state.project, &first, &second)
+    } else {
+        explicit
+    };
+    let remaining = state
+        .project
+        .construction
+        .remaining_intersection_candidates(&first, &second, &excluded)
+        .map_err(|error| error.to_string())?;
+    if remaining.is_empty() {
+        return Ok("all intersections already exist".to_owned());
+    }
+    let Some(index) = index else {
+        let count = u32::try_from(remaining.len()).unwrap_or(u32::MAX);
+        let generated = crate::canvas::next_tool_labels(
+            &state.project.construction,
+            ActiveTool::Intersection,
+            count,
+        )
+        .ok_or_else(|| "unable to create object labels".to_owned())?;
+        let mut labels = vec![label];
+        for candidate in generated {
+            if labels.len() >= remaining.len() {
+                break;
+            }
+            if !labels.contains(&candidate) {
+                labels.push(candidate);
+            }
+        }
+        if labels.len() < remaining.len() {
+            return Err("unable to create enough object labels".to_owned());
+        }
+        state
+            .project
+            .construction
+            .apply(GeoCommand::AddRemainingIntersections {
+                labels,
+                first,
+                second,
+                excluded,
+            })
+            .map_err(|error| error.to_string())?;
+        return Ok(format!(
+            "created {} remaining intersections",
+            remaining.len()
+        ));
+    };
+    let limit = usize::try_from(index).unwrap_or(usize::MAX);
+    if index == 0 || limit > remaining.len() {
+        return Err(format!(
+            "remaining index must be between 1 and {}",
+            remaining.len()
+        ));
+    }
+    state
+        .project
+        .construction
+        .apply(GeoCommand::AddRemainingIntersection {
+            label: label.clone(),
+            first,
+            second,
+            excluded,
+            index,
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(format!("created intersection {label}"))
+}
+
 /// Executes a command that may also edit project-level metadata.
 ///
 /// Geometry commands delegate to [`execute_command`]; `:caption` stores a
@@ -342,16 +434,14 @@ pub(crate) fn execute_project_command(
             return Err(format!("usage: :{command} label"));
         }
         let label = parse_label(remainder)?;
-        if !state
-            .project
-            .construction
-            .definitions()
-            .any(|(candidate, _)| candidate == &label)
-        {
+        if !state.project.construction.contains_label(&label) {
             return Err(format!("unknown object `{label}`"));
         }
         state.toggle_visibility(&label);
         return Ok(state.message.clone());
+    }
+    if command == "intersection_remaining" {
+        return execute_remaining_intersection(state, remainder);
     }
     if command == "mark" || command == "unmark" {
         let usage = if command == "mark" {
@@ -608,6 +698,18 @@ const COMMANDS: &[CommandSpec] = &[
             ArgKind::Number,
         ],
         variadic: false,
+    },
+    CommandSpec {
+        name: "intersection_remaining",
+        usage: "usage: :intersection_remaining label first second [n] [excluded...]",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::PointPath,
+            ArgKind::PointPath,
+            ArgKind::Number,
+            ArgKind::AnyObject,
+        ],
+        variadic: true,
     },
     CommandSpec {
         name: "angle_bisector",

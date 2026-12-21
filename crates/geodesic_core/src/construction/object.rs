@@ -404,6 +404,13 @@ pub enum ObjectDefinition {
         second: Label,
         branch: u32,
     },
+    /// The n-th canonical intersection branch after excluding listed points.
+    RemainingIntersection {
+        first: Label,
+        second: Label,
+        excluded: Vec<Label>,
+        index: u32,
+    },
     /// A line parallel to an existing line through an existing point.
     ParallelThrough { point: Label, line: Label },
     /// A Euclidean-affine perpendicular to an existing line through an existing point.
@@ -498,4 +505,36 @@ pub enum GeometricObject {
     FilledPolygon(crate::FilledPolygon),
     /// A real-valued measurement.
     Measurement(f64),
+}
+
+impl GeometricObject {
+    /// Returns the projective point this object denotes in a point position.
+    ///
+    /// A point denotes itself. A line, segment, ray, or vector denotes the
+    /// point at infinity of its direction. Other objects, and the line at
+    /// infinity, have no point value.
+    #[must_use]
+    pub fn point_value(&self) -> Option<ProjectivePoint> {
+        match self {
+            Self::Point(point) => Some(*point),
+            Self::Line(line) => line.point_at_infinity().ok(),
+            Self::Segment(segment) => direction_point(segment.start, segment.end),
+            Self::Ray(ray) => direction_point(ray.origin, ray.through),
+            Self::Vector(vector) => direction_point(vector.start, vector.end),
+            Self::Conic(_)
+            | Self::CircularArc(_)
+            | Self::CircularSector(_)
+            | Self::FilledPolygon(_)
+            | Self::Measurement(_) => None,
+        }
+    }
+}
+
+fn direction_point(start: RealAffinePoint, end: RealAffinePoint) -> Option<ProjectivePoint> {
+    ProjectivePoint::new(
+        ComplexCoordinate::new(end.x - start.x, 0.0),
+        ComplexCoordinate::new(end.y - start.y, 0.0),
+        ComplexCoordinate::new(0.0, 0.0),
+    )
+    .ok()
 }

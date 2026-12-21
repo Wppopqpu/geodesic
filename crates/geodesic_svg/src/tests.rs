@@ -58,7 +58,10 @@ fn line_visibility_uses_normalized_core_classification() {
     }
     let snapshot = construction.evaluate().expect("snapshot");
     assert_eq!(
-        snapshot.iter().count(),
+        snapshot
+            .iter()
+            .filter(|(label, _)| !construction.is_builtin(label))
+            .count(),
         4,
         "hidden objects remain in the model"
     );

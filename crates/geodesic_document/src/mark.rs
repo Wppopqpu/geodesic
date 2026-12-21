@@ -7,7 +7,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use geodesic_core::{Construction, Label, ObjectDefinition};
+use geodesic_core::{
+    CIRCULAR_POINT_I, CIRCULAR_POINT_J, Construction, LINE_AT_INFINITY, Label, ObjectDefinition,
+};
 
 use crate::{Project, ProjectError};
 
@@ -114,10 +116,36 @@ pub enum MarkError {
 #[must_use]
 pub fn automatic_marks(construction: &Construction) -> BTreeSet<MarkKey> {
     let mut marks = BTreeSet::new();
+    let circular_i = builtin_label(CIRCULAR_POINT_I);
+    let circular_j = builtin_label(CIRCULAR_POINT_J);
+    let infinity_line = builtin_label(LINE_AT_INFINITY);
+    push(&mut marks, &infinity_line, &circular_i);
+    push(&mut marks, &infinity_line, &circular_j);
     for (label, definition) in construction.definitions() {
         collect_definition_marks(label, definition, &mut marks);
+        if is_circle(definition) {
+            push(&mut marks, label, &circular_i);
+            push(&mut marks, label, &circular_j);
+        }
     }
     marks
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "built-in labels are fixed valid ASCII identifiers"
+)]
+fn builtin_label(value: &str) -> Label {
+    Label::parse(value).expect("built-in labels are valid ASCII identifiers")
+}
+
+fn is_circle(definition: &ObjectDefinition) -> bool {
+    matches!(
+        definition,
+        ObjectDefinition::CircleCenterPoint { .. }
+            | ObjectDefinition::CircleCenterRadius { .. }
+            | ObjectDefinition::CircleThreePoints { .. }
+    )
 }
 
 fn push(marks: &mut BTreeSet<MarkKey>, track: &Label, point: &Label) {
@@ -145,7 +173,8 @@ fn collect_definition_marks(
             push(marks, label, first);
             push(marks, label, second);
         }
-        ObjectDefinition::Intersection { first, second, .. } => {
+        ObjectDefinition::Intersection { first, second, .. }
+        | ObjectDefinition::RemainingIntersection { first, second, .. } => {
             push(marks, first, label);
             push(marks, second, label);
         }
@@ -211,10 +240,7 @@ pub fn merged_marks(project: &Project) -> BTreeMap<MarkKey, MarkOrigin> {
 }
 
 fn label_exists(project: &Project, label: &Label) -> bool {
-    project
-        .construction
-        .definitions()
-        .any(|(candidate, _)| candidate == label)
+    project.construction.contains_label(label)
 }
 
 /// Merged mark rows for one trajectory or one point, in key order.
@@ -224,6 +250,39 @@ pub fn mark_rows(project: &Project, object: &Label) -> Vec<MarkRow> {
         .into_iter()
         .filter(|(key, _)| &key.track == object || &key.point == object)
         .map(|(key, origin)| MarkRow { key, origin })
+        .collect()
+}
+
+/// Returns marked points that are currently intersection branches of a pair.
+///
+/// A mark qualifies when its track is one of the two objects and its point
+/// evaluates to one of their canonical intersections. Marks that do not
+/// describe this intersection, such as a circle's automatic marks of the
+/// circular points on an ordinary secant, are ignored.
+#[must_use]
+pub fn marked_intersections(project: &Project, first: &Label, second: &Label) -> Vec<Label> {
+    let Ok(candidates) = project.construction.intersection_candidates(first, second) else {
+        return Vec::new();
+    };
+    let Ok(snapshot) = project.construction.evaluate() else {
+        return Vec::new();
+    };
+    merged_marks(project)
+        .into_keys()
+        .filter(|key| &key.track == first || &key.track == second)
+        .filter(|key| {
+            snapshot
+                .object(&key.point)
+                .and_then(|object| object.point_value())
+                .is_some_and(|point| {
+                    candidates
+                        .iter()
+                        .any(|(_, candidate)| point.is_equivalent_to(*candidate))
+                })
+        })
+        .map(|key| key.point)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
         .collect()
 }
 
@@ -269,8 +328,7 @@ pub fn apply_mark_command(project: &mut Project, command: MarkCommand) -> Result
 fn require_label(project: &Project, label: &Label) -> Result<(), MarkError> {
     project
         .construction
-        .definitions()
-        .any(|(candidate, _)| candidate == label)
+        .contains_label(label)
         .then_some(())
         .ok_or_else(|| MarkError::UnknownLabel(label.clone()))
 }
@@ -295,11 +353,14 @@ pub fn validate_marks(project: &Project) -> Result<(), ProjectError> {
 
 #[cfg(test)]
 mod tests {
-    use geodesic_core::{Construction, GeoCommand, Label, ProjectivePoint};
+    use geodesic_core::{
+        CIRCULAR_POINT_I, CIRCULAR_POINT_J, Construction, GeoCommand, LINE_AT_INFINITY, Label,
+        ProjectivePoint,
+    };
 
     use super::{
         MarkCommand, MarkError, MarkKind, MarkOrigin, apply_mark_command, automatic_marks,
-        merged_marks, validate_marks,
+        marked_intersections, merged_marks, validate_marks,
     };
     use crate::Project;
 
@@ -339,7 +400,27 @@ mod tests {
         let project = project();
         assert!(project.marks.is_empty());
         let marks = automatic_marks(&project.construction);
-        assert_eq!(marks.len(), 2);
+        for (track, point) in [
+            ("AB", "A"),
+            ("AB", "B"),
+            (
+                geodesic_core::LINE_AT_INFINITY,
+                geodesic_core::CIRCULAR_POINT_I,
+            ),
+            (
+                geodesic_core::LINE_AT_INFINITY,
+                geodesic_core::CIRCULAR_POINT_J,
+            ),
+        ] {
+            assert!(
+                marks.contains(&super::MarkKey {
+                    track: label(track),
+                    point: label(point),
+                }),
+                "expected mark of {point} on {track}"
+            );
+        }
+        assert_eq!(marks.len(), 4);
         assert_eq!(
             merged_marks(&project),
             marks
@@ -419,5 +500,75 @@ mod tests {
         );
         assert!(matches!(duplicate, Err(MarkError::Duplicate(_))));
         validate_marks(&project).expect("valid marks");
+    }
+
+    #[test]
+    fn circles_and_the_line_at_infinity_mark_the_circular_points() {
+        let mut project = Project::default();
+        project
+            .construction
+            .apply(GeoCommand::AddPoint {
+                label: label("center"),
+                point: ProjectivePoint::real_affine(0.0, 0.0),
+            })
+            .expect("center");
+        project
+            .construction
+            .apply(GeoCommand::AddCircleCenterRadius {
+                label: label("circle"),
+                center: label("center"),
+                radius: 2.0,
+            })
+            .expect("circle");
+        let marks = automatic_marks(&project.construction);
+        for point in [CIRCULAR_POINT_I, CIRCULAR_POINT_J] {
+            for track in ["circle", LINE_AT_INFINITY] {
+                assert!(
+                    marks.contains(&super::MarkKey {
+                        track: label(track),
+                        point: label(point),
+                    }),
+                    "missing {point} on {track}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn marked_intersections_only_counts_actual_intersection_marks() {
+        let mut project = Project::default();
+        for (name, x, y) in [("A", -1.0, 0.0), ("B", 1.0, 0.0), ("center", 0.0, 0.0)] {
+            project
+                .construction
+                .apply(GeoCommand::AddPoint {
+                    label: label(name),
+                    point: ProjectivePoint::real_affine(x, y),
+                })
+                .expect("point");
+        }
+        project
+            .construction
+            .apply(GeoCommand::AddLineThrough {
+                label: label("line"),
+                first: label("A"),
+                second: label("B"),
+            })
+            .expect("line");
+        project
+            .construction
+            .apply(GeoCommand::AddCircleCenterRadius {
+                label: label("circle"),
+                center: label("center"),
+                radius: 2.0,
+            })
+            .expect("circle");
+        assert_eq!(
+            marked_intersections(&project, &label("line"), &label("circle")),
+            Vec::new()
+        );
+        assert_eq!(
+            marked_intersections(&project, &label("circle"), &label(LINE_AT_INFINITY)),
+            vec![label(CIRCULAR_POINT_I), label(CIRCULAR_POINT_J)]
+        );
     }
 }

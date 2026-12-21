@@ -54,12 +54,7 @@ pub fn save(project: &Project) -> String {
         let escaped = caption.replace('\\', "\\\\").replace('"', "\\\"");
         let _ = write!(output, " (caption {label} \"{escaped}\")");
     }
-    let exists = |label: &geodesic_core::Label| {
-        project
-            .construction
-            .definitions()
-            .any(|(candidate, _)| candidate == label)
-    };
+    let exists = |label: &geodesic_core::Label| project.construction.contains_label(label);
     for (key, kind) in &project.marks {
         if !exists(&key.track) || !exists(&key.point) {
             continue;
@@ -137,7 +132,9 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
         lexpr::from_str(source).map_err(|error| ProjectError::Invalid(error.to_string()))?;
     let root = list(&value, "document")?;
     if root.len() < 2 || symbol(&root[0])? != "geodesic" {
-        return Err(ProjectError::Invalid("expected `(geodesic 1 ...)`".into()));
+        return Err(ProjectError::Invalid(
+            "expected a `(geodesic <version> ...)` document".into(),
+        ));
     }
     let version = integer(&root[1])?;
     if !(1..=i64::from(SCHEMA_VERSION)).contains(&version) {
@@ -211,6 +208,32 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
                 second: parse_label(form, 3)?,
                 branch,
             })?;
+        }
+        "intersection_remaining" => {
+            let index = u32::try_from(integer(form.get(4).ok_or_else(|| {
+                ProjectError::Invalid("intersection_remaining requires an index".into())
+            })?)?)
+            .map_err(|_| {
+                ProjectError::Invalid(
+                    "intersection_remaining index must be a positive integer".into(),
+                )
+            })?;
+            let excluded = form[5..]
+                .iter()
+                .map(|value| {
+                    Label::parse(symbol(value)?)
+                        .map_err(|error| ProjectError::Invalid(error.to_string()))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            project
+                .construction
+                .apply(GeoCommand::AddRemainingIntersection {
+                    label: parse_label(form, 1)?,
+                    first: parse_label(form, 2)?,
+                    second: parse_label(form, 3)?,
+                    excluded,
+                    index,
+                })?;
         }
         "parallel_through" => project.construction.apply(GeoCommand::AddParallelThrough {
             label: parse_label(form, 1)?,
@@ -454,6 +477,16 @@ fn dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<Label>
         | ObjectDefinition::LineAngleBisector { first, second, .. } => {
             written.contains(first) && written.contains(second)
         }
+        ObjectDefinition::RemainingIntersection {
+            first,
+            second,
+            excluded,
+            ..
+        } => {
+            written.contains(first)
+                && written.contains(second)
+                && excluded.iter().all(|excluded| written.contains(excluded))
+        }
         ObjectDefinition::PointOnLocus { locus, .. } => written.contains(locus),
         ObjectDefinition::ParallelThrough { point, line }
         | ObjectDefinition::PerpendicularThrough { point, line } => {
@@ -565,6 +598,21 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
             branch,
         } => {
             let _ = write!(output, " (intersection {label} {first} {second} {branch})");
+        }
+        ObjectDefinition::RemainingIntersection {
+            first,
+            second,
+            excluded,
+            index,
+        } => {
+            let _ = write!(
+                output,
+                " (intersection_remaining {label} {first} {second} {index}"
+            );
+            for excluded in excluded {
+                let _ = write!(output, " {excluded}");
+            }
+            output.push(')');
         }
         ObjectDefinition::ParallelThrough { point, line } => {
             let _ = write!(output, " (parallel_through {label} {point} {line})");

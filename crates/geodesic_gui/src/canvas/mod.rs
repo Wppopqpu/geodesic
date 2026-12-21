@@ -46,7 +46,7 @@ pub(crate) use preview::paint_svg_preview;
 pub(crate) use selection::caption_anchor;
 #[cfg(test)]
 pub(crate) use selection::{context_menu_alternatives, context_menu_is_click, context_menu_target};
-pub(crate) use tools::next_tool_label;
+pub(crate) use tools::{next_tool_label, next_tool_labels};
 #[cfg(test)]
 pub(crate) use view::grid_step;
 #[cfg(test)]

@@ -133,14 +133,10 @@ fn show_algebra_row(
     label: &Label,
     object: &geodesic_core::GeometricObject,
 ) {
-    let latex = state
-        .project
-        .construction
-        .definitions()
-        .find_map(|(candidate, definition)| {
-            (candidate == label).then(|| crate::math::algebra_latex(label, definition))
-        })
-        .unwrap_or_else(|| label.to_string());
+    let latex = state.project.construction.definition(label).map_or_else(
+        || label.to_string(),
+        |definition| crate::math::algebra_latex(label, definition),
+    );
     let selected = state.is_selected(label);
     let color = if selected {
         ui.visuals().strong_text_color()

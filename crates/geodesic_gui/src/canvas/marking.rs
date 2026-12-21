@@ -11,7 +11,7 @@ use geodesic_core::{
 use geodesic_document::{MarkCommand, MarkKey, MarkOrigin, Project, merged_marks};
 
 use crate::path_renderer::PathPainter;
-use crate::state::GuiState;
+use crate::state::{GuiState, MarkPending};
 
 use super::extent::line_extension;
 use super::hit::line_is_hit;
@@ -69,7 +69,11 @@ pub(crate) fn incidence_candidates(
 }
 
 /// Handles a left click while the marking tool is active.
-pub(crate) fn handle_click(state: &mut GuiState, world: Vec2, scale: f32) {
+///
+/// Holding Alt lets a directed straight object stand for its point at
+/// infinity, which resolves the role ambiguity when both clicked objects are
+/// lines.
+pub(crate) fn handle_click(state: &mut GuiState, world: Vec2, scale: f32, alt: bool) {
     let Ok(snapshot) = state.project.construction.evaluate() else {
         return;
     };
@@ -79,24 +83,28 @@ pub(crate) fn handle_click(state: &mut GuiState, world: Vec2, scale: f32) {
         "mark: no object at the cursor".clone_into(&mut state.message);
         return;
     };
-    let is_point = matches!(snapshot.object(&label), Some(GeometricObject::Point(_)));
+    let object = snapshot.object(&label);
+    let is_point = matches!(object, Some(GeometricObject::Point(_)))
+        || (alt && object.is_some_and(|object| object.point_value().is_some()));
     let Some(pending) = state.mark_pending.clone() else {
-        state.mark_pending = Some(label.clone());
+        state.mark_pending = Some(MarkPending {
+            label: label.clone(),
+            is_point,
+        });
         state.message = format!(
             "mark: selected {label}; click a {}",
             if is_point { "trajectory" } else { "point" }
         );
         return;
     };
-    if pending == label {
+    if pending.label == label {
         state.mark_pending = None;
         "mark: cleared".clone_into(&mut state.message);
         return;
     }
-    let pending_is_point = matches!(snapshot.object(&pending), Some(GeometricObject::Point(_)));
-    let (point, track) = match (pending_is_point, is_point) {
-        (true, false) => (pending, label),
-        (false, true) => (label, pending),
+    let (point, track) = match (pending.is_point, is_point) {
+        (true, false) => (pending.label, label),
+        (false, true) => (label, pending.label),
         _ => {
             "mark: click one point and one trajectory".clone_into(&mut state.message);
             return;
@@ -124,8 +132,18 @@ pub(crate) fn handle_click(state: &mut GuiState, world: Vec2, scale: f32) {
         }
         Some(IncidenceCandidate { origin: None, .. }) => {}
         None => {
-            state.message = format!("mark: {point} is not incident with {track}");
-            return;
+            let incident = snapshot
+                .object(&track)
+                .zip(snapshot.object(&point))
+                .is_some_and(|(track, point)| {
+                    point
+                        .point_value()
+                        .is_some_and(|point| track.is_incident_with(point))
+                });
+            if !incident {
+                state.message = format!("mark: {point} is not incident with {track}");
+                return;
+            }
         }
     }
     state.message = match state.edit_mark(MarkCommand::Add {
@@ -175,7 +193,10 @@ pub(crate) fn paint_overlay(
     let mut tracks: BTreeMap<Label, TrackHint> = BTreeMap::new();
     let mut unmarked_points: BTreeSet<Label> = BTreeSet::new();
     for candidate in &candidates {
-        let Some(GeometricObject::Point(point)) = snapshot.object(&candidate.key.point) else {
+        let Some(point) = snapshot
+            .object(&candidate.key.point)
+            .and_then(|object| object.point_value())
+        else {
             continue;
         };
         let track = tracks.entry(candidate.key.track.clone()).or_default();
@@ -186,7 +207,10 @@ pub(crate) fn paint_overlay(
         }
     }
     for label in unmarked_points {
-        let Some(GeometricObject::Point(point)) = snapshot.object(&label) else {
+        let Some(point) = snapshot
+            .object(&label)
+            .and_then(|object| object.point_value())
+        else {
             continue;
         };
         let Renderability::Renderable(point) = point.renderability() else {

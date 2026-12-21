@@ -108,10 +108,10 @@ fn polygon_tool_closes_on_first_vertex_and_undoes_as_one_action() {
     );
     state.active_tool = ActiveTool::FilledPolygon;
     for cursor in [Vec2::ZERO, Vec2::new(10.0, 0.0), Vec2::new(0.0, 10.0)] {
-        apply_tool_click(&mut state, cursor, 0.01);
+        apply_tool_click(&mut state, cursor, 0.01, false);
     }
     assert_eq!(state.tool_inputs.len(), 3);
-    apply_tool_click(&mut state, Vec2::ZERO, 0.01);
+    apply_tool_click(&mut state, Vec2::ZERO, 0.01, false);
     let label = Label::parse("polygon_1").expect("label");
     assert!(matches!(
         state
@@ -152,7 +152,7 @@ fn point_on_locus_tool_selects_supporting_locus_on_first_click() {
         .replace_project(geodesic_io::load("(geodesic 1 (line my_line 0 1 -3))").expect("project"));
     state.active_tool = ActiveTool::PointOnLocus;
     // Clicking the straight locus itself (not a point) must work on the first click.
-    apply_tool_click(&mut state, Vec2::new(4.0, 3.0), 0.01);
+    apply_tool_click(&mut state, Vec2::new(4.0, 3.0), 0.01, false);
     let label = Label::parse("point_on_locus_1").expect("label");
     assert!(
         matches!(
@@ -176,7 +176,7 @@ fn point_on_locus_tool_accepts_a_circle() {
             .expect("project"),
     );
     state.active_tool = ActiveTool::PointOnLocus;
-    apply_tool_click(&mut state, Vec2::new(2.0, 0.0), 0.01);
+    apply_tool_click(&mut state, Vec2::new(2.0, 0.0), 0.01, false);
     let label = Label::parse("point_on_locus_1").expect("label");
     assert!(
         matches!(
@@ -199,8 +199,8 @@ fn regular_polygon_tool_waits_for_side_count_after_two_points() {
         geodesic_io::load("(geodesic 1 (point A 0 0) (point B 10 0))").expect("project"),
     );
     state.active_tool = ActiveTool::RegularPolygon;
-    apply_tool_click(&mut state, Vec2::ZERO, 0.01);
-    apply_tool_click(&mut state, Vec2::new(10.0, 0.0), 0.01);
+    apply_tool_click(&mut state, Vec2::ZERO, 0.01, false);
+    apply_tool_click(&mut state, Vec2::new(10.0, 0.0), 0.01, false);
     assert_eq!(
         state.regular_polygon_input,
         Some((
@@ -272,7 +272,7 @@ fn area_tool_selects_filled_region_and_creates_measurement() {
         .expect("project"),
     );
     state.active_tool = ActiveTool::PolygonArea;
-    apply_tool_click(&mut state, Vec2::new(2.0, 2.0), 0.01);
+    apply_tool_click(&mut state, Vec2::new(2.0, 2.0), 0.01, false);
     assert_eq!(
         state
             .project
@@ -393,7 +393,7 @@ fn circular_toolbar_tools_create_single_undoable_constructions() {
         let label = Label::parse(name).expect("label");
         let points = [Vec2::ZERO, Vec2::new(10.0, 0.0), Vec2::new(0.0, 10.0)];
         for (index, point) in points[..count].iter().enumerate() {
-            apply_tool_click(&mut state, *point, 0.01);
+            apply_tool_click(&mut state, *point, 0.01, false);
             if index + 1 < count {
                 assert_eq!(state.tool_inputs.len(), index + 1, "{tool:?}");
                 assert!(
@@ -804,14 +804,14 @@ fn intersection_tool_uses_a_line_hidden_extension() {
         .expect("project"),
     );
     state.active_tool = ActiveTool::Intersection;
-    super::tools::apply_tool_click(&mut state, Vec2::new(1.5, 0.0), 0.02);
+    super::tools::apply_tool_click(&mut state, Vec2::new(1.5, 0.0), 0.02, false);
     assert_eq!(
         state.tool_inputs,
         vec![Label::parse("AB").expect("label")],
         "{}",
         state.message
     );
-    super::tools::apply_tool_click(&mut state, Vec2::new(0.0, 1.5), 0.02);
+    super::tools::apply_tool_click(&mut state, Vec2::new(0.0, 1.5), 0.02, false);
     assert_eq!(
         state.project.construction.definitions().count(),
         7,
@@ -830,10 +830,10 @@ fn intersection_tool_reaches_far_along_an_angle_bisector() {
         .expect("project"),
     );
     state.active_tool = ActiveTool::Intersection;
-    super::tools::apply_tool_click(&mut state, Vec2::new(0.5, -3.0), 0.02);
+    super::tools::apply_tool_click(&mut state, Vec2::new(0.5, -3.0), 0.02, false);
     assert_eq!(state.tool_inputs, vec![Label::parse("CD").expect("label")]);
     // The bisector is only marked at V; this click is 2.5 world units away.
-    super::tools::apply_tool_click(&mut state, Vec2::new(0.0, -2.5), 0.02);
+    super::tools::apply_tool_click(&mut state, Vec2::new(0.0, -2.5), 0.02, false);
     assert_eq!(
         state.project.construction.definitions().count(),
         8,
@@ -852,8 +852,8 @@ fn intersection_tool_creates_every_circle_branch() {
         .expect("project"),
     );
     state.active_tool = ActiveTool::Intersection;
-    apply_tool_click(&mut state, Vec2::new(1.0, 3.0), 0.01);
-    apply_tool_click(&mut state, Vec2::new(2.0, 0.0), 0.01);
+    apply_tool_click(&mut state, Vec2::new(1.0, 3.0), 0.01, false);
+    apply_tool_click(&mut state, Vec2::new(2.0, 0.0), 0.01, false);
     let snapshot = state.project.construction.evaluate().expect("snapshot");
     let mut ys = ["intersection_1", "intersection_2"].map(|name| {
         let label = Label::parse(name).expect("label");
@@ -882,7 +882,7 @@ fn intersection_tool_on_a_crossing_defines_the_closest_branch() {
             .expect("project"),
     );
     state.active_tool = ActiveTool::Intersection;
-    apply_tool_click(&mut state, Vec2::new(0.0, 2.0), 0.01);
+    apply_tool_click(&mut state, Vec2::new(0.0, 2.0), 0.01, false);
     assert_eq!(
         state.project.construction.definitions().count(),
         4,
@@ -1027,4 +1027,115 @@ fn mark_hint_color_jitters_within_a_range() {
         let delta = (hue - base_hue).abs();
         assert!(delta < 20.0, "{hue} vs {base_hue}");
     }
+}
+
+#[test]
+fn intersection_tool_selects_an_existing_crossing_instead_of_duplicating_it() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 6 (point A -1 0) (point B 1 0) (line_through AB A B) (point C 0 -1) (point D 0 1) (line_through CD C D) (intersection X AB CD 1))",
+        )
+        .expect("project"),
+    );
+    state.active_tool = ActiveTool::Intersection;
+    apply_tool_click(&mut state, Vec2::new(0.0, 0.0), 0.01, false);
+    assert_eq!(
+        state.project.construction.definitions().count(),
+        7,
+        "{}",
+        state.message
+    );
+    assert_eq!(state.selection(), vec![Label::parse("X").expect("label")]);
+    assert!(
+        state.message.contains("selected intersection"),
+        "{}",
+        state.message
+    );
+}
+
+#[test]
+fn intersection_tool_completes_only_the_remaining_branch() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 6 (point O 0 0) (circle_center_radius c O 2) (line l 1 0 0) (intersection x1 l c 1))",
+        )
+        .expect("project"),
+    );
+    state.active_tool = ActiveTool::Intersection;
+    apply_tool_click(&mut state, Vec2::new(0.0, 5.0), 0.01, false);
+    apply_tool_click(&mut state, Vec2::new(2.0, 0.0), 0.01, false);
+    assert_eq!(
+        state.project.construction.definitions().count(),
+        5,
+        "{}",
+        state.message
+    );
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    let created = Label::parse("intersection_1").expect("label");
+    let Some(GeometricObject::Point(point)) = snapshot.object(&created) else {
+        panic!("expected a new intersection point: {}", state.message);
+    };
+    let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+        panic!("expected a renderable point");
+    };
+    assert!(point.x.abs() < 1e-9 && (point.y + 2.0).abs() < 1e-9);
+}
+
+#[test]
+fn alt_click_marks_a_line_as_its_point_at_infinity() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 6 (point A 0 0) (point B 1 0) (line_through l1 A B) (point C 0 1) (point D 1 1) (line_through l2 C D))",
+        )
+        .expect("project"),
+    );
+    state.active_tool = ActiveTool::Mark;
+    super::marking::handle_click(&mut state, Vec2::new(0.5, 0.0), 0.01, true);
+    assert!(
+        state
+            .mark_pending
+            .as_ref()
+            .is_some_and(|pending| pending.is_point),
+        "{}",
+        state.message
+    );
+    super::marking::handle_click(&mut state, Vec2::new(0.5, 1.0), 0.01, false);
+    let key = geodesic_document::MarkKey {
+        track: Label::parse("l2").expect("label"),
+        point: Label::parse("l1").expect("label"),
+    };
+    assert_eq!(
+        state.project.marks.get(&key),
+        Some(&geodesic_document::MarkKind::Ordinary),
+        "{}",
+        state.message
+    );
+}
+
+#[test]
+fn alt_click_feeds_a_line_as_a_point_to_a_tool() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 6 (point A 0 0) (point B 2 0) (line_through l A B) (point C 0 3))",
+        )
+        .expect("project"),
+    );
+    state.active_tool = ActiveTool::Line;
+    apply_tool_click(&mut state, Vec2::new(1.0, 0.0), 0.01, true);
+    assert_eq!(state.tool_inputs, vec![Label::parse("l").expect("label")]);
+    apply_tool_click(&mut state, Vec2::new(0.0, 3.0), 0.01, false);
+    assert!(state.tool_inputs.is_empty(), "{}", state.message);
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    let created = snapshot
+        .iter()
+        .find_map(|(label, object)| match object {
+            GeometricObject::Line(line) if label.as_str().starts_with("line") => Some(*line),
+            _ => None,
+        })
+        .expect("created line");
+    assert!(created.is_incident_with(ProjectivePoint::real_affine(5.0, 3.0)));
 }

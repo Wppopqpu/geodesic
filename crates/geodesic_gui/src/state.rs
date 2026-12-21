@@ -73,7 +73,7 @@ pub(crate) struct GuiState {
     /// Kind recorded by the marking tool.
     pub(crate) mark_kind: MarkKind,
     /// First object chosen by the marking tool, awaiting its counterpart.
-    pub(crate) mark_pending: Option<Label>,
+    pub(crate) mark_pending: Option<MarkPending>,
     /// Two chosen vertices while the regular-polygon dialog is open.
     pub(crate) regular_polygon_input: Option<(Label, Label)>,
     pub(crate) regular_polygon_sides: u32,
@@ -85,6 +85,15 @@ pub(crate) struct GuiState {
 pub(crate) struct Marquee {
     pub(crate) start: Vec2,
     pub(crate) current: Vec2,
+}
+
+/// The first object of a mark, with the role chosen when it was clicked.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct MarkPending {
+    pub(crate) label: Label,
+    /// Whether the object was chosen as the point side. Alt-clicking a directed
+    /// straight object selects it as its point at infinity.
+    pub(crate) is_point: bool,
 }
 
 impl Marquee {
@@ -506,6 +515,10 @@ impl GuiState {
         if !self.project_is_editable() {
             "resolve or discard the Lisp draft before changing visibility"
                 .clone_into(&mut self.message);
+            return;
+        }
+        if self.project.construction.is_builtin(label) {
+            self.message = format!("built-in object {label} cannot be hidden");
             return;
         }
         self.record_style_edit(false);

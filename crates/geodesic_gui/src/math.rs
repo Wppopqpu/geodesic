@@ -186,6 +186,28 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
             label_latex(first),
             label_latex(second)
         ),
+        ObjectDefinition::RemainingIntersection {
+            first,
+            second,
+            excluded,
+            index,
+        } => {
+            let excluded = excluded
+                .iter()
+                .map(label_latex)
+                .collect::<Vec<_>>()
+                .join(",\\ ");
+            let excluded = if excluded.is_empty() {
+                String::new()
+            } else {
+                format!("\\setminus\\left\\{{{excluded}\\right\\}}")
+            };
+            format!(
+                "= \\mathrm{{Intersect}}_{{\\mathrm{{remaining}}}}\\left({},\\ {},\\ {index}\\right){excluded}",
+                label_latex(first),
+                label_latex(second)
+            )
+        }
         ObjectDefinition::ParallelThrough { point, line } => call("Parallel", &[line, point]),
         ObjectDefinition::PerpendicularThrough { point, line } => {
             call("Perpendicular", &[line, point])

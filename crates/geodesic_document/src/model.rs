@@ -54,6 +54,7 @@ impl StyleCategory {
         match definition {
             ObjectDefinition::FreePoint(_)
             | ObjectDefinition::Intersection { .. }
+            | ObjectDefinition::RemainingIntersection { .. }
             | ObjectDefinition::Midpoint { .. }
             | ObjectDefinition::PointOnLocus { .. } => Self::Point,
             ObjectDefinition::FreeLine(_)
@@ -212,7 +213,12 @@ impl Project {
     }
 
     /// Shows or hides an object, returning whether the state changed.
+    ///
+    /// Built-in objects are always visible and cannot be hidden.
     pub fn set_visible(&mut self, label: &Label, visible: bool) -> bool {
+        if !visible && self.construction.is_builtin(label) {
+            return false;
+        }
         if visible {
             self.hidden.remove(label)
         } else {
@@ -228,11 +234,12 @@ impl Project {
 /// Returns [`ProjectError::Invalid`] for an unknown label.
 pub fn validate_visibility(project: &Project) -> Result<(), ProjectError> {
     for label in &project.hidden {
-        if !project
-            .construction
-            .definitions()
-            .any(|(candidate, _)| candidate == label)
-        {
+        if project.construction.is_builtin(label) {
+            return Err(ProjectError::Invalid(format!(
+                "built-in object `{label}` cannot be hidden"
+            )));
+        }
+        if !project.construction.contains_label(label) {
             return Err(ProjectError::Invalid(format!(
                 "hidden object `{label}` does not exist"
             )));

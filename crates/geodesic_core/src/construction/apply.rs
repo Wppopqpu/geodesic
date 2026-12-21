@@ -58,6 +58,7 @@ impl Construction {
     ) -> Result<super::GeometrySnapshot, crate::PreviewError> {
         let mut preview = Self {
             definitions: self.definitions.clone(),
+            builtins: self.builtins.clone(),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
         };
@@ -104,28 +105,38 @@ impl Construction {
             GeoCommand::AddPoint { label, point } => {
                 self.insert(label, ObjectDefinition::FreePoint(point))
             }
-            GeoCommand::MovePoint { label, point } => match self.definitions.get_mut(&label) {
-                Some(ObjectDefinition::FreePoint(existing)) => {
-                    *existing = point;
-                    Ok(())
+            GeoCommand::MovePoint { label, point } => {
+                if self.is_builtin(&label) {
+                    return Err(CommandError::ReservedLabel { label });
                 }
-                Some(_) => Err(CommandError::WrongObjectKind {
-                    label,
-                    expected: "free point",
-                }),
-                None => Err(CommandError::UnknownLabel { label }),
-            },
-            GeoCommand::MoveLine { label, line } => match self.definitions.get_mut(&label) {
-                Some(ObjectDefinition::FreeLine(existing)) => {
-                    *existing = line;
-                    Ok(())
+                match self.definitions.get_mut(&label) {
+                    Some(ObjectDefinition::FreePoint(existing)) => {
+                        *existing = point;
+                        Ok(())
+                    }
+                    Some(_) => Err(CommandError::WrongObjectKind {
+                        label,
+                        expected: "free point",
+                    }),
+                    None => Err(CommandError::UnknownLabel { label }),
                 }
-                Some(_) => Err(CommandError::WrongObjectKind {
-                    label,
-                    expected: "free line",
-                }),
-                None => Err(CommandError::UnknownLabel { label }),
-            },
+            }
+            GeoCommand::MoveLine { label, line } => {
+                if self.is_builtin(&label) {
+                    return Err(CommandError::ReservedLabel { label });
+                }
+                match self.definitions.get_mut(&label) {
+                    Some(ObjectDefinition::FreeLine(existing)) => {
+                        *existing = line;
+                        Ok(())
+                    }
+                    Some(_) => Err(CommandError::WrongObjectKind {
+                        label,
+                        expected: "free line",
+                    }),
+                    None => Err(CommandError::UnknownLabel { label }),
+                }
+            }
             GeoCommand::MovePointOnLocus { label, parameter } => match self
                 .definitions
                 .get_mut(&label)
@@ -196,7 +207,7 @@ impl Construction {
                 }
                 let mut unique = std::collections::BTreeSet::new();
                 for label in &labels {
-                    if !unique.insert(label.clone()) || self.definitions.contains_key(label) {
+                    if !unique.insert(label.clone()) || self.contains_label(label) {
                         return Err(CommandError::DuplicateLabel {
                             label: label.clone(),
                         });
@@ -210,6 +221,73 @@ impl Construction {
                             first: first.clone(),
                             second: second.clone(),
                             branch,
+                        },
+                    );
+                }
+                Ok(())
+            }
+            GeoCommand::AddRemainingIntersection {
+                label,
+                first,
+                second,
+                excluded,
+                index,
+            } => {
+                let maximum = self.intersection_branch_limit(&first, &second)?;
+                if index == 0 || index > maximum {
+                    return Err(CommandError::InvalidRemainingIndex {
+                        label,
+                        index,
+                        maximum,
+                    });
+                }
+                for dependency in &excluded {
+                    self.require_point(dependency)?;
+                }
+                self.insert(
+                    label,
+                    ObjectDefinition::RemainingIntersection {
+                        first,
+                        second,
+                        excluded,
+                        index,
+                    },
+                )
+            }
+            GeoCommand::AddRemainingIntersections {
+                labels,
+                first,
+                second,
+                excluded,
+            } => {
+                let maximum = self.intersection_branch_limit(&first, &second)?;
+                let count = u32::try_from(labels.len()).unwrap_or(u32::MAX);
+                if labels.is_empty() || count > maximum {
+                    return Err(CommandError::InvalidIntersectionLabels {
+                        count: labels.len(),
+                        expected: maximum,
+                    });
+                }
+                for dependency in &excluded {
+                    self.require_point(dependency)?;
+                }
+                let mut unique = std::collections::BTreeSet::new();
+                for label in &labels {
+                    if !unique.insert(label.clone()) || self.contains_label(label) {
+                        return Err(CommandError::DuplicateLabel {
+                            label: label.clone(),
+                        });
+                    }
+                }
+                for (offset, label) in labels.into_iter().enumerate() {
+                    let index = u32::try_from(offset + 1).unwrap_or(u32::MAX);
+                    self.definitions.insert(
+                        label,
+                        ObjectDefinition::RemainingIntersection {
+                            first: first.clone(),
+                            second: second.clone(),
+                            excluded: excluded.clone(),
+                            index,
                         },
                     );
                 }
@@ -509,7 +587,7 @@ impl Construction {
                 self.require_supporting_line(&first)?;
                 self.require_supporting_line(&second)?;
                 for label in [&first_label, &second_label] {
-                    if self.definitions.contains_key(label) {
+                    if self.contains_label(label) {
                         return Err(CommandError::DuplicateLabel {
                             label: label.clone(),
                         });
@@ -557,6 +635,9 @@ impl Construction {
     }
 
     fn insert(&mut self, label: Label, definition: ObjectDefinition) -> Result<(), CommandError> {
+        if self.is_builtin(&label) {
+            return Err(CommandError::ReservedLabel { label });
+        }
         match self.definitions.entry(label) {
             Entry::Occupied(entry) => Err(CommandError::DuplicateLabel {
                 label: entry.key().clone(),
@@ -569,16 +650,15 @@ impl Construction {
     }
 
     fn require_point(&self, label: &Label) -> Result<(), CommandError> {
-        match self.definitions.get(label) {
-            Some(
-                ObjectDefinition::FreePoint(_)
-                | ObjectDefinition::Intersection { .. }
-                | ObjectDefinition::Midpoint { .. }
-                | ObjectDefinition::PointOnLocus { .. },
-            ) => Ok(()),
+        match self.definition(label) {
+            Some(definition)
+                if is_point_definition(definition) || is_directional_definition(definition) =>
+            {
+                Ok(())
+            }
             Some(_) => Err(CommandError::WrongObjectKind {
                 label: label.clone(),
-                expected: "point",
+                expected: "point or directed straight object",
             }),
             None => Err(CommandError::UnknownLabel {
                 label: label.clone(),
@@ -587,7 +667,7 @@ impl Construction {
     }
 
     fn require_supporting_line(&self, label: &Label) -> Result<(), CommandError> {
-        match self.definitions.get(label) {
+        match self.definition(label) {
             Some(definition) if is_supporting_line(definition) => Ok(()),
             Some(_) => Err(CommandError::WrongObjectKind {
                 label: label.clone(),
@@ -622,7 +702,7 @@ impl Construction {
     }
 
     fn intersectable_kind(&self, label: &Label) -> Result<IntersectableKind, CommandError> {
-        match self.definitions.get(label) {
+        match self.definition(label) {
             Some(definition) if is_supporting_line(definition) => Ok(IntersectableKind::Straight),
             Some(definition) if is_conic(definition) => Ok(IntersectableKind::Conic),
             Some(_) => Err(CommandError::WrongObjectKind {
@@ -636,7 +716,7 @@ impl Construction {
     }
 
     fn require_locus(&self, label: &Label) -> Result<(), CommandError> {
-        match self.definitions.get(label) {
+        match self.definition(label) {
             Some(definition) if is_supporting_line(definition) || is_conic(definition) => Ok(()),
             Some(_) => Err(CommandError::WrongObjectKind {
                 label: label.clone(),
@@ -675,6 +755,11 @@ impl Construction {
     }
 
     fn remove_with_dependents(&mut self, label: &Label) -> Result<(), CommandError> {
+        if self.is_builtin(label) {
+            return Err(CommandError::ReservedLabel {
+                label: label.clone(),
+            });
+        }
         if !self.definitions.contains_key(label) {
             return Err(CommandError::UnknownLabel {
                 label: label.clone(),
@@ -748,6 +833,16 @@ fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
             vertex,
             second,
         } => vec![first, vertex, second],
+        ObjectDefinition::RemainingIntersection {
+            first,
+            second,
+            excluded,
+            ..
+        } => {
+            let mut dependencies = vec![first, second];
+            dependencies.extend(excluded);
+            dependencies
+        }
     }
 }
 
@@ -782,4 +877,22 @@ fn is_conic(definition: &ObjectDefinition) -> bool {
             | ObjectDefinition::CircleCenterRadius { .. }
             | ObjectDefinition::CircleThreePoints { .. }
     )
+}
+
+/// Whether a definition always evaluates to a point.
+fn is_point_definition(definition: &ObjectDefinition) -> bool {
+    matches!(
+        definition,
+        ObjectDefinition::FreePoint(_)
+            | ObjectDefinition::Intersection { .. }
+            | ObjectDefinition::RemainingIntersection { .. }
+            | ObjectDefinition::Midpoint { .. }
+            | ObjectDefinition::PointOnLocus { .. }
+    )
+}
+
+/// Whether a definition evaluates to an object with a straight direction that
+/// can stand for its point at infinity.
+fn is_directional_definition(definition: &ObjectDefinition) -> bool {
+    is_supporting_line(definition) || matches!(definition, ObjectDefinition::Vector { .. })
 }

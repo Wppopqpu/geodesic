@@ -15,8 +15,9 @@ mod projective;
 
 pub use construction::{
     AffineCircle, AffineCircularArc, AffineCircularSector, AffineRay, AffineSegment, AffineVector,
-    ComplexProjectiveConic, ConicRenderability, Construction, GeoCommand, GeometricObject,
-    GeometrySnapshot, LineAngleBisectorBranch, LocusParameter, ObjectDefinition,
+    CIRCULAR_POINT_I, CIRCULAR_POINT_J, ComplexProjectiveConic, ConicRenderability, Construction,
+    GeoCommand, GeometricObject, GeometrySnapshot, LINE_AT_INFINITY, LineAngleBisectorBranch,
+    LocusParameter, ObjectDefinition,
 };
 pub use error::{
     CommandError, EvaluationError, HistoryError, LabelError, PreviewError, ProjectiveError,

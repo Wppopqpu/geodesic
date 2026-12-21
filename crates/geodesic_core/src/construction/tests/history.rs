@@ -27,21 +27,21 @@ fn restores_commands_through_undo_and_redo() {
         .expect("command");
     assert!(construction.can_undo());
     construction.undo().expect("undo");
+    let snapshot = construction.evaluate().expect("empty construction");
     assert_eq!(
-        construction
-            .evaluate()
-            .expect("empty construction")
+        snapshot
             .iter()
+            .filter(|(label, _)| !construction.is_builtin(label))
             .count(),
         0
     );
     assert!(construction.can_redo());
     construction.redo().expect("redo");
+    let snapshot = construction.evaluate().expect("restored point");
     assert_eq!(
-        construction
-            .evaluate()
-            .expect("restored point")
+        snapshot
             .iter()
+            .filter(|(label, _)| !construction.is_builtin(label))
             .count(),
         1
     );

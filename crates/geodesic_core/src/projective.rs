@@ -110,6 +110,30 @@ impl ProjectivePoint {
         self.coordinates
     }
 
+    /// Returns whether two points represent the same projective point within
+    /// [`STANDARD_PRECISION`].
+    #[must_use]
+    pub fn is_equivalent_to(self, other: Self) -> bool {
+        let (Ok(left), Ok(right)) = (normalized(self.coordinates), normalized(other.coordinates))
+        else {
+            return false;
+        };
+        left.iter()
+            .zip(right)
+            .all(|(left, right)| (left - right).norm() <= STANDARD_PRECISION)
+    }
+
+    /// Builds one of the circular points at infinity `(1 : ±i : 0)`.
+    pub(crate) fn circular_point(imaginary: f64) -> Self {
+        Self {
+            coordinates: [
+                ComplexCoordinate::new(1.0, 0.0),
+                ComplexCoordinate::new(0.0, imaginary),
+                ComplexCoordinate::new(0.0, 0.0),
+            ],
+        }
+    }
+
     /// Classifies whether the point can be drawn in the initial canvas chart.
     #[must_use]
     pub fn renderability(&self) -> Renderability {
@@ -284,6 +308,31 @@ impl ProjectiveLine {
         let coordinates = projective_cross_product(self.coefficients, other.coefficients)?;
         ProjectivePoint::new(coordinates[0], coordinates[1], coordinates[2])
             .map_err(|_| ProjectiveError::NonUniqueIntersection)
+    }
+
+    /// Returns the point at infinity of this line's direction.
+    ///
+    /// For `a*x + b*y + c*z = 0` the direction is `(b : -a : 0)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProjectiveError::UndefinedInfinityPoint`] when `a` and `b`
+    /// both vanish, which is the line at infinity.
+    pub fn point_at_infinity(self) -> Result<ProjectivePoint, ProjectiveError> {
+        let [a, b, _] = self.coefficients;
+        ProjectivePoint::new(b, -a, ComplexCoordinate::new(0.0, 0.0))
+            .map_err(|_| ProjectiveError::UndefinedInfinityPoint)
+    }
+
+    /// Builds the line at infinity `z = 0`.
+    pub(crate) fn line_at_infinity() -> Self {
+        Self {
+            coefficients: [
+                ComplexCoordinate::new(0.0, 0.0),
+                ComplexCoordinate::new(0.0, 0.0),
+                ComplexCoordinate::new(1.0, 0.0),
+            ],
+        }
     }
 }
 

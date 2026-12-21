@@ -5,6 +5,17 @@ use geodesic_core::Label;
 use crate::{import_ggb, load, save};
 use geodesic_document::effective_style;
 
+/// Counts evaluated objects that are not construction built-ins.
+fn evaluated_object_count(project: &geodesic_document::Project) -> usize {
+    let construction = &project.construction;
+    construction
+        .evaluate()
+        .expect("evaluation")
+        .iter()
+        .filter(|(label, _)| !construction.is_builtin(label))
+        .count()
+}
+
 #[test]
 fn empty_project_form_is_a_validation_error() {
     assert!(load("(geodesic 2 ())").is_err());
@@ -19,7 +30,13 @@ fn filled_polygon_round_trips_without_creating_edges() {
     assert!(saved.contains("(filled_polygon P A B C)"));
     assert_eq!(load(&saved).expect("round trip"), project);
     let snapshot = project.construction.evaluate().expect("snapshot");
-    assert_eq!(snapshot.iter().count(), 4);
+    assert_eq!(
+        snapshot
+            .iter()
+            .filter(|(label, _)| !project.construction.is_builtin(label))
+            .count(),
+        4
+    );
     assert!(matches!(
         snapshot.object(&Label::parse("P").expect("label")),
         Some(geodesic_core::GeometricObject::FilledPolygon(_))
@@ -141,15 +158,7 @@ fn round_trips_without_executing_scripts() {
     let source = "(geodesic 1 (point point_a 0 0) (point point_b 1 1) (line_through diagonal point_a point_b) (script \"on_open\" \"(geo::point late 4 2)\"))";
     let project = load(source).expect("valid data document");
     assert_eq!(project.scripts.len(), 1);
-    assert_eq!(
-        project
-            .construction
-            .evaluate()
-            .expect("script was not executed")
-            .iter()
-            .count(),
-        3
-    );
+    assert_eq!(evaluated_object_count(&project), 3);
     assert_eq!(
         load(&save(&project)).expect("saved project is valid"),
         project
@@ -183,15 +192,7 @@ fn preserves_non_real_projective_coordinates() {
 fn round_trips_bounded_objects_and_affine_constructions() {
     let source = "(geodesic 1 (point point_a 0 0) (point point_b 4 0) (point point_c 2 2) (segment segment_ab point_a point_b) (ray ray_ab point_a point_b) (vector vector_ac point_a point_c) (midpoint midpoint_ab point_a point_b) (perpendicular_bisector perp_ab point_a point_b) (angle_bisector angle_acb point_a point_c point_b))";
     let project = load(source).expect("project");
-    assert_eq!(
-        project
-            .construction
-            .evaluate()
-            .expect("evaluation")
-            .iter()
-            .count(),
-        9
-    );
+    assert_eq!(evaluated_object_count(&project), 9);
     let saved = save(&project);
     let restored = load(&saved).expect("round trip");
     assert_eq!(save(&restored), saved, "serialization stays deterministic");
@@ -217,15 +218,7 @@ fn round_trips_circular_constructions() {
 fn round_trips_both_line_angle_bisector_outputs_once() {
     let source = "(geodesic 1 (line horizontal 0 1 0) (line vertical 1 0 0) (line_angle_bisectors bisector_sum bisector_difference horizontal vertical))";
     let project = load(source).expect("project");
-    assert_eq!(
-        project
-            .construction
-            .evaluate()
-            .expect("evaluation")
-            .iter()
-            .count(),
-        4
-    );
+    assert_eq!(evaluated_object_count(&project), 4);
     let saved = save(&project);
     assert_eq!(saved.matches("line_angle_bisectors").count(), 1);
     assert_eq!(load(&saved).expect("round trip"), project);
@@ -304,15 +297,7 @@ fn imports_supported_objects_and_reports_unsupported_ones() {
         archive.finish().expect("archive");
     }
     let (project, report) = import_ggb(bytes.get_ref()).expect("import");
-    assert_eq!(
-        project
-            .construction
-            .evaluate()
-            .expect("valid")
-            .iter()
-            .count(),
-        1
-    );
+    assert_eq!(evaluated_object_count(&project), 1);
     assert_eq!(report.converted, 1);
     assert_eq!(report.placeholders[0].source_type, "circle");
     assert!(report.ignored_ggb_script);
@@ -688,4 +673,50 @@ fn rejects_hidden_unknown_objects() {
     let error = load("(geodesic 6 (point A 0 0) (hide missing))")
         .expect_err("dangling hide must be rejected");
     assert!(error.to_string().contains("does not exist"), "{error}");
+}
+
+#[test]
+fn builtins_are_not_persisted() {
+    let saved = save(&geodesic_document::Project::default());
+    let restored = load(&saved).expect("round trip");
+    assert_eq!(restored.construction.definitions().count(), 0);
+    assert!(
+        restored
+            .construction
+            .is_builtin(&Label::parse(geodesic_core::CIRCULAR_POINT_I).expect("label"))
+    );
+}
+
+#[test]
+fn round_trips_remaining_intersections_with_explicit_exclusions() {
+    let source = "(geodesic 6 (point A -1 0) (point B 1 0) (point O 0 0) (circle_center_radius c O 2) (line_through l A B) (intersection x1 l c 1) (intersection_remaining x2 l c 1 x1))";
+    let project = load(source).expect("project");
+    let saved = save(&project);
+    assert!(
+        saved.contains("(intersection_remaining x2 l c 1 x1)"),
+        "{saved}"
+    );
+    assert_eq!(load(&saved).expect("round trip"), project);
+}
+
+#[test]
+fn round_trips_marks_on_builtin_labels() {
+    let mut project = geodesic_document::Project::default();
+    let key = geodesic_document::MarkKey {
+        track: Label::parse(geodesic_core::LINE_AT_INFINITY).expect("label"),
+        point: Label::parse(geodesic_core::CIRCULAR_POINT_I).expect("label"),
+    };
+    project
+        .marks
+        .insert(key.clone(), geodesic_document::MarkKind::Ordinary);
+    let saved = save(&project);
+    assert!(
+        saved.contains("(mark builtin::infinity_line builtin::I)"),
+        "{saved}"
+    );
+    let restored = load(&saved).expect("round trip");
+    assert_eq!(
+        restored.marks.get(&key),
+        Some(&geodesic_document::MarkKind::Ordinary)
+    );
 }

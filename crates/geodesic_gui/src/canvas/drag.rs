@@ -145,6 +145,7 @@ pub(super) fn drag_target(
             }
             ObjectDefinition::LineThrough { .. }
             | ObjectDefinition::Intersection { .. }
+            | ObjectDefinition::RemainingIntersection { .. }
             | ObjectDefinition::ParallelThrough { .. }
             | ObjectDefinition::PerpendicularThrough { .. }
             | ObjectDefinition::Segment { .. }

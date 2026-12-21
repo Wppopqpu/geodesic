@@ -8,7 +8,7 @@ pub enum LabelError {
     Empty,
     /// Labels use a portable ASCII identifier grammar in scripts and CLI input.
     #[error(
-        "label `{value}` must start with an ASCII letter and use only ASCII letters, digits, or underscores"
+        "label `{value}` must start each `::`-separated segment with an ASCII letter and use only ASCII letters, digits, or underscores"
     )]
     Invalid { value: String },
 }
@@ -25,6 +25,10 @@ pub enum ProjectiveError {
     /// Two lines do not have a unique intersection point.
     #[error("lines do not have a unique projective intersection")]
     NonUniqueIntersection,
+    /// A straight object has no unique point at infinity, such as the line at
+    /// infinity.
+    #[error("straight object has no unique point at infinity")]
+    UndefinedInfinityPoint,
     /// An affine construction needs a real finite point.
     #[error("construction requires a real finite affine point")]
     NonRealAffinePoint,
@@ -72,6 +76,10 @@ pub enum CommandError {
     /// A label is already bound in the construction.
     #[error("object label `{label}` already exists")]
     DuplicateLabel { label: Label },
+    /// A label is reserved for a built-in object and cannot be created,
+    /// moved, or removed.
+    #[error("object label `{label}` is reserved for a built-in object")]
+    ReservedLabel { label: Label },
     /// A command references no existing object.
     #[error("object label `{label}` does not exist")]
     UnknownLabel { label: Label },
@@ -111,6 +119,13 @@ pub enum CommandError {
     /// A multi-point intersection command received the wrong number of labels.
     #[error("intersection needs {expected} labels, received {count}")]
     InvalidIntersectionLabels { count: usize, expected: u32 },
+    /// A remaining-intersection index is zero or beyond the pair's maximum.
+    #[error("intersection `{label}` requires a remaining index between 1 and {maximum}")]
+    InvalidRemainingIndex {
+        label: Label,
+        index: u32,
+        maximum: u32,
+    },
 }
 
 /// Failure while evaluating a construction definition.

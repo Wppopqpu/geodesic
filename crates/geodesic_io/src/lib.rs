@@ -15,8 +15,9 @@ pub use ggb::{ImportError, import_ggb};
 
 /// Current native document schema version.
 ///
-/// Version 6 adds object visibility; version 5 adds explicit
-/// point–trajectory marks; version 4 adds LaTeX captions; version 3 stores
-/// point diameters and line widths independently in PostScript points;
-/// versions 1 and 2 used one shared size value.
-pub const SCHEMA_VERSION: u32 = 6;
+/// Version 7 adds remaining-intersection definitions; version 6 adds object
+/// visibility; version 5 adds explicit point–trajectory marks; version 4 adds
+/// LaTeX captions; version 3 stores point diameters and line widths
+/// independently in PostScript points; versions 1 and 2 used one shared size
+/// value.
+pub const SCHEMA_VERSION: u32 = 7;

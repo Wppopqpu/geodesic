@@ -63,6 +63,9 @@ errors.
 | `Script` | A Steel/Scheme program attached to a project event and restricted to registered application primitives. |
 | `GeoCommand` | A validated command that changes a `Construction` or a project-level setting. |
 | `GeometrySnapshot` | An immutable evaluated view of a project used by renderers and adapters. |
+| `BuiltinObject` | An immutable projective object supplied by every `Construction`: the circular points `builtin::I = (1 : i : 0)` and `builtin::J = (1 : -i : 0)` and the line at infinity `builtin::infinity_line`. Built-ins are never persisted or undone. |
+| `PointValue` | The projective point an object denotes in a point position: a point itself, or the point at infinity of a directed straight object (line, segment, ray, or vector). This is a notation-level coercion; the object keeps its own kind. |
+| `RemainingIntersection` | A dependent point defined as the n-th canonical intersection of two loci after excluding listed points. Its definition stores the excluded labels explicitly. |
 
 Avoid overloaded terms such as "entity", "node", or "element" when one of
 the domain terms above is more precise.
@@ -126,7 +129,7 @@ and broad Classic 6 tool parity are explicitly later milestones.
 - Use Rust-like public naming everywhere:
   - types and enum variants: `PascalCase`;
   - functions, fields, commands, and Steel primitives: `snake_case`;
-  - labels: ASCII letters, digits, and underscores; preserve user-provided case;
+  - labels: `::`-separated ASCII identifier segments (letters, digits, underscores); preserve user-provided case;
   - CLI subcommands: `kebab-case`.
 - Prefer explicit namespaces in Steel, for example
   `(geo::line_through point_a point_b)`.

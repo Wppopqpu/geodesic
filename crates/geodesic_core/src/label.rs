@@ -13,18 +13,24 @@ impl Label {
     ///
     /// Returns [`LabelError`] when `value` is empty or not a portable ASCII
     /// identifier. Labels preserve their case and compare case-sensitively.
+    /// Each `::`-separated segment starts with a letter and continues with
+    /// letters, digits, or underscores.
     pub fn parse(value: impl Into<String>) -> Result<Self, LabelError> {
         let value = value.into();
         if value.is_empty() {
             return Err(LabelError::Empty);
         }
 
-        let valid = value.bytes().enumerate().all(|(index, byte)| match byte {
-            b'a'..=b'z' | b'A'..=b'Z' => true,
-            b'0'..=b'9' | b'_' => index > 0,
-            _ => false,
-        }) && !value.ends_with('_')
-            && !value.contains("__");
+        let valid = value.split("::").all(|segment| {
+            !segment.is_empty()
+                && segment.bytes().enumerate().all(|(index, byte)| match byte {
+                    b'a'..=b'z' | b'A'..=b'Z' => true,
+                    b'0'..=b'9' | b'_' => index > 0,
+                    _ => false,
+                })
+                && !segment.ends_with('_')
+                && !segment.contains("__")
+        });
 
         if valid {
             Ok(Self(value))
@@ -60,7 +66,16 @@ mod tests {
 
     #[test]
     fn accepts_case_preserving_ascii_labels() {
-        for value in ["a", "A", "point_a", "PointA", "line2", "point_2"] {
+        for value in [
+            "a",
+            "A",
+            "point_a",
+            "PointA",
+            "line2",
+            "point_2",
+            "builtin::I",
+            "a::b_c",
+        ] {
             assert!(
                 Label::parse(value).is_ok(),
                 "expected {value:?} to be valid"
@@ -70,7 +85,10 @@ mod tests {
 
     #[test]
     fn rejects_non_identifier_labels() {
-        for value in ["", "point-a", "2point", "point_", "point__a", "点"] {
+        for value in [
+            "", "point-a", "2point", "point_", "point__a", "点", "::a", "a::", "a:::b", "a:b",
+            "a::2b", "a::b_",
+        ] {
             assert!(
                 Label::parse(value).is_err(),
                 "expected {value:?} to be invalid"

@@ -129,10 +129,11 @@ pub(crate) fn canvas_input(
     }
 
     // The marking tool locks construction, but panning and zooming stay available.
+    let alt = keyboard.pressed(KeyCode::AltLeft) || keyboard.pressed(KeyCode::AltRight);
     if state.active_tool == ActiveTool::Mark {
         if cursor_is_on_canvas && mouse_buttons.just_pressed(MouseButton::Left) {
             if select_canvas_object(&state.project, world, orthographic.scale).is_some() {
-                super::marking::handle_click(state.as_mut(), world, orthographic.scale);
+                super::marking::handle_click(state.as_mut(), world, orthographic.scale, alt);
                 state.pan_cursor = None;
             } else {
                 state.pan_cursor = Some(cursor);
@@ -205,7 +206,7 @@ pub(crate) fn canvas_input(
     }
 
     let hovered = cursor_is_on_canvas
-        .then(|| tool_hover_target(state.as_ref(), world, orthographic.scale))
+        .then(|| tool_hover_target(state.as_ref(), world, orthographic.scale, alt))
         .flatten();
     if state.hovered != hovered {
         state.hovered = hovered;
@@ -227,7 +228,7 @@ pub(crate) fn canvas_input(
                     .clone_into(&mut state.message);
                 return;
             }
-            apply_tool_click(state.as_mut(), world, orthographic.scale);
+            apply_tool_click(state.as_mut(), world, orthographic.scale, alt);
             return;
         }
         let extend = extend_selection_pressed(&keyboard);
