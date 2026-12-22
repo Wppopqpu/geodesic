@@ -1688,11 +1688,87 @@ fn transform_tool_hints_name_the_next_input() {
         active_tool: ActiveTool::Rotate,
         ..GuiState::default()
     };
-    assert_eq!(state.tool_hint(), Some("select an object to rotate"));
+    assert_eq!(state.tool_hint(), "select an object to rotate");
     state.tool_inputs.push(Label::parse("P").expect("label"));
-    assert_eq!(state.tool_hint(), Some("select the center of rotation"));
+    assert_eq!(state.tool_hint(), "select the center of rotation");
     state.similarity_source = SimilaritySourceChoice::TwoPairs;
-    assert_eq!(state.tool_hint(), Some("select the first source point"));
+    assert_eq!(state.tool_hint(), "select the first source point");
     state.active_tool = ActiveTool::ReflectLine;
-    assert_eq!(state.tool_hint(), Some("select the mirror line"));
+    assert_eq!(state.tool_hint(), "select the mirror line");
+}
+
+#[test]
+fn every_tool_step_has_a_specific_hint() {
+    for tool in ActiveTool::ALL {
+        let steps = match tool {
+            ActiveTool::Rotate => 5,
+            _ => tool.input_count().max(1),
+        };
+        for step in 0..steps {
+            for similarity in [
+                SimilaritySourceChoice::CenterPair,
+                SimilaritySourceChoice::TwoPairs,
+            ] {
+                let hint = tool.input_hint(step, similarity);
+                assert!(!hint.is_empty(), "{tool:?} step {step}");
+                assert!(
+                    !hint.contains("point(s)"),
+                    "{tool:?} step {step} kept a generic hint: {hint}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn repeated_tool_inputs_are_accepted() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 1 (point A 0 0) (point B 2 0))").expect("project"),
+    );
+    state.active_tool = ActiveTool::Translate;
+    apply_tool_click(&mut state, Vec2::new(0.0, 0.0), 0.01, false);
+    apply_tool_click(&mut state, Vec2::new(2.0, 0.0), 0.01, false);
+    apply_tool_click(&mut state, Vec2::new(2.0, 0.0), 0.01, false);
+    assert!(state.tool_inputs.is_empty(), "{}", state.message);
+    assert!(!state.message.starts_with("error:"), "{}", state.message);
+}
+
+#[test]
+fn repeated_tool_inputs_earn_extra_highlight_rings() {
+    let mut state = GuiState::default();
+    let a = Label::parse("A").expect("label");
+    let b = Label::parse("B").expect("label");
+    state.tool_inputs = vec![a.clone(), b.clone(), a.clone()];
+    assert_eq!(state.input_ring_count(&a), 2);
+    assert_eq!(state.input_ring_count(&b), 1);
+    assert_eq!(super::paint::highlight_rings(&state, &a), 2);
+    assert_eq!(super::paint::highlight_rings(&state, &b), 1);
+    let c = Label::parse("C").expect("label");
+    assert_eq!(super::paint::highlight_rings(&state, &c), 0);
+}
+
+#[test]
+fn hints_describe_the_actual_input_kind() {
+    let similarity = SimilaritySourceChoice::CenterPair;
+    assert_eq!(
+        ActiveTool::Parallel.input_hint(0, similarity),
+        "select a point"
+    );
+    assert_eq!(
+        ActiveTool::Parallel.input_hint(1, similarity),
+        "select a line, segment, or ray"
+    );
+    assert_eq!(
+        ActiveTool::Parabola.input_hint(1, similarity),
+        "select the directrix line"
+    );
+    assert_eq!(
+        ActiveTool::AngleBisector.input_hint(1, similarity),
+        "select the vertex"
+    );
+    assert_eq!(
+        ActiveTool::PointOnLocus.input_hint(0, similarity),
+        "select a line, segment, ray, or circle"
+    );
 }

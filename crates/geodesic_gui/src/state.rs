@@ -106,46 +106,10 @@ pub(crate) enum SimilaritySourceChoice {
 }
 
 impl GuiState {
-    /// The next input the active transform tool expects, if any.
-    #[allow(
-        clippy::match_same_arms,
-        reason = "The two modes repeat a hint at different steps."
-    )]
-    pub(crate) fn tool_hint(&self) -> Option<&'static str> {
-        let step = self.tool_inputs.len();
-        Some(match self.active_tool {
-            ActiveTool::ReflectLine => match step {
-                0 => "select an object to reflect",
-                _ => "select the mirror line",
-            },
-            ActiveTool::ReflectPoint => match step {
-                0 => "select an object to reflect",
-                _ => "select the center point",
-            },
-            ActiveTool::Translate => match step {
-                0 => "select an object to translate",
-                1 => "select the start point of the translation",
-                _ => "select the end point of the translation",
-            },
-            ActiveTool::Dilate => match step {
-                0 => "select an object to dilate",
-                1 => "select the center of the dilation",
-                2 => "select a source point",
-                _ => "select its image point",
-            },
-            ActiveTool::Rotate => match (self.similarity_source, step) {
-                (SimilaritySourceChoice::CenterPair, 0) => "select an object to rotate",
-                (SimilaritySourceChoice::CenterPair, 1) => "select the center of rotation",
-                (SimilaritySourceChoice::CenterPair, 2) => "select a source point",
-                (SimilaritySourceChoice::CenterPair, _) => "select its image point",
-                (SimilaritySourceChoice::TwoPairs, 0) => "select an object to rotate",
-                (SimilaritySourceChoice::TwoPairs, 1) => "select the first source point",
-                (SimilaritySourceChoice::TwoPairs, 2) => "select its image point",
-                (SimilaritySourceChoice::TwoPairs, 3) => "select the second source point",
-                (SimilaritySourceChoice::TwoPairs, _) => "select its image point",
-            },
-            _ => return None,
-        })
+    /// The next input the active tool expects.
+    pub(crate) fn tool_hint(&self) -> &'static str {
+        self.active_tool
+            .input_hint(self.tool_inputs.len(), self.similarity_source)
     }
 }
 
@@ -509,6 +473,141 @@ impl ActiveTool {
         clippy::match_same_arms,
         reason = "Several tools reuse a prefix-like word while remaining distinct tools."
     )]
+    /// What the user should select next, for the given zero-based input step.
+    ///
+    /// Every tool has a step-specific hint; a step past the last input keeps
+    /// the final hint instead of panicking.
+    #[allow(
+        clippy::match_same_arms,
+        clippy::too_many_lines,
+        reason = "Every tool's hints stay in one exhaustive dispatch so none can be forgotten."
+    )]
+    pub(crate) const fn input_hint(
+        self,
+        step: usize,
+        similarity: SimilaritySourceChoice,
+    ) -> &'static str {
+        match self {
+            Self::Move => "select and drag free objects",
+            Self::Point => "click the canvas to create a point",
+            Self::PointOnLocus => "select a line, segment, ray, or circle",
+            Self::Line => match step {
+                0 => "select the first point",
+                _ => "select the second point",
+            },
+            Self::Intersection => match step {
+                0 => "select the first object",
+                _ => "select the second object",
+            },
+            Self::Segment => match step {
+                0 => "select the start point",
+                _ => "select the end point",
+            },
+            Self::Ray => match step {
+                0 => "select the origin point",
+                _ => "select a point the ray passes through",
+            },
+            Self::Vector => match step {
+                0 => "select the start point",
+                _ => "select the end point",
+            },
+            Self::Parallel | Self::Perpendicular => match step {
+                0 => "select a point",
+                _ => "select a line, segment, or ray",
+            },
+            Self::Midpoint => match step {
+                0 => "select two points or a conic",
+                _ => "select the second point",
+            },
+            Self::PerpendicularBisector => match step {
+                0 => "select the first point",
+                _ => "select the second point",
+            },
+            Self::AngleBisector => match step {
+                0 => "select the first point",
+                1 => "select the vertex",
+                _ => "select the second point",
+            },
+            Self::CircleCenterPoint => match step {
+                0 => "select the center",
+                _ => "select a point on the circle",
+            },
+            Self::CircleThreePoints => match step {
+                0 => "select the first point",
+                1 => "select the second point",
+                _ => "select the third point",
+            },
+            Self::ConicFivePoints => match step {
+                0 => "select the first of five points",
+                1 => "select the second of five points",
+                2 => "select the third of five points",
+                3 => "select the fourth of five points",
+                _ => "select the fifth of five points",
+            },
+            Self::Ellipse => match step {
+                0 => "select the first focus",
+                1 => "select the second focus",
+                _ => "select a point on the ellipse",
+            },
+            Self::Hyperbola => match step {
+                0 => "select the first focus",
+                1 => "select the second focus",
+                _ => "select a point on the hyperbola",
+            },
+            Self::Parabola => match step {
+                0 => "select the focus",
+                _ => "select the directrix line",
+            },
+            Self::CircularArc | Self::CircularSector => match step {
+                0 => "select the center",
+                1 => "select the start point",
+                _ => "select the end point",
+            },
+            Self::Semicircle => match step {
+                0 => "select the first endpoint",
+                _ => "select the second endpoint",
+            },
+            Self::FilledPolygon => "select vertices; close at the first vertex",
+            Self::RegularPolygon => match step {
+                0 => "select the first vertex",
+                _ => "select the second vertex",
+            },
+            Self::ReflectLine => match step {
+                0 => "select an object to reflect",
+                _ => "select the mirror line",
+            },
+            Self::ReflectPoint => match step {
+                0 => "select an object to reflect",
+                _ => "select the center point",
+            },
+            Self::Translate => match step {
+                0 => "select an object to translate",
+                1 => "select the start point of the translation",
+                _ => "select the end point of the translation",
+            },
+            Self::Rotate => match (similarity, step) {
+                (SimilaritySourceChoice::CenterPair, 0) => "select an object to rotate",
+                (SimilaritySourceChoice::CenterPair, 1) => "select the center of rotation",
+                (SimilaritySourceChoice::CenterPair, 2) => "select a source point",
+                (SimilaritySourceChoice::CenterPair, _) => "select its image point",
+                (SimilaritySourceChoice::TwoPairs, 0) => "select an object to rotate",
+                (SimilaritySourceChoice::TwoPairs, 1) => "select the first source point",
+                (SimilaritySourceChoice::TwoPairs, 2) => "select its image point",
+                (SimilaritySourceChoice::TwoPairs, 3) => "select the second source point",
+                (SimilaritySourceChoice::TwoPairs, _) => "select its image point",
+            },
+            Self::Dilate => match step {
+                0 => "select an object to dilate",
+                1 => "select the center of the dilation",
+                2 => "select a source point",
+                _ => "select its image point",
+            },
+            Self::PolygonArea => "select a filled polygon",
+            Self::Mark => "click a point and a trajectory to mark their incidence",
+            Self::Visibility => "click objects to show or hide them",
+        }
+    }
+
     pub(crate) const fn label_prefix(self) -> &'static str {
         match self {
             Self::Move | Self::Point => "point",
@@ -547,6 +646,16 @@ impl ActiveTool {
 }
 
 impl GuiState {
+    /// How many times an object was chosen as input of the active tool.
+    ///
+    /// Each occurrence earns its own highlight ring on the canvas.
+    pub(crate) fn input_ring_count(&self, label: &Label) -> usize {
+        self.tool_inputs
+            .iter()
+            .filter(|input| *input == label)
+            .count()
+    }
+
     /// Whether a label belongs to the current selection.
     pub(crate) fn is_selected(&self, label: &Label) -> bool {
         self.selected.as_ref() == Some(label) || self.extra_selected.contains(label)

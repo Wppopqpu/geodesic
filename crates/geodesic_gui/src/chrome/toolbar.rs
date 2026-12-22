@@ -176,21 +176,7 @@ fn select_tool(state: &mut GuiState, tool: ActiveTool) {
     state.tool_inputs.clear();
     state.regular_polygon_input = None;
     state.mark_pending = None;
-    state.message = match tool.input_count() {
-        _ if tool == ActiveTool::Mark => {
-            "click a point and a trajectory to mark their incidence".to_owned()
-        }
-        _ if tool == ActiveTool::PolygonArea => "select a filled polygon".to_owned(),
-        _ if tool == ActiveTool::FilledPolygon => {
-            "select vertices and close at the first vertex".to_owned()
-        }
-        _ if tool.is_transform() => state
-            .tool_hint()
-            .map_or_else(|| "select an object".to_owned(), str::to_owned),
-        0 if tool == ActiveTool::Point => "click the canvas to create a point".to_owned(),
-        0 => "select and drag free objects".to_owned(),
-        count => format!("select {count} points for {}", tool.name().to_lowercase()),
-    };
+    state.message = state.tool_hint().to_owned();
 }
 
 fn tool_stack(

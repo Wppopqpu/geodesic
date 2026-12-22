@@ -250,16 +250,7 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
         select_point_input(state, world, camera_scale, alt)
     };
     let Some(input) = input else {
-        if state.active_tool == ActiveTool::PointOnLocus {
-            "select a line, segment, ray, or circle".clone_into(&mut state.message);
-        } else if expects_supporting_locus {
-            "select a line, segment, or ray".clone_into(&mut state.message);
-        } else if parameter == NextParameter::Transformable {
-            "select a point, line, segment, ray, vector, conic, or polygon"
-                .clone_into(&mut state.message);
-        } else {
-            "select a real affine point".clone_into(&mut state.message);
-        }
+        state.message = state.tool_hint().to_owned();
         return;
     };
     if state.active_tool == ActiveTool::FilledPolygon {
@@ -292,20 +283,12 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
         }
         return;
     }
-    if state.tool_inputs.last() != Some(&input) {
-        state.tool_inputs.push(input);
-    }
+    // Repeated inputs are allowed: some constructions use the same object in
+    // more than one role, and each occurrence earns its own highlight ring.
+    state.tool_inputs.push(input);
     let expected = required_inputs(state);
     if state.tool_inputs.len() < expected {
-        state.message = state.tool_hint().map_or_else(
-            || {
-                format!(
-                    "select {} more point(s)",
-                    expected - state.tool_inputs.len()
-                )
-            },
-            str::to_owned,
-        );
+        state.message = state.tool_hint().to_owned();
         return;
     }
     let inputs = std::mem::take(&mut state.tool_inputs);
@@ -492,10 +475,7 @@ pub(crate) fn apply_tool_label(state: &mut GuiState, label: Label, alt: bool) {
             state.tool_inputs.push(label);
             let expected = required_inputs(state);
             if state.tool_inputs.len() < expected {
-                state.message = format!(
-                    "select {} more point(s)",
-                    expected - state.tool_inputs.len()
-                );
+                state.message = state.tool_hint().to_owned();
                 return;
             }
             let inputs = std::mem::take(&mut state.tool_inputs);

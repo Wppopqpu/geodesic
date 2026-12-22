@@ -41,6 +41,43 @@ pub(super) fn is_highlighted(state: &GuiState, label: &geodesic_core::Label) -> 
     confirmed || selected || state.hovered.contains(label)
 }
 
+/// Halo layers for an object: one per repeated tool input, otherwise one when
+/// it is hovered or selected.
+pub(super) fn highlight_rings(state: &GuiState, label: &geodesic_core::Label) -> usize {
+    match state.input_ring_count(label) {
+        0 => usize::from(is_highlighted(state, label)),
+        repeats => repeats,
+    }
+}
+
+/// Halo color for one ring, lighter as the ring moves outward.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "Ring counts are tiny compared with f32's exact integer range."
+)]
+fn ring_color(style: &geodesic_document::ObjectStyle, ring: usize) -> Color {
+    let color = selected_canvas_color(style);
+    color.with_alpha(color.alpha() / ring as f32)
+}
+
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "Ring counts are tiny compared with f32's exact integer range."
+)]
+fn ring_offset(ring: usize, extra: f32) -> f32 {
+    extra * ring.saturating_sub(1) as f32
+}
+
+/// Stroke width of a halo ring around a base stroke.
+fn ring_width(base: f32, ring: usize) -> f32 {
+    selection_highlight_width(base) + ring_offset(ring, super::SELECTION_STROKE_EXTRA_PIXELS)
+}
+
+/// Radius of a halo ring around a base marker radius.
+fn ring_radius(base: f32, ring: usize) -> f32 {
+    selection_highlight_radius(base) + ring_offset(ring, super::SELECTION_EXTRA_PIXELS)
+}
+
 /// Everything outside [`GuiState`] that changes the painted canvas.
 #[derive(Clone, PartialEq)]
 struct PaintInputs {
@@ -358,12 +395,9 @@ pub(super) fn paint_filled_polygon(
         .iter()
         .map(|point| affine_to_screen(*point, origin, scale))
         .collect();
-    if is_highlighted(state, label) {
-        painter.polygon_outline(
-            &vertices,
-            selection_highlight_width(line_width_pixels(style.line_width)),
-            selected_canvas_color(&style),
-        );
+    let width = line_width_pixels(style.line_width);
+    for ring in (1..=highlight_rings(state, label)).rev() {
+        painter.polygon_outline(&vertices, ring_width(width, ring), ring_color(&style, ring));
     }
     painter.polygon(&vertices, color.with_alpha(color.alpha() * 0.25));
 }
@@ -381,12 +415,12 @@ pub(super) fn paint_bounded_line(
     let end = affine_to_screen(end, origin, scale);
     let style = state.display_style(label);
     let width = line_width_pixels(style.line_width);
-    if is_highlighted(state, label) {
+    for ring in (1..=highlight_rings(state, label)).rev() {
         painter.line(
             start,
             end,
-            selection_highlight_width(width),
-            selected_canvas_color(&style),
+            ring_width(width, ring),
+            ring_color(&style, ring),
         );
     }
     paint_styled_line(
@@ -654,12 +688,13 @@ pub(super) fn paint_conic(
             if points.len() < 2 {
                 continue;
             }
-            if is_highlighted(state, label) {
+            let width = line_width_pixels(style.line_width);
+            for ring in (1..=highlight_rings(state, label)).rev() {
                 paint_styled_stroke(
                     painter,
                     &points,
-                    selection_highlight_width(line_width_pixels(style.line_width)),
-                    selected_canvas_color(&style),
+                    ring_width(width, ring),
+                    ring_color(&style, ring),
                     style.line_pattern,
                 );
             }
@@ -676,12 +711,13 @@ pub(super) fn paint_conic(
     let center = affine_to_screen(circle.center, origin, scale);
     let radius = circle.radius as f32 / scale;
     if radius.is_finite() {
-        if is_highlighted(state, label) {
+        let width = line_width_pixels(style.line_width);
+        for ring in (1..=highlight_rings(state, label)).rev() {
             painter.circle(
                 center,
                 radius,
-                selection_highlight_width(line_width_pixels(style.line_width)),
-                selected_canvas_color(&style),
+                ring_width(width, ring),
+                ring_color(&style, ring),
             );
         }
         match style.line_pattern {
@@ -714,13 +750,14 @@ pub(super) fn paint_arc(
     let center = affine_to_screen(arc.center, origin, scale);
     let start = affine_to_screen(arc.start, origin, scale);
     let end = affine_to_screen(arc.end, origin, scale);
-    if is_highlighted(state, label) {
+    let width = line_width_pixels(style.line_width);
+    for ring in (1..=highlight_rings(state, label)).rev() {
         painter.arc(
             center,
             start,
             end,
-            selection_highlight_width(line_width_pixels(style.line_width)),
-            selected_canvas_color(&style),
+            ring_width(width, ring),
+            ring_color(&style, ring),
         );
     }
     match style.line_pattern {
@@ -754,9 +791,10 @@ pub(super) fn paint_sector(
     let start = affine_to_screen(sector.start, origin, scale);
     let end = affine_to_screen(sector.end, origin, scale);
     let color = canvas_color(&style);
-    if is_highlighted(state, label) {
-        let highlight = selection_highlight_width(line_width_pixels(style.line_width));
-        let highlight_color = selected_canvas_color(&style);
+    let width = line_width_pixels(style.line_width);
+    for ring in (1..=highlight_rings(state, label)).rev() {
+        let highlight = ring_width(width, ring);
+        let highlight_color = ring_color(&style, ring);
         painter.arc(center, start, end, highlight, highlight_color);
         painter.line(center, start, highlight, highlight_color);
         painter.line(center, end, highlight, highlight_color);
@@ -861,8 +899,11 @@ pub(super) fn paint_point(
     }
     let style = state.display_style(label);
     let color = canvas_color(&style);
-    if is_highlighted(state, label) {
-        painter.disk(center, highlight, selected_canvas_color(&style));
+    let rings = highlight_rings(state, label);
+    for ring in (1..=rings).rev() {
+        painter.disk(center, ring_radius(radius, ring), ring_color(&style, ring));
+    }
+    if rings > 0 {
         painter.circle(center, highlight, 2.0, color);
     }
     // `disk` applies the draw scale itself; polygon markers are sized here.
@@ -918,12 +959,12 @@ pub(super) fn paint_line(
     let style = state.display_style(label);
     let width = line_width_pixels(style.line_width);
     if let Some((start, end)) = visible {
-        if is_highlighted(state, label) {
+        for ring in (1..=highlight_rings(state, label)).rev() {
             painter.line(
                 start,
                 end,
-                selection_highlight_width(width),
-                selected_canvas_color(&style),
+                ring_width(width, ring),
+                ring_color(&style, ring),
             );
         }
         paint_styled_line(
