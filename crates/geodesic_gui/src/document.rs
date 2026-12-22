@@ -1,110 +1,152 @@
-//! Native project document file operations for the desktop adapter.
-
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+//! Project document operations shared by the platform file backends.
 
 use geodesic_document::Project;
 
 pub(crate) const PROJECT_EXTENSION: &str = "geodesic.lisp";
 pub(crate) const DEFAULT_PROJECT_FILE_NAME: &str = "untitled.geodesic.lisp";
 
-pub(crate) fn native_project_path(path: &Path) -> PathBuf {
-    let has_project_suffix = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.ends_with(&format!(".{PROJECT_EXTENSION}")));
-    if has_project_suffix {
-        path.to_owned()
-    } else {
-        path.with_extension(PROJECT_EXTENSION)
+/// Whether a display name denotes a native project document.
+pub(crate) fn is_project_name(name: &str) -> bool {
+    name.ends_with(&format!(".{PROJECT_EXTENSION}"))
+}
+
+/// Whether a display name denotes a `GeoGebra` ZIP archive.
+pub(crate) fn is_archive_name(name: &str) -> bool {
+    std::path::Path::new(name)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("ggb"))
+}
+
+/// Whether the document is a `GeoGebra` ZIP archive.
+///
+/// The picker filters by name, but content is authoritative: a file renamed
+/// without its `.ggb` extension is still an archive.
+fn is_ggb(name: &str, bytes: &[u8]) -> bool {
+    is_archive_name(name) || bytes.starts_with(b"PK\x03\x04")
+}
+
+/// Loads a project from a display name and its raw bytes.
+///
+/// Returns the project and a user-facing message; archives are imported and
+/// native documents are parsed as UTF-8 S-expressions.
+pub(crate) fn load_project(name: &str, bytes: &[u8]) -> Result<(Project, String), String> {
+    if is_ggb(name, bytes) {
+        return geodesic_io::import_ggb(bytes)
+            .map(|(project, report)| {
+                let message = format!(
+                    "imported {} object(s); {} compatibility placeholder(s)",
+                    report.converted,
+                    report.placeholders.len()
+                );
+                (project, message)
+            })
+            .map_err(|error| format!("could not import {name}: {error}"));
     }
+    let source =
+        std::str::from_utf8(bytes).map_err(|error| format!("could not read {name}: {error}"))?;
+    geodesic_io::load(source)
+        .map(|project| (project, format!("opened {name}")))
+        .map_err(|error| format!("could not open {name}: {error}"))
 }
 
-pub(crate) fn load_project(path: &Path) -> Result<(Project, String), String> {
-    if path.extension().is_some_and(|extension| extension == "ggb") {
-        return fs::read(path)
-            .map_err(|error| format!("could not read {}: {error}", path.display()))
-            .and_then(|bytes| {
-                geodesic_io::import_ggb(&bytes)
-                    .map(|(project, report)| {
-                        let message = format!(
-                            "imported {} object(s); {} compatibility placeholder(s)",
-                            report.converted,
-                            report.placeholders.len()
-                        );
-                        (project, message)
-                    })
-                    .map_err(|error| format!("could not import {}: {error}", path.display()))
-            });
-    }
-    fs::read_to_string(path)
-        .map_err(|error| format!("could not read {}: {error}", path.display()))
-        .and_then(|source| {
-            geodesic_io::load(&source)
-                .map(|project| (project, format!("opened {}", path.display())))
-                .map_err(|error| format!("could not open {}: {error}", path.display()))
-        })
+/// Serializes the project as the bytes a save writes.
+pub(crate) fn save_project(project: &Project) -> Vec<u8> {
+    geodesic_io::save(project).into_bytes()
 }
 
-pub(crate) fn save_project(path: &Path, project: &Project) -> Result<(), String> {
-    fs::write(path, geodesic_io::save(project))
-        .map_err(|error| format!("could not save {}: {error}", path.display()))
-}
-
+/// Renders the SVG export as the bytes an export writes.
 pub(crate) fn export_svg(
-    path: &Path,
     project: &Project,
     view: &geodesic_presentation::ViewSpec,
-) -> Result<(), String> {
+) -> Result<Vec<u8>, String> {
     geodesic_svg::render_project_for_export(project, view)
+        .map(String::into_bytes)
         .map_err(|error| format!("could not export SVG: {error}"))
-        .and_then(|svg| {
-            fs::write(path, svg)
-                .map_err(|error| format!("could not write {}: {error}", path.display()))
-        })
+}
+
+/// Default project file name for a save dialog.
+pub(crate) fn project_file_name(document_name: Option<&str>) -> String {
+    document_name
+        .filter(|name| is_project_name(name))
+        .map_or_else(|| DEFAULT_PROJECT_FILE_NAME.to_owned(), str::to_owned)
+}
+
+/// Default SVG file name derived from the project document name.
+pub(crate) fn svg_file_name(document_name: Option<&str>) -> String {
+    let suffix = format!(".{PROJECT_EXTENSION}");
+    match document_name.and_then(|name| name.strip_suffix(&suffix)) {
+        Some(stem) => format!("{stem}.svg"),
+        None => "untitled.svg".to_owned(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{PROJECT_EXTENSION, export_svg, load_project, native_project_path, save_project};
+    use super::{
+        export_svg, is_archive_name, is_project_name, load_project, project_file_name,
+        save_project, svg_file_name,
+    };
     use geodesic_document::Project;
-    use std::{fs, path::PathBuf};
 
     #[test]
-    fn native_projects_use_the_compound_lisp_extension() {
+    fn document_names_select_matching_default_file_names() {
+        assert!(is_project_name("diagram.geodesic.lisp"));
+        assert!(!is_project_name("diagram.ggb"));
+        assert!(is_archive_name("archive.ggb"));
+        assert!(is_archive_name("ARCHIVE.GGB"));
+        assert!(!is_archive_name("diagram.geodesic.lisp"));
         assert_eq!(
-            native_project_path(&PathBuf::from("diagram")),
-            PathBuf::from("diagram.geodesic.lisp")
+            project_file_name(Some("diagram.geodesic.lisp")),
+            "diagram.geodesic.lisp"
         );
         assert_eq!(
-            native_project_path(&PathBuf::from("diagram.geodesic.lisp")),
-            PathBuf::from("diagram.geodesic.lisp")
+            project_file_name(Some("archive.ggb")),
+            super::DEFAULT_PROJECT_FILE_NAME
         );
-        assert_eq!(
-            native_project_path(&PathBuf::from("diagram.lisp")),
-            PathBuf::from("diagram.geodesic.lisp")
-        );
-        assert_eq!(
-            native_project_path(&PathBuf::from("diagram.txt")),
-            PathBuf::from("diagram.geodesic.lisp")
-        );
-        assert_eq!(PROJECT_EXTENSION, "geodesic.lisp");
+        assert_eq!(project_file_name(None), super::DEFAULT_PROJECT_FILE_NAME);
+        assert_eq!(svg_file_name(Some("diagram.geodesic.lisp")), "diagram.svg");
+        assert_eq!(svg_file_name(Some("archive.ggb")), "untitled.svg");
+        assert_eq!(svg_file_name(None), "untitled.svg");
     }
 
     #[test]
-    fn document_export_writes_dimensions() {
-        let directory = PathBuf::from(format!(
-            "/tmp/opencode/geodesic-dimensions-{}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&directory).expect("test directory");
-        let svg_path = directory.join("diagram.svg");
-        let project = Project::default();
-        export_svg(
-            &svg_path,
-            &project,
+    fn documents_round_trip_through_bytes() {
+        let mut project = Project::default();
+        project.canvas.grid = !project.canvas.grid;
+        let bytes = save_project(&project);
+        let (loaded, message) = load_project("diagram.geodesic.lisp", &bytes).expect("load");
+        assert_eq!(loaded, project);
+        assert_eq!(message, "opened diagram.geodesic.lisp");
+    }
+
+    #[test]
+    fn archives_are_recognized_by_name_or_content() {
+        let by_name = load_project("archive.ggb", b"not a zip").expect_err("invalid archive");
+        assert!(
+            by_name.contains("could not import archive.ggb"),
+            "{by_name}"
+        );
+        let by_content = load_project("archive.bin", b"PK\x03\x04not a zip")
+            .expect_err("invalid archive content");
+        assert!(
+            by_content.contains("could not import archive.bin"),
+            "{by_content}"
+        );
+    }
+
+    #[test]
+    fn invalid_utf8_reports_the_document_name() {
+        let error = load_project("broken.geodesic.lisp", &[0xff, 0xfe]).expect_err("invalid utf8");
+        assert!(
+            error.contains("could not read broken.geodesic.lisp"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn exported_svg_uses_the_view_spec() {
+        let svg = export_svg(
+            &Project::default(),
             &geodesic_presentation::ViewSpec {
                 half_width: 1.0,
                 half_height: 1.0,
@@ -113,7 +155,7 @@ mod tests {
             },
         )
         .expect("export");
-        let svg = fs::read_to_string(&svg_path).expect("svg");
+        let svg = String::from_utf8(svg).expect("utf8");
         assert!(svg.starts_with("<svg"), "{svg}");
         let root = svg.split('>').next().expect("root");
         let value = |name: &str| -> String {
@@ -132,36 +174,5 @@ mod tests {
         let normal = geodesic_presentation::NORMAL_WORLD_PER_PIXEL;
         assert!((width - view_box[2] / normal).abs() < 1e-9, "{root}");
         assert!((height - view_box[3] / normal).abs() < 1e-9, "{root}");
-
-        fs::remove_dir_all(directory).expect("clean test directory");
-    }
-
-    #[test]
-    fn native_files_round_trip_and_export_svg() {
-        let directory = PathBuf::from(format!(
-            "/tmp/opencode/geodesic-document-{}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&directory).expect("test directory");
-        let project_path = directory.join("diagram.geodesic.lisp");
-        let svg_path = directory.join("diagram.svg");
-        let project = Project::default();
-
-        save_project(&project_path, &project).expect("save");
-        let (loaded, _) = load_project(&project_path).expect("load");
-        assert_eq!(loaded, project);
-        export_svg(
-            &svg_path,
-            &project,
-            &geodesic_presentation::ViewSpec::default(),
-        )
-        .expect("export");
-        assert!(
-            fs::read_to_string(&svg_path)
-                .expect("svg")
-                .starts_with("<svg")
-        );
-
-        fs::remove_dir_all(directory).expect("clean test directory");
     }
 }

@@ -6,7 +6,9 @@ mod canvas;
 mod chrome;
 mod command;
 mod document;
-mod file_dialog;
+#[cfg(not(target_os = "android"))]
+mod file_desktop;
+mod file_service;
 mod fonts;
 mod math;
 mod path_renderer;
@@ -37,9 +39,22 @@ pub(crate) use presentation::{clamp_label_position, hex_color, rgb, submit_comma
 #[cfg(test)]
 pub(crate) use state::GuiState;
 
+pub use file_service::{FileBackend, FileKind, FileOutcome, FileRequest, FileTarget};
 pub use presentation::set_system_theme_hint;
 
-/// Runs the desktop canvas and application chrome.
+/// Runs the desktop canvas and application chrome with the platform's default
+/// file backend.
 pub fn run() {
-    app::run();
+    #[cfg(not(target_os = "android"))]
+    app::run(Box::new(file_desktop::DesktopFileBackend::default()));
+    #[cfg(target_os = "android")]
+    app::run(Box::new(file_service::UnavailableFileBackend::default()));
+}
+
+/// Runs the canvas and chrome with an adapter-provided file backend.
+///
+/// Android passes its Storage Access Framework backend from
+/// `geodesic_android`; the GUI itself never talks to the platform.
+pub fn run_with_file_backend(backend: impl FileBackend + 'static) {
+    app::run(Box::new(backend));
 }

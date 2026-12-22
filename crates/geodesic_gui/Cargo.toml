@@ -26,8 +26,8 @@ latex-rust = { version = "3.0.3", features = ["egui"] }
 
 # Native desktop dialogs are required for user-selected project and SVG paths;
 # Bevy and egui intentionally do not provide an OS file-picker abstraction.
-# Android has no rfd backend: the file-dialog module stubs the dialogs there
-# until Storage Access Framework support lands.
+# Android uses the Storage Access Framework backend in `geodesic_android`
+# through the GUI's platform-independent file service.
 [target.'cfg(not(target_os = "android"))'.dependencies]
 rfd = "0.17.2"
 

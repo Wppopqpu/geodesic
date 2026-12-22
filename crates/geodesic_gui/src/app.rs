@@ -7,13 +7,15 @@ use crate::canvas::{
     refresh_preview_snapshot, track_canvas_pointer, view_shortcuts,
 };
 use crate::chrome::application_chrome;
+use crate::file_service::{FileBackend, FileService};
 use crate::fonts::install_system_fonts;
 use crate::state::{GuiState, SIDE_PANEL_WIDTH, UiPlatform};
 
-pub(crate) fn run() {
+pub(crate) fn run(backend: Box<dyn FileBackend>) {
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.97, 0.97, 0.98)))
         .insert_resource(GuiState::default())
+        .insert_resource(FileService::new(backend))
         .insert_resource(UiPlatform::from_target())
         .init_resource::<CanvasPointer>()
         .init_resource::<TouchPointer>()

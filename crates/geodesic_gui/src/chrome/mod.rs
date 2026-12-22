@@ -28,6 +28,7 @@ use bevy::{
 };
 use bevy_egui::{EguiContexts, egui};
 
+use crate::file_service::FileService;
 use crate::presentation::apply_theme;
 use crate::state::{GuiState, UiPlatform};
 
@@ -41,6 +42,7 @@ pub(crate) fn application_chrome(
     camera: Query<(&Transform, &Projection), With<Camera2d>>,
     math: Res<crate::math::MathTypesetting>,
     platform: Res<UiPlatform>,
+    mut files: ResMut<FileService>,
     mut state: ResMut<GuiState>,
 ) -> Result {
     let context = contexts.ctx_mut()?;
@@ -71,7 +73,7 @@ pub(crate) fn application_chrome(
     );
     let command_bar_tab_pressed = command_bar::handle_command_bar_shortcuts(context, &mut state);
     state.reconcile_lisp_draft(context.input(|input| input.time));
-    toolbar::show_toolbar(&mut viewport_ui, &mut state, &view, &math);
+    toolbar::show_toolbar(&mut viewport_ui, &mut state, &mut files, &view, &math);
     dialogs::show_attribution_window(context, &mut state.about_dialog);
     context_menu::show_context_menu(context, &mut state);
     algebra::show_algebra_panel(&mut viewport_ui, &mut state, &math);

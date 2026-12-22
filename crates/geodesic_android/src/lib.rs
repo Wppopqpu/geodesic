@@ -10,8 +10,14 @@
 
 use bevy::prelude::bevy_main;
 
+#[cfg(target_os = "android")]
+mod file_picker;
+
 #[bevy_main]
 pub fn main() {
+    #[cfg(target_os = "android")]
+    geodesic_gui::run_with_file_backend(file_picker::AndroidFileBackend::new());
+    #[cfg(not(target_os = "android"))]
     geodesic_gui::run();
 }
 

@@ -33,6 +33,17 @@ Rules:
   `#![forbid(unsafe_code)]`; Android entry points, JNI and other unsafe
   integration belong in `geodesic_android`.
 
+## File access
+
+The GUI requests file interactions through the asynchronous `FileBackend`
+boundary in `geodesic_gui`: the Bevy loop never blocks on a picker, and outcomes
+carry document bytes plus a display name instead of filesystem paths.
+
+- Desktop implements the backend with `rfd`.
+- Android implements it in `geodesic_android` with the Storage Access Framework.
+  Java owns content URIs, and only operation codes, display names, and cache
+  paths cross the JNI bridge.
+
 ## Implementation order
 
 1. Create the workspace and domain-only `geodesic_core`; define the glossary as

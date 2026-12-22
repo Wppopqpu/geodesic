@@ -1,9 +1,8 @@
 use bevy_egui::egui;
 
 use crate::{
-    document::{
-        DEFAULT_PROJECT_FILE_NAME, export_svg, load_project, native_project_path, save_project,
-    },
+    document,
+    file_service::{FileService, FileTarget, apply_outcome},
     state::{AboutDialog, ActiveTool, GuiState, TOOLBAR_HEIGHT},
 };
 
@@ -229,49 +228,52 @@ fn tool_contents(ui: &mut egui::Ui, state: &mut GuiState) {
 fn file_menu(
     ui: &mut egui::Ui,
     state: &mut GuiState,
+    files: &mut FileService,
     view: &geodesic_presentation::ViewSpec,
     math: &crate::math::MathTypesetting,
 ) {
     ui.menu_button("File", |ui| {
-        if ui.button("Open…").clicked() {
-            if let Some(path) = crate::file_dialog::open_project() {
-                match load_project(&path) {
-                    Ok((project, message)) => {
-                        let imported = path.extension().is_some_and(|extension| extension == "ggb");
-                        state.replace_project(project);
-                        state.document_path = (!imported).then_some(path);
-                        state.message = message;
-                    }
-                    Err(error) => state.message = format!("error: {error}"),
-                }
-            }
+        let idle = !files.is_busy();
+        if ui.add_enabled(idle, egui::Button::new("Open…")).clicked() {
+            start_file_request(files.request_open(), state);
             ui.close();
         }
         if ui
-            .add_enabled(state.project_is_editable(), egui::Button::new("Save"))
+            .add_enabled(
+                idle && state.project_is_editable(),
+                egui::Button::new("Save"),
+            )
             .clicked()
         {
-            save_from_menu(state, false);
+            save_from_menu(state, files, false);
             ui.close();
         }
         if ui
-            .add_enabled(state.project_is_editable(), egui::Button::new("Save as…"))
+            .add_enabled(
+                idle && state.project_is_editable(),
+                egui::Button::new("Save as…"),
+            )
             .clicked()
         {
-            save_from_menu(state, true);
+            save_from_menu(state, files, true);
             ui.close();
         }
         ui.separator();
         let export = ui.add_enabled(
-            state.project_is_editable(),
+            idle && state.project_is_editable(),
             egui::Button::new("Export SVG…"),
         );
         if export.clicked() {
-            if let Some(path) = crate::file_dialog::export_svg() {
-                state.message = export_svg(&path, &state.project, view).map_or_else(
-                    |error| format!("error: {error}"),
-                    |()| format!("exported {}", path.display()),
-                );
+            match document::export_svg(&state.project, view) {
+                Ok(contents) => start_file_request(
+                    files.request_export(
+                        document::svg_file_name(state.document_name.as_deref()),
+                        contents,
+                        FileTarget::New,
+                    ),
+                    state,
+                ),
+                Err(error) => state.message = format!("error: {error}"),
             }
             ui.close();
         }
@@ -313,41 +315,46 @@ fn show_svg_preview(
         });
 }
 
-fn save_from_menu(state: &mut GuiState, force_choose_path: bool) {
-    let path = if force_choose_path {
-        None
+fn save_from_menu(state: &mut GuiState, files: &mut FileService, force_choose_path: bool) {
+    let target = if force_choose_path
+        || state
+            .document_name
+            .as_deref()
+            .is_some_and(document::is_archive_name)
+    {
+        FileTarget::New
     } else {
-        state.document_path.clone()
-    }
-    .or_else(|| {
-        crate::file_dialog::save_project(DEFAULT_PROJECT_FILE_NAME)
-            .map(|path| native_project_path(&path))
-    });
-    let Some(path) = path else {
-        return;
+        FileTarget::Current
     };
-    state.message = save_project(&path, &state.project).map_or_else(
-        |error| format!("error: {error}"),
-        |()| {
-            state.document_path = Some(path.clone());
-            format!("saved {}", path.display())
-        },
-    );
+    let suggested_name = document::project_file_name(state.document_name.as_deref());
+    let contents = document::save_project(&state.project);
+    start_file_request(files.request_save(suggested_name, contents, target), state);
+}
+
+/// Starts a request, keeping the reason visible when another picker is open.
+fn start_file_request(requested: bool, state: &mut GuiState) {
+    if !requested {
+        "a file dialog is already open".clone_into(&mut state.message);
+    }
 }
 
 pub(super) fn show_toolbar(
     ui: &mut egui::Ui,
     state: &mut GuiState,
+    files: &mut FileService,
     view: &geodesic_presentation::ViewSpec,
     math: &crate::math::MathTypesetting,
 ) {
+    while let Some(outcome) = files.poll() {
+        apply_outcome(state, outcome);
+    }
     egui::Panel::top("toolbar")
         .exact_size(TOOLBAR_HEIGHT)
         .show(ui, |ui| {
             // The menu row owns the full width so File and View read as one
             // group, while the construction tools scroll on their own row.
             ui.horizontal(|ui| {
-                file_menu(ui, state, view, math);
+                file_menu(ui, state, files, view, math);
                 view_menu(ui, state);
             });
             tool_row(ui, state);

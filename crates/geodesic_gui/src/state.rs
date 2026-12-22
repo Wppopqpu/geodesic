@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 
 use bevy::prelude::{Resource, Vec2};
 use geodesic_core::{Construction, Label, ProjectiveLine, ProjectivePoint};
@@ -114,8 +113,9 @@ pub(crate) enum ViewRequest {
 #[derive(Resource, Default)]
 pub(crate) struct GuiState {
     pub(crate) project: Project,
-    /// Native location of the persisted project, if it has been opened or saved.
-    pub(crate) document_path: Option<PathBuf>,
+    /// Display name of the persisted project, if it has been opened or saved.
+    /// Platform backends own the real path or content URI behind it.
+    pub(crate) document_name: Option<String>,
     /// Editable document text, separate from the validated formal project.
     pub(crate) lisp_draft: LispDraft,
     pub(crate) command: String,

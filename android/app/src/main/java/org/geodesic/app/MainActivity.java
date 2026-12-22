@@ -1,22 +1,331 @@
 package org.geodesic.app;
 
+import android.app.Activity;
+import android.content.ContentResolver;
+import android.content.Intent;
 import android.content.res.Configuration;
+import android.database.Cursor;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
 import android.view.View;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+
 import com.google.androidgamesdk.GameActivity;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends GameActivity {
     static {
         System.loadLibrary("geodesic_android");
     }
 
+    // Keep in sync with `FileOperation` in
+    // `crates/geodesic_android/src/file_picker.rs`.
+    private static final int OP_OPEN = 0;
+    private static final int OP_SAVE = 1;
+    private static final int OP_SAVE_AS = 2;
+    private static final int OP_EXPORT = 3;
+    private static final int OP_EXPORT_AS = 4;
+
+    // Keep in sync with `STATUS_*` in `file_picker.rs`.
+    private static final int STATUS_OK = 0;
+    private static final int STATUS_CANCELLED = 1;
+    private static final int STATUS_FAILED = 2;
+
+    private static final String MIME_PROJECT = "text/plain";
+    private static final String MIME_GGB = "application/zip";
+    private static final String MIME_SVG = "image/svg+xml";
+    private static final String MIME_BINARY = "application/octet-stream";
+
+    private static final String STATE_OPERATION = "geodesic.file.operation";
+    private static final String STATE_DISPLAY_NAME = "geodesic.file.displayName";
+    private static final String STATE_CACHE_PATH = "geodesic.file.cachePath";
+
+    private int pendingOperation = -1;
+    private String pendingDisplayName;
+    private String pendingCachePath;
+
+    private final ExecutorService fileWorker = Executors.newSingleThreadExecutor();
+    private final ActivityResultLauncher<Intent> filePicker =
+            registerForActivityResult(
+                    new ActivityResultContracts.StartActivityForResult(),
+                    result -> {
+                        Intent data = result.getData();
+                        Uri uri = data == null ? null : data.getData();
+                        if (result.getResultCode() != Activity.RESULT_OK || uri == null) {
+                            finishPending(STATUS_CANCELLED, null);
+                            return;
+                        }
+                        takePersistablePermission(uri, data.getFlags());
+                        int operation = pendingOperation;
+                        String cachePath = pendingCachePath;
+                        clearPending();
+                        fileWorker.execute(() -> completePicker(operation, uri, cachePath));
+                    });
+
+    // Last document per writable kind, so a plain Save writes back without
+    // asking again. The Rust side decides when the last location is reused.
+    private volatile Uri lastSaveUri;
+    private volatile String lastSaveName;
+    private volatile Uri lastExportUri;
+    private volatile String lastExportName;
+
     private static native void nativeSetDarkMode(boolean darkMode);
+
+    private static native void nativeFilePickerResult(
+            int operation, int status, String displayName, String cachePath);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            pendingOperation = savedInstanceState.getInt(STATE_OPERATION, -1);
+            pendingDisplayName = savedInstanceState.getString(STATE_DISPLAY_NAME);
+            pendingCachePath = savedInstanceState.getString(STATE_CACHE_PATH);
+        }
         syncDarkMode();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt(STATE_OPERATION, pendingOperation);
+        outState.putString(STATE_DISPLAY_NAME, pendingDisplayName);
+        outState.putString(STATE_CACHE_PATH, pendingCachePath);
+    }
+
+    @Override
+    protected void onDestroy() {
+        fileWorker.shutdown();
+        super.onDestroy();
+    }
+
+    /**
+     * Starts a Storage Access Framework interaction. Called from Rust over JNI
+     * on the Java main thread.
+     */
+    public void startFilePicker(int operation, String displayName, String cachePath) {
+        runOnUiThread(() -> beginPicker(operation, displayName, cachePath));
+    }
+
+    private void beginPicker(int operation, String displayName, String cachePath) {
+        if (pendingOperation != -1) {
+            nativeFilePickerResult(
+                    operation, STATUS_FAILED, "a file picker is already open", null);
+            return;
+        }
+        pendingOperation = operation;
+        pendingDisplayName = displayName;
+        pendingCachePath = cachePath;
+        switch (operation) {
+            case OP_OPEN:
+                launchOpen();
+                break;
+            case OP_SAVE:
+                if (lastSaveUri != null) {
+                    Uri uri = lastSaveUri;
+                    String name = lastSaveName;
+                    String path = pendingCachePath;
+                    clearPending();
+                    fileWorker.execute(() -> writeBack(OP_SAVE, uri, name, path));
+                } else {
+                    launchCreate(OP_SAVE, displayName, MIME_PROJECT);
+                }
+                break;
+            case OP_SAVE_AS:
+                launchCreate(OP_SAVE_AS, displayName, MIME_PROJECT);
+                break;
+            case OP_EXPORT:
+                if (lastExportUri != null) {
+                    Uri uri = lastExportUri;
+                    String name = lastExportName;
+                    String path = pendingCachePath;
+                    clearPending();
+                    fileWorker.execute(() -> writeBack(OP_EXPORT, uri, name, path));
+                } else {
+                    launchCreate(OP_EXPORT, displayName, MIME_SVG);
+                }
+                break;
+            case OP_EXPORT_AS:
+                launchCreate(OP_EXPORT_AS, displayName, MIME_SVG);
+                break;
+            default:
+                finishPending(STATUS_FAILED, "unknown file operation");
+                break;
+        }
+    }
+
+    private void launchOpen() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                new String[] {MIME_PROJECT, MIME_GGB, MIME_BINARY, MIME_SVG});
+        filePicker.launch(intent);
+    }
+
+    private void launchCreate(int operation, String displayName, String mimeType) {
+        pendingOperation = operation;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(mimeType);
+        intent.putExtra(Intent.EXTRA_TITLE, displayName);
+        filePicker.launch(intent);
+    }
+
+    /** Runs on the file worker thread after the picker returns a document. */
+    private void completePicker(int operation, Uri uri, String cachePath) {
+        if (operation == -1) {
+            deleteCacheFile(cachePath);
+            return;
+        }
+        try {
+            String name = displayName(uri);
+            if (operation == OP_OPEN) {
+                File cache = File.createTempFile("opened-", ".bin", getCacheDir());
+                try (InputStream input = getContentResolver().openInputStream(uri);
+                        OutputStream output = new FileOutputStream(cache)) {
+                    if (input == null) {
+                        throw new IOException("the document has no readable stream");
+                    }
+                    copy(input, output);
+                }
+                if (isProjectName(name)) {
+                    lastSaveUri = uri;
+                    lastSaveName = name;
+                }
+                nativeFilePickerResult(operation, STATUS_OK, name, cache.getAbsolutePath());
+            } else {
+                writeCacheToUri(uri, cachePath);
+                if (operation == OP_SAVE || operation == OP_SAVE_AS) {
+                    lastSaveUri = uri;
+                    lastSaveName = name;
+                } else {
+                    lastExportUri = uri;
+                    lastExportName = name;
+                }
+                nativeFilePickerResult(operation, STATUS_OK, name, null);
+            }
+        } catch (Exception error) {
+            nativeFilePickerResult(operation, STATUS_FAILED, error.getMessage(), null);
+        } finally {
+            if (operation != OP_OPEN) {
+                deleteCacheFile(cachePath);
+            }
+        }
+    }
+
+    /** Writes a staged document back to a location the user already chose. */
+    private void writeBack(int operation, Uri uri, String name, String cachePath) {
+        try {
+            writeCacheToUri(uri, cachePath);
+            nativeFilePickerResult(operation, STATUS_OK, name, null);
+        } catch (Exception error) {
+            // Forget a stale document so the next plain Save asks again.
+            if (operation == OP_SAVE) {
+                lastSaveUri = null;
+                lastSaveName = null;
+            } else if (operation == OP_EXPORT) {
+                lastExportUri = null;
+                lastExportName = null;
+            }
+            nativeFilePickerResult(operation, STATUS_FAILED, error.getMessage(), null);
+        } finally {
+            deleteCacheFile(cachePath);
+        }
+    }
+
+    private void finishPending(int status, String message) {
+        int operation = pendingOperation;
+        String cachePath = pendingCachePath;
+        clearPending();
+        if (operation != -1) {
+            nativeFilePickerResult(operation, status, message, null);
+        }
+        deleteCacheFile(cachePath);
+    }
+
+    private void clearPending() {
+        pendingOperation = -1;
+        pendingDisplayName = null;
+        pendingCachePath = null;
+    }
+
+    private void takePersistablePermission(Uri uri, int flags) {
+        int persistable =
+                flags
+                        & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        if (persistable == 0) {
+            return;
+        }
+        try {
+            getContentResolver().takePersistableUriPermission(uri, persistable);
+        } catch (SecurityException ignored) {
+            // Some providers grant only a transient permission; it stays valid
+            // for this activity's lifetime.
+        }
+    }
+
+    private String displayName(Uri uri) {
+        ContentResolver resolver = getContentResolver();
+        try (Cursor cursor = resolver.query(uri, null, null, null, null)) {
+            if (cursor != null) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0 && cursor.moveToFirst()) {
+                    String name = cursor.getString(index);
+                    if (name != null && !name.isEmpty()) {
+                        return name;
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Fall back to the URI's last segment.
+        }
+        String segment = uri.getLastPathSegment();
+        return segment == null ? "document" : segment;
+    }
+
+    private void writeCacheToUri(Uri uri, String cachePath) throws IOException {
+        if (cachePath == null) {
+            throw new IOException("no staged document to write");
+        }
+        try (InputStream input = new FileInputStream(cachePath);
+                OutputStream output = getContentResolver().openOutputStream(uri, "wt")) {
+            if (output == null) {
+                throw new IOException("the document has no writable stream");
+            }
+            copy(input, output);
+        }
+    }
+
+    private static boolean isProjectName(String name) {
+        return name.endsWith(".geodesic.lisp");
+    }
+
+    private static void deleteCacheFile(String path) {
+        if (path != null) {
+            new File(path).delete();
+        }
+    }
+
+    private static void copy(InputStream input, OutputStream output) throws IOException {
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = input.read(buffer)) != -1) {
+            output.write(buffer, 0, read);
+        }
     }
 
     @Override
@@ -49,7 +358,6 @@ public class MainActivity extends GameActivity {
                         | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_FULLSCREEN
-        );
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN);
     }
 }

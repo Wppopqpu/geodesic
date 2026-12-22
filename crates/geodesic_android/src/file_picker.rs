@@ -1,0 +1,374 @@
+//! Android Storage Access Framework backend for the GUI file service.
+//!
+//! Java owns content URIs and the document picker; only operation codes,
+//! display names, and cache paths cross the JNI bridge. A picker result is
+//! pushed onto a shared queue by the Java callback and resolved by the GUI
+//! thread in [`FileBackend::poll`], so a large `.ggb` archive is never read on
+//! the Java main thread.
+
+use std::{
+    collections::VecDeque,
+    ffi::OsStr,
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, MutexGuard, OnceLock, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+
+use bevy::android::{ANDROID_APP, android_activity::AndroidApp};
+use geodesic_gui::{FileBackend, FileKind, FileOutcome, FileRequest, FileTarget};
+use jni::{
+    JValue, JavaVM,
+    errors::ThrowRuntimeExAndDefault,
+    jni_sig, jni_str,
+    objects::{JObject, JString, Reference as _},
+    sys::{jint, jobject},
+};
+
+/// File interaction codes shared with `MainActivity`.
+///
+/// Keep the discriminants in sync with the `OP_*` constants in
+/// `android/app/src/main/java/org/geodesic/app/MainActivity.java`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+enum FileOperation {
+    Open = 0,
+    /// Write to the last project document without asking.
+    Save = 1,
+    /// Always ask for a project document.
+    SaveAs = 2,
+    /// Write to the last SVG document without asking.
+    Export = 3,
+    /// Always ask for an SVG document.
+    ExportAs = 4,
+}
+
+impl FileOperation {
+    const fn code(self) -> jint {
+        self as jint
+    }
+
+    const fn kind(self) -> FileKind {
+        match self {
+            Self::Open => FileKind::Open,
+            Self::Save | Self::SaveAs => FileKind::Save,
+            Self::Export | Self::ExportAs => FileKind::Export,
+        }
+    }
+
+    fn from_code(code: jint) -> Option<Self> {
+        match code {
+            0 => Some(Self::Open),
+            1 => Some(Self::Save),
+            2 => Some(Self::SaveAs),
+            3 => Some(Self::Export),
+            4 => Some(Self::ExportAs),
+            _ => None,
+        }
+    }
+}
+
+/// Result status shared with `MainActivity`.
+///
+/// Keep in sync with the `STATUS_*` constants in `MainActivity.java`.
+const STATUS_OK: jint = 0;
+const STATUS_CANCELLED: jint = 1;
+const STATUS_FAILED: jint = 2;
+
+/// One raw picker result from Java.
+struct PendingPickerResult {
+    operation: jint,
+    status: jint,
+    /// Document name on success; an error message on failure.
+    display_name: String,
+    /// Cache file holding an opened document, or a staged document to write.
+    cache_path: Option<String>,
+}
+
+static PENDING_RESULTS: OnceLock<Arc<Mutex<VecDeque<PendingPickerResult>>>> = OnceLock::new();
+
+/// Distinguishes staged cache files within the process.
+static NEXT_CACHE_FILE: AtomicU64 = AtomicU64::new(0);
+
+fn pending_results() -> Arc<Mutex<VecDeque<PendingPickerResult>>> {
+    PENDING_RESULTS
+        .get_or_init(|| Arc::new(Mutex::new(VecDeque::new())))
+        .clone()
+}
+
+/// Storage Access Framework backend.
+pub(crate) struct AndroidFileBackend {
+    pending: Arc<Mutex<VecDeque<PendingPickerResult>>>,
+}
+
+impl AndroidFileBackend {
+    pub(crate) fn new() -> Self {
+        Self {
+            pending: pending_results(),
+        }
+    }
+}
+
+impl FileBackend for AndroidFileBackend {
+    fn start(&self, request: FileRequest) {
+        let kind = request.kind();
+        let Some(app) = ANDROID_APP.get() else {
+            fail(
+                &self.pending,
+                kind,
+                "the Android activity is not available".to_owned(),
+            );
+            return;
+        };
+        let app = app.clone();
+        let prepared = match request {
+            FileRequest::Open => Ok((FileOperation::Open, String::new(), None)),
+            FileRequest::Save {
+                suggested_name,
+                contents,
+                target,
+            } => stage_document(
+                match target {
+                    FileTarget::Current => FileOperation::Save,
+                    FileTarget::New => FileOperation::SaveAs,
+                },
+                suggested_name,
+                &contents,
+            ),
+            FileRequest::Export {
+                suggested_name,
+                contents,
+                target,
+            } => stage_document(
+                match target {
+                    FileTarget::Current => FileOperation::Export,
+                    FileTarget::New => FileOperation::ExportAs,
+                },
+                suggested_name,
+                &contents,
+            ),
+        };
+        let (operation, display_name, cache_path) = match prepared {
+            Ok(prepared) => prepared,
+            Err(message) => {
+                fail(&self.pending, kind, message);
+                return;
+            }
+        };
+        let pending = Arc::clone(&self.pending);
+        let picker_app = app.clone();
+        app.run_on_java_main_thread(Box::new(move || {
+            if let Err(message) = start_picker_on_java_thread(
+                &picker_app,
+                operation,
+                &display_name,
+                cache_path.as_deref(),
+            ) {
+                if let Some(path) = &cache_path {
+                    let _ = fs::remove_file(path);
+                }
+                fail(&pending, operation.kind(), message);
+            }
+        }));
+    }
+
+    fn poll(&self) -> Option<FileOutcome> {
+        let pending = lock(&self.pending).pop_front()?;
+        Some(resolve(pending))
+    }
+}
+
+/// Stages bytes for Java to copy into the picked document.
+///
+/// Only the cache path crosses JNI; the document contents stay in the file.
+fn stage_document(
+    operation: FileOperation,
+    suggested_name: String,
+    contents: &[u8],
+) -> Result<(FileOperation, String, Option<String>), String> {
+    let directory =
+        cache_dir().ok_or_else(|| "the Android cache directory is unavailable".to_owned())?;
+    fs::create_dir_all(&directory)
+        .map_err(|error| format!("could not create {}: {error}", directory.display()))?;
+    let extension = Path::new(&suggested_name)
+        .extension()
+        .and_then(OsStr::to_str)
+        .unwrap_or("bin");
+    let path = directory.join(format!(
+        "geodesic-{}-{}.{extension}",
+        std::process::id(),
+        NEXT_CACHE_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::write(&path, contents)
+        .map_err(|error| format!("could not write {}: {error}", path.display()))?;
+    Ok((
+        operation,
+        suggested_name,
+        Some(path.to_string_lossy().into_owned()),
+    ))
+}
+
+/// `Context.getCacheDir()` is the `cache` sibling of the files directory that
+/// `AndroidApp::internal_data_path` exposes.
+fn cache_dir() -> Option<PathBuf> {
+    let files = ANDROID_APP.get()?.internal_data_path()?;
+    Some(match files.file_name().and_then(OsStr::to_str) {
+        Some("files") => files.with_file_name("cache"),
+        _ => files.join("cache"),
+    })
+}
+
+/// Starts the Java picker from the Java main thread.
+///
+/// The activity reference is unowned: it stays valid while `app` lives, so it
+/// is cast without taking ownership of the JNI global reference.
+fn start_picker_on_java_thread(
+    app: &AndroidApp,
+    operation: FileOperation,
+    display_name: &str,
+    cache_path: Option<&str>,
+) -> Result<(), String> {
+    // SAFETY: `app` owns the JVM pointer for the process lifetime, and this
+    // closure runs on the Java main thread, which is already attached.
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        let activity_ptr = app.activity_as_ptr() as jobject;
+        // SAFETY: `app` keeps the activity global reference alive, and the
+        // returned cast does not take ownership of it.
+        let activity = unsafe { env.as_cast_raw::<JObject>(&activity_ptr)? };
+        let display_name = JString::from_str(env, display_name)?;
+        let cache_path = cache_path
+            .map(|path| JString::from_str(env, path))
+            .transpose()?;
+        let null = JObject::null();
+        let cache_argument = cache_path
+            .as_ref()
+            .map_or(JValue::Object(&null), |path| JValue::Object(path));
+        env.call_method(
+            &activity,
+            jni_str!("startFilePicker"),
+            jni_sig!((operation: jint, displayName: JString, cachePath: JString) -> void),
+            &[
+                JValue::Int(operation.code()),
+                JValue::Object(&display_name),
+                cache_argument,
+            ],
+        )?;
+        Ok(())
+    })
+    .map_err(|error| format!("could not start the Android file picker: {error}"))
+}
+
+/// Turns a raw Java result into the GUI outcome, reading opened bytes here.
+fn resolve(pending: PendingPickerResult) -> FileOutcome {
+    let Some(operation) = FileOperation::from_code(pending.operation) else {
+        return FileOutcome::Failed {
+            kind: FileKind::Save,
+            message: format!("unknown file operation {}", pending.operation),
+        };
+    };
+    let kind = operation.kind();
+    match pending.status {
+        STATUS_OK => match operation {
+            FileOperation::Open => {
+                let Some(path) = pending.cache_path else {
+                    return FileOutcome::Failed {
+                        kind,
+                        message: "the picker returned no document".to_owned(),
+                    };
+                };
+                let bytes = fs::read(&path);
+                let _ = fs::remove_file(&path);
+                match bytes {
+                    Ok(bytes) => FileOutcome::Opened {
+                        name: pending.display_name,
+                        bytes,
+                    },
+                    Err(error) => FileOutcome::Failed {
+                        kind,
+                        message: format!("could not read {path}: {error}"),
+                    },
+                }
+            }
+            FileOperation::Save | FileOperation::SaveAs => FileOutcome::Saved {
+                name: pending.display_name,
+            },
+            FileOperation::Export | FileOperation::ExportAs => FileOutcome::Exported {
+                name: pending.display_name,
+            },
+        },
+        STATUS_CANCELLED => FileOutcome::Cancelled { kind },
+        _ => FileOutcome::Failed {
+            kind,
+            message: if pending.display_name.is_empty() {
+                "the file picker failed".to_owned()
+            } else {
+                pending.display_name
+            },
+        },
+    }
+}
+
+fn fail(pending: &Mutex<VecDeque<PendingPickerResult>>, kind: FileKind, message: String) {
+    lock(pending).push_back(PendingPickerResult {
+        operation: match kind {
+            FileKind::Open => FileOperation::Open,
+            FileKind::Save => FileOperation::Save,
+            FileKind::Export => FileOperation::Export,
+        }
+        .code(),
+        status: STATUS_FAILED,
+        display_name: message,
+        cache_path: None,
+    });
+}
+
+/// Receives one completed picker interaction from `MainActivity`.
+///
+/// The Java side passes the operation code, status, a document name (or error
+/// message), and a cache path. The GUI thread polls the queue and applies the
+/// outcome on its next frame.
+#[unsafe(no_mangle)]
+#[allow(
+    unreachable_pub,
+    reason = "The JVM resolves this symbol from MainActivity by name, not through the Rust module tree."
+)]
+pub extern "system" fn Java_org_geodesic_app_MainActivity_nativeFilePickerResult<'caller>(
+    mut unowned_env: jni::EnvUnowned<'caller>,
+    _class: jni::objects::JClass<'caller>,
+    operation: jint,
+    status: jint,
+    display_name: JString<'caller>,
+    cache_path: JString<'caller>,
+) {
+    let converted = unowned_env.with_env(
+        |env| -> jni::errors::Result<Option<(String, Option<String>)>> {
+            let display_name = if display_name.is_null() {
+                String::new()
+            } else {
+                display_name.try_to_string(env)?
+            };
+            let cache_path = if cache_path.is_null() {
+                None
+            } else {
+                Some(cache_path.try_to_string(env)?)
+            };
+            Ok(Some((display_name, cache_path)))
+        },
+    );
+    if let Some((display_name, cache_path)) = converted.resolve::<ThrowRuntimeExAndDefault>() {
+        let pending = pending_results();
+        lock(&pending).push_back(PendingPickerResult {
+            operation,
+            status,
+            display_name,
+            cache_path,
+        });
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
