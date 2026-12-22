@@ -11,6 +11,13 @@ crate-type = ["cdylib"]
 geodesic_gui = { path = "../geodesic_gui" }
 bevy = { version = "0.20.0", default-features = false }
 
+# The build script renders the launcher icon from the bundled project document.
+[build-dependencies]
+geodesic_io = { path = "../geodesic_io" }
+geodesic_presentation = { path = "../geodesic_presentation" }
+geodesic_svg = { path = "../geodesic_svg" }
+resvg = "0.51.0"
+
 # Android builds are launched by the game activity and need its entry point.
 [target.'cfg(target_os = "android")'.dependencies]
 bevy = { version = "0.20.0", default-features = false, features = ["android-game-activity"] }

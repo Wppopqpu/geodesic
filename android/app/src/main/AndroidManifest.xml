@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <application
+        android:icon="@mipmap/ic_launcher"
         android:label="Geodesic"
         android:theme="@style/Theme.AppCompat.NoActionBar"
         tools:targetApi="34">
