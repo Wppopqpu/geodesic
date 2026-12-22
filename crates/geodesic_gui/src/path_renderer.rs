@@ -74,6 +74,16 @@ impl PathPainter {
         self.error.as_deref()
     }
 
+    /// Whether this frame has nothing to render.
+    ///
+    /// An empty mesh must never reach a `Mesh2d`: Bevy's mesh allocator warns
+    /// on every frame for an asset without vertices.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.error.is_some()
+            || self.geometry.vertices.is_empty()
+            || self.geometry.indices.is_empty()
+    }
+
     pub(crate) fn fill_path(&mut self, path: &Path, color: Color) {
         let color = color.to_linear().to_f32_array();
         if let Err(error) = self.fill.tessellate_path(
@@ -330,6 +340,16 @@ mod tests {
                 (b - a).perp_dot(c - a).abs() / 2.0
             })
             .sum()
+    }
+
+    #[test]
+    fn a_painter_without_geometry_is_empty() {
+        let mut painter = PathPainter::default();
+        assert!(painter.is_empty());
+        painter.line(Vec2::ZERO, Vec2::new(10.0, 0.0), 1.0, Color::WHITE);
+        assert!(!painter.is_empty());
+        painter.clear();
+        assert!(painter.is_empty());
     }
 
     #[test]

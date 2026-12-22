@@ -148,6 +148,14 @@ pub(crate) fn draw_canvas(
         }
         batch.last_error = error;
     }
+    if batch.painter.is_empty() {
+        // Hiding the previous mesh avoids handing Bevy an empty asset, which
+        // would log an allocator warning on every frame.
+        if let Some(entity) = batch.entity {
+            commands.entity(entity).insert(Visibility::Hidden);
+        }
+        return;
+    }
     let mesh = batch.painter.mesh();
     let mesh_transform = Transform::from_xyz(transform.translation.x, transform.translation.y, 0.0)
         .with_scale(Vec3::new(projection.scale, projection.scale, 1.0));
@@ -156,7 +164,9 @@ pub(crate) fn draw_canvas(
             *asset = mesh;
         }
         if let Some(entity) = batch.entity {
-            commands.entity(entity).insert(mesh_transform);
+            commands
+                .entity(entity)
+                .insert((mesh_transform, Visibility::Visible));
         }
     } else {
         let handle = meshes.add(mesh);
