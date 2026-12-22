@@ -1,0 +1,55 @@
+# Architecture
+
+## Intended workspace boundaries
+
+Keep workspace crates dependency-directional. The following names describe the
+intended responsibilities; adjust only with a documented reason.
+
+```text
+geodesic_core         <- domain model, construction graph, evaluation, tolerances
+geodesic_document     <- project document model, styles, presets, captions, visual constants
+geodesic_presentation <- view geometry, axis labels, embedded math font shared by renderers
+geodesic_io           <- S-expression persistence and read-only .ggb import/reporting
+geodesic_lisp         <- Steel adapter and registered geometry primitives
+geodesic_svg          <- deterministic SVG rendering from GeometrySnapshot
+geodesic_cli          <- clap commands and JSON automation protocol
+geodesic_mcp          <- MCP/JSON-RPC adapter over core/CLI command semantics
+geodesic_gui          <- Bevy canvas and bevy_egui application
+geodesic_android      <- Android cdylib entry, JNI bridge and platform services
+```
+
+Rules:
+
+- `geodesic_core` must not depend on Bevy, egui, Steel, clap, MCP, filesystem
+  UI state, or platform APIs.
+- Rendering consumes immutable snapshots; it does not mutate constructions.
+- UI input, CLI requests, MCP requests, and scripts produce validated
+  `GeoCommand` values and use one application service to apply them.
+- Do not expose `Arc<Mutex<_>>`, Bevy `Entity`, Steel value types, or renderer
+  types from the core public API.
+- Keep public APIs deliberate and re-exported through crate roots. A public item
+  is a compatibility promise.
+- Keep platform-specific code at adapter edges. `geodesic_gui` keeps
+  `#![forbid(unsafe_code)]`; Android entry points, JNI and other unsafe
+  integration belong in `geodesic_android`.
+
+## Implementation order
+
+1. Create the workspace and domain-only `geodesic_core`; define the glossary as
+   Rust types, label validation, error taxonomy, projective coordinate types,
+   construction graph, and command application boundary.
+2. Add evaluation, tolerance policy, dependency invalidation, transactions/undo
+   units, and unit/property tests for point-line incidence and degeneracy.
+3. Define the versioned S-expression schema and implement validated load/save in
+   `geodesic_io`; add fixtures and round-trip tests before GUI work.
+4. Add the Steel adapter with only registered application primitives, resource
+   limits, event dispatch, incremental command semantics, and script tests.
+5. Implement deterministic `geodesic_svg` and the CLI. Prove headless SVG output
+   with golden tests.
+6. Implement point-line `.ggb` import plus structured compatibility placeholders
+   and reports.
+7. Implement the Bevy/egui desktop adapter: canvas, interaction, style editing,
+   algebra/inspector handling for complex objects, themes, and Ex command bar.
+8. Add MCP/JSON-RPC over the already-tested command API.
+9. Add later geometry families only after their domain model, file-schema impact,
+   import behavior, rendering behavior, CLI behavior, and tests are specified.

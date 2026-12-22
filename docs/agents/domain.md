@@ -1,0 +1,35 @@
+# Domain glossary
+
+Use these terms consistently in code, docs, CLI output, and user-visible
+errors.
+
+| Term | Meaning |
+| --- | --- |
+| `Project` | The complete persisted geometric document: construction, document settings, canvas settings, style presets, and scripts. |
+| `GeometricObject` | A named object in a `Project`, such as a point or a line. |
+| `Label` | The unique, user-visible ASCII identifier of a `GeometricObject`. A label preserves case and is its canonical public identity. |
+| `Construction` | The ordered dependency graph and command history which derive dependent objects from inputs. |
+| `FreeObject` | A geometric object created from literal input and independently movable when its domain permits it. |
+| `DependentObject` | A geometric object derived from other objects or expressions. |
+| `ProjectivePoint` | A point represented internally by homogeneous coordinates. |
+| `ProjectiveLine` | A line represented by homogeneous coefficients and evaluated through projective incidence. |
+| `AffineSegment` | A closed bounded straight locus between two distinct real finite `ProjectivePoint` values. |
+| `AffineRay` | A one-sided straight locus starting at one real finite `ProjectivePoint` and passing through another. |
+| `AffineVector` | A directed real-affine displacement represented by distinct start and end points. |
+| `FilledPolygon` | A real-affine filled region described by an ordered vertex sequence; its boundary does not create separate geometric objects. |
+| `RealAffineChart` | The initial renderable chart of the real locus, displayed as ordinary 2D Euclidean coordinates. |
+| `ComplexObject` | A valid object over complex coordinates which is not renderable in the real affine chart. |
+| `LocusParameter` | A parameter along a supporting locus: real for ordinary affine motion; complex on an unbounded straight locus (the projective line apart from its point at infinity) or on a circle (a complex polar angle), but never on a bounded or directional locus. On a line it is measured against the stored homogeneous orientation, so the evaluated point stays continuous while the locus moves. |
+| `StylePreset` | A named reusable set of point or line visual properties stored in the project. |
+| `CompatibilityPlaceholder` | A read-only representation of a `.ggb` object unsupported by the current native model. |
+| `Caption` | A display-only LaTeX string attached to a `Label`. It never changes object identity and is rendered by the algebra panel, the canvas, and SVG export. |
+| `Script` | A Steel/Scheme program attached to a project event and restricted to registered application primitives. |
+| `GeoCommand` | A validated command that changes a `Construction` or a project-level setting. |
+| `GeometrySnapshot` | An immutable evaluated view of a project used by renderers and adapters. |
+| `BuiltinObject` | An immutable projective object supplied by every `Construction`: the circular points `builtin::I = (1 : i : 0)` and `builtin::J = (1 : -i : 0)` and the line at infinity `builtin::infinity_line`. Built-ins are never persisted or undone. |
+| `PointValue` | The projective point an object denotes in a point position: a point itself, or the point at infinity of a directed straight object (line, segment, ray, or vector). This is a notation-level coercion; the object keeps its own kind. |
+| `RemainingIntersection` | A dependent point defined as the n-th canonical intersection of two loci after excluding listed points. Its definition stores the excluded labels explicitly. |
+| `AffineConic` | The supported real affine locus of a projective conic: a circle, ellipse, hyperbola, or parabola, with parametric sampling used by renderers. |
+
+Avoid overloaded terms such as "entity", "node", or "element" when one of
+the domain terms above is more precise.

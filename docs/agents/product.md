@@ -1,0 +1,134 @@
+# Product decisions
+
+Confirmed scope and design decisions. Change them only with an explicit
+decision, and update this file when one changes.
+
+## Scope and platforms
+
+- Target GeoGebra Classic 6 as a long-term compatibility reference, not as an
+  all-at-once first release.
+- The first vertical slice is point-and-line projective geometry only.
+- The first GUI target is native desktop: Linux, macOS, and Windows.
+- Web/WASM is a later adapter; do not make first-release choices that require
+  it, but keep the core platform-neutral.
+- The project is one process with strict crate boundaries. It is not initially
+  a local or remote geometry server.
+
+## Initial geometric capability
+
+The first deliverable includes:
+
+- free and dependent points;
+- real projective lines;
+- incidence and line intersection;
+- parallel and perpendicular constructions in the real affine chart;
+- selection, dragging, pan, zoom, undo, and redo;
+- point and line labels;
+- direct styles and named style presets;
+- the Lisp project format, command bar, SVG export, CLI JSON mode, and MCP
+  adapter.
+
+Circles, arcs, polygons, conics, functions, CAS, spreadsheets, 3D geometry,
+and broad Classic 6 tool parity are explicitly later milestones.
+
+## Numeric and projective model
+
+- Follow GeoGebra's numeric-first approach: use `f64` for ordinary geometric
+  evaluation, with configurable tolerances initially aligned to GeoGebra's
+  `STANDARD_PRECISION = 1e-8` and `MIN_PRECISION = 1e-5`.
+- Keep comparison and degeneracy policy centralized. Never scatter ad-hoc
+  epsilon tests through algorithms or rendering code.
+- Real-affine extraction must be invariant under nonzero complex homogeneous
+  scaling. Normalize before testing reality; preserve the original complex data.
+  `NumericallyUncertain` means the display classification is near a tolerance
+  boundary or an ill-conditioned affine division, not a proof of non-reality.
+  Keep such objects in the algebra surface and omit them from canvas paths.
+- Represent 2D projective points with homogeneous complex coordinates and
+  projective lines with homogeneous complex coefficients.
+- Render only the real affine chart in the initial canvas. Do not claim that a
+  2D canvas fully visualizes complex projective space or all of the real
+  projective plane topology.
+- CLI, MCP, Steel scripts, and the Ex command bar may create complex objects.
+  They appear in the algebra/inspector surface but remain hidden from the
+  canvas unless they evaluate to a renderable real affine object.
+
+## Identity and naming
+
+- A `Label` is the unique canonical identity of every public geometric object.
+  Do not introduce public UUID references as an alternative identity system.
+- Reject duplicate labels and invalid renames.
+- Use Rust-like public naming everywhere:
+  - types and enum variants: `PascalCase`;
+  - functions, fields, commands, and Steel primitives: `snake_case`;
+  - labels: `::`-separated ASCII identifier segments (letters, digits, underscores); preserve user-provided case;
+  - CLI subcommands: `kebab-case`.
+- Prefer explicit namespaces in Steel, for example
+  `(geo::line_through point_a point_b)`.
+
+## Project format and scripting
+
+- The project format is a versioned S-expression document. Do not select or
+  introduce a filename extension until it is explicitly decided.
+- Data sections are parsed and schema-validated before evaluation. Project
+  loading must not accidentally execute arbitrary data forms.
+- Use Steel as the embedded Scheme runtime. Pin a compatible `0.8.x` release
+  behind a local adapter crate so pre-1.0 Steel API changes do not leak into
+  the rest of the workspace.
+- Use a data parser/serializer such as `lexpr` for project data and Steel only
+  for explicit script sections. Keep persistence independent from the VM.
+- Scripts execute only inside the application and receive only registered
+  geometry/UI primitives. Do not expose file, network, process, FFI, or dynamic
+  module-loading capabilities.
+- Scripts run with GeoGebra-like incremental semantics: each valid command
+  commits immediately; a later failure stops that script and does not roll back
+  earlier committed commands.
+- Bound execution with instruction/step, recursion, allocation, and event-loop
+  recursion limits. Always report script source locations and the command that
+  failed.
+
+## Compatibility
+
+- `.ggb` support is read-only in the first release.
+- Convert supported point-and-line objects into native objects.
+- Represent unsupported objects as `CompatibilityPlaceholder` values with their
+  label, source type, definition summary, and known dependencies.
+- Emit a structured compatibility report in the GUI, CLI JSON output, and MCP.
+  Never silently discard unsupported content.
+- Ignore imported GGBScript entirely in the first release. Do not execute,
+  preserve, or attempt best-effort translation of it.
+- `.ggb` export is a later milestone.
+
+## Visual design and themes
+
+- Use Bevy for the geometry canvas and `bevy_egui` for application UI.
+- UI themes are user preferences. Provide system, light, and dark themes first.
+- Canvas settings are project data: background, grid, axes, and object styles.
+  Opening a project must not override the user's toolbar and panel theme.
+- Points support shape, size, fill, stroke, stroke width, opacity, and label.
+- Lines support color, width, solid/dashed/dotted patterns, opacity, endpoint
+  or arrow options, and label.
+- A `StylePreset` may be referenced and locally overridden by an object.
+- SVG output must preserve supported point and line style semantics.
+
+## Vim-style command bar
+
+- Implement an Ex-style command bar, not full Vim modal editing.
+- `:` focuses the command bar when no text editor owns keyboard focus.
+- The command bar supports history, completion, source-aware errors, and
+  commands such as `:save`, `:export svg`, `:theme dark`, `:select point_a`,
+  and `:line point_a point_b`.
+- Text inputs and script editors retain conventional non-modal editing behavior.
+
+## Automation and headless use
+
+- The CLI is the canonical automation protocol. Human scripts, CI, and AI use
+  the same deterministic operations.
+- Support both human-readable output and line-delimited or request/response JSON
+  output. Emit data to stdout and diagnostics to stderr.
+- Implement MCP/JSON-RPC as an adapter over the CLI/core command surface, not
+  as an independent geometry implementation.
+- Initial headless rendering guarantees SVG only. It must operate from a core
+  `GeometrySnapshot` and never launch Bevy.
+- Expected first commands include `validate`, `import`, `render-svg`, and a
+  structured `eval`/command endpoint. Define exact flags and JSON schemas before
+  making them public.
