@@ -159,6 +159,9 @@ enum ToolbarSymbol {
 }
 
 fn select_tool(state: &mut GuiState, tool: ActiveTool) {
+    if tool != ActiveTool::Move {
+        state.clear_selection();
+    }
     state.active_tool = tool;
     state.tool_inputs.clear();
     state.regular_polygon_input = None;
@@ -420,4 +423,23 @@ pub(super) fn show_toolbar(
                 }
             });
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::select_tool;
+    use crate::state::{ActiveTool, GuiState};
+    use geodesic_core::Label;
+
+    #[test]
+    fn selecting_a_construction_tool_clears_the_selection() {
+        let mut state = GuiState::default();
+        let label = Label::parse("A").expect("label");
+        state.select_only(label.clone());
+        select_tool(&mut state, ActiveTool::Line);
+        assert_eq!(state.selection(), Vec::new());
+        state.select_only(label.clone());
+        select_tool(&mut state, ActiveTool::Move);
+        assert_eq!(state.selection(), vec![label]);
+    }
 }

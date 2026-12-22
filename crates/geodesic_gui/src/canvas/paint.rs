@@ -26,10 +26,19 @@ pub(super) fn selected_canvas_color(style: &geodesic_document::ObjectStyle) -> C
     color.with_alpha(color.alpha() * 0.2)
 }
 
-/// Whether an object draws its highlight halo: selected, a tool input, or the
-/// object under the cursor while a construction tool is active.
+/// Whether an object draws its highlight halo: a confirmed tool input, a
+/// selected object in the move tool, or the object under the cursor.
+///
+/// Hover is a transient hint and never counts as a selection.
 pub(super) fn is_highlighted(state: &GuiState, label: &geodesic_core::Label) -> bool {
-    state.is_selected(label) || state.tool_inputs.contains(label) || state.hovered.contains(label)
+    let confirmed = state.tool_inputs.contains(label)
+        || (state.active_tool == ActiveTool::Mark
+            && state
+                .mark_pending
+                .as_ref()
+                .is_some_and(|pending| &pending.label == label));
+    let selected = state.active_tool == ActiveTool::Move && state.is_selected(label);
+    confirmed || selected || state.hovered.contains(label)
 }
 
 /// Everything outside [`GuiState`] that changes the painted canvas.

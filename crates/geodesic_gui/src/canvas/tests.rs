@@ -1485,3 +1485,91 @@ fn intersection_tool_hover_highlights_both_crossing_objects() {
         assert!(hovered.contains(&Label::parse("l2").expect("label")));
     }
 }
+
+#[test]
+fn tool_mode_highlights_only_confirmed_inputs_and_hover() {
+    let mut state = GuiState::default();
+    let label = Label::parse("A").expect("label");
+    state.active_tool = ActiveTool::Line;
+    state.select_only(label.clone());
+    assert!(!super::paint::is_highlighted(&state, &label));
+    state.tool_inputs.push(label.clone());
+    assert!(super::paint::is_highlighted(&state, &label));
+    state.tool_inputs.clear();
+    state.hovered.push(label.clone());
+    assert!(super::paint::is_highlighted(&state, &label));
+    state.hovered.clear();
+    state.active_tool = ActiveTool::Move;
+    assert!(super::paint::is_highlighted(&state, &label));
+}
+
+#[test]
+fn algebra_click_becomes_a_tool_input() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 8 (point A 0 0) (point B 4 0))").expect("project"),
+    );
+    state.active_tool = ActiveTool::Line;
+    super::tools::apply_tool_label(&mut state, Label::parse("A").expect("label"), false);
+    assert_eq!(state.tool_inputs.len(), 1);
+    super::tools::apply_tool_label(&mut state, Label::parse("B").expect("label"), false);
+    assert_eq!(state.tool_inputs, Vec::new());
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    assert!(
+        snapshot
+            .object(&Label::parse("line_1").expect("label"))
+            .is_some()
+    );
+}
+
+#[test]
+fn algebra_click_on_a_conic_creates_its_center() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 8 (point O 0 0) (circle_center_radius c O 2))")
+            .expect("project"),
+    );
+    state.active_tool = ActiveTool::Midpoint;
+    super::tools::apply_tool_label(&mut state, Label::parse("c").expect("label"), false);
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Point(point)) =
+        snapshot.object(&Label::parse("center_1").expect("label"))
+    else {
+        panic!("expected a center: {}", state.message);
+    };
+    assert!(point.is_equivalent_to(ProjectivePoint::real_affine(0.0, 0.0)));
+}
+
+#[test]
+fn algebra_click_uses_alt_for_point_parameters() {
+    let mut state = GuiState::default();
+    state.replace_project(geodesic_io::load("(geodesic 8 (line l 0 1 0))").expect("project"));
+    state.active_tool = ActiveTool::Line;
+    let line = Label::parse("l").expect("label");
+    super::tools::apply_tool_label(&mut state, line.clone(), false);
+    assert_eq!(state.tool_inputs, Vec::new());
+    super::tools::apply_tool_label(&mut state, line.clone(), true);
+    assert_eq!(state.tool_inputs, vec![line]);
+}
+
+#[test]
+fn algebra_clicks_feed_the_intersection_tool() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 8 (line l1 1 0 0) (line l2 0 1 0))").expect("project"),
+    );
+    state.active_tool = ActiveTool::Intersection;
+    super::tools::apply_tool_label(&mut state, Label::parse("l1").expect("label"), false);
+    assert_eq!(state.tool_inputs.len(), 1);
+    super::tools::apply_tool_label(&mut state, Label::parse("l2").expect("label"), false);
+    assert_eq!(state.tool_inputs, Vec::new());
+    assert!(
+        state
+            .project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse("intersection_1").expect("label"))
+            .is_some()
+    );
+}

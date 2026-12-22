@@ -151,7 +151,9 @@ fn show_algebra_row(
         .inner;
     if response.clicked() {
         let modifiers = ui.input(|input| input.modifiers);
-        if modifiers.shift {
+        if state.active_tool != crate::state::ActiveTool::Move {
+            crate::canvas::apply_tool_label(state, label.clone(), modifiers.alt);
+        } else if modifiers.shift {
             // Only a range selection needs the ordered labels.
             let order: Vec<_> = snapshot.iter().map(|(label, _)| label.clone()).collect();
             state.select_range(&order, label);
