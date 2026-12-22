@@ -151,6 +151,7 @@ pub(super) fn drag_target(
             | ObjectDefinition::HyperbolaFociPoint { .. }
             | ObjectDefinition::ParabolaFocusDirectrix { .. }
             | ObjectDefinition::ConicCenter { .. }
+            | ObjectDefinition::RegularPolygonVertex { .. }
             | ObjectDefinition::ParallelThrough { .. }
             | ObjectDefinition::PerpendicularThrough { .. }
             | ObjectDefinition::Segment { .. }

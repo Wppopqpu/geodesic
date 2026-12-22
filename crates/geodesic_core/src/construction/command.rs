@@ -179,6 +179,12 @@ pub enum GeoCommand {
         second: Label,
         sides: u32,
     },
+    /// Adds one vertex point of a regular polygon.
+    AddRegularPolygonVertex {
+        label: Label,
+        polygon: Label,
+        index: u32,
+    },
     /// Translates a polygon whose vertices are distinct free real-affine points.
     TranslateFilledPolygon { label: Label, dx: f64, dy: f64 },
     /// Adds the midpoint of two real finite points.

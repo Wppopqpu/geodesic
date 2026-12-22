@@ -742,3 +742,23 @@ fn round_trips_general_conic_constructions() {
         Some(geodesic_core::GeometricObject::Point(_))
     ));
 }
+
+#[test]
+fn round_trips_regular_polygon_vertices() {
+    let source = "(geodesic 9 (point A 0 0) (point B 2 0) (regular_polygon P A B 4) (regular_polygon_vertex C P 3) (regular_polygon_vertex D P 4))";
+    let project = load(source).expect("project");
+    let saved = save(&project);
+    assert!(saved.contains("(regular_polygon_vertex C P 3)"), "{saved}");
+    let restored = load(&saved).expect("round trip");
+    assert_eq!(
+        restored.construction.definitions().collect::<Vec<_>>(),
+        project.construction.definitions().collect::<Vec<_>>()
+    );
+    let snapshot = restored.construction.evaluate().expect("snapshot");
+    for name in ["C", "D"] {
+        assert!(matches!(
+            snapshot.object(&Label::parse(name).expect("label")),
+            Some(geodesic_core::GeometricObject::Point(_))
+        ));
+    }
+}

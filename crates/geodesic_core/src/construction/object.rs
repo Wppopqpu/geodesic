@@ -422,6 +422,8 @@ pub enum ObjectDefinition {
         second: Label,
         sides: u32,
     },
+    /// One vertex of a regular polygon's evaluated outline.
+    RegularPolygonVertex { polygon: Label, index: u32 },
     /// The midpoint of two real finite points.
     Midpoint { first: Label, second: Label },
     /// The perpendicular bisector of two real finite points.

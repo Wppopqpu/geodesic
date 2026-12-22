@@ -20,4 +20,4 @@ pub use ggb::{ImportError, import_ggb};
 /// version 5 adds explicit point–trajectory marks; version 4 adds LaTeX
 /// captions; version 3 stores point diameters and line widths independently in
 /// PostScript points; versions 1 and 2 used one shared size value.
-pub const SCHEMA_VERSION: u32 = 8;
+pub const SCHEMA_VERSION: u32 = 9;

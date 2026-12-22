@@ -325,3 +325,89 @@ fn regular_polygon_can_move_as_one_undo_unit() {
     construction.undo().expect("undo");
     assert_eq!(construction.evaluate().expect("snapshot"), before);
 }
+
+#[test]
+fn regular_polygon_vertices_are_dependent_points() {
+    let mut construction = Construction::new();
+    for (name, x, y) in [("A", 0.0, 0.0), ("B", 2.0, 0.0)] {
+        construction
+            .apply(GeoCommand::AddPoint {
+                label: label(name),
+                point: ProjectivePoint::real_affine(x, y),
+            })
+            .expect("point");
+    }
+    construction
+        .apply(GeoCommand::AddRegularPolygon {
+            label: label("P"),
+            first: label("A"),
+            second: label("B"),
+            sides: 4,
+        })
+        .expect("polygon");
+    for (name, index) in [("C", 3), ("D", 4)] {
+        construction
+            .apply(GeoCommand::AddRegularPolygonVertex {
+                label: label(name),
+                polygon: label("P"),
+                index,
+            })
+            .expect("vertex");
+    }
+    assert!(
+        construction
+            .apply(GeoCommand::AddRegularPolygonVertex {
+                label: label("E"),
+                polygon: label("P"),
+                index: 5,
+            })
+            .is_err(),
+        "a vertex index beyond the side count is rejected"
+    );
+    let before = point_at(&construction, "C");
+    assert!(before.is_equivalent_to(ProjectivePoint::real_affine(2.0, 2.0)));
+    assert!(point_at(&construction, "D").is_equivalent_to(ProjectivePoint::real_affine(0.0, 2.0)));
+
+    construction
+        .apply(GeoCommand::MovePoint {
+            label: label("A"),
+            point: ProjectivePoint::real_affine(-1.0, 0.0),
+        })
+        .expect("move");
+    let moved = construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::FilledPolygon(polygon)) = moved.object(&label("P")) else {
+        panic!("polygon");
+    };
+    let third = polygon.vertices()[2];
+    let Some(GeometricObject::Point(vertex)) = moved.object(&label("C")) else {
+        panic!("vertex");
+    };
+    assert!(vertex.is_equivalent_to(ProjectivePoint::real_affine(third.x, third.y)));
+    assert!(
+        !vertex.is_equivalent_to(before),
+        "the vertex follows the polygon"
+    );
+
+    construction
+        .apply(GeoCommand::AddLineThrough {
+            label: label("l"),
+            first: label("C"),
+            second: label("A"),
+        })
+        .expect("line through a vertex");
+    let snapshot = construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Line(line)) = snapshot.object(&label("l")) else {
+        panic!("line");
+    };
+    assert!(line.is_incident_with(vertex));
+
+    construction
+        .apply(GeoCommand::Remove { label: label("P") })
+        .expect("remove");
+    assert!(
+        construction
+            .definitions()
+            .all(|(name, _)| name != &label("C") && name != &label("D")),
+        "removing the polygon removes its vertices"
+    );
+}

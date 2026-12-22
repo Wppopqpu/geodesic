@@ -284,6 +284,10 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
             label_latex(second),
             sides
         ),
+        ObjectDefinition::RegularPolygonVertex { polygon, index } => format!(
+            "= \\mathrm{{Vertex}}\\left({},\\ {index}\\right)",
+            label_latex(polygon)
+        ),
         ObjectDefinition::PolygonArea { polygon } => call("Area", &[polygon]),
         ObjectDefinition::TranslatedPolygon { polygon, dx, dy } => format!(
             "= \\mathrm{{Translate}}\\left({};\\ {},\\ {}\\right)",

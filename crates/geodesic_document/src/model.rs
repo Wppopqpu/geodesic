@@ -57,7 +57,8 @@ impl StyleCategory {
             | ObjectDefinition::RemainingIntersection { .. }
             | ObjectDefinition::Midpoint { .. }
             | ObjectDefinition::PointOnLocus { .. }
-            | ObjectDefinition::ConicCenter { .. } => Self::Point,
+            | ObjectDefinition::ConicCenter { .. }
+            | ObjectDefinition::RegularPolygonVertex { .. } => Self::Point,
             ObjectDefinition::FreeLine(_)
             | ObjectDefinition::LineThrough { .. }
             | ObjectDefinition::ParallelThrough { .. }

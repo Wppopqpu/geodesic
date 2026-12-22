@@ -415,6 +415,17 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
                         .map_err(|_| ProjectError::Invalid("invalid polygon side count".into()))?,
                 })?;
         }
+        "regular_polygon_vertex" if form.len() == 4 => {
+            project
+                .construction
+                .apply(GeoCommand::AddRegularPolygonVertex {
+                    label: parse_label(form, 1)?,
+                    polygon: parse_label(form, 2)?,
+                    index: u32::try_from(integer(&form[3])?).map_err(|_| {
+                        ProjectError::Invalid("invalid polygon vertex index".into())
+                    })?,
+                })?;
+        }
         "script" if form.len() == 3 => project.scripts.push(Script {
             event: string(&form[1])?.to_owned(),
             source: string(&form[2])?.to_owned(),
@@ -505,7 +516,8 @@ fn dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<Label>
             vertices.iter().all(|vertex| written.contains(vertex))
         }
         ObjectDefinition::PolygonArea { polygon }
-        | ObjectDefinition::TranslatedPolygon { polygon, .. } => written.contains(polygon),
+        | ObjectDefinition::TranslatedPolygon { polygon, .. }
+        | ObjectDefinition::RegularPolygonVertex { polygon, .. } => written.contains(polygon),
         ObjectDefinition::RegularPolygon { first, second, .. }
         | ObjectDefinition::LineThrough { first, second }
         | ObjectDefinition::Intersection { first, second, .. }
@@ -611,6 +623,12 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
             let _ = write!(
                 output,
                 " (regular_polygon {label} {first} {second} {sides})"
+            );
+        }
+        ObjectDefinition::RegularPolygonVertex { polygon, index } => {
+            let _ = write!(
+                output,
+                " (regular_polygon_vertex {label} {polygon} {index})"
             );
         }
         ObjectDefinition::FilledPolygon { vertices } => {

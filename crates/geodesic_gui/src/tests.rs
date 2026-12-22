@@ -1014,4 +1014,27 @@ mod tests {
             Some(GeometricObject::Point(_))
         ));
     }
+
+    #[test]
+    fn ex_regular_polygon_defines_vertex_points() {
+        let mut construction = Construction::new();
+        for command in [":point A 0 0", ":point B 2 0", ":regular_polygon P A B 4"] {
+            execute_command(&mut construction, command)
+                .unwrap_or_else(|error| panic!("{command}: {error}"));
+        }
+        let snapshot = construction.evaluate().expect("snapshot");
+        let Some(GeometricObject::FilledPolygon(polygon)) =
+            snapshot.object(&Label::parse("P").expect("label"))
+        else {
+            panic!("polygon");
+        };
+        for (name, index) in [("vertex_1", 2), ("vertex_2", 3)] {
+            let label = Label::parse(name).expect("label");
+            let Some(GeometricObject::Point(point)) = snapshot.object(&label) else {
+                panic!("{name}");
+            };
+            let vertex = polygon.vertices()[index];
+            assert!(point.is_equivalent_to(ProjectivePoint::real_affine(vertex.x, vertex.y)));
+        }
+    }
 }

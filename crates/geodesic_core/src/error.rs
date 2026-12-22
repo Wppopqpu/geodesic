@@ -101,6 +101,9 @@ pub enum CommandError {
     /// A regular polygon's side count must be within the supported bound.
     #[error("regular polygon `{label}` requires between 3 and 10000 sides")]
     InvalidPolygonSides { label: Label },
+    /// A regular polygon vertex index is outside the polygon.
+    #[error("regular polygon `{polygon}` has no vertex {index}")]
+    InvalidPolygonVertex { polygon: Label, index: u32 },
     /// A translation requires finite displacement components.
     #[error("object `{label}` requires a finite translation")]
     InvalidTranslation { label: Label },
@@ -158,6 +161,13 @@ pub enum EvaluationError {
         label: Label,
         #[source]
         source: crate::PolygonError,
+    },
+    /// A derived polygon vertex is outside the evaluated polygon.
+    #[error("cannot evaluate `{label}`: polygon `{polygon}` has no vertex {index}")]
+    MissingPolygonVertex {
+        label: Label,
+        polygon: Label,
+        index: u32,
     },
 }
 

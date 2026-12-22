@@ -110,18 +110,24 @@ pub(crate) fn execute_command(
             },
             "polygon area",
         ),
-        "regular_polygon" if fields.len() == 5 => apply_relation(
-            construction,
-            GeoCommand::AddRegularPolygon {
-                label: parse_label(fields[1])?,
-                first: parse_label(fields[2])?,
-                second: parse_label(fields[3])?,
-                sides: fields[4]
-                    .parse()
-                    .map_err(|_| "invalid polygon side count".to_owned())?,
-            },
-            "regular polygon",
-        ),
+        "regular_polygon" if fields.len() == 5 => {
+            let sides: u32 = fields[4]
+                .parse()
+                .map_err(|_| "invalid polygon side count".to_owned())?;
+            crate::canvas::add_regular_polygon(
+                construction,
+                &parse_label(fields[1])?,
+                &parse_label(fields[2])?,
+                &parse_label(fields[3])?,
+                sides,
+            )
+            .map(|vertices| {
+                format!(
+                    "created regular polygon with {} vertex points",
+                    vertices.len()
+                )
+            })
+        }
         "circle_center_point" if fields.len() == 4 => apply_relation(
             construction,
             GeoCommand::AddCircleCenterPoint {

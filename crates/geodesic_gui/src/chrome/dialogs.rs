@@ -47,17 +47,19 @@ pub(super) fn show_regular_polygon_dialog(context: &egui::Context, state: &mut G
                 ActiveTool::RegularPolygon,
             ) {
                 let sides = state.regular_polygon_sides;
-                match state.project.construction.apply(
-                    geodesic_core::GeoCommand::AddRegularPolygon {
-                        label: label.clone(),
-                        first,
-                        second,
-                        sides,
-                    },
+                match crate::canvas::add_regular_polygon(
+                    &mut state.project.construction,
+                    &label,
+                    &first,
+                    &second,
+                    sides,
                 ) {
-                    Ok(()) => {
+                    Ok(vertices) => {
                         state.select_only(label.clone());
-                        state.message = format!("created regular polygon {label}");
+                        state.message = format!(
+                            "created regular polygon {label} with {} vertex points",
+                            vertices.len()
+                        );
                         state.sync_lisp_draft();
                     }
                     Err(error) => state.message = format!("error: {error}"),

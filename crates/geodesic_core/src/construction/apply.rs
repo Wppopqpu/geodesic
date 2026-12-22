@@ -574,6 +574,30 @@ impl Construction {
                     },
                 )
             }
+            GeoCommand::AddRegularPolygonVertex {
+                label,
+                polygon,
+                index,
+            } => {
+                match self.definition(&polygon) {
+                    Some(ObjectDefinition::RegularPolygon { sides, .. })
+                        if (1..=*sides).contains(&index) => {}
+                    Some(ObjectDefinition::RegularPolygon { .. }) => {
+                        return Err(CommandError::InvalidPolygonVertex { polygon, index });
+                    }
+                    Some(_) => {
+                        return Err(CommandError::WrongObjectKind {
+                            label: polygon,
+                            expected: "regular polygon",
+                        });
+                    }
+                    None => return Err(CommandError::UnknownLabel { label: polygon }),
+                }
+                self.insert(
+                    label,
+                    ObjectDefinition::RegularPolygonVertex { polygon, index },
+                )
+            }
             GeoCommand::TranslateFilledPolygon { label, dx, dy } => {
                 let vertices: Vec<&Label> = match self.definitions.get(&label) {
                     Some(ObjectDefinition::FilledPolygon { vertices }) => vertices.iter().collect(),
@@ -883,7 +907,8 @@ fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
         ObjectDefinition::FreePoint(_) | ObjectDefinition::FreeLine(_) => Vec::new(),
         ObjectDefinition::FilledPolygon { vertices } => vertices.iter().collect(),
         ObjectDefinition::PolygonArea { polygon }
-        | ObjectDefinition::TranslatedPolygon { polygon, .. } => vec![polygon],
+        | ObjectDefinition::TranslatedPolygon { polygon, .. }
+        | ObjectDefinition::RegularPolygonVertex { polygon, .. } => vec![polygon],
         ObjectDefinition::RegularPolygon { first, second, .. }
         | ObjectDefinition::LineThrough { first, second }
         | ObjectDefinition::Intersection { first, second, .. }
@@ -998,6 +1023,7 @@ fn is_point_definition(definition: &ObjectDefinition) -> bool {
             | ObjectDefinition::Midpoint { .. }
             | ObjectDefinition::PointOnLocus { .. }
             | ObjectDefinition::ConicCenter { .. }
+            | ObjectDefinition::RegularPolygonVertex { .. }
     )
 }
 

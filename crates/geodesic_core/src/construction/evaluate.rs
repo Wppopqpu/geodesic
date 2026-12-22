@@ -6,7 +6,7 @@ use crate::projective::{
 };
 use crate::{
     EvaluationError, Label, LocusParameter, ProjectiveError, ProjectiveLine, ProjectivePoint,
-    STANDARD_PRECISION,
+    RealAffinePoint, STANDARD_PRECISION,
 };
 
 use super::intersection::{conic_conic, line_conic};
@@ -14,6 +14,23 @@ use super::{
     AffineCircularArc, AffineCircularSector, AffineRay, AffineSegment, AffineVector,
     ComplexProjectiveConic, Construction, GeometricObject, GeometrySnapshot, ObjectDefinition,
 };
+
+/// State shared by one evaluation pass.
+///
+/// Besides the evaluated objects it memoizes work that several dependent
+/// objects reuse: a polygon's vertex table and the intersection solutions of
+/// one ordered object pair.
+#[derive(Default)]
+struct EvaluationContext {
+    /// Evaluated objects by label.
+    objects: BTreeMap<Label, GeometricObject>,
+    /// Recoverable failures by label.
+    undefined: BTreeMap<Label, EvaluationError>,
+    /// Vertex tables shared by all points derived from one polygon.
+    polygon_vertices: BTreeMap<Label, Result<Vec<RealAffinePoint>, EvaluationError>>,
+    /// Intersection solutions shared by all branches of one ordered pair.
+    intersections: BTreeMap<(Label, Label), Result<Vec<ProjectivePoint>, ProjectiveError>>,
+}
 
 impl Construction {
     /// Evaluates all construction definitions into an immutable snapshot.
@@ -24,23 +41,25 @@ impl Construction {
     /// Recoverable geometric degeneracies are recorded per object and omitted
     /// from [`GeometrySnapshot::iter`].
     pub fn evaluate(&self) -> Result<GeometrySnapshot, EvaluationError> {
-        let mut objects = BTreeMap::new();
-        let mut undefined = BTreeMap::new();
+        let mut context = EvaluationContext::default();
         for label in self.builtins.keys().chain(self.definitions.keys()) {
-            if objects.contains_key(label) || undefined.contains_key(label) {
+            if context.objects.contains_key(label) || context.undefined.contains_key(label) {
                 continue;
             }
-            match self.evaluate_label(label, &mut objects, &mut undefined) {
+            match self.evaluate_label(label, &mut context) {
                 Ok(object) => {
-                    objects.insert(label.clone(), object);
+                    context.objects.insert(label.clone(), object);
                 }
                 Err(error) if is_recoverably_undefined(&error) => {
-                    undefined.insert(label.clone(), error);
+                    context.undefined.insert(label.clone(), error);
                 }
                 Err(error) => return Err(error),
             }
         }
-        Ok(GeometrySnapshot { objects, undefined })
+        Ok(GeometrySnapshot {
+            objects: context.objects,
+            undefined: context.undefined,
+        })
     }
 
     #[allow(
@@ -50,13 +69,12 @@ impl Construction {
     fn evaluate_label(
         &self,
         label: &Label,
-        objects: &mut BTreeMap<Label, GeometricObject>,
-        undefined: &mut BTreeMap<Label, EvaluationError>,
+        context: &mut EvaluationContext,
     ) -> Result<GeometricObject, EvaluationError> {
-        if let Some(object) = objects.get(label) {
+        if let Some(object) = context.objects.get(label) {
             return Ok(object.clone());
         }
-        if let Some(error) = undefined.get(label) {
+        if let Some(error) = context.undefined.get(label) {
             return Err(error.clone());
         }
         let definition =
@@ -70,8 +88,8 @@ impl Construction {
             ObjectDefinition::FreeLine(line) => GeometricObject::Line(*line),
             ObjectDefinition::LineThrough { first, second } => GeometricObject::Line(
                 line_through(
-                    self.point_dependency(label, first, objects, undefined)?,
-                    self.point_dependency(label, second, objects, undefined)?,
+                    self.point_dependency(label, first, context)?,
+                    self.point_dependency(label, second, context)?,
                 )
                 .map_err(|source| projective_error(label, source))?,
             ),
@@ -80,13 +98,8 @@ impl Construction {
                 second,
                 branch,
             } => {
-                let first_locus =
-                    self.supporting_locus_dependency(label, first, objects, undefined)?;
-                let second_locus =
-                    self.supporting_locus_dependency(label, second, objects, undefined)?;
-                let solutions = first_locus
-                    .intersections(second_locus)
-                    .map_err(|source| projective_error(label, source))?;
+                let (first_locus, second_locus, solutions) =
+                    self.intersection_solutions(label, first, second, context)?;
                 if solutions.is_empty() {
                     return Err(projective_error(label, ProjectiveError::NoIntersection));
                 }
@@ -113,12 +126,11 @@ impl Construction {
                 excluded,
                 index,
             } => {
-                let points =
-                    self.intersection_branches(label, first, second, objects, undefined)?;
+                let points = self.intersection_branches(label, first, second, context)?;
                 if points.is_empty() {
                     return Err(projective_error(label, ProjectiveError::NoIntersection));
                 }
-                let excluded = self.excluded_point_values(excluded, objects, undefined);
+                let excluded = self.excluded_point_values(excluded, context);
                 let remaining: Vec<_> = points
                     .into_iter()
                     .map(|(_, point)| point)
@@ -141,8 +153,8 @@ impl Construction {
             }
             ObjectDefinition::ParallelThrough { point, line } => GeometricObject::Line(
                 parallel_through(
-                    self.point_dependency(label, point, objects, undefined)?,
-                    self.supporting_locus_dependency(label, line, objects, undefined)?
+                    self.point_dependency(label, point, context)?,
+                    self.supporting_locus_dependency(label, line, context)?
                         .line()
                         .map_err(|source| projective_error(label, source))?,
                 )
@@ -150,36 +162,35 @@ impl Construction {
             ),
             ObjectDefinition::PerpendicularThrough { point, line } => GeometricObject::Line(
                 perpendicular_through(
-                    self.point_dependency(label, point, objects, undefined)?,
-                    self.supporting_locus_dependency(label, line, objects, undefined)?
+                    self.point_dependency(label, point, context)?,
+                    self.supporting_locus_dependency(label, line, context)?
                         .line()
                         .map_err(|source| projective_error(label, source))?,
                 )
                 .map_err(|source| projective_error(label, source))?,
             ),
             ObjectDefinition::Segment { start, end } => {
-                let (start, end) = self.affine_pair(label, start, end, objects, undefined)?;
+                let (start, end) = self.affine_pair(label, start, end, context)?;
                 GeometricObject::Segment(AffineSegment { start, end })
             }
             ObjectDefinition::Ray { origin, through } => {
-                let (origin, through) =
-                    self.affine_pair(label, origin, through, objects, undefined)?;
+                let (origin, through) = self.affine_pair(label, origin, through, context)?;
                 GeometricObject::Ray(AffineRay { origin, through })
             }
             ObjectDefinition::Vector { start, end } => {
-                let (start, end) = self.affine_pair(label, start, end, objects, undefined)?;
+                let (start, end) = self.affine_pair(label, start, end, context)?;
                 GeometricObject::Vector(AffineVector { start, end })
             }
             ObjectDefinition::CircleCenterPoint { center, point } => GeometricObject::Conic(
                 ComplexProjectiveConic::circle_center_point(
-                    self.point_dependency(label, center, objects, undefined)?,
-                    self.point_dependency(label, point, objects, undefined)?,
+                    self.point_dependency(label, center, context)?,
+                    self.point_dependency(label, point, context)?,
                 )
                 .map_err(|source| projective_error(label, source))?,
             ),
             ObjectDefinition::CircleCenterRadius { center, radius } => GeometricObject::Conic(
                 ComplexProjectiveConic::circle_center_radius(
-                    self.point_dependency(label, center, objects, undefined)?,
+                    self.point_dependency(label, center, context)?,
                     *radius,
                 )
                 .map_err(|source| projective_error(label, source))?,
@@ -190,9 +201,9 @@ impl Construction {
                 third,
             } => GeometricObject::Conic(
                 ComplexProjectiveConic::circle_three_points(
-                    self.point_dependency(label, first, objects, undefined)?,
-                    self.point_dependency(label, second, objects, undefined)?,
-                    self.point_dependency(label, third, objects, undefined)?,
+                    self.point_dependency(label, first, context)?,
+                    self.point_dependency(label, second, context)?,
+                    self.point_dependency(label, third, context)?,
                 )
                 .map_err(|source| projective_error(label, source))?,
             ),
@@ -204,11 +215,11 @@ impl Construction {
                 fifth,
             } => GeometricObject::Conic(
                 ComplexProjectiveConic::through_five_points([
-                    self.point_dependency(label, first, objects, undefined)?,
-                    self.point_dependency(label, second, objects, undefined)?,
-                    self.point_dependency(label, third, objects, undefined)?,
-                    self.point_dependency(label, fourth, objects, undefined)?,
-                    self.point_dependency(label, fifth, objects, undefined)?,
+                    self.point_dependency(label, first, context)?,
+                    self.point_dependency(label, second, context)?,
+                    self.point_dependency(label, third, context)?,
+                    self.point_dependency(label, fourth, context)?,
+                    self.point_dependency(label, fifth, context)?,
                 ])
                 .map_err(|source| projective_error(label, source))?,
             ),
@@ -218,9 +229,9 @@ impl Construction {
                 point,
             } => GeometricObject::Conic(
                 ComplexProjectiveConic::ellipse_foci_point(
-                    self.point_dependency(label, first_focus, objects, undefined)?,
-                    self.point_dependency(label, second_focus, objects, undefined)?,
-                    self.point_dependency(label, point, objects, undefined)?,
+                    self.point_dependency(label, first_focus, context)?,
+                    self.point_dependency(label, second_focus, context)?,
+                    self.point_dependency(label, point, context)?,
                 )
                 .map_err(|source| projective_error(label, source))?,
             ),
@@ -230,17 +241,17 @@ impl Construction {
                 point,
             } => GeometricObject::Conic(
                 ComplexProjectiveConic::hyperbola_foci_point(
-                    self.point_dependency(label, first_focus, objects, undefined)?,
-                    self.point_dependency(label, second_focus, objects, undefined)?,
-                    self.point_dependency(label, point, objects, undefined)?,
+                    self.point_dependency(label, first_focus, context)?,
+                    self.point_dependency(label, second_focus, context)?,
+                    self.point_dependency(label, point, context)?,
                 )
                 .map_err(|source| projective_error(label, source))?,
             ),
             ObjectDefinition::ParabolaFocusDirectrix { focus, directrix } => {
                 GeometricObject::Conic(
                     ComplexProjectiveConic::parabola_focus_directrix(
-                        self.point_dependency(label, focus, objects, undefined)?,
-                        self.supporting_locus_dependency(label, directrix, objects, undefined)?
+                        self.point_dependency(label, focus, context)?,
+                        self.supporting_locus_dependency(label, directrix, context)?
                             .line()
                             .map_err(|source| projective_error(label, source))?,
                     )
@@ -249,7 +260,7 @@ impl Construction {
             }
             ObjectDefinition::ConicCenter { conic } => {
                 match self
-                    .evaluate_label(conic, objects, undefined)
+                    .evaluate_label(conic, context)
                     .map_err(|error| dependency_error(label, conic, error))?
                 {
                     GeometricObject::Conic(conic) => GeometricObject::Point(
@@ -268,16 +279,16 @@ impl Construction {
             }
             ObjectDefinition::CircularArc { center, start, end } => {
                 let (center, start, end) =
-                    self.affine_triple(label, center, start, end, objects, undefined)?;
+                    self.affine_triple(label, center, start, end, context)?;
                 GeometricObject::CircularArc(AffineCircularArc { center, start, end })
             }
             ObjectDefinition::CircularSector { center, start, end } => {
                 let (center, start, end) =
-                    self.affine_triple(label, center, start, end, objects, undefined)?;
+                    self.affine_triple(label, center, start, end, context)?;
                 GeometricObject::CircularSector(AffineCircularSector { center, start, end })
             }
             ObjectDefinition::Semicircle { start, end } => {
-                let (start, end) = self.affine_pair(label, start, end, objects, undefined)?;
+                let (start, end) = self.affine_pair(label, start, end, context)?;
                 GeometricObject::CircularArc(AffineCircularArc {
                     center: crate::RealAffinePoint {
                         x: start.x.midpoint(end.x),
@@ -290,7 +301,7 @@ impl Construction {
             ObjectDefinition::FilledPolygon { vertices } => {
                 let points = vertices
                     .iter()
-                    .map(|vertex| self.point_dependency(label, vertex, objects, undefined))
+                    .map(|vertex| self.point_dependency(label, vertex, context))
                     .collect::<Result<Vec<_>, _>>()?;
                 GeometricObject::FilledPolygon(crate::FilledPolygon::new(&points).map_err(
                     |source| EvaluationError::Polygon {
@@ -301,7 +312,7 @@ impl Construction {
             }
             ObjectDefinition::TranslatedPolygon { polygon, dx, dy } => {
                 match self
-                    .evaluate_label(polygon, objects, undefined)
+                    .evaluate_label(polygon, context)
                     .map_err(|error| dependency_error(label, polygon, error))?
                 {
                     GeometricObject::FilledPolygon(source) => {
@@ -323,7 +334,7 @@ impl Construction {
             }
             ObjectDefinition::PolygonArea { polygon } => {
                 match self
-                    .evaluate_label(polygon, objects, undefined)
+                    .evaluate_label(polygon, context)
                     .map_err(|error| dependency_error(label, polygon, error))?
                 {
                     GeometricObject::FilledPolygon(polygon) => {
@@ -348,8 +359,8 @@ impl Construction {
                 second,
                 sides,
             } => {
-                let first = self.point_dependency(label, first, objects, undefined)?;
-                let second = self.point_dependency(label, second, objects, undefined)?;
+                let first = self.point_dependency(label, first, context)?;
+                let second = self.point_dependency(label, second, context)?;
                 GeometricObject::FilledPolygon(
                     crate::FilledPolygon::regular(first, second, *sides).map_err(|source| {
                         EvaluationError::Polygon {
@@ -359,17 +370,20 @@ impl Construction {
                     })?,
                 )
             }
+            ObjectDefinition::RegularPolygonVertex { polygon, index } => {
+                GeometricObject::Point(self.polygon_vertex(label, polygon, *index, context)?)
+            }
             ObjectDefinition::Midpoint { first, second } => GeometricObject::Point(
                 midpoint(
-                    self.point_dependency(label, first, objects, undefined)?,
-                    self.point_dependency(label, second, objects, undefined)?,
+                    self.point_dependency(label, first, context)?,
+                    self.point_dependency(label, second, context)?,
                 )
                 .map_err(|source| projective_error(label, source))?,
             ),
             ObjectDefinition::PerpendicularBisector { first, second } => GeometricObject::Line(
                 perpendicular_bisector(
-                    self.point_dependency(label, first, objects, undefined)?,
-                    self.point_dependency(label, second, objects, undefined)?,
+                    self.point_dependency(label, first, context)?,
+                    self.point_dependency(label, second, context)?,
                 )
                 .map_err(|source| projective_error(label, source))?,
             ),
@@ -379,9 +393,9 @@ impl Construction {
                 second,
             } => GeometricObject::Line(
                 angle_bisector(
-                    self.point_dependency(label, first, objects, undefined)?,
-                    self.point_dependency(label, vertex, objects, undefined)?,
-                    self.point_dependency(label, second, objects, undefined)?,
+                    self.point_dependency(label, first, context)?,
+                    self.point_dependency(label, vertex, context)?,
+                    self.point_dependency(label, second, context)?,
                 )
                 .map_err(|source| projective_error(label, source))?,
             ),
@@ -392,10 +406,10 @@ impl Construction {
                 ..
             } => GeometricObject::Line(
                 line_angle_bisector(
-                    self.supporting_locus_dependency(label, first, objects, undefined)?
+                    self.supporting_locus_dependency(label, first, context)?
                         .line()
                         .map_err(|source| projective_error(label, source))?,
-                    self.supporting_locus_dependency(label, second, objects, undefined)?
+                    self.supporting_locus_dependency(label, second, context)?
                         .line()
                         .map_err(|source| projective_error(label, source))?,
                     matches!(branch, super::LineAngleBisectorBranch::Difference),
@@ -403,12 +417,12 @@ impl Construction {
                 .map_err(|source| projective_error(label, source))?,
             ),
             ObjectDefinition::PointOnLocus { locus, parameter } => GeometricObject::Point(
-                self.supporting_locus_dependency(label, locus, objects, undefined)?
+                self.supporting_locus_dependency(label, locus, context)?
                     .point_at(*parameter)
                     .map_err(|source| projective_error(label, source))?,
             ),
         };
-        objects.insert(label.clone(), object.clone());
+        context.objects.insert(label.clone(), object.clone());
         Ok(object)
     }
 
@@ -426,9 +440,8 @@ impl Construction {
         first: &Label,
         second: &Label,
     ) -> Result<Vec<(u32, ProjectivePoint)>, EvaluationError> {
-        let mut objects = BTreeMap::new();
-        let mut undefined = BTreeMap::new();
-        self.intersection_branches(first, first, second, &mut objects, &mut undefined)
+        let mut context = EvaluationContext::default();
+        self.intersection_branches(first, first, second, &mut context)
     }
 
     /// Returns the canonical intersection branches of two objects that remain
@@ -449,11 +462,9 @@ impl Construction {
         second: &Label,
         excluded: &[Label],
     ) -> Result<Vec<(u32, ProjectivePoint)>, EvaluationError> {
-        let mut objects = BTreeMap::new();
-        let mut undefined = BTreeMap::new();
-        let branches =
-            self.intersection_branches(first, first, second, &mut objects, &mut undefined)?;
-        let excluded = self.excluded_point_values(excluded, &mut objects, &mut undefined);
+        let mut context = EvaluationContext::default();
+        let branches = self.intersection_branches(first, first, second, &mut context)?;
+        let excluded = self.excluded_point_values(excluded, &mut context);
         Ok(branches
             .into_iter()
             .filter(|(_, point)| {
@@ -470,42 +481,106 @@ impl Construction {
         label: &Label,
         first: &Label,
         second: &Label,
-        objects: &mut BTreeMap<Label, GeometricObject>,
-        undefined: &mut BTreeMap<Label, EvaluationError>,
+        context: &mut EvaluationContext,
     ) -> Result<Vec<(u32, ProjectivePoint)>, EvaluationError> {
-        let first_locus = self.supporting_locus_dependency(label, first, objects, undefined)?;
-        let second_locus = self.supporting_locus_dependency(label, second, objects, undefined)?;
-        first_locus
-            .intersections(second_locus)
-            .map(|solutions| {
-                solutions
-                    .into_iter()
-                    .enumerate()
-                    .filter(|(_, point)| {
-                        first_locus.contains(*point) && second_locus.contains(*point)
-                    })
-                    .filter_map(|(index, point)| {
-                        u32::try_from(index + 1).ok().map(|branch| (branch, point))
-                    })
-                    .collect()
+        let (first_locus, second_locus, solutions) =
+            self.intersection_solutions(label, first, second, context)?;
+        Ok(solutions
+            .into_iter()
+            .enumerate()
+            .filter(|(_, point)| first_locus.contains(*point) && second_locus.contains(*point))
+            .filter_map(|(index, point)| {
+                u32::try_from(index + 1).ok().map(|branch| (branch, point))
             })
-            .map_err(|source| projective_error(label, source))
+            .collect())
+    }
+
+    /// The intersection solutions of an ordered locus pair.
+    ///
+    /// The pair is solved once per evaluation pass, so every branch object on
+    /// the same two objects reuses one (potentially quartic) solve.
+    fn intersection_solutions(
+        &self,
+        label: &Label,
+        first: &Label,
+        second: &Label,
+        context: &mut EvaluationContext,
+    ) -> Result<(SupportingLocus, SupportingLocus, Vec<ProjectivePoint>), EvaluationError> {
+        let first_locus = self.supporting_locus_dependency(label, first, context)?;
+        let second_locus = self.supporting_locus_dependency(label, second, context)?;
+        let key = (first.clone(), second.clone());
+        let solutions = match context.intersections.get(&key) {
+            Some(Ok(solutions)) => solutions.clone(),
+            Some(Err(error)) => return Err(projective_error(label, *error)),
+            None => match first_locus.intersections(second_locus) {
+                Ok(solutions) => {
+                    context.intersections.insert(key, Ok(solutions.clone()));
+                    solutions
+                }
+                Err(error) => {
+                    context.intersections.insert(key, Err(error));
+                    return Err(projective_error(label, error));
+                }
+            },
+        };
+        Ok((first_locus, second_locus, solutions))
+    }
+
+    /// One vertex of a regular polygon.
+    ///
+    /// The polygon's vertex table is computed once per evaluation and shared
+    /// by every vertex point, so `n` derived points cost `O(n)` in total.
+    fn polygon_vertex(
+        &self,
+        label: &Label,
+        polygon: &Label,
+        index: u32,
+        context: &mut EvaluationContext,
+    ) -> Result<ProjectivePoint, EvaluationError> {
+        if !context.polygon_vertices.contains_key(polygon) {
+            let result = match self
+                .evaluate_label(polygon, context)
+                .map_err(|error| dependency_error(label, polygon, error))?
+            {
+                GeometricObject::FilledPolygon(filled) => Ok(filled.vertices().to_vec()),
+                _ => Err(EvaluationError::WrongDependencyKind {
+                    label: label.clone(),
+                    dependency: polygon.clone(),
+                    expected: "filled polygon",
+                }),
+            };
+            context.polygon_vertices.insert(polygon.clone(), result);
+        }
+        let Some(vertices) = context.polygon_vertices.get(polygon) else {
+            return Err(EvaluationError::MissingDependency {
+                label: label.clone(),
+                dependency: polygon.clone(),
+            });
+        };
+        match vertices {
+            Ok(vertices) => usize::try_from(index)
+                .ok()
+                .and_then(|index| index.checked_sub(1))
+                .and_then(|index| vertices.get(index))
+                .map(|vertex| ProjectivePoint::real_affine(vertex.x, vertex.y))
+                .ok_or_else(|| EvaluationError::MissingPolygonVertex {
+                    label: label.clone(),
+                    polygon: polygon.clone(),
+                    index,
+                }),
+            Err(error) => Err(error.clone()),
+        }
     }
 
     /// Evaluates excluded labels to point values, ignoring failures.
     fn excluded_point_values(
         &self,
         excluded: &[Label],
-        objects: &mut BTreeMap<Label, GeometricObject>,
-        undefined: &mut BTreeMap<Label, EvaluationError>,
+        context: &mut EvaluationContext,
     ) -> Vec<ProjectivePoint> {
         excluded
             .iter()
-            .filter_map(|dependency| {
-                self.evaluate_label(dependency, objects, undefined)
-                    .ok()?
-                    .point_value()
-            })
+            .filter_map(|dependency| self.evaluate_label(dependency, context).ok()?.point_value())
             .collect()
     }
 
@@ -513,11 +588,10 @@ impl Construction {
         &self,
         label: &Label,
         dependency: &Label,
-        objects: &mut BTreeMap<Label, GeometricObject>,
-        undefined: &mut BTreeMap<Label, EvaluationError>,
+        context: &mut EvaluationContext,
     ) -> Result<ProjectivePoint, EvaluationError> {
         let object = self
-            .evaluate_label(dependency, objects, undefined)
+            .evaluate_label(dependency, context)
             .map_err(|error| dependency_error(label, dependency, error))?;
         match object.point_value() {
             Some(point) => Ok(point),
@@ -539,11 +613,10 @@ impl Construction {
         &self,
         label: &Label,
         dependency: &Label,
-        objects: &mut BTreeMap<Label, GeometricObject>,
-        undefined: &mut BTreeMap<Label, EvaluationError>,
+        context: &mut EvaluationContext,
     ) -> Result<SupportingLocus, EvaluationError> {
         let object = self
-            .evaluate_label(dependency, objects, undefined)
+            .evaluate_label(dependency, context)
             .map_err(|error| dependency_error(label, dependency, error))?;
         SupportingLocus::from_object(&object).ok_or_else(|| EvaluationError::WrongDependencyKind {
             label: label.clone(),
@@ -557,12 +630,11 @@ impl Construction {
         label: &Label,
         first: &Label,
         second: &Label,
-        objects: &mut BTreeMap<Label, GeometricObject>,
-        undefined: &mut BTreeMap<Label, EvaluationError>,
+        context: &mut EvaluationContext,
     ) -> Result<(crate::RealAffinePoint, crate::RealAffinePoint), EvaluationError> {
-        let first = real_affine_point(self.point_dependency(label, first, objects, undefined)?)
+        let first = real_affine_point(self.point_dependency(label, first, context)?)
             .map_err(|source| projective_error(label, source))?;
-        let second = real_affine_point(self.point_dependency(label, second, objects, undefined)?)
+        let second = real_affine_point(self.point_dependency(label, second, context)?)
             .map_err(|source| projective_error(label, source))?;
         if first.distance_to(second) <= STANDARD_PRECISION {
             return Err(projective_error(
@@ -579,8 +651,7 @@ impl Construction {
         center: &Label,
         start: &Label,
         end: &Label,
-        objects: &mut BTreeMap<Label, GeometricObject>,
-        undefined: &mut BTreeMap<Label, EvaluationError>,
+        context: &mut EvaluationContext,
     ) -> Result<
         (
             crate::RealAffinePoint,
@@ -589,11 +660,11 @@ impl Construction {
         ),
         EvaluationError,
     > {
-        let center = real_affine_point(self.point_dependency(label, center, objects, undefined)?)
+        let center = real_affine_point(self.point_dependency(label, center, context)?)
             .map_err(|source| projective_error(label, source))?;
-        let start = real_affine_point(self.point_dependency(label, start, objects, undefined)?)
+        let start = real_affine_point(self.point_dependency(label, start, context)?)
             .map_err(|source| projective_error(label, source))?;
-        let end = real_affine_point(self.point_dependency(label, end, objects, undefined)?)
+        let end = real_affine_point(self.point_dependency(label, end, context)?)
             .map_err(|source| projective_error(label, source))?;
         let start_radius = center.distance_to(start);
         let end_radius = center.distance_to(end);
@@ -751,6 +822,7 @@ fn is_recoverably_undefined(error: &EvaluationError) -> bool {
         error,
         EvaluationError::Projective { .. }
             | EvaluationError::Polygon { .. }
+            | EvaluationError::MissingPolygonVertex { .. }
             | EvaluationError::UndefinedDependency { .. }
     )
 }

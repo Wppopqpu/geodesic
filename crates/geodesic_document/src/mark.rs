@@ -169,7 +169,8 @@ fn collect_definition_marks(
         | ObjectDefinition::PerpendicularBisector { .. }
         | ObjectDefinition::LineAngleBisector { .. }
         | ObjectDefinition::ParabolaFocusDirectrix { .. }
-        | ObjectDefinition::ConicCenter { .. } => {}
+        | ObjectDefinition::ConicCenter { .. }
+        | ObjectDefinition::RegularPolygonVertex { .. } => {}
         ObjectDefinition::LineThrough { first, second }
         | ObjectDefinition::RegularPolygon { first, second, .. } => {
             push(marks, label, first);
