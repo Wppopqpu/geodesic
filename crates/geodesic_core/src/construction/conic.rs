@@ -93,10 +93,14 @@ pub enum AffineConic {
     Point(RealAffinePoint),
 }
 
-/// Segments used to sample one closed conic loop.
+/// Minimum segments used to sample one closed conic loop.
 const CLOSED_SEGMENTS: u32 = 192;
-/// Segments used to sample one open conic branch.
-const OPEN_SEGMENTS: u32 = 192;
+/// Maximum segments for a closed loop; deeper zooms accept coarser chords.
+const MAX_CLOSED_SEGMENTS: u32 = 2048;
+/// Recursion depth limit for one adaptively sampled open branch.
+const OPEN_REFINEMENT_DEPTH: u32 = 9;
+/// Target chord error as a fraction of the view radius (about one pixel).
+const SAMPLING_ERROR_FRACTION: f64 = 1.0 / 500.0;
 
 impl AffineConic {
     /// Samples the real affine locus inside a view as connected polylines.
@@ -105,45 +109,62 @@ impl AffineConic {
     /// bounded by the view's radius.
     #[must_use]
     pub fn polylines(self, view: AffineView) -> Vec<Vec<RealAffinePoint>> {
-        let reach = view.radius() + view.center.x.abs().hypot(view.center.y.abs());
+        let radius = view.radius();
+        let tolerance = sampling_tolerance(view);
         match self {
             Self::Circle(circle) => vec![sample_closed(
                 circle.center,
                 circle.radius,
                 circle.radius,
                 0.0,
+                view,
             )],
             Self::Ellipse(ellipse) => vec![sample_closed(
                 ellipse.center,
                 ellipse.semi_major,
                 ellipse.semi_minor,
                 ellipse.rotation,
+                view,
             )],
             Self::Hyperbola(hyperbola) => {
-                let t_max_x = (reach / hyperbola.semi_transverse).max(1.0).acosh();
-                let t_max_y = (reach / hyperbola.semi_conjugate).max(0.0).asinh();
-                let t_max = t_max_x.min(t_max_y).min(8.0);
+                // The branch parameters are local to the center, so bound them
+                // by the view disk around that center, not around the origin.
+                let local = radius
+                    + (view.center.x - hyperbola.center.x)
+                        .hypot(view.center.y - hyperbola.center.y);
+                let t_max_x = (local / hyperbola.semi_transverse).max(1.0).acosh();
+                let t_max_y = (local / hyperbola.semi_conjugate).max(0.0).asinh();
+                let t_max = t_max_x.min(t_max_y);
                 [-1.0, 1.0]
                     .into_iter()
                     .map(|sign| {
-                        sample_open(t_max, |t| {
-                            let local_x = sign * hyperbola.semi_transverse * t.cosh();
-                            let local_y = hyperbola.semi_conjugate * t.sinh();
-                            offset(hyperbola.center, hyperbola.rotation, local_x, local_y)
-                        })
+                        sample_open(
+                            t_max,
+                            |t| {
+                                let local_x = sign * hyperbola.semi_transverse * t.cosh();
+                                let local_y = hyperbola.semi_conjugate * t.sinh();
+                                offset(hyperbola.center, hyperbola.rotation, local_x, local_y)
+                            },
+                            tolerance,
+                        )
                     })
                     .collect()
             }
             Self::Parabola(parabola) => {
-                let t_max = (reach / parabola.focal_length)
+                let local = radius
+                    + (view.center.x - parabola.vertex.x).hypot(view.center.y - parabola.vertex.y);
+                let t_max = (local / parabola.focal_length)
                     .sqrt()
-                    .min(reach / (2.0 * parabola.focal_length))
-                    .min(8.0);
-                vec![sample_open(t_max, |t| {
-                    let local_x = parabola.focal_length * t * t;
-                    let local_y = 2.0 * parabola.focal_length * t;
-                    offset(parabola.vertex, parabola.rotation, local_x, local_y)
-                })]
+                    .min(local / (2.0 * parabola.focal_length));
+                vec![sample_open(
+                    t_max,
+                    |t| {
+                        let local_x = parabola.focal_length * t * t;
+                        let local_y = 2.0 * parabola.focal_length * t;
+                        offset(parabola.vertex, parabola.rotation, local_x, local_y)
+                    },
+                    tolerance,
+                )]
             }
             Self::LinePair(pair) => vec![
                 sample_line(pair.first, view),
@@ -161,27 +182,117 @@ impl AffineConic {
     }
 }
 
+/// Target chord error in world units for a view.
+fn sampling_tolerance(view: AffineView) -> f64 {
+    view.radius() * SAMPLING_ERROR_FRACTION
+}
+
+/// Segments needed to keep a closed loop within the view-relative tolerance.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "The segment count is clamped into a small bounded range."
+)]
+fn closed_segments(semi_major: f64, tolerance: f64) -> u32 {
+    // A chord subtending angle `dtheta` departs from the curve by about
+    // `semi_major * dtheta^2 / 8`.
+    let needed = PI * (semi_major / (2.0 * tolerance)).sqrt().ceil();
+    (needed as u32).clamp(CLOSED_SEGMENTS, MAX_CLOSED_SEGMENTS)
+}
+
 fn sample_closed(
     center: RealAffinePoint,
     semi_x: f64,
     semi_y: f64,
     rotation: f64,
+    view: AffineView,
 ) -> Vec<RealAffinePoint> {
-    (0..=CLOSED_SEGMENTS)
+    let segments = closed_segments(semi_x.abs().max(semi_y.abs()), sampling_tolerance(view));
+    (0..=segments)
         .map(|index| {
-            let angle = TAU * f64::from(index) / f64::from(CLOSED_SEGMENTS);
+            let angle = TAU * f64::from(index) / f64::from(segments);
             offset(center, rotation, semi_x * angle.cos(), semi_y * angle.sin())
         })
         .collect()
 }
 
-fn sample_open(t_max: f64, mut point: impl FnMut(f64) -> RealAffinePoint) -> Vec<RealAffinePoint> {
-    (0..=OPEN_SEGMENTS)
-        .map(|index| {
-            let parameter = -t_max + 2.0 * t_max * f64::from(index) / f64::from(OPEN_SEGMENTS);
-            point(parameter)
-        })
-        .collect()
+/// Samples one open branch, refining until each chord is within `tolerance`.
+fn sample_open(
+    t_max: f64,
+    point: impl Fn(f64) -> RealAffinePoint,
+    tolerance: f64,
+) -> Vec<RealAffinePoint> {
+    let start = point(-t_max);
+    let mut points = vec![start];
+    sample_arc(
+        &point,
+        start,
+        -t_max,
+        point(t_max),
+        t_max,
+        tolerance,
+        OPEN_REFINEMENT_DEPTH,
+        &mut points,
+    );
+    points
+}
+
+/// Appends the end point of `[start, end]`, subdividing while the chord
+/// departs from the curve by more than `tolerance`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "The recursion carries the fixed interval endpoints and the output buffer."
+)]
+fn sample_arc(
+    point: &impl Fn(f64) -> RealAffinePoint,
+    start: RealAffinePoint,
+    start_parameter: f64,
+    end: RealAffinePoint,
+    end_parameter: f64,
+    tolerance: f64,
+    depth: u32,
+    points: &mut Vec<RealAffinePoint>,
+) {
+    let middle_parameter = f64::midpoint(start_parameter, end_parameter);
+    let middle = point(middle_parameter);
+    if depth == 0
+        || segment_distance((middle.x, middle.y), (start.x, start.y), (end.x, end.y)) <= tolerance
+    {
+        points.push(end);
+        return;
+    }
+    sample_arc(
+        point,
+        start,
+        start_parameter,
+        middle,
+        middle_parameter,
+        tolerance,
+        depth - 1,
+        points,
+    );
+    sample_arc(
+        point,
+        middle,
+        middle_parameter,
+        end,
+        end_parameter,
+        tolerance,
+        depth - 1,
+        points,
+    );
+}
+
+/// Euclidean distance from a point to a segment.
+fn segment_distance(point: (f64, f64), start: (f64, f64), end: (f64, f64)) -> f64 {
+    let (dx, dy) = (end.0 - start.0, end.1 - start.1);
+    let length_squared = dx * dx + dy * dy;
+    if length_squared <= f64::EPSILON {
+        return (point.0 - start.0).hypot(point.1 - start.1);
+    }
+    let parameter =
+        (((point.0 - start.0) * dx + (point.1 - start.1) * dy) / length_squared).clamp(0.0, 1.0);
+    (point.0 - (start.0 + parameter * dx)).hypot(point.1 - (start.1 + parameter * dy))
 }
 
 /// A long segment of an affine line covering the view.

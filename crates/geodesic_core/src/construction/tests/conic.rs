@@ -238,3 +238,57 @@ fn prepared_locus_parameterization_matches_point_at_locus_parameter() {
         }
     }
 }
+
+#[test]
+fn open_conic_branches_span_the_view() {
+    let view = crate::AffineView {
+        center: crate::RealAffinePoint { x: 0.0, y: 0.0 },
+        half_width: 100.0,
+        half_height: 100.0,
+    };
+    let shapes = [
+        crate::AffineConic::Parabola(crate::AffineParabola {
+            vertex: crate::RealAffinePoint { x: 0.0, y: 0.0 },
+            focal_length: 0.1,
+            rotation: 0.0,
+        }),
+        crate::AffineConic::Hyperbola(crate::AffineHyperbola {
+            center: crate::RealAffinePoint { x: 0.0, y: 0.0 },
+            semi_transverse: 0.1,
+            semi_conjugate: 0.1,
+            rotation: 0.0,
+        }),
+    ];
+    for shape in shapes {
+        let polylines = shape.polylines(view);
+        assert!(!polylines.is_empty(), "{shape:?}");
+        for polyline in polylines {
+            for point in [
+                polyline.first().expect("start"),
+                polyline.last().expect("end"),
+            ] {
+                assert!(
+                    point.x.abs() >= view.half_width - 1e-9
+                        || point.y.abs() >= view.half_height - 1e-9,
+                    "{shape:?} ends inside the view at {point:?}"
+                );
+            }
+        }
+    }
+    // A huge branch whose vertex is far from the view still reaches it.
+    let far = crate::AffineConic::Hyperbola(crate::AffineHyperbola {
+        center: crate::RealAffinePoint { x: 1000.0, y: 0.0 },
+        semi_transverse: 1000.0,
+        semi_conjugate: 1.0,
+        rotation: 0.0,
+    });
+    let min_x = far
+        .sample_points(view)
+        .iter()
+        .map(|point| point.x)
+        .fold(f64::INFINITY, f64::min);
+    assert!(
+        min_x <= -view.half_width,
+        "the far branch must reach the left view edge, got {min_x}"
+    );
+}
