@@ -18,7 +18,7 @@ pub use construction::{
     AffineHyperbola, AffineParabola, AffineRay, AffineSegment, AffineVector, AffineView,
     CIRCULAR_POINT_I, CIRCULAR_POINT_J, ComplexProjectiveConic, ConicRenderability, Construction,
     GeoCommand, GeometricObject, GeometrySnapshot, LINE_AT_INFINITY, LineAngleBisectorBranch,
-    LocusParameter, ObjectDefinition,
+    LocusParameter, LocusParameterization, ObjectDefinition,
 };
 pub use error::{
     CommandError, EvaluationError, HistoryError, LabelError, PreviewError, ProjectiveError,

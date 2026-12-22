@@ -206,3 +206,35 @@ fn conic_center_stands_in_point_positions() {
     assert!(center.is_equivalent_to(ProjectivePoint::real_affine(0.0, 0.0)));
     assert!(line_at(&construction, "l").is_incident_with(center));
 }
+
+#[test]
+fn prepared_locus_parameterization_matches_point_at_locus_parameter() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "o", 0.0, 0.0);
+    add_point(&mut construction, "a", 2.0, 0.0);
+    add_circle(&mut construction, "c", "o", "a");
+    add_point(&mut construction, "f1", -1.0, 0.0);
+    add_point(&mut construction, "f2", 1.0, 0.0);
+    add_point(&mut construction, "p", 0.0, 2.0);
+    construction
+        .apply(GeoCommand::AddEllipseFociPoint {
+            label: label("e"),
+            first_focus: label("f1"),
+            second_focus: label("f2"),
+            point: label("p"),
+        })
+        .expect("ellipse");
+    let snapshot = construction.evaluate().expect("snapshot");
+    for name in ["c", "e"] {
+        let Some(GeometricObject::Conic(conic)) = snapshot.object(&label(name)) else {
+            panic!("{name}");
+        };
+        let prepared = conic.locus_parameterization().expect("parameterization");
+        for value in [-2.0, -0.5, 0.0, 0.5, 2.0] {
+            let parameter = LocusParameter::real(value);
+            let expected = conic.point_at_locus_parameter(parameter).expect("point");
+            let actual = prepared.point(parameter.value()).expect("prepared point");
+            assert!(actual.is_equivalent_to(expected), "{name} at {value}");
+        }
+    }
+}

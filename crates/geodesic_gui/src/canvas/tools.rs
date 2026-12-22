@@ -1007,7 +1007,18 @@ pub(super) fn affine_locus_parameter(
         / (dx * dx + dy * dy)
 }
 
+/// Number of uniform conic-parameter samples before refinement.
+const CONIC_PARAMETER_SAMPLES: u32 = 128;
+/// Golden-section iterations that remove the sample discretization.
+const CONIC_PARAMETER_REFINEMENTS: usize = 32;
+/// Golden-section interior ratio, `1 / phi`.
+const GOLDEN_RATIO_COMPLEMENT: f64 = 0.618_033_988_749_894_9;
+
 /// Samples a conic's locus parameter to find the point nearest the cursor.
+///
+/// The parameter is `tan(angle)` with the angle sampled uniformly in
+/// `(-PI/2, PI/2)`; the best sample is then refined by golden-section search so
+/// the result is continuous rather than quantized to the sample grid.
 fn closest_conic_parameter(
     conic: geodesic_core::ComplexProjectiveConic,
     world: Vec2,
@@ -1016,28 +1027,54 @@ fn closest_conic_parameter(
         x: f64::from(world.x),
         y: f64::from(world.y),
     };
-    let samples = 128_u32;
-    let mut best: Option<(f64, f64)> = None;
-    for index in 0..=samples {
-        let fraction = f64::from(index) / f64::from(samples);
-        let parameter = (std::f64::consts::PI * (fraction - 0.5)).tan();
+    let parameterization = conic.locus_parameterization().ok()?;
+    let distance_at = |angle: f64| -> Option<f64> {
+        let parameter = angle.tan();
         if !parameter.is_finite() {
-            continue;
+            return None;
         }
-        let Ok(point) =
-            conic.point_at_locus_parameter(geodesic_core::LocusParameter::real(parameter))
-        else {
-            continue;
-        };
+        let point = parameterization
+            .point(geodesic_core::LocusParameter::real(parameter).value())
+            .ok()?;
         let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
-            continue;
+            return None;
         };
-        let distance = point.distance_to(cursor);
-        if best.is_none_or(|(best_distance, _)| distance < best_distance) {
-            best = Some((distance, parameter));
+        Some(point.distance_to(cursor))
+    };
+    let step = std::f64::consts::PI / f64::from(CONIC_PARAMETER_SAMPLES);
+    let mut best: Option<(f64, f64)> = None;
+    for index in 0..=CONIC_PARAMETER_SAMPLES {
+        let angle =
+            std::f64::consts::PI * (f64::from(index) / f64::from(CONIC_PARAMETER_SAMPLES) - 0.5);
+        if let Some(distance) = distance_at(angle)
+            && best.is_none_or(|(best_distance, _)| distance < best_distance)
+        {
+            best = Some((distance, angle));
         }
     }
-    best.map(|(_, parameter)| parameter)
+    let (_, best_angle) = best?;
+    let mut low = (best_angle - step).max(-std::f64::consts::FRAC_PI_2);
+    let mut high = (best_angle + step).min(std::f64::consts::FRAC_PI_2);
+    let mut first = high - GOLDEN_RATIO_COMPLEMENT * (high - low);
+    let mut second = low + GOLDEN_RATIO_COMPLEMENT * (high - low);
+    let mut first_distance = distance_at(first).unwrap_or(f64::INFINITY);
+    let mut second_distance = distance_at(second).unwrap_or(f64::INFINITY);
+    for _ in 0..CONIC_PARAMETER_REFINEMENTS {
+        if first_distance <= second_distance {
+            high = second;
+            second = first;
+            second_distance = first_distance;
+            first = high - GOLDEN_RATIO_COMPLEMENT * (high - low);
+            first_distance = distance_at(first).unwrap_or(f64::INFINITY);
+        } else {
+            low = first;
+            first = second;
+            first_distance = second_distance;
+            second = low + GOLDEN_RATIO_COMPLEMENT * (high - low);
+            second_distance = distance_at(second).unwrap_or(f64::INFINITY);
+        }
+    }
+    Some(f64::midpoint(low, high).tan())
 }
 
 pub(crate) fn next_tool_label(construction: &Construction, tool: ActiveTool) -> Option<Label> {

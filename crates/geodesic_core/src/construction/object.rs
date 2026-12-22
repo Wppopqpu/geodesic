@@ -195,40 +195,6 @@ impl ComplexProjectiveConic {
             other => other,
         }
     }
-
-    /// Returns a point on this conic at the given angle parameter.
-    ///
-    /// Only circles support this parameterization in the current slice: the
-    /// parameter is the polar angle around the (possibly complex) center and
-    /// the result stays exactly on the conic for complex angles too.
-    #[allow(
-        clippy::many_single_char_names,
-        reason = "The coefficient names mirror the homogeneous conic equation."
-    )]
-    pub(crate) fn point_at_angle(
-        &self,
-        angle: ComplexCoordinate,
-    ) -> Result<ProjectivePoint, crate::ProjectiveError> {
-        let [a, b, c, d, e, f] = normalized_real_coefficients(self.coefficients)
-            .ok_or(crate::ProjectiveError::UnsupportedConicParameterization)?;
-        if a.norm() <= STANDARD_PRECISION {
-            return Err(crate::ProjectiveError::UnsupportedConicParameterization);
-        }
-        let unit = ComplexCoordinate::new(1.0, 0.0);
-        let b = b / a;
-        let c = c / a;
-        let d = d / a;
-        let e = e / a;
-        let f = f / a;
-        if b.norm() > STANDARD_PRECISION || (c - unit).norm() > STANDARD_PRECISION {
-            return Err(crate::ProjectiveError::UnsupportedConicParameterization);
-        }
-        let center_x = -d / 2.0;
-        let center_y = -e / 2.0;
-        let radius = (center_x * center_x + center_y * center_y - f).sqrt();
-        let (sin, cos) = (angle.sin(), angle.cos());
-        ProjectivePoint::new(center_x + radius * cos, center_y + radius * sin, unit)
-    }
 }
 
 fn complex_affine_coordinates(

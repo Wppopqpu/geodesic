@@ -13,7 +13,9 @@ use std::collections::BTreeMap;
 
 pub use builtin::{CIRCULAR_POINT_I, CIRCULAR_POINT_J, LINE_AT_INFINITY};
 pub use command::GeoCommand;
-pub use conic::{AffineConic, AffineEllipse, AffineHyperbola, AffineParabola, AffineView};
+pub use conic::{
+    AffineConic, AffineEllipse, AffineHyperbola, AffineParabola, AffineView, LocusParameterization,
+};
 pub use object::{
     AffineCircle, AffineCircularArc, AffineCircularSector, AffineRay, AffineSegment, AffineVector,
     ComplexProjectiveConic, ConicRenderability, GeometricObject, LineAngleBisectorBranch,

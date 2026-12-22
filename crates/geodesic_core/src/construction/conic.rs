@@ -362,13 +362,57 @@ impl ComplexProjectiveConic {
         &self,
         parameter: LocusParameter,
     ) -> Result<ProjectivePoint, ProjectiveError> {
-        match self.point_at_angle(parameter.value()) {
-            Ok(point) => Ok(point),
+        self.locus_parameterization()?.point(parameter.value())
+    }
+
+    /// Prepares the locus parameterization for repeated evaluation.
+    ///
+    /// This resolves the circle-angle or rational-line-pencil form once, so
+    /// cursor tracking can evaluate many parameters without rebuilding it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProjectiveError`] when the conic has no usable point for a
+    /// parameterization.
+    pub fn locus_parameterization(&self) -> Result<LocusParameterization, ProjectiveError> {
+        let kind = match self.angle_parameterization() {
+            Ok(kind) => kind,
             Err(ProjectiveError::UnsupportedConicParameterization) => {
-                self.rational_point(parameter.value())
+                return self.rational_parameterization();
             }
-            Err(error) => Err(error),
+            Err(error) => return Err(error),
+        };
+        Ok(LocusParameterization { kind })
+    }
+
+    /// The polar-angle form around the (possibly complex) circle center.
+    #[allow(
+        clippy::many_single_char_names,
+        reason = "The coefficient names mirror the homogeneous conic equation."
+    )]
+    fn angle_parameterization(&self) -> Result<LocusParameterizationKind, ProjectiveError> {
+        let [a, b, c, d, e, f] = normalized_real_coefficients(self.coefficients)
+            .ok_or(ProjectiveError::UnsupportedConicParameterization)?;
+        if a.norm() <= STANDARD_PRECISION {
+            return Err(ProjectiveError::UnsupportedConicParameterization);
         }
+        let unit = ComplexCoordinate::new(1.0, 0.0);
+        let b = b / a;
+        let c = c / a;
+        let d = d / a;
+        let e = e / a;
+        let f = f / a;
+        if b.norm() > STANDARD_PRECISION || (c - unit).norm() > STANDARD_PRECISION {
+            return Err(ProjectiveError::UnsupportedConicParameterization);
+        }
+        let center_x = -d / 2.0;
+        let center_y = -e / 2.0;
+        let radius = (center_x * center_x + center_y * center_y - f).sqrt();
+        Ok(LocusParameterizationKind::Angle {
+            center_x,
+            center_y,
+            radius,
+        })
     }
 
     /// Rational parameterization from a smooth point and a line pencil.
@@ -376,18 +420,9 @@ impl ComplexProjectiveConic {
         clippy::many_single_char_names,
         reason = "The names mirror the homogeneous conic equation."
     )]
-    fn rational_point(
-        &self,
-        parameter: ComplexCoordinate,
-    ) -> Result<ProjectivePoint, ProjectiveError> {
+    fn rational_parameterization(&self) -> Result<LocusParameterization, ProjectiveError> {
         let anchor = super::intersection::point_on_conic(*self)?;
         let (line_zero, line_one) = super::intersection::two_lines_through(anchor)?;
-        let zero = ComplexCoordinate::new(0.0, 0.0);
-        let direction = [
-            line_zero.coefficients()[1] + parameter * line_one.coefficients()[1],
-            -(line_zero.coefficients()[0] + parameter * line_one.coefficients()[0]),
-            zero,
-        ];
         let [a, b, c, d, e, f] = self.coefficients;
         let half = ComplexCoordinate::new(0.5, 0.0);
         let matrix = [
@@ -395,26 +430,14 @@ impl ComplexProjectiveConic {
             [half * b, c, half * e],
             [half * d, half * e, f],
         ];
-        let point = anchor.coordinates();
-        let mut linear = zero;
-        let mut quadratic = zero;
-        for row in 0..3 {
-            for column in 0..3 {
-                linear += point[row] * matrix[row][column] * direction[column];
-                quadratic += direction[row] * matrix[row][column] * direction[column];
-            }
-        }
-        if quadratic.norm() > STANDARD_PRECISION {
-            let scale = -2.0 * linear / quadratic;
-            return ProjectivePoint::new(
-                point[0] + scale * direction[0],
-                point[1] + scale * direction[1],
-                point[2] + scale * direction[2],
-            )
-            .map_err(|_| ProjectiveError::IntersectionBranchMissing);
-        }
-        ProjectivePoint::new(direction[0], direction[1], direction[2])
-            .map_err(|_| ProjectiveError::UndefinedInfinityPoint)
+        Ok(LocusParameterization {
+            kind: LocusParameterizationKind::Rational(Box::new(RationalLocus {
+                anchor: anchor.coordinates(),
+                line_zero: line_zero.coefficients(),
+                line_one: line_one.coefficients(),
+                matrix,
+            })),
+        })
     }
 
     /// Returns the conic center, or its point at infinity for a parabola.
@@ -811,6 +834,99 @@ fn null_vector(mut rows: [[ComplexCoordinate; 6]; 5]) -> Option<[ComplexCoordina
     (pivot.norm() > 0.0).then(|| solution.map(|value| value / pivot))
 }
 
+/// A conic's locus parameterization, prepared for repeated evaluation.
+///
+/// [`ComplexProjectiveConic::locus_parameterization`] resolves the circle-angle
+/// or rational-line-pencil form once; [`Self::point`] then evaluates parameters
+/// cheaply.
+#[derive(Clone, Debug)]
+pub struct LocusParameterization {
+    kind: LocusParameterizationKind,
+}
+
+#[derive(Clone, Debug)]
+enum LocusParameterizationKind {
+    /// Polar-angle form around a possibly complex circle center.
+    Angle {
+        center_x: ComplexCoordinate,
+        center_y: ComplexCoordinate,
+        radius: ComplexCoordinate,
+    },
+    /// Rational form from a smooth point and a line pencil.
+    Rational(Box<RationalLocus>),
+}
+
+/// The fixed data of a rational conic parameterization.
+#[derive(Clone, Debug)]
+struct RationalLocus {
+    anchor: [ComplexCoordinate; 3],
+    line_zero: [ComplexCoordinate; 3],
+    line_one: [ComplexCoordinate; 3],
+    matrix: [[ComplexCoordinate; 3]; 3],
+}
+
+impl LocusParameterization {
+    /// Returns the conic point at `parameter`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProjectiveError`] when the parameter maps to an undefined
+    /// point.
+    pub fn point(&self, parameter: ComplexCoordinate) -> Result<ProjectivePoint, ProjectiveError> {
+        match &self.kind {
+            LocusParameterizationKind::Angle {
+                center_x,
+                center_y,
+                radius,
+            } => {
+                let (sin, cos) = (parameter.sin(), parameter.cos());
+                ProjectivePoint::new(
+                    *center_x + *radius * cos,
+                    *center_y + *radius * sin,
+                    ComplexCoordinate::new(1.0, 0.0),
+                )
+            }
+            LocusParameterizationKind::Rational(rational) => rational.point(parameter),
+        }
+    }
+}
+
+impl RationalLocus {
+    fn point(&self, parameter: ComplexCoordinate) -> Result<ProjectivePoint, ProjectiveError> {
+        let Self {
+            anchor,
+            line_zero,
+            line_one,
+            matrix,
+        } = self;
+        let zero = ComplexCoordinate::new(0.0, 0.0);
+        let direction = [
+            line_zero[1] + parameter * line_one[1],
+            -(line_zero[0] + parameter * line_one[0]),
+            zero,
+        ];
+        let mut linear = zero;
+        let mut quadratic = zero;
+        for row in 0..3 {
+            for column in 0..3 {
+                linear += anchor[row] * matrix[row][column] * direction[column];
+                quadratic += direction[row] * matrix[row][column] * direction[column];
+            }
+        }
+        if quadratic.norm() > STANDARD_PRECISION {
+            let scale = -2.0 * linear / quadratic;
+            return ProjectivePoint::new(
+                anchor[0] + scale * direction[0],
+                anchor[1] + scale * direction[1],
+                anchor[2] + scale * direction[2],
+            )
+            .map_err(|_| ProjectiveError::IntersectionBranchMissing);
+        }
+        ProjectivePoint::new(direction[0], direction[1], direction[2])
+            .map_err(|_| ProjectiveError::UndefinedInfinityPoint)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use num_complex::Complex64;
@@ -830,9 +946,10 @@ mod tests {
     #[test]
     fn five_points_recover_their_circle() {
         let original = circle((1.0, -2.0), 3.0);
+        let parameterization = original.locus_parameterization().expect("parameterization");
         let points = [0.0, 1.0, 2.0, 3.0, 4.0].map(|angle| {
-            original
-                .point_at_angle(Complex64::new(angle, 0.0))
+            parameterization
+                .point(Complex64::new(angle, 0.0))
                 .expect("point")
         });
         let rebuilt = ComplexProjectiveConic::through_five_points(points).expect("conic");

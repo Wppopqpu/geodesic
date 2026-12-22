@@ -1586,3 +1586,43 @@ fn algebra_clicks_feed_the_intersection_tool() {
             .is_some()
     );
 }
+
+#[test]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "The probe deliberately uses the canvas's f32 world coordinates."
+)]
+fn conic_locus_parameter_is_refined_between_samples() {
+    let project = geodesic_io::load(
+        "(geodesic 8 (point F1 -1 0) (point F2 1 0) (point P 0 2) (ellipse E F1 F2 P))",
+    )
+    .expect("project");
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    let label = Label::parse("E").expect("label");
+    let Some(GeometricObject::Conic(conic)) = snapshot.object(&label) else {
+        panic!("expected a conic");
+    };
+    for value in [0.3, 2.0, 10.0, -7.0] {
+        let Ok(target) = conic.point_at_locus_parameter(geodesic_core::LocusParameter::real(value))
+        else {
+            panic!("target at {value}");
+        };
+        let geodesic_core::Renderability::Renderable(target) = target.renderability() else {
+            continue;
+        };
+        let world = Vec2::new(target.x as f32, target.y as f32);
+        let recovered =
+            super::tools::locus_parameter(&project.construction, &label, world).expect("parameter");
+        let point = conic
+            .point_at_locus_parameter(geodesic_core::LocusParameter::real(recovered))
+            .expect("point");
+        let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+            panic!("expected a renderable point at {value}");
+        };
+        let distance = point.distance_to(target);
+        assert!(
+            distance < 1e-5,
+            "parameter {value} recovered {distance} away"
+        );
+    }
+}
