@@ -150,8 +150,17 @@ pub(crate) fn canvas_input(
         }
         return;
     }
+    if let Some(position) = pointer.long_press {
+        if canvas_contains(position, window, state.as_ref()) {
+            let world =
+                screen_to_world(position, window, transform.translation, orthographic.scale);
+            open_context_menu(state.as_mut(), position, world, orthographic.scale);
+        }
+        return;
+    }
     if pointer.suppress_single {
-        // The finger left after a pinch is inert until every finger lifts.
+        // The finger left after a pinch or long press is inert until every
+        // finger lifts.
         return;
     }
 
@@ -228,17 +237,7 @@ pub(crate) fn canvas_input(
         if !cursor_is_on_canvas || !context_menu_is_click(origin, cursor) {
             return;
         }
-        let candidates = canvas_candidates(&state.project, world, orthographic.scale);
-        let Some(target) = context_menu_target(state.selected.as_ref(), &candidates) else {
-            state.context_menu = None;
-            return;
-        };
-        state.select_only(target.clone());
-        state.context_menu = Some(CanvasContextMenu {
-            screen_position: cursor,
-            alternatives: context_menu_alternatives(&candidates, &target),
-            target,
-        });
+        open_context_menu(state.as_mut(), cursor, world, orthographic.scale);
         return;
     }
 
@@ -422,6 +421,24 @@ fn apply_two_finger_gesture(
         transform.translation = step.translation;
         orthographic.scale = step.scale;
     }
+}
+
+/// Selects the target under `position` and opens the canvas context menu there.
+///
+/// Shared by the right-click release and the touch long press so both open the
+/// same menu with the same selection semantics.
+fn open_context_menu(state: &mut GuiState, position: Vec2, world: Vec2, scale: f32) {
+    let candidates = canvas_candidates(&state.project, world, scale);
+    let Some(target) = context_menu_target(state.selected.as_ref(), &candidates) else {
+        state.context_menu = None;
+        return;
+    };
+    state.select_only(target.clone());
+    state.context_menu = Some(CanvasContextMenu {
+        screen_position: position,
+        alternatives: context_menu_alternatives(&candidates, &target),
+        target,
+    });
 }
 
 /// Converts a window cursor position to viewport-local canvas pixels.

@@ -7,12 +7,18 @@
 //!
 //! [`Window::cursor_position`]: bevy::window::Window::cursor_position
 
+use std::time::Duration;
+
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 /// Fingers closer than this cannot produce a stable pinch scale.
 const MIN_PINCH_DISTANCE: f32 = 1.0;
+/// How long one still finger must stay down to open the context menu.
+const LONG_PRESS_HOLD: Duration = Duration::from_millis(500);
+/// Movement in logical pixels that cancels a pending long press.
+const LONG_PRESS_MOVE_THRESHOLD: f32 = 10.0;
 
 /// Press state of one pointer button during a frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -47,6 +53,19 @@ struct PinchBaseline {
     distance: f32,
 }
 
+/// One finger being timed as a long press.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Hold {
+    /// Finger the hold belongs to.
+    id: u64,
+    /// Position where the finger went down.
+    origin: Vec2,
+    /// Time accumulated while the finger stayed within the movement threshold.
+    held: Duration,
+    /// Whether the hold already opened the context menu.
+    recognized: bool,
+}
+
 /// One frame of two-finger pan and pinch.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct TwoFingerDelta {
@@ -64,7 +83,10 @@ struct TouchFrame {
     position: Option<Vec2>,
     primary: ButtonState,
     two_finger: Option<TwoFingerDelta>,
-    /// A two-finger gesture owns the canvas, so single-finger input is inert.
+    /// Position where a long press was just recognized.
+    long_press: Option<Vec2>,
+    /// A two-finger gesture or long press owns the canvas, so single-finger
+    /// input is inert.
     suppress_single: bool,
 }
 
@@ -79,7 +101,9 @@ pub(crate) struct CanvasPointer {
     pub(super) secondary: ButtonState,
     /// Present while two fingers drive the canvas.
     pub(super) two_finger: Option<TwoFingerDelta>,
-    /// True from the first two-finger frame until every finger lifts.
+    /// Position where a long press was just recognized, the touch right click.
+    pub(super) long_press: Option<Vec2>,
+    /// True from the first two-finger frame or long press until every finger lifts.
     pub(super) suppress_single: bool,
 }
 
@@ -102,6 +126,7 @@ impl CanvasPointer {
                 primary: ButtonState::default(),
                 secondary: ButtonState::default(),
                 two_finger: touch.two_finger,
+                long_press: touch.long_press,
                 suppress_single: touch.suppress_single,
             };
         }
@@ -111,6 +136,7 @@ impl CanvasPointer {
                 primary: touch.primary,
                 secondary: ButtonState::default(),
                 two_finger: None,
+                long_press: None,
                 suppress_single: false,
             }
         } else {
@@ -119,6 +145,7 @@ impl CanvasPointer {
                 primary: mouse_primary,
                 secondary: mouse_secondary,
                 two_finger: None,
+                long_press: None,
                 suppress_single: false,
             }
         }
@@ -132,7 +159,9 @@ pub(crate) struct TouchPointer {
     fingers: [Option<Finger>; 2],
     /// Previous two-finger baseline, reset whenever the finger set changes.
     pinch: Option<PinchBaseline>,
-    /// Kept until every finger lifts after a two-finger gesture.
+    /// Single finger currently being timed or already recognized as a long press.
+    hold: Option<Hold>,
+    /// Kept until every finger lifts after a two-finger gesture or long press.
     suppress_single: bool,
     /// Last tracked touch position, so a release ends where it happened.
     last_position: Vec2,
@@ -148,13 +177,18 @@ impl TouchPointer {
     ///
     /// The first two fingers own the pointer. Extra simultaneous touches are
     /// ignored until the next slice extends this state.
-    fn update(&mut self, events: &[TouchInput]) -> TouchFrame {
+    fn update(&mut self, events: &[TouchInput], delta: Duration) -> TouchFrame {
         let changes = self.apply_events(events);
         if changes.reached_two {
             self.suppress_single = true;
         }
         if changes.fingers_changed {
             self.pinch = None;
+        }
+
+        let long_press = self.advance_long_press(delta, changes);
+        if long_press.is_some() {
+            self.suppress_single = true;
         }
 
         let two_finger = self.two_finger_delta(changes.fingers_changed);
@@ -187,12 +221,51 @@ impl TouchPointer {
             position,
             primary,
             two_finger,
+            long_press,
             suppress_single: self.suppress_single,
         };
         if count == 0 {
             self.suppress_single = false;
         }
         frame
+    }
+
+    /// Advances the long-press timer and returns a position on recognition.
+    ///
+    /// A hold needs one continuously tracked finger that stays within the
+    /// movement threshold. Any finger-set change ends it, so lifting, adding a
+    /// second finger, or starting a two-finger gesture cancels the press.
+    fn advance_long_press(&mut self, delta: Duration, changes: TouchChanges) -> Option<Vec2> {
+        if changes.fingers_changed || self.count() != 1 {
+            self.hold = None;
+        }
+        let finger = self.fingers.iter().flatten().next().copied();
+        let finger = finger.filter(|_| self.count() == 1)?;
+        if self.hold.is_none() {
+            if changes.fingers_changed && !changes.reached_two && !self.suppress_single {
+                self.hold = Some(Hold {
+                    id: finger.id,
+                    origin: finger.position,
+                    held: Duration::ZERO,
+                    recognized: false,
+                });
+            }
+            return None;
+        }
+        let hold = self.hold.as_mut()?;
+        if hold.id != finger.id || hold.recognized {
+            return None;
+        }
+        hold.held += delta;
+        if finger.position.distance(hold.origin) > LONG_PRESS_MOVE_THRESHOLD {
+            self.hold = None;
+            return None;
+        }
+        if hold.held >= LONG_PRESS_HOLD {
+            hold.recognized = true;
+            return Some(finger.position);
+        }
+        None
     }
 
     /// Applies the touch messages and reports the transitions they caused.
@@ -306,11 +379,12 @@ pub(crate) fn track_canvas_pointer(
     mut touches: MessageReader<TouchInput>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mouse_buttons: Res<ButtonInput<MouseButton>>,
+    time: Res<Time>,
     mut touch_pointer: ResMut<TouchPointer>,
     mut pointer: ResMut<CanvasPointer>,
 ) {
     let events: Vec<_> = touches.read().copied().collect();
-    let touch = touch_pointer.update(&events);
+    let touch = touch_pointer.update(&events, time.delta());
     let mouse_position = windows.single().ok().and_then(Window::cursor_position);
     *pointer = CanvasPointer::resolve(
         touch,
@@ -322,6 +396,8 @@ pub(crate) fn track_canvas_pointer(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::{ButtonState, CanvasPointer, TouchFrame, TouchPointer};
     use crate::canvas::view::{pan_camera, screen_to_world, zoom_about};
     use bevy::input::touch::{TouchInput, TouchPhase};
@@ -338,9 +414,19 @@ mod tests {
         }
     }
 
+    /// Applies touch messages with no elapsed time.
+    fn touch_frame(touch: &mut TouchPointer, events: &[TouchInput]) -> TouchFrame {
+        touch.update(events, Duration::ZERO)
+    }
+
+    /// Advances the long-press timer without touch messages.
+    fn advance(touch: &mut TouchPointer, delta: Duration) -> TouchFrame {
+        touch.update(&[], delta)
+    }
+
     /// Maps one touch phase through the pointer abstraction.
     fn resolve_touch(touch: &mut TouchPointer, phase: TouchPhase, position: Vec2) -> CanvasPointer {
-        let frame = touch.update(&[touch_event(phase, 1, position)]);
+        let frame = touch_frame(touch, &[touch_event(phase, 1, position)]);
         CanvasPointer::resolve(frame, None, ButtonState::default(), ButtonState::default())
     }
 
@@ -383,7 +469,7 @@ mod tests {
         );
 
         // The frame after the release falls back to the (absent) mouse pointer.
-        let frame = touch.update(&[]);
+        let frame = touch_frame(&mut touch, &[]);
         assert_eq!(frame.position, None);
         assert_eq!(frame.primary, ButtonState::default());
     }
@@ -411,14 +497,20 @@ mod tests {
         let third = Vec2::new(400.0, 400.0);
         let mut touch = TouchPointer::default();
 
-        touch.update(&[
-            touch_event(TouchPhase::Started, 1, first),
-            touch_event(TouchPhase::Started, 2, second),
-        ]);
-        let frame = touch.update(&[
-            touch_event(TouchPhase::Started, 3, third),
-            touch_event(TouchPhase::Moved, 3, third + Vec2::splat(50.0)),
-        ]);
+        touch_frame(
+            &mut touch,
+            &[
+                touch_event(TouchPhase::Started, 1, first),
+                touch_event(TouchPhase::Started, 2, second),
+            ],
+        );
+        let frame = touch_frame(
+            &mut touch,
+            &[
+                touch_event(TouchPhase::Started, 3, third),
+                touch_event(TouchPhase::Moved, 3, third + Vec2::splat(50.0)),
+            ],
+        );
 
         let gesture = frame.two_finger;
         assert_eq!(
@@ -440,14 +532,20 @@ mod tests {
         let delta = Vec2::new(15.0, -9.0);
         let mut touch = TouchPointer::default();
 
-        touch.update(&[
-            touch_event(TouchPhase::Started, 1, first),
-            touch_event(TouchPhase::Started, 2, second),
-        ]);
-        let frame = touch.update(&[
-            touch_event(TouchPhase::Moved, 1, first + delta),
-            touch_event(TouchPhase::Moved, 2, second + delta),
-        ]);
+        touch_frame(
+            &mut touch,
+            &[
+                touch_event(TouchPhase::Started, 1, first),
+                touch_event(TouchPhase::Started, 2, second),
+            ],
+        );
+        let frame = touch_frame(
+            &mut touch,
+            &[
+                touch_event(TouchPhase::Moved, 1, first + delta),
+                touch_event(TouchPhase::Moved, 2, second + delta),
+            ],
+        );
 
         let Some(gesture) = frame.two_finger else {
             panic!("two fingers must produce a gesture");
@@ -471,14 +569,20 @@ mod tests {
         let start_centroid = (first + second) / 2.0;
         let mut touch = TouchPointer::default();
 
-        touch.update(&[
-            touch_event(TouchPhase::Started, 1, first),
-            touch_event(TouchPhase::Started, 2, second),
-        ]);
-        let frame = touch.update(&[
-            touch_event(TouchPhase::Moved, 1, Vec2::new(80.0, 90.0)),
-            touch_event(TouchPhase::Moved, 2, Vec2::new(340.0, 110.0)),
-        ]);
+        touch_frame(
+            &mut touch,
+            &[
+                touch_event(TouchPhase::Started, 1, first),
+                touch_event(TouchPhase::Started, 2, second),
+            ],
+        );
+        let frame = touch_frame(
+            &mut touch,
+            &[
+                touch_event(TouchPhase::Moved, 1, Vec2::new(80.0, 90.0)),
+                touch_event(TouchPhase::Moved, 2, Vec2::new(340.0, 110.0)),
+            ],
+        );
 
         let Some(gesture) = frame.two_finger else {
             panic!("two fingers must produce a gesture");
@@ -509,10 +613,10 @@ mod tests {
         let first = Vec2::new(100.0, 100.0);
         let second = Vec2::new(200.0, 100.0);
 
-        let press = touch.update(&[touch_event(TouchPhase::Started, 1, first)]);
+        let press = touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 1, first)]);
         assert!(press.primary.just_pressed);
 
-        let pinch_start = touch.update(&[touch_event(TouchPhase::Started, 2, second)]);
+        let pinch_start = touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 2, second)]);
         assert_eq!(
             pinch_start.two_finger.map(|gesture| gesture.pan),
             Some(Vec2::ZERO)
@@ -523,10 +627,13 @@ mod tests {
         );
         assert_eq!(pinch_start.primary, ButtonState::default());
 
-        let moved = touch.update(&[
-            touch_event(TouchPhase::Moved, 1, first + Vec2::new(10.0, 0.0)),
-            touch_event(TouchPhase::Moved, 2, second + Vec2::new(30.0, 0.0)),
-        ]);
+        let moved = touch_frame(
+            &mut touch,
+            &[
+                touch_event(TouchPhase::Moved, 1, first + Vec2::new(10.0, 0.0)),
+                touch_event(TouchPhase::Moved, 2, second + Vec2::new(30.0, 0.0)),
+            ],
+        );
         assert_eq!(
             moved.two_finger.map(|gesture| gesture.pan),
             Some(Vec2::new(20.0, 0.0))
@@ -537,11 +644,14 @@ mod tests {
                 .is_some_and(|gesture| gesture.zoom_factor < 1.0)
         );
 
-        let lift = touch.update(&[touch_event(
-            TouchPhase::Ended,
-            2,
-            second + Vec2::new(30.0, 0.0),
-        )]);
+        let lift = touch_frame(
+            &mut touch,
+            &[touch_event(
+                TouchPhase::Ended,
+                2,
+                second + Vec2::new(30.0, 0.0),
+            )],
+        );
         assert_eq!(lift.two_finger, None);
         assert_eq!(
             lift.primary,
@@ -549,16 +659,19 @@ mod tests {
             "no click from the remaining finger"
         );
 
-        let remaining_move = touch.update(&[touch_event(
-            TouchPhase::Moved,
-            1,
-            first + Vec2::new(50.0, 0.0),
-        )]);
+        let remaining_move = touch_frame(
+            &mut touch,
+            &[touch_event(
+                TouchPhase::Moved,
+                1,
+                first + Vec2::new(50.0, 0.0),
+            )],
+        );
         assert_eq!(remaining_move.primary, ButtonState::default());
         assert_eq!(remaining_move.two_finger, None);
 
         // A new second finger starts a fresh baseline instead of jumping.
-        let restart = touch.update(&[touch_event(TouchPhase::Started, 3, second)]);
+        let restart = touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 3, second)]);
         assert_eq!(
             restart.two_finger.map(|gesture| gesture.pan),
             Some(Vec2::ZERO)
@@ -568,14 +681,17 @@ mod tests {
             Some(1.0)
         );
 
-        let final_lift = touch.update(&[
-            touch_event(TouchPhase::Ended, 3, second),
-            touch_event(TouchPhase::Ended, 1, first + Vec2::new(50.0, 0.0)),
-        ]);
+        let final_lift = touch_frame(
+            &mut touch,
+            &[
+                touch_event(TouchPhase::Ended, 3, second),
+                touch_event(TouchPhase::Ended, 1, first + Vec2::new(50.0, 0.0)),
+            ],
+        );
         assert_eq!(final_lift.primary, ButtonState::default());
         assert_eq!(final_lift.two_finger, None);
 
-        let fresh = touch.update(&[touch_event(TouchPhase::Started, 4, first)]);
+        let fresh = touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 4, first)]);
         assert!(
             fresh.primary.just_pressed,
             "a new touch starts single-finger input again"
@@ -587,15 +703,114 @@ mod tests {
         let mut touch = TouchPointer::default();
         let position = Vec2::new(80.0, 60.0);
 
-        touch.update(&[touch_event(TouchPhase::Started, 1, position)]);
-        let frame = touch.update(&[
-            touch_event(TouchPhase::Started, 2, position + Vec2::new(20.0, 0.0)),
-            touch_event(TouchPhase::Ended, 2, position + Vec2::new(20.0, 0.0)),
-        ]);
+        touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 1, position)]);
+        let frame = touch_frame(
+            &mut touch,
+            &[
+                touch_event(TouchPhase::Started, 2, position + Vec2::new(20.0, 0.0)),
+                touch_event(TouchPhase::Ended, 2, position + Vec2::new(20.0, 0.0)),
+            ],
+        );
 
         assert_eq!(frame.two_finger, None);
         assert_eq!(frame.primary, ButtonState::default());
         assert!(frame.suppress_single);
+    }
+
+    #[test]
+    fn a_short_touch_does_not_open_the_context_menu() {
+        let mut touch = TouchPointer::default();
+        let position = Vec2::new(120.0, 80.0);
+
+        touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 1, position)]);
+        let held = advance(&mut touch, Duration::from_millis(300));
+        assert_eq!(held.long_press, None);
+
+        let release = touch_frame(&mut touch, &[touch_event(TouchPhase::Ended, 1, position)]);
+        assert_eq!(release.long_press, None);
+        assert!(release.primary.just_released, "a short tap still clicks");
+    }
+
+    #[test]
+    fn a_still_finger_opens_the_context_menu_after_the_hold() {
+        let mut touch = TouchPointer::default();
+        let position = Vec2::new(120.0, 80.0);
+
+        touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 1, position)]);
+        assert_eq!(
+            advance(&mut touch, Duration::from_millis(250)).long_press,
+            None
+        );
+
+        let recognized = advance(&mut touch, Duration::from_millis(250));
+        assert_eq!(recognized.long_press, Some(position));
+        assert!(recognized.suppress_single);
+        assert_eq!(
+            advance(&mut touch, Duration::from_millis(250)).long_press,
+            None,
+            "a hold is recognized only once"
+        );
+    }
+
+    #[test]
+    fn moving_beyond_the_threshold_cancels_the_long_press() {
+        let mut touch = TouchPointer::default();
+        let origin = Vec2::new(100.0, 100.0);
+
+        touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 1, origin)]);
+        advance(&mut touch, Duration::from_millis(200));
+
+        let moved = touch_frame(
+            &mut touch,
+            &[touch_event(
+                TouchPhase::Moved,
+                1,
+                origin + Vec2::new(11.0, 0.0),
+            )],
+        );
+        assert_eq!(moved.long_press, None);
+
+        let later = advance(&mut touch, Duration::from_millis(400));
+        assert_eq!(later.long_press, None);
+        assert!(!later.suppress_single);
+    }
+
+    #[test]
+    fn releasing_after_a_long_press_does_not_click() {
+        let mut touch = TouchPointer::default();
+        let position = Vec2::new(60.0, 40.0);
+
+        touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 1, position)]);
+        assert!(
+            advance(&mut touch, Duration::from_millis(500))
+                .long_press
+                .is_some()
+        );
+
+        let release = touch_frame(&mut touch, &[touch_event(TouchPhase::Ended, 1, position)]);
+        assert_eq!(release.primary, ButtonState::default());
+        assert_eq!(release.long_press, None);
+
+        let after = advance(&mut touch, Duration::from_millis(16));
+        assert_eq!(after.primary, ButtonState::default());
+        assert!(!after.suppress_single);
+    }
+
+    #[test]
+    fn a_second_finger_cancels_the_long_press() {
+        let mut touch = TouchPointer::default();
+        let first = Vec2::new(100.0, 100.0);
+        let second = Vec2::new(200.0, 100.0);
+
+        touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 1, first)]);
+        advance(&mut touch, Duration::from_millis(200));
+
+        let pinch = touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 2, second)]);
+        assert!(pinch.two_finger.is_some());
+
+        let later = advance(&mut touch, Duration::from_millis(500));
+        assert_eq!(later.long_press, None);
+        assert_eq!(later.primary, ButtonState::default());
     }
 
     #[test]
