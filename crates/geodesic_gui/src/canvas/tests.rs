@@ -2,7 +2,7 @@
 
 use super::drag::{apply_drag, drag_preview, drag_target};
 use super::hit::{arc_is_hit, selection_highlight_radius, selection_highlight_width};
-use super::input::{advance_drag, delete_selection};
+use super::input::{advance_drag, delete_selection, start_marquee};
 use super::paint::{paint_arc, paint_conic, paint_sector};
 use super::selection::{canvas_candidates, marquee_captures, select_canvas_object};
 use super::tools::apply_tool_click;
@@ -26,6 +26,26 @@ fn a_press_only_becomes_a_drag_after_movement() {
     assert!(gesture.active);
     advance_drag(&mut gesture, Vec2::ZERO);
     assert!(gesture.active, "a drag never becomes a click again");
+}
+
+#[test]
+fn starting_a_marquee_consumes_the_latched_modifier() {
+    let mut state = GuiState::default();
+    state.modifier_latch.marquee = true;
+    state.modifier_latch.alt = true;
+    let window = bevy::window::Window::default();
+
+    start_marquee(&mut state, Vec2::new(10.0, 20.0), &window);
+
+    assert!(state.marquee.is_some());
+    assert!(
+        !state.modifier_latch.marquee,
+        "the marquee latch is one-shot"
+    );
+    assert!(
+        state.modifier_latch.alt,
+        "other latches survive the marquee"
+    );
 }
 
 #[test]

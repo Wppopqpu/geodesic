@@ -278,13 +278,7 @@ pub(crate) fn canvas_input(
                 state.selection_anchor = Some(label);
             }
             Some(label) => state.select_only(label),
-            None if marquee => {
-                let corner = cursor_to_canvas(cursor, window);
-                state.marquee = Some(crate::state::Marquee {
-                    start: corner,
-                    current: corner,
-                });
-            }
+            None if marquee => start_marquee(state.as_mut(), cursor, window),
             None if !extend => state.clear_selection(),
             None => {}
         }
@@ -447,6 +441,18 @@ pub(super) fn cursor_to_canvas(cursor: Vec2, window: &Window) -> Vec2 {
         cursor.x - window.width() / 2.0,
         window.height() / 2.0 - cursor.y,
     )
+}
+
+/// Starts a selection rectangle and consumes the latched marquee intent.
+///
+/// The active rectangle keeps the drag alive, so the latch is one-shot.
+pub(super) fn start_marquee(state: &mut GuiState, cursor: Vec2, window: &Window) {
+    let corner = cursor_to_canvas(cursor, window);
+    state.marquee = Some(crate::state::Marquee {
+        start: corner,
+        current: corner,
+    });
+    state.modifier_latch.marquee = false;
 }
 
 /// The object a tool would accept under the cursor, used for hover previews.

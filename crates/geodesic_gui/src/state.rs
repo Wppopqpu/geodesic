@@ -76,6 +76,30 @@ impl InputModifiers {
     }
 }
 
+/// Platform capabilities that change which chrome the application shows.
+///
+/// This is a startup fact about the device class, not a reaction to input
+/// events: a desktop with a touchscreen keeps the desktop interface.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct UiPlatform {
+    /// Touch-first interface, such as Android.
+    pub(crate) touch: bool,
+}
+
+impl UiPlatform {
+    /// Platform UI mode for the current build target.
+    pub(crate) const fn from_target() -> Self {
+        Self {
+            touch: cfg!(target_os = "android"),
+        }
+    }
+
+    /// Whether the floating touch tool HUD belongs on this platform.
+    pub(crate) const fn shows_tool_hud(self) -> bool {
+        self.touch
+    }
+}
+
 /// A camera change requested by toolbar buttons, applied on the next frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ViewRequest {

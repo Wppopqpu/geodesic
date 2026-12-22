@@ -8,12 +8,13 @@ use crate::canvas::{
 };
 use crate::chrome::application_chrome;
 use crate::fonts::install_system_fonts;
-use crate::state::{GuiState, SIDE_PANEL_WIDTH};
+use crate::state::{GuiState, SIDE_PANEL_WIDTH, UiPlatform};
 
 pub(crate) fn run() {
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.97, 0.97, 0.98)))
         .insert_resource(GuiState::default())
+        .insert_resource(UiPlatform::from_target())
         .init_resource::<CanvasPointer>()
         .init_resource::<TouchPointer>()
         .add_plugins(DefaultPlugins.set(AssetPlugin {

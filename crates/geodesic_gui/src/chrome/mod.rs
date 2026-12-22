@@ -10,6 +10,7 @@ mod dialogs;
 mod mark_tool;
 mod similarity_tool;
 mod style_panel;
+mod tool_hud;
 mod tool_icons;
 mod toolbar;
 mod view_controls;
@@ -28,7 +29,7 @@ use bevy::{
 use bevy_egui::{EguiContexts, egui};
 
 use crate::presentation::apply_theme;
-use crate::state::GuiState;
+use crate::state::{GuiState, UiPlatform};
 
 #[allow(
     clippy::needless_pass_by_value,
@@ -39,6 +40,7 @@ pub(crate) fn application_chrome(
     windows: Query<&Window, With<PrimaryWindow>>,
     camera: Query<(&Transform, &Projection), With<Camera2d>>,
     math: Res<crate::math::MathTypesetting>,
+    platform: Res<UiPlatform>,
     mut state: ResMut<GuiState>,
 ) -> Result {
     let context = contexts.ctx_mut()?;
@@ -59,6 +61,7 @@ pub(crate) fn application_chrome(
     dialogs::show_regular_polygon_dialog(context, &mut state);
     mark_tool::show_mark_window(context, &mut state);
     similarity_tool::show_similarity_window(context, &mut state);
+    tool_hud::show_tool_hud(context, &mut state, *platform);
     let mut viewport_ui = egui::Ui::new(
         context.clone(),
         "viewport".into(),
