@@ -13,8 +13,18 @@ ACTIVITY="org.geodesic.app/.MainActivity"
 
 build() {
     cargo ndk -t arm64-v8a -o "$ROOT/android/app/src/main/jniLibs" \
-        build -p geodesic_android --release
+        build -p geodesic_android --release --link-libcxx-shared
+    strip_native_lib
     (cd "$ROOT/android" && ./gradlew :app:assembleDebug --console=plain)
+}
+
+# Gradle has no strip tool for this ABI, so shrink the cdylib before packaging.
+strip_native_lib() {
+    local strip="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+    local lib="$ROOT/android/app/src/main/jniLibs/arm64-v8a/libgeodesic_android.so"
+    if [[ -x "$strip" && -f "$lib" ]]; then
+        "$strip" --strip-unneeded "$lib"
+    fi
 }
 
 install() {
