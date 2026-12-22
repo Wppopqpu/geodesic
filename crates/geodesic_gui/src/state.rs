@@ -9,14 +9,23 @@ pub(crate) const SIDE_PANEL_WIDTH: f32 = 220.0;
 /// Two stacked rows: the menu row and the construction-tool row.
 pub(crate) const TOOLBAR_HEIGHT: f32 = 64.0;
 pub(crate) const COMMAND_BAR_HEIGHT: f32 = 44.0;
-pub(crate) const COMPLETION_ROW_HEIGHT: f32 = 24.0;
 pub(crate) const MESSAGE_BAR_VERTICAL_PADDING: f32 = 8.0;
-pub(crate) const MAX_COMPLETIONS: usize = 8;
 pub(crate) const LISP_DRAFT_DEBOUNCE_SECONDS: f64 = 0.3;
 /// Opacity multiplier for hidden objects on the canvas.
 pub(crate) const HIDDEN_OBJECT_OPACITY: f64 = 0.1;
 /// Opacity multiplier for hidden objects while the show/hide tool is active.
 pub(crate) const HIDDEN_OBJECT_TOOL_OPACITY: f64 = 0.25;
+
+/// Transient state of the command-bar completion popup.
+#[derive(Default)]
+pub(crate) struct CompletionUi {
+    /// Text the popup was computed for; a change resets the highlight.
+    pub(crate) query: String,
+    /// Highlighted candidate.
+    pub(crate) index: usize,
+    /// Whether Escape hid the popup for the current text.
+    pub(crate) dismissed: bool,
+}
 
 /// A camera change requested by toolbar buttons, applied on the next frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,8 +50,8 @@ pub(crate) struct GuiState {
     pub(crate) command_bar_focus_requested: bool,
     pub(crate) command_history: Vec<String>,
     pub(crate) history_cursor: Option<usize>,
-    pub(crate) completion_query: String,
-    pub(crate) completion_index: usize,
+    /// Transient state of the command-bar completion popup.
+    pub(crate) completion: CompletionUi,
     pub(crate) message: String,
     pub(crate) algebra_width: f32,
     pub(crate) style_width: f32,
@@ -424,6 +433,44 @@ impl ActiveTool {
             Self::PolygonArea => "Area",
             Self::Mark => "Mark",
             Self::Visibility => "Show/Hide",
+        }
+    }
+
+    /// One-line description of what the tool does, shown on hover.
+    pub(crate) const fn documentation(self) -> &'static str {
+        match self {
+            Self::Move => "Select, drag, and marquee objects.",
+            Self::Point => "Create a free point, a point on an object, or an intersection.",
+            Self::PointOnLocus => "Attach a movable point to a line, segment, ray, or circle.",
+            Self::Line => "Draw an infinite line through two points.",
+            Self::Intersection => "Intersect two lines, segments, rays, or conics.",
+            Self::Segment => "Join two points with a bounded segment.",
+            Self::Ray => "Draw a ray from an origin through another point.",
+            Self::Vector => "Draw a vector from a start to an end point.",
+            Self::Parallel => "Draw the parallel to a line through a point.",
+            Self::Perpendicular => "Draw the perpendicular to a line through a point.",
+            Self::Midpoint => "Find the midpoint of two points or the center of a conic.",
+            Self::PerpendicularBisector => "Draw the perpendicular bisector of two points.",
+            Self::AngleBisector => "Bisect the angle at a vertex through two points.",
+            Self::CircleCenterPoint => "Draw a circle from its center and a point on it.",
+            Self::CircleThreePoints => "Draw the circle through three points.",
+            Self::ConicFivePoints => "Draw the conic through five points.",
+            Self::Ellipse => "Draw an ellipse from its foci and a point.",
+            Self::Hyperbola => "Draw a hyperbola from its foci and a point.",
+            Self::Parabola => "Draw a parabola from its focus and directrix.",
+            Self::CircularArc => "Draw a counterclockwise arc from a center and two points.",
+            Self::CircularSector => "Draw a filled sector from a center and two points.",
+            Self::Semicircle => "Draw the semicircle on two endpoints.",
+            Self::FilledPolygon => "Pick vertices and close at the first to fill a polygon.",
+            Self::RegularPolygon => "Draw a regular polygon from one side and a vertex count.",
+            Self::ReflectLine => "Reflect an object across a line.",
+            Self::ReflectPoint => "Reflect an object across a point.",
+            Self::Translate => "Translate an object from one point to another.",
+            Self::Rotate => "Rotate an object around a center or between two point pairs.",
+            Self::Dilate => "Scale an object around a center from one point to its image.",
+            Self::PolygonArea => "Measure the area of a filled polygon.",
+            Self::Mark => "Mark the incidences between a point and a trajectory.",
+            Self::Visibility => "Show or hide objects by clicking them.",
         }
     }
 

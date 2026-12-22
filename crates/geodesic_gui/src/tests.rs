@@ -8,6 +8,16 @@ mod tests {
     use geodesic_core::{
         Construction, GeoCommand, GeometricObject, Label, ProjectiveLine, ProjectivePoint,
     };
+    use geodesic_document::Project;
+
+    /// Accepted texts of the current completion candidates.
+    fn completion_inserts(completions: crate::command::CompletionState) -> Vec<String> {
+        completions
+            .items
+            .into_iter()
+            .map(|item| item.insert)
+            .collect()
+    }
 
     /// Counts evaluated objects that are not supplied by the construction.
     fn evaluated_object_count(construction: &Construction) -> usize {
@@ -124,9 +134,9 @@ mod tests {
 
     #[test]
     fn completes_command_names_from_the_current_token() {
-        let construction = Construction::new();
+        let project = Project::default();
         assert_eq!(
-            command_completions(&construction, ":p"),
+            completion_inserts(command_completions(&project, ":p")),
             vec![
                 "point",
                 "polygon_area",
@@ -138,11 +148,11 @@ mod tests {
             ]
         );
         assert_eq!(
-            command_completions(&construction, ":un"),
+            completion_inserts(command_completions(&project, ":un")),
             vec!["unmark", "undo"]
         );
         assert_eq!(
-            command_completions(&construction, ":"),
+            completion_inserts(command_completions(&project, ":")),
             vec![
                 "point",
                 "line",
@@ -194,6 +204,27 @@ mod tests {
     }
 
     #[test]
+    fn command_completion_documents_the_tool() {
+        let project = Project::default();
+        let completions = command_completions(&project, ":line");
+        let item = completions
+            .items
+            .iter()
+            .find(|item| item.label == "line")
+            .expect("line item");
+        assert!(
+            item.documentation.contains("Draw an infinite line"),
+            "{}",
+            item.documentation
+        );
+        assert!(
+            item.documentation.contains("Arguments:"),
+            "{}",
+            item.documentation
+        );
+    }
+
+    #[test]
     fn creates_and_moves_point_on_locus_from_command_bar() {
         let mut construction = Construction::new();
         execute_command(&mut construction, ":point point_a 0 0").expect("point a");
@@ -213,36 +244,77 @@ mod tests {
 
     #[test]
     fn completes_labels_only_for_label_arguments() {
-        let mut construction = Construction::new();
-        execute_command(&mut construction, ":point point_a 0 0").expect("point a");
-        execute_command(&mut construction, ":point point_b 1 1").expect("point b");
+        let mut project = Project::default();
+        execute_command(&mut project.construction, ":point point_a 0 0").expect("point a");
+        execute_command(&mut project.construction, ":point point_b 1 1").expect("point b");
 
         assert_eq!(
-            command_completions(&construction, ":line diagonal point_"),
+            completion_inserts(command_completions(&project, ":line diagonal point_")),
             vec!["point_a", "point_b"]
         );
-        assert_eq!(
-            command_completions(&construction, ":point point_ ").len(),
-            0
+        let new_labels = completion_inserts(command_completions(&project, ":point "));
+        assert!(new_labels.contains(&"point_1".to_owned()), "{new_labels:?}");
+        assert!(
+            new_labels
+                .iter()
+                .all(|label| label != "point_a" && label != "point_b"),
+            "existing labels are not new labels: {new_labels:?}"
         );
         assert_eq!(
-            command_completions(&construction, ":move point_"),
+            completion_inserts(command_completions(&project, ":move point_")),
             vec!["point_a", "point_b"]
         );
     }
 
     #[test]
-    fn limits_label_completions_to_the_visible_candidate_count() {
-        let mut construction = Construction::new();
-        for index in 0..(crate::MAX_COMPLETIONS + 2) {
-            execute_command(&mut construction, &format!(":point point_{index:02} 0 0"))
-                .expect("point");
+    fn lists_every_matching_label_instead_of_a_fixed_cap() {
+        let mut project = Project::default();
+        for index in 0..10 {
+            execute_command(
+                &mut project.construction,
+                &format!(":point point_{index:02} 0 0"),
+            )
+            .expect("point");
         }
 
-        let completions = command_completions(&construction, ":move point_");
-        assert_eq!(completions.len(), crate::MAX_COMPLETIONS);
+        let completions = completion_inserts(command_completions(&project, ":move point_"));
+        assert_eq!(completions.len(), 10);
         assert_eq!(completions.first().map(String::as_str), Some("point_00"));
-        assert_eq!(completions.last().map(String::as_str), Some("point_07"));
+        assert_eq!(completions.last().map(String::as_str), Some("point_09"));
+    }
+
+    #[test]
+    fn center_completion_offers_only_conics() {
+        let mut project = Project::default();
+        execute_command(&mut project.construction, ":point O 0 0").expect("point");
+        execute_command(&mut project.construction, ":point A 1 0").expect("point");
+        execute_command(&mut project.construction, ":circle_center_radius c O 2").expect("circle");
+        execute_command(&mut project.construction, ":line l O A").expect("line");
+
+        assert_eq!(
+            completion_inserts(command_completions(&project, ":center x ")),
+            vec!["c"]
+        );
+    }
+
+    #[test]
+    fn move_completion_offers_only_free_objects() {
+        let mut project = Project::default();
+        execute_command(&mut project.construction, ":point A 0 0").expect("point");
+        execute_command(&mut project.construction, ":point B 2 0").expect("point");
+        execute_command(&mut project.construction, ":midpoint M A B").expect("midpoint");
+        project
+            .construction
+            .apply(GeoCommand::AddLine {
+                label: Label::parse("l").expect("label"),
+                line: ProjectiveLine::new(0.0.into(), 1.0.into(), 0.0.into()).expect("line"),
+            })
+            .expect("free line");
+
+        let completions = completion_inserts(command_completions(&project, ":move "));
+        assert!(completions.contains(&"A".to_owned()), "{completions:?}");
+        assert!(completions.contains(&"l".to_owned()), "{completions:?}");
+        assert!(!completions.contains(&"M".to_owned()), "{completions:?}");
     }
 
     #[test]
@@ -255,6 +327,54 @@ mod tests {
         assert_eq!(
             replace_completion(":point point_a  ", "point_b"),
             ":point point_a  point_b"
+        );
+    }
+
+    #[test]
+    fn quoted_caption_completion_and_resolution_keep_labels_in_the_project() {
+        let mut state = GuiState::default();
+        execute_project_command(&mut state, ":point A 0 0").expect("point");
+        execute_project_command(&mut state, ":point B 2 0").expect("point");
+        execute_project_command(&mut state, r#":caption A "J""#).expect("caption");
+
+        let completions = command_completions(&state.project, ":segment s \"");
+        assert!(
+            completions
+                .items
+                .iter()
+                .any(|item| item.insert == "\"J\"" && item.label == "A"),
+            "{:?}",
+            completions.items
+        );
+
+        execute_project_command(&mut state, ":segment s \"J\" B").expect("caption reference");
+        let saved = geodesic_io::save(&state.project);
+        assert!(saved.contains("(segment s A B)"), "{saved}");
+        assert!(!saved.contains("(segment s \"J\""), "{saved}");
+    }
+
+    #[test]
+    fn ambiguous_caption_reference_is_rejected() {
+        let mut state = GuiState::default();
+        execute_project_command(&mut state, ":point A 0 0").expect("point");
+        execute_project_command(&mut state, ":point B 2 0").expect("point");
+        execute_project_command(&mut state, r#":caption A "J""#).expect("caption");
+        execute_project_command(&mut state, r#":caption B "J""#).expect("caption");
+        let error =
+            execute_project_command(&mut state, ":segment s \"J\" A").expect_err("ambiguous");
+        assert!(error.contains("ambiguous"), "{error}");
+    }
+
+    #[test]
+    fn quoted_caption_in_a_text_argument_stays_text() {
+        let mut state = GuiState::default();
+        execute_project_command(&mut state, ":point A 0 0").expect("point");
+        execute_project_command(&mut state, r#":caption A "J""#).expect("caption");
+        execute_project_command(&mut state, r#":caption A "J""#).expect("caption again");
+        let label = Label::parse("A").expect("label");
+        assert_eq!(
+            state.project.captions.get(&label).map(String::as_str),
+            Some("J")
         );
     }
 

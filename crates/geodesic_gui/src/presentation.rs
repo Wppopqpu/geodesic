@@ -29,7 +29,7 @@ pub(crate) fn submit_command(state: &mut GuiState) {
     }
     let command = std::mem::take(&mut state.command);
     state.history_cursor = None;
-    state.completion_query.clear();
+    state.completion.query.clear();
     state.message = match command.trim().trim_start_matches(':') {
         "undo" => {
             if state.undo_last() {

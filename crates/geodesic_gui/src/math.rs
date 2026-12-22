@@ -360,7 +360,7 @@ fn call_many(name: &str, labels: &[Label]) -> String {
 
 /// Formats a label for math mode: single letters stay italic, longer ASCII
 /// identifiers become upright text with escaped underscores.
-fn label_latex(label: &Label) -> String {
+pub(crate) fn label_latex(label: &Label) -> String {
     let text = label.as_str();
     let mut characters = text.chars();
     if let (Some(character), None) = (characters.next(), characters.next())
@@ -448,6 +448,27 @@ mod tests {
     fn labels_stay_math_italic_only_when_they_are_one_letter() {
         assert_eq!(label_latex(&label("A")), "A");
         assert_eq!(label_latex(&label("point_a")), "\\text{point\\_a}");
+        assert_eq!(
+            label_latex(&label("builtin::infinity_line")),
+            "\\text{builtin::infinity\\_line}"
+        );
+    }
+
+    #[test]
+    fn namespaced_labels_with_colons_and_underscores_parse() {
+        let name = label("builtin::infinity_line");
+        let latex = algebra_latex(
+            &name,
+            &ObjectDefinition::FreeLine(
+                geodesic_core::ProjectiveLine::new(0.0.into(), 0.0.into(), 1.0.into())
+                    .expect("line"),
+            ),
+        );
+        assert!(
+            latex.contains("\\text{builtin::infinity\\_line}"),
+            "{latex}"
+        );
+        latex_rust::parse(&latex).unwrap_or_else(|error| panic!("{latex} does not parse: {error}"));
     }
 
     #[test]

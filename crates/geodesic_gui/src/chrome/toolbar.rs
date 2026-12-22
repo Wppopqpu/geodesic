@@ -168,6 +168,21 @@ enum ToolbarSymbol {
     Info,
 }
 
+/// Tool name, what it does, and the Ex commands that cover it.
+fn tool_hover_text(tool: ActiveTool) -> String {
+    let commands = crate::command::commands_for_tool(tool);
+    if commands.is_empty() {
+        format!("{}\n{}", tool.name(), tool.documentation())
+    } else {
+        format!(
+            "{}\n{}\n:{}",
+            tool.name(),
+            tool.documentation(),
+            commands.join("  :")
+        )
+    }
+}
+
 fn select_tool(state: &mut GuiState, tool: ActiveTool) {
     if tool != ActiveTool::Move {
         state.clear_selection();
@@ -191,7 +206,7 @@ fn tool_stack(
         .find(|tool| *tool == state.active_tool)
         .unwrap_or(tools[0]);
     if toolbar_tool_button(ui, icons, active, state.active_tool == active)
-        .on_hover_text(active.name())
+        .on_hover_text(tool_hover_text(active))
         .clicked()
     {
         select_tool(state, active);
@@ -441,9 +456,19 @@ fn tool_row(ui: &mut egui::Ui, state: &mut GuiState) {
 
 #[cfg(test)]
 mod tests {
-    use super::select_tool;
+    use super::{select_tool, tool_hover_text};
     use crate::state::{ActiveTool, GuiState};
     use geodesic_core::Label;
+
+    #[test]
+    fn every_tool_has_hover_documentation() {
+        for tool in ActiveTool::ALL {
+            assert!(!tool.documentation().is_empty(), "{tool:?}");
+            let text = tool_hover_text(tool);
+            assert!(text.contains(tool.name()), "{text}");
+            assert!(text.contains(tool.documentation()), "{text}");
+        }
+    }
 
     #[test]
     fn selecting_a_construction_tool_clears_the_selection() {

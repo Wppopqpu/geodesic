@@ -1,9 +1,12 @@
-use geodesic_core::{
-    Construction, GeoCommand, GeometricObject, Label, LocusParameter, ProjectivePoint,
-    TransformDefinition, parallel_through,
-};
+use std::fmt::Write as _;
 
-use crate::state::{ActiveTool, GuiState, MAX_COMPLETIONS};
+use geodesic_core::{
+    Construction, GeoCommand, GeometricObject, GeometrySnapshot, Label, LocusParameter,
+    ObjectDefinition, ProjectivePoint, TransformDefinition, parallel_through,
+};
+use geodesic_document::Project;
+
+use crate::state::{ActiveTool, GuiState};
 
 #[allow(
     clippy::too_many_lines,
@@ -544,6 +547,59 @@ fn execute_remaining_intersection(state: &mut GuiState, remainder: &str) -> Resu
     Ok(format!("created intersection {label}"))
 }
 
+/// Replaces quoted caption references with their object labels.
+///
+/// Only argument positions that expect an existing object are resolved, so
+/// `:caption A "text"` keeps its text argument untouched. The project always
+/// stores the resolved label; the caption layer exists only in the command
+/// bar.
+fn resolve_caption_references(project: &Project, source: &str) -> Result<String, String> {
+    let (tokens, _) = command_tokens(source);
+    let Some(command_token) = tokens.first() else {
+        return Ok(source.to_owned());
+    };
+    let command = command_token.text.trim_start_matches(':');
+    let Some(spec) = COMMANDS.iter().find(|spec| spec.name == command) else {
+        return Ok(source.to_owned());
+    };
+    let mut replacements = Vec::new();
+    for (index, token) in tokens.iter().enumerate().skip(1) {
+        if !token.quoted
+            || !spec
+                .argument_kind(index - 1)
+                .is_some_and(ArgKind::is_object)
+        {
+            continue;
+        }
+        let matches: Vec<_> = project
+            .captions
+            .iter()
+            .filter(|(_, caption)| caption.as_str() == token.text)
+            .map(|(label, _)| label)
+            .collect();
+        let replacement = match matches.as_slice() {
+            [label] => label.to_string(),
+            [] => return Err(format!("no object has caption \"{}\"", token.text)),
+            many => {
+                return Err(format!(
+                    "caption \"{}\" is ambiguous: {}",
+                    token.text,
+                    many.iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+        };
+        replacements.push((token.start, token.end, replacement));
+    }
+    let mut resolved = source.to_owned();
+    for (start, end, replacement) in replacements.into_iter().rev() {
+        resolved.replace_range(start..end, &replacement);
+    }
+    Ok(resolved)
+}
+
 /// Executes a command that may also edit project-level metadata.
 ///
 /// Geometry commands delegate to [`execute_command`]; `:caption` stores a
@@ -552,6 +608,8 @@ pub(crate) fn execute_project_command(
     state: &mut GuiState,
     source: &str,
 ) -> Result<String, String> {
+    let resolved = resolve_caption_references(&state.project, source)?;
+    let source = resolved.as_str();
     let trimmed = source.trim().trim_start_matches(':');
     let (command, remainder) = trimmed
         .split_once(char::is_whitespace)
@@ -647,6 +705,10 @@ enum ArgKind {
     StraightLocus,
     /// A line, segment, ray, or circle.
     PointPath,
+    /// A conic.
+    Conic,
+    /// A point constrained to a locus.
+    ConstrainedPoint,
     /// A filled polygon.
     Polygon,
     /// A free point or line, for `:move`.
@@ -655,6 +717,79 @@ enum ArgKind {
     Number,
     /// Free text such as a mark kind or caption.
     Text,
+}
+
+impl ArgKind {
+    /// Short description shown by signature help.
+    const fn description(self) -> &'static str {
+        match self {
+            Self::NewLabel => "new label",
+            Self::AnyObject => "any object",
+            Self::Point => "point",
+            Self::StraightLocus => "line, segment, or ray",
+            Self::PointPath => "line, segment, ray, or circle",
+            Self::Conic => "conic",
+            Self::ConstrainedPoint => "point on a locus",
+            Self::Polygon => "filled polygon",
+            Self::Movable => "free point or line",
+            Self::Number => "number",
+            Self::Text => "text",
+        }
+    }
+
+    /// Whether the argument names an existing object.
+    const fn is_object(self) -> bool {
+        !matches!(self, Self::NewLabel | Self::Number | Self::Text)
+    }
+
+    /// Whether an existing object is a valid value for this argument.
+    fn accepts(self, project: &Project, snapshot: &GeometrySnapshot, label: &Label) -> bool {
+        let object = snapshot.object(label);
+        match self {
+            Self::NewLabel | Self::Number | Self::Text => false,
+            Self::AnyObject => true,
+            Self::Point => matches!(object, Some(GeometricObject::Point(_))),
+            Self::StraightLocus => matches!(
+                object,
+                Some(
+                    GeometricObject::Line(_)
+                        | GeometricObject::Segment(_)
+                        | GeometricObject::Ray(_)
+                )
+            ),
+            Self::PointPath => matches!(
+                object,
+                Some(
+                    GeometricObject::Line(_)
+                        | GeometricObject::Segment(_)
+                        | GeometricObject::Ray(_)
+                        | GeometricObject::Conic(_)
+                )
+            ),
+            Self::Conic => matches!(object, Some(GeometricObject::Conic(_))),
+            Self::ConstrainedPoint => {
+                matches!(object, Some(GeometricObject::Point(_)))
+                    && project
+                        .construction
+                        .definitions()
+                        .any(|(candidate, definition)| {
+                            candidate == label
+                                && matches!(definition, ObjectDefinition::PointOnLocus { .. })
+                        })
+            }
+            Self::Polygon => matches!(object, Some(GeometricObject::FilledPolygon(_))),
+            Self::Movable => project
+                .construction
+                .definitions()
+                .any(|(candidate, definition)| {
+                    candidate == label
+                        && matches!(
+                            definition,
+                            ObjectDefinition::FreePoint(_) | ObjectDefinition::FreeLine(_)
+                        )
+                }),
+        }
+    }
 }
 
 /// One command-bar entry: name, usage line, and argument kinds.
@@ -873,7 +1008,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "center",
         usage: "usage: :center label conic",
-        arguments: &[ArgKind::NewLabel, ArgKind::AnyObject],
+        arguments: &[ArgKind::NewLabel, ArgKind::Conic],
         variadic: false,
     },
     CommandSpec {
@@ -982,7 +1117,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "move_point_on_locus",
         usage: "usage: :move_point_on_locus label parameter",
-        arguments: &[ArgKind::Point, ArgKind::Number],
+        arguments: &[ArgKind::ConstrainedPoint, ArgKind::Number],
         variadic: false,
     },
     CommandSpec {
@@ -1035,6 +1170,19 @@ const COMMANDS: &[CommandSpec] = &[
     },
 ];
 
+impl CommandSpec {
+    /// Argument kind at a zero-based position.
+    ///
+    /// Variadic commands repeat their final kind for later arguments.
+    fn argument_kind(&self, index: usize) -> Option<ArgKind> {
+        self.arguments.get(index).copied().or_else(|| {
+            self.variadic
+                .then(|| self.arguments.last().copied())
+                .flatten()
+        })
+    }
+}
+
 /// Whether the command bar knows a command name.
 #[cfg(test)]
 pub(crate) fn has_command(name: &str) -> bool {
@@ -1042,7 +1190,6 @@ pub(crate) fn has_command(name: &str) -> bool {
 }
 
 /// Command-bar names that cover a canvas tool.
-#[cfg(test)]
 pub(crate) fn commands_for_tool(tool: ActiveTool) -> &'static [&'static str] {
     match tool {
         ActiveTool::Move => &["move"],
@@ -1080,90 +1227,357 @@ pub(crate) fn commands_for_tool(tool: ActiveTool) -> &'static [&'static str] {
     }
 }
 
-pub(crate) fn command_completions(construction: &Construction, source: &str) -> Vec<String> {
-    let trimmed = source.trim_start();
-    let without_colon = trimmed.strip_prefix(':').unwrap_or(trimmed);
-    let fields: Vec<_> = without_colon.split_whitespace().collect();
-    let trailing_space = without_colon.ends_with(char::is_whitespace);
-    let position = if trailing_space {
-        fields.len()
-    } else {
-        fields.len().saturating_sub(1)
-    };
-    let partial = if trailing_space {
-        ""
-    } else {
-        fields.last().copied().unwrap_or_default()
-    };
+/// One command token with its source span.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CommandToken {
+    /// Token text with surrounding quotes and escapes removed.
+    text: String,
+    /// Whether the token started inside double quotes.
+    quoted: bool,
+    start: usize,
+    end: usize,
+}
 
-    if fields.is_empty() || position == 0 {
-        return COMMANDS
+/// Splits a command into whitespace-separated tokens, keeping quoted text
+/// (including captions with spaces) together.
+fn command_tokens(source: &str) -> (Vec<CommandToken>, bool) {
+    let mut tokens = Vec::new();
+    let mut characters = source.char_indices().peekable();
+    let mut trailing_space = false;
+    while let Some((start, character)) = characters.next() {
+        if character.is_whitespace() {
+            trailing_space = true;
+            continue;
+        }
+        trailing_space = false;
+        let mut text = String::new();
+        let mut quoted = false;
+        let mut end = start + character.len_utf8();
+        if character == '"' {
+            quoted = true;
+            let mut escaped = false;
+            for (index, character) in characters.by_ref() {
+                end = index + character.len_utf8();
+                if escaped {
+                    text.push(character);
+                    escaped = false;
+                } else if character == '\\' {
+                    escaped = true;
+                } else if character == '"' {
+                    break;
+                } else {
+                    text.push(character);
+                }
+            }
+        } else {
+            text.push(character);
+            while let Some(&(index, character)) = characters.peek() {
+                if character.is_whitespace() {
+                    break;
+                }
+                text.push(character);
+                end = index + character.len_utf8();
+                characters.next();
+            }
+        }
+        tokens.push(CommandToken {
+            text,
+            quoted,
+            start,
+            end,
+        });
+    }
+    (tokens, trailing_space)
+}
+
+/// Whether a completion candidate is a command or an existing object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CompletionKind {
+    Command,
+    Object,
+}
+
+/// One candidate in the command-bar completion popup.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CompletionItem {
+    /// Text inserted when the candidate is accepted.
+    pub(crate) insert: String,
+    /// Command name or object label.
+    pub(crate) label: String,
+    /// Object caption, when one is set.
+    pub(crate) caption: Option<String>,
+    /// Plain-text summary for the candidate row.
+    pub(crate) summary: String,
+    /// Object definition as LaTeX, or the command usage.
+    pub(crate) definition: String,
+    /// Plain help shown beside the list.
+    pub(crate) documentation: String,
+    pub(crate) kind: CompletionKind,
+}
+
+/// Signature help for the argument under the caret.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SignatureHelp {
+    pub(crate) usage: &'static str,
+    /// One-based argument position.
+    pub(crate) argument: Option<usize>,
+    pub(crate) argument_hint: &'static str,
+}
+
+/// Completion results for the current command-bar text.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct CompletionState {
+    pub(crate) items: Vec<CompletionItem>,
+    pub(crate) signature: Option<SignatureHelp>,
+}
+
+/// Resolves completions for the command-bar text.
+///
+/// Command names complete while the first token is typed. Later tokens only
+/// offer objects the command can actually accept, or fresh labels when the
+/// command defines a new object. A token opened with `"` completes captions.
+pub(crate) fn command_completions(project: &Project, source: &str) -> CompletionState {
+    let (tokens, trailing_space) = command_tokens(source);
+    let position = if trailing_space {
+        tokens.len()
+    } else {
+        tokens.len().saturating_sub(1)
+    };
+    let (partial, quoted) = if trailing_space {
+        ("", false)
+    } else {
+        tokens
+            .last()
+            .map_or(("", false), |token| (token.text.as_str(), token.quoted))
+    };
+    if tokens.is_empty() || position == 0 {
+        let partial = partial.trim_start_matches(':');
+        let items = COMMANDS
             .iter()
-            .map(|spec| spec.name)
-            .filter(|name| name.starts_with(partial))
-            .map(str::to_owned)
+            .filter(|spec| spec.name.starts_with(partial))
+            .map(command_item)
+            .collect();
+        return CompletionState {
+            items,
+            signature: None,
+        };
+    }
+    let command = tokens[0].text.trim_start_matches(':');
+    let Some(spec) = COMMANDS.iter().find(|spec| spec.name == command) else {
+        return CompletionState::default();
+    };
+    let index = position - 1;
+    let kind = spec.argument_kind(index);
+    let signature = Some(SignatureHelp {
+        usage: spec.usage,
+        argument: kind.map(|_| index + 1),
+        argument_hint: kind.map_or("no more arguments", ArgKind::description),
+    });
+    let items = kind.map_or_else(Vec::new, |kind| {
+        completion_items(project, spec, kind, partial, quoted)
+    });
+    CompletionState { items, signature }
+}
+
+/// Candidates for one argument position.
+fn completion_items(
+    project: &Project,
+    spec: &CommandSpec,
+    kind: ArgKind,
+    partial: &str,
+    quoted: bool,
+) -> Vec<CompletionItem> {
+    if kind == ArgKind::NewLabel {
+        return fresh_labels(&project.construction, spec.name)
+            .into_iter()
+            .filter(|label| label.starts_with(partial))
+            .map(|label| CompletionItem {
+                insert: label.clone(),
+                label,
+                caption: None,
+                summary: "unused".to_owned(),
+                definition: "unused label".to_owned(),
+                documentation: format!("A new unused label for :{}.", spec.name),
+                kind: CompletionKind::Object,
+            })
             .collect();
     }
-
-    let command = fields[0];
-    let labels = labels_for_position(construction, command, position);
-    labels
-        .into_iter()
-        .filter(|label| label.starts_with(partial))
-        .take(MAX_COMPLETIONS)
-        .collect()
-}
-
-fn labels_for_position(construction: &Construction, command: &str, position: usize) -> Vec<String> {
-    let Some(spec) = COMMANDS.iter().find(|spec| spec.name == command) else {
+    if !kind.is_object() {
+        return Vec::new();
+    }
+    let Ok(snapshot) = project.construction.evaluate() else {
         return Vec::new();
     };
-    let Some(argument) = spec
-        .arguments
-        .get(position.saturating_sub(1))
-        .or_else(|| spec.variadic.then(|| spec.arguments.last()).flatten())
-    else {
-        return Vec::new();
-    };
-    let Ok(snapshot) = construction.evaluate() else {
-        return Vec::new();
-    };
+    if quoted {
+        return caption_items(project, &snapshot, kind, partial);
+    }
     snapshot
         .iter()
-        .filter(|(_, object)| match argument {
-            ArgKind::NewLabel | ArgKind::AnyObject => true,
-            ArgKind::Point => matches!(object, GeometricObject::Point(_)),
-            ArgKind::StraightLocus => matches!(
-                object,
-                GeometricObject::Line(_) | GeometricObject::Segment(_) | GeometricObject::Ray(_)
-            ),
-            ArgKind::PointPath => matches!(
-                object,
-                GeometricObject::Line(_)
-                    | GeometricObject::Segment(_)
-                    | GeometricObject::Ray(_)
-                    | GeometricObject::Conic(_)
-            ),
-            ArgKind::Polygon => matches!(object, GeometricObject::FilledPolygon(_)),
-            ArgKind::Movable => {
-                matches!(object, GeometricObject::Point(_) | GeometricObject::Line(_))
-            }
-            ArgKind::Number | ArgKind::Text => false,
-        })
-        .map(|(label, _)| label.to_string())
+        .filter(|(label, _)| kind.accepts(project, &snapshot, label))
+        .filter(|(label, _)| label.to_string().starts_with(partial))
+        .map(|(label, object)| object_item(project, label, object))
         .collect()
 }
 
+/// Next unused labels for a command that defines a new object.
+fn fresh_labels(construction: &Construction, prefix: &str) -> Vec<String> {
+    (1..=999)
+        .filter_map(|index| Label::parse(format!("{prefix}_{index}")).ok())
+        .filter(|label| !construction.contains_label(label))
+        .take(8)
+        .map(|label| label.to_string())
+        .collect()
+}
+
+/// Items for a quoted token: captions of objects the argument accepts.
+fn caption_items(
+    project: &Project,
+    snapshot: &GeometrySnapshot,
+    kind: ArgKind,
+    partial: &str,
+) -> Vec<CompletionItem> {
+    project
+        .captions
+        .iter()
+        .filter(|(label, caption)| {
+            snapshot.object(label).is_some()
+                && kind.accepts(project, snapshot, label)
+                && caption.starts_with(partial)
+        })
+        .map(|(label, caption)| {
+            let shared = project
+                .captions
+                .values()
+                .filter(|other| *other == caption)
+                .count()
+                > 1;
+            let escaped = caption.replace('\\', "\\\\").replace('"', "\\\"");
+            CompletionItem {
+                insert: format!("\"{escaped}\""),
+                label: label.to_string(),
+                caption: Some(caption.clone()),
+                summary: "caption".to_owned(),
+                definition: format!("caption \"{caption}\""),
+                documentation: if shared {
+                    format!(
+                        "Caption \"{caption}\" is shared by several objects; a quoted reference would be ambiguous."
+                    )
+                } else {
+                    format!("Quoted caption reference \"{caption}\" resolves to object {label}.")
+                },
+                kind: CompletionKind::Object,
+            }
+        })
+        .collect()
+}
+
+/// One existing object as a completion candidate.
+fn object_item(project: &Project, label: &Label, object: &GeometricObject) -> CompletionItem {
+    let definition = project
+        .construction
+        .definitions()
+        .find_map(|(candidate, definition)| (candidate == label).then_some(definition));
+    let latex = definition.map_or_else(
+        || {
+            format!(
+                "{} = \\mathrm{{{}}}",
+                crate::math::label_latex(label),
+                object_kind(object)
+            )
+        },
+        |definition| crate::math::algebra_latex(label, definition),
+    );
+    let caption = project.captions.get(label).cloned();
+    let caption_text = caption
+        .as_ref()
+        .map_or_else(String::new, |caption| format!(" caption: \"{caption}\""));
+    CompletionItem {
+        insert: label.to_string(),
+        label: label.to_string(),
+        caption,
+        summary: object_kind(object).to_owned(),
+        definition: latex,
+        documentation: format!("{} ({}){caption_text}", label, object_kind(object)),
+        kind: CompletionKind::Object,
+    }
+}
+
+/// Short name of an evaluated object kind.
+fn object_kind(object: &GeometricObject) -> &'static str {
+    match object {
+        GeometricObject::Point(_) => "point",
+        GeometricObject::Line(_) => "line",
+        GeometricObject::Segment(_) => "segment",
+        GeometricObject::Ray(_) => "ray",
+        GeometricObject::Vector(_) => "vector",
+        GeometricObject::Conic(_) => "conic",
+        GeometricObject::CircularArc(_) => "arc",
+        GeometricObject::CircularSector(_) => "sector",
+        GeometricObject::FilledPolygon(_) => "polygon",
+        GeometricObject::Measurement(_) => "measurement",
+    }
+}
+
+/// One command as a completion candidate.
+fn command_item(spec: &CommandSpec) -> CompletionItem {
+    CompletionItem {
+        insert: spec.name.to_owned(),
+        label: spec.name.to_owned(),
+        caption: None,
+        summary: String::new(),
+        definition: spec.usage.to_owned(),
+        documentation: command_documentation(spec),
+        kind: CompletionKind::Command,
+    }
+}
+
+/// Tool description plus argument summary for one command.
+fn command_documentation(spec: &CommandSpec) -> String {
+    let tool = ActiveTool::ALL
+        .into_iter()
+        .find(|tool| commands_for_tool(*tool).contains(&spec.name));
+    let mut documentation = String::new();
+    if let Some(tool) = tool {
+        documentation.push_str(tool.documentation());
+        documentation.push('\n');
+    }
+    documentation.push_str(&argument_summary(spec));
+    documentation
+}
+
+/// Argument kinds of one command, for the documentation pane.
+fn argument_summary(spec: &CommandSpec) -> String {
+    if spec.arguments.is_empty() {
+        return "No arguments.".to_owned();
+    }
+    let mut summary = String::from("Arguments:");
+    for (index, kind) in spec.arguments.iter().enumerate() {
+        let _ = write!(summary, "\n  {}: {}", index + 1, kind.description());
+    }
+    if spec.variadic {
+        summary.push_str("\n  …: the last kind repeats");
+    }
+    summary
+}
+
+/// Replaces the token under the caret with an accepted completion.
 pub(crate) fn replace_completion(source: &str, completion: &str) -> String {
-    let token_start = source
-        .char_indices()
-        .rev()
-        .find(|(_, character)| character.is_whitespace())
-        .map_or_else(
-            || usize::from(source.starts_with(':')),
-            |(index, character)| index + character.len_utf8(),
-        );
-    format!("{}{}", &source[..token_start], completion)
+    let (tokens, trailing_space) = command_tokens(source);
+    let Some(last) = tokens.last() else {
+        return format!("{source}{completion}");
+    };
+    if trailing_space {
+        return format!("{source}{completion}");
+    }
+    // A leading colon belongs to the command syntax, not to the token.
+    let start = if tokens.len() == 1 && source.starts_with(':') {
+        1
+    } else {
+        last.start
+    };
+    let mut replaced = source.to_owned();
+    replaced.replace_range(start..last.end, completion);
+    replaced
 }
 
 pub(crate) fn command_hint(source: &str) -> &'static str {
