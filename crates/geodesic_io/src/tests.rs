@@ -287,25 +287,27 @@ fn versions_before_captions_still_load() {
 #[test]
 fn canvas_settings_round_trip_only_when_non_default() {
     let default = load("(geodesic 11 (point A 0 0))").expect("default canvas");
-    assert!(default.canvas.grid);
-    assert!(default.canvas.axes);
+    assert!(!default.canvas.grid);
+    assert!(!default.canvas.axes);
     assert!(!save(&default).contains("(canvas"));
 
-    let project = load("(geodesic 11 (point A 0 0) (canvas grid off axes off))").expect("canvas");
-    assert!(!project.canvas.grid);
-    assert!(!project.canvas.axes);
+    let project = load("(geodesic 11 (point A 0 0) (canvas grid on axes on))").expect("canvas");
+    assert!(project.canvas.grid);
+    assert!(project.canvas.axes);
     let saved = save(&project);
     assert!(
-        saved.contains("(canvas grid off axes off)"),
+        saved.contains("(canvas grid on axes on)"),
         "unexpected serialization: {saved}"
     );
     assert_eq!(load(&saved).expect("round trip"), project);
 }
 
 #[test]
-fn versions_before_canvas_settings_default_to_shown() {
+fn versions_before_canvas_settings_default_to_hidden() {
     let project = load("(geodesic 10 (point A 0 0))").expect("version 10 project");
     assert_eq!(project.canvas, geodesic_document::CanvasSettings::default());
+    assert!(!project.canvas.grid);
+    assert!(!project.canvas.axes);
 }
 
 #[test]

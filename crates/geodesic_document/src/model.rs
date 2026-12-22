@@ -5,21 +5,14 @@ use geodesic_core::{Construction, Label, ObjectDefinition};
 use crate::{MarkKey, MarkKind};
 
 /// Canvas display settings persisted with the project.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// The grid and axes are opt-in per project, so both default to hidden.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CanvasSettings {
     /// Whether the background coordinate grid is drawn.
     pub grid: bool,
     /// Whether the coordinate axes and their tick labels are drawn.
     pub axes: bool,
-}
-
-impl Default for CanvasSettings {
-    fn default() -> Self {
-        Self {
-            grid: true,
-            axes: true,
-        }
-    }
 }
 
 /// A complete persisted project document.
@@ -298,4 +291,27 @@ pub fn validate_visibility(project: &Project) -> Result<(), ProjectError> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CanvasSettings;
+
+    #[test]
+    fn canvas_starts_without_grid_or_axes() {
+        let canvas = CanvasSettings::default();
+        assert!(!canvas.grid, "the grid must be hidden by default");
+        assert!(!canvas.axes, "the axes must be hidden by default");
+    }
+
+    #[test]
+    fn explicit_canvas_settings_differ_from_the_default() {
+        assert_ne!(
+            CanvasSettings {
+                grid: true,
+                axes: true,
+            },
+            CanvasSettings::default()
+        );
+    }
 }

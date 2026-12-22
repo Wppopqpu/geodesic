@@ -104,6 +104,8 @@ and broad Classic 6 tool parity are explicitly later milestones.
 - UI themes are user preferences. Provide system, light, and dark themes first.
 - Canvas settings are project data: background, grid, axes, and object styles.
   Opening a project must not override the user's toolbar and panel theme.
+  New projects start with the grid and axes hidden; a project's saved settings
+  decide what is drawn.
 - Points support shape, size, fill, stroke, stroke width, opacity, and label.
 - Lines support color, width, solid/dashed/dotted patterns, opacity, endpoint
   or arrow options, and label.
