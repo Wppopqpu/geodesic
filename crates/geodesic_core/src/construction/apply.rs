@@ -997,6 +997,7 @@ fn is_point_definition(definition: &ObjectDefinition) -> bool {
             | ObjectDefinition::RemainingIntersection { .. }
             | ObjectDefinition::Midpoint { .. }
             | ObjectDefinition::PointOnLocus { .. }
+            | ObjectDefinition::ConicCenter { .. }
     )
 }
 

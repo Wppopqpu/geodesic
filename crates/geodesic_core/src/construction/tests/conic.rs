@@ -182,3 +182,27 @@ fn points_on_a_non_circle_conic_follow_the_locus() {
         assert!(ellipse.is_incident_with(point), "{name}");
     }
 }
+
+#[test]
+fn conic_center_stands_in_point_positions() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "o", 0.0, 0.0);
+    add_point(&mut construction, "a", 2.0, 0.0);
+    add_circle(&mut construction, "c", "o", "a");
+    construction
+        .apply(GeoCommand::AddConicCenter {
+            label: label("center"),
+            conic: label("c"),
+        })
+        .expect("center");
+    construction
+        .apply(GeoCommand::AddLineThrough {
+            label: label("l"),
+            first: label("center"),
+            second: label("a"),
+        })
+        .expect("line through the center");
+    let center = point_at(&construction, "center");
+    assert!(center.is_equivalent_to(ProjectivePoint::real_affine(0.0, 0.0)));
+    assert!(line_at(&construction, "l").is_incident_with(center));
+}
