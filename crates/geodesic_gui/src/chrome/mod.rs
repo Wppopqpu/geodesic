@@ -12,6 +12,7 @@ mod similarity_tool;
 mod style_panel;
 mod tool_icons;
 mod toolbar;
+mod view_controls;
 
 #[cfg(test)]
 pub(crate) use context_menu::context_menu_lost_focus;
@@ -87,6 +88,7 @@ pub(crate) fn application_chrome(
                 state.project.canvas.axes,
             );
             captions::draw_captions(ui, &state, &math, &windows, &camera, caption_color);
+            view_controls::show_view_overlay(ui, &mut state);
         });
     Ok(())
 }

@@ -5,7 +5,7 @@ use crate::{
         DEFAULT_PROJECT_FILE_NAME, PROJECT_EXTENSION, export_svg, load_project,
         native_project_path, save_project,
     },
-    state::{AboutDialog, ActiveTool, GuiState, TOOLBAR_HEIGHT, ViewRequest},
+    state::{AboutDialog, ActiveTool, GuiState, TOOLBAR_HEIGHT},
 };
 
 use super::tool_icons::IconPainter;
@@ -55,6 +55,8 @@ pub(super) const TOOL_STACKS: [&[ActiveTool]; 9] = [
 ];
 const TOOLBAR_SCROLL_STEP: f32 = 180.0;
 const TOOLBAR_SCROLL_BUTTON_WIDTH: f32 = 28.0;
+/// Height of the construction-tool row inside the two-row toolbar.
+const TOOL_ROW_HEIGHT: f32 = 32.0;
 /// Fixed width for tool entries in a stack's dropdown menu.
 const TOOL_MENU_WIDTH: f32 = 168.0;
 
@@ -221,16 +223,7 @@ fn tool_stack(
     }
 }
 
-fn toolbar_contents(
-    ui: &mut egui::Ui,
-    state: &mut GuiState,
-    view: &geodesic_presentation::ViewSpec,
-    math: &crate::math::MathTypesetting,
-) {
-    file_menu(ui, state, view, math);
-    ui.separator();
-    view_controls(ui, state);
-    ui.separator();
+fn tool_contents(ui: &mut egui::Ui, state: &mut GuiState) {
     let mut icons = IconPainter::default();
     for tools in TOOL_STACKS {
         tool_stack(ui, state, &mut icons, tools);
@@ -307,8 +300,8 @@ fn file_menu(
     });
 }
 
-/// Canvas display toggles and camera buttons, kept next to the file menu.
-fn view_controls(ui: &mut egui::Ui, state: &mut GuiState) {
+/// Canvas display toggles, kept in the menu row above the tools.
+fn view_menu(ui: &mut egui::Ui, state: &mut GuiState) {
     ui.menu_button("View", |ui| {
         let mut canvas = state.project.canvas;
         let editable = state.project_is_editable();
@@ -317,27 +310,7 @@ fn view_controls(ui: &mut egui::Ui, state: &mut GuiState) {
         if grid.changed() || axes.changed() {
             state.set_canvas(canvas);
         }
-        ui.separator();
-        for (label, request) in [
-            ("Zoom in", ViewRequest::ZoomIn),
-            ("Zoom out", ViewRequest::ZoomOut),
-            ("Reset view", ViewRequest::Reset),
-        ] {
-            if ui.button(label).clicked() {
-                state.view_request = Some(request);
-                ui.close();
-            }
-        }
     });
-    for (label, request, hint) in [
-        ("−", ViewRequest::ZoomOut, "Zoom out (-)"),
-        ("+", ViewRequest::ZoomIn, "Zoom in (+)"),
-        ("⌂", ViewRequest::Reset, "Reset view (0)"),
-    ] {
-        if ui.button(label).on_hover_text(hint).clicked() {
-            state.view_request = Some(request);
-        }
-    }
 }
 
 /// Shows the SVG viewport next to a hovered export entry.
@@ -390,85 +363,94 @@ pub(super) fn show_toolbar(
     view: &geodesic_presentation::ViewSpec,
     math: &crate::math::MathTypesetting,
 ) {
-    let context = ui.ctx().clone();
     egui::Panel::top("toolbar")
         .exact_size(TOOLBAR_HEIGHT)
         .show(ui, |ui| {
+            // The menu row owns the full width so File and View read as one
+            // group, while the construction tools scroll on their own row.
             ui.horizontal(|ui| {
-                if state.toolbar_overflows
-                    && ui
-                        .add_enabled(state.toolbar_scroll_offset > 0.0, egui::Button::new("◀"))
-                        .clicked()
-                {
-                    state.toolbar_scroll_offset = shifted_toolbar_offset(
-                        state.toolbar_scroll_offset,
-                        -TOOLBAR_SCROLL_STEP,
-                        f32::INFINITY,
-                    );
-                }
-
-                let right_button_width = if state.toolbar_overflows {
-                    TOOLBAR_SCROLL_BUTTON_WIDTH
-                } else {
-                    0.0
-                };
-                let scroll_width = (ui.available_width() - right_button_width).max(0.0);
-                let output = egui::ScrollArea::horizontal()
-                    .id_salt("toolbar_scroll")
-                    .auto_shrink([false, false])
-                    .vscroll(false)
-                    .max_width(scroll_width)
-                    .max_height(TOOLBAR_HEIGHT)
-                    .horizontal_scroll_offset(state.toolbar_scroll_offset)
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                    .scroll_source(egui::scroll_area::ScrollSource {
-                        mouse_wheel: false,
-                        ..Default::default()
-                    })
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            toolbar_contents(ui, state, view, math);
-                        });
-                    });
-                let scroll_limit =
-                    toolbar_scroll_limit(output.content_size.x, output.inner_rect.width());
-                let overflows = scroll_limit > 0.0;
-                if state.toolbar_overflows != overflows {
-                    state.toolbar_overflows = overflows;
-                }
-                state.toolbar_scroll_offset = state.toolbar_scroll_offset.min(scroll_limit);
-
-                if state.toolbar_overflows
-                    && ui
-                        .add_enabled(
-                            state.toolbar_scroll_offset < scroll_limit,
-                            egui::Button::new("▶"),
-                        )
-                        .clicked()
-                {
-                    state.toolbar_scroll_offset = shifted_toolbar_offset(
-                        state.toolbar_scroll_offset,
-                        TOOLBAR_SCROLL_STEP,
-                        scroll_limit,
-                    );
-                }
-
-                if context
-                    .pointer_latest_pos()
-                    .is_some_and(|position| output.inner_rect.contains(position))
-                {
-                    let wheel_delta = context.input(|input| input.smooth_scroll_delta);
-                    if wheel_delta != egui::Vec2::ZERO && scroll_limit > 0.0 {
-                        state.toolbar_scroll_offset = shifted_toolbar_offset(
-                            state.toolbar_scroll_offset,
-                            -(wheel_delta.x + wheel_delta.y),
-                            scroll_limit,
-                        );
-                        context.input_mut(|input| input.smooth_scroll_delta = egui::Vec2::ZERO);
-                    }
-                }
+                file_menu(ui, state, view, math);
+                view_menu(ui, state);
             });
+            tool_row(ui, state);
         });
+}
+
+fn tool_row(ui: &mut egui::Ui, state: &mut GuiState) {
+    let context = ui.ctx().clone();
+    ui.horizontal(|ui| {
+        if state.toolbar_overflows
+            && ui
+                .add_enabled(state.toolbar_scroll_offset > 0.0, egui::Button::new("◀"))
+                .clicked()
+        {
+            state.toolbar_scroll_offset = shifted_toolbar_offset(
+                state.toolbar_scroll_offset,
+                -TOOLBAR_SCROLL_STEP,
+                f32::INFINITY,
+            );
+        }
+
+        let right_button_width = if state.toolbar_overflows {
+            TOOLBAR_SCROLL_BUTTON_WIDTH
+        } else {
+            0.0
+        };
+        let scroll_width = (ui.available_width() - right_button_width).max(0.0);
+        let output = egui::ScrollArea::horizontal()
+            .id_salt("toolbar_scroll")
+            .auto_shrink([false, false])
+            .vscroll(false)
+            .max_width(scroll_width)
+            .max_height(TOOL_ROW_HEIGHT)
+            .horizontal_scroll_offset(state.toolbar_scroll_offset)
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .scroll_source(egui::scroll_area::ScrollSource {
+                mouse_wheel: false,
+                ..Default::default()
+            })
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    tool_contents(ui, state);
+                });
+            });
+        let scroll_limit = toolbar_scroll_limit(output.content_size.x, output.inner_rect.width());
+        let overflows = scroll_limit > 0.0;
+        if state.toolbar_overflows != overflows {
+            state.toolbar_overflows = overflows;
+        }
+        state.toolbar_scroll_offset = state.toolbar_scroll_offset.min(scroll_limit);
+
+        if state.toolbar_overflows
+            && ui
+                .add_enabled(
+                    state.toolbar_scroll_offset < scroll_limit,
+                    egui::Button::new("▶"),
+                )
+                .clicked()
+        {
+            state.toolbar_scroll_offset = shifted_toolbar_offset(
+                state.toolbar_scroll_offset,
+                TOOLBAR_SCROLL_STEP,
+                scroll_limit,
+            );
+        }
+
+        if context
+            .pointer_latest_pos()
+            .is_some_and(|position| output.inner_rect.contains(position))
+        {
+            let wheel_delta = context.input(|input| input.smooth_scroll_delta);
+            if wheel_delta != egui::Vec2::ZERO && scroll_limit > 0.0 {
+                state.toolbar_scroll_offset = shifted_toolbar_offset(
+                    state.toolbar_scroll_offset,
+                    -(wheel_delta.x + wheel_delta.y),
+                    scroll_limit,
+                );
+                context.input_mut(|input| input.smooth_scroll_delta = egui::Vec2::ZERO);
+            }
+        }
+    });
 }
 
 #[cfg(test)]

@@ -1,0 +1,109 @@
+//! Floating canvas view buttons: zoom in, zoom out, and reset view.
+//!
+//! The icons are painted as vectors instead of text glyphs so they render
+//! independently of the configured UI font.
+
+use bevy_egui::egui;
+
+use crate::state::{GuiState, ViewRequest};
+
+/// Distance from the canvas corner to the button group.
+const OVERLAY_MARGIN: f32 = 12.0;
+/// Square button edge in logical pixels.
+const BUTTON_SIZE: f32 = 24.0;
+/// Hover backdrop corner radius.
+const BUTTON_CORNER_RADIUS: f32 = 4.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ViewIcon {
+    ZoomIn,
+    ZoomOut,
+    Reset,
+}
+
+/// Anchor of the overlay's bottom-right corner inside the canvas.
+pub(super) fn overlay_anchor(canvas: egui::Rect, margin: f32) -> egui::Pos2 {
+    egui::pos2(canvas.right() - margin, canvas.bottom() - margin)
+}
+
+/// Draws the zoom/reset group at the canvas's bottom-right corner.
+pub(super) fn show_view_overlay(ui: &egui::Ui, state: &mut GuiState) {
+    let anchor = overlay_anchor(ui.max_rect(), OVERLAY_MARGIN);
+    egui::Area::new("canvas_view_controls".into())
+        .order(egui::Order::Foreground)
+        .pivot(egui::Align2::RIGHT_BOTTOM)
+        .fixed_pos(anchor)
+        .show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    for (icon, request, hint) in [
+                        (ViewIcon::ZoomOut, ViewRequest::ZoomOut, "Zoom out (-)"),
+                        (ViewIcon::ZoomIn, ViewRequest::ZoomIn, "Zoom in (+)"),
+                        (ViewIcon::Reset, ViewRequest::Reset, "Reset view (0)"),
+                    ] {
+                        if view_icon_button(ui, icon).on_hover_text(hint).clicked() {
+                            state.view_request = Some(request);
+                        }
+                    }
+                });
+            });
+        });
+}
+
+fn view_icon_button(ui: &mut egui::Ui, icon: ViewIcon) -> egui::Response {
+    let (rect, response) =
+        ui.allocate_exact_size(egui::Vec2::splat(BUTTON_SIZE), egui::Sense::click());
+    let visuals = ui.style().interact(&response);
+    ui.painter()
+        .rect_filled(rect, BUTTON_CORNER_RADIUS, visuals.bg_fill);
+    let painter = ui.painter();
+    let stroke = egui::Stroke::new(1.5, visuals.fg_stroke.color);
+    let center = rect.center();
+    match icon {
+        ViewIcon::ZoomIn | ViewIcon::ZoomOut => {
+            let lens = center + egui::vec2(-1.5, -1.5);
+            painter.circle_stroke(lens, 5.5, stroke);
+            painter.line_segment(
+                [lens + egui::vec2(4.0, 4.0), lens + egui::vec2(8.0, 8.0)],
+                stroke,
+            );
+            painter.line_segment(
+                [lens + egui::vec2(-3.0, 0.0), lens + egui::vec2(3.0, 0.0)],
+                stroke,
+            );
+            if icon == ViewIcon::ZoomIn {
+                painter.line_segment(
+                    [lens + egui::vec2(0.0, -3.0), lens + egui::vec2(0.0, 3.0)],
+                    stroke,
+                );
+            }
+        }
+        ViewIcon::Reset => {
+            let roof = center + egui::vec2(0.0, -7.0);
+            painter.line_segment([center + egui::vec2(-7.0, -1.0), roof], stroke);
+            painter.line_segment([roof, center + egui::vec2(7.0, -1.0)], stroke);
+            painter.add(egui::Shape::closed_line(
+                vec![
+                    center + egui::vec2(-5.0, -1.0),
+                    center + egui::vec2(-5.0, 7.0),
+                    center + egui::vec2(5.0, 7.0),
+                    center + egui::vec2(5.0, -1.0),
+                ],
+                stroke,
+            ));
+        }
+    }
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::overlay_anchor;
+    use bevy_egui::egui;
+
+    #[test]
+    fn overlay_sits_inside_the_canvas_corner() {
+        let canvas = egui::Rect::from_min_max(egui::pos2(10.0, 20.0), egui::pos2(110.0, 70.0));
+        assert_eq!(overlay_anchor(canvas, 8.0), egui::pos2(102.0, 62.0));
+    }
+}

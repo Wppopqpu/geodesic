@@ -6,7 +6,8 @@ use geodesic_core::{Construction, Label, ProjectiveLine, ProjectivePoint};
 use geodesic_document::{MarkKey, MarkKind, Project, StyleBinding, StyleCategory};
 
 pub(crate) const SIDE_PANEL_WIDTH: f32 = 220.0;
-pub(crate) const TOOLBAR_HEIGHT: f32 = 36.0;
+/// Two stacked rows: the menu row and the construction-tool row.
+pub(crate) const TOOLBAR_HEIGHT: f32 = 64.0;
 pub(crate) const COMMAND_BAR_HEIGHT: f32 = 44.0;
 pub(crate) const COMPLETION_ROW_HEIGHT: f32 = 24.0;
 pub(crate) const MESSAGE_BAR_VERTICAL_PADDING: f32 = 8.0;
