@@ -469,8 +469,8 @@ pub(super) fn start_marquee(state: &mut GuiState, cursor: Vec2, window: &Window)
     state.modifier_latch.marquee = false;
 }
 
-/// The object a tool would accept under the cursor, used for hover previews.
-pub(super) fn delete_selection(state: &mut GuiState) {
+/// Deletes the current selection and its dependents as one undo unit.
+pub(crate) fn delete_selection(state: &mut GuiState) {
     let labels = state.selection();
     if labels.is_empty() {
         return;

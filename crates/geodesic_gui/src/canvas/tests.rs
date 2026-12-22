@@ -141,6 +141,21 @@ fn deleting_a_multi_selection_is_one_undo_unit() {
 }
 
 #[test]
+fn deleting_a_single_selection_is_undoable() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 1 (point A 0 0) (point B 1 0))").expect("project"),
+    );
+    let point = Label::parse("A").expect("label");
+    state.select_only(point.clone());
+    delete_selection(&mut state);
+    assert!(!state.project.construction.contains_label(&point));
+    assert_eq!(state.selection(), Vec::<Label>::new());
+    assert!(state.undo_last());
+    assert!(state.project.construction.contains_label(&point));
+}
+
+#[test]
 fn polygon_tool_closes_on_first_vertex_and_undoes_as_one_action() {
     let mut state = GuiState::default();
     state.replace_project(

@@ -41,6 +41,7 @@ pub(crate) use hit::{line_width_pixels, point_radius_pixels_from_diameter};
 #[cfg(test)]
 pub(crate) use hit::{point_is_hit, point_radius_world, point_selection_radius_world};
 pub(crate) use input::canvas_input;
+pub(crate) use input::delete_selection;
 #[cfg(test)]
 pub(crate) use paint::preview_snapshot;
 pub(crate) use paint::{draw_canvas, refresh_preview_snapshot};

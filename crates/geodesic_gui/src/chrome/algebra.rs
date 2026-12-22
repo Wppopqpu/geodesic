@@ -93,7 +93,18 @@ pub(super) fn show_algebra_panel(
                 .show(ui, |ui| {
                     show_lisp_editor(ui, state);
                 });
-            ui.heading("Algebra");
+            ui.horizontal(|ui| {
+                ui.heading("Algebra");
+                if ui
+                    .add_enabled(
+                        state.selected.is_some(),
+                        egui::Button::new("Delete selected"),
+                    )
+                    .clicked()
+                {
+                    crate::canvas::delete_selection(state);
+                }
+            });
             ui.separator();
             let content_height = ui.available_height();
             egui::ScrollArea::vertical()
