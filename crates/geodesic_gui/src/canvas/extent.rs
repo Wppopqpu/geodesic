@@ -189,10 +189,13 @@ fn subtract_span(full: (Vec2, Vec2), visible: Option<(Vec2, Vec2)>) -> Vec<(Vec2
     segments
 }
 
-/// Fades a revealed line part in as the cursor approaches it.
+/// Fades a revealed line part in as the cursor approaches the supporting line.
 ///
-/// `segments` are in viewport-local points; the cursor is converted from world
-/// coordinates with the same `origin` and `scale` as the canvas.
+/// `segments` are the hidden parts in viewport-local points; they only need to
+/// lie on the line. The distance is measured to the line itself, so the hidden
+/// part reveals even while the cursor is over the visible part. The cursor is
+/// converted from world coordinates with the same `origin` and `scale` as the
+/// canvas.
 pub(crate) fn reveal_factor(
     cursor_world: Option<Vec2>,
     origin: Vec2,
@@ -208,7 +211,7 @@ pub(crate) fn reveal_factor(
     let cursor = Vec2::new((cursor.x - origin.x) / scale, (cursor.y - origin.y) / scale);
     let distance = segments
         .iter()
-        .map(|(start, end)| distance_to_segment(cursor, *start, *end))
+        .map(|(start, end)| distance_to_line(cursor, *start, *end))
         .fold(f32::INFINITY, f32::min);
     if !distance.is_finite() {
         return 0.0;
@@ -217,14 +220,13 @@ pub(crate) fn reveal_factor(
     falloff * falloff * (3.0 - 2.0 * falloff)
 }
 
-fn distance_to_segment(point: Vec2, start: Vec2, end: Vec2) -> f32 {
+fn distance_to_line(point: Vec2, start: Vec2, end: Vec2) -> f32 {
     let delta = end - start;
-    let length_squared = delta.length_squared();
-    if length_squared <= f32::EPSILON {
+    let length = delta.length();
+    if length <= f32::EPSILON {
         return point.distance(start);
     }
-    let parameter = ((point - start).dot(delta) / length_squared).clamp(0.0, 1.0);
-    point.distance(start + delta * parameter)
+    delta.perp_dot(point - start).abs() / length
 }
 
 /// Hit test for a line that respects its mark-trimmed extent.

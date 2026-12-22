@@ -755,9 +755,22 @@ fn hidden_line_segments_are_the_complement_of_the_trimmed_span() {
 
 #[test]
 fn reveal_factor_fades_with_distance() {
-    let segments = [(Vec2::new(-10.0, 0.0), Vec2::new(10.0, 0.0))];
-    let near = super::extent::reveal_factor(Some(Vec2::ZERO), Vec2::ZERO, 1.0, &segments);
-    assert!((near - 1.0).abs() < 1e-6);
+    // Two hidden parts with the visible part between them.
+    let segments = [
+        (Vec2::new(-10.0, 0.0), Vec2::new(-5.0, 0.0)),
+        (Vec2::new(5.0, 0.0), Vec2::new(10.0, 0.0)),
+    ];
+    let on_visible = super::extent::reveal_factor(Some(Vec2::ZERO), Vec2::ZERO, 1.0, &segments);
+    assert!(
+        (on_visible - 1.0).abs() < 1e-6,
+        "the cursor on the visible part still reveals the hidden parts: {on_visible}"
+    );
+    let along_line =
+        super::extent::reveal_factor(Some(Vec2::new(1000.0, 0.0)), Vec2::ZERO, 1.0, &segments);
+    assert!(
+        (along_line - 1.0).abs() < 1e-6,
+        "distance is measured to the line, not to the hidden parts: {along_line}"
+    );
     let middle =
         super::extent::reveal_factor(Some(Vec2::new(0.0, 14.0)), Vec2::ZERO, 1.0, &segments);
     assert!(middle > 0.0 && middle < 1.0, "{middle}");
