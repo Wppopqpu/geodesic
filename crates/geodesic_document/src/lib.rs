@@ -15,8 +15,8 @@ pub use mark::{
     automatic_marks, mark_rows, marked_intersections, merged_marks, validate_marks,
 };
 pub use model::{
-    CompatibilityPlaceholder, CompatibilityReport, LinePattern, ObjectStyle, PointShape, Project,
-    ProjectError, Script, StyleBinding, StyleCategory, validate_visibility,
+    CanvasSettings, CompatibilityPlaceholder, CompatibilityReport, LinePattern, ObjectStyle,
+    PointShape, Project, ProjectError, Script, StyleBinding, StyleCategory, validate_visibility,
 };
 pub use style::{
     apply_command, delete_style_preset, effective_style, rename_style_preset,

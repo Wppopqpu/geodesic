@@ -323,7 +323,7 @@ fn write_grid_and_axes(svg: &mut String, view: &ViewSpec) {
     let (left, right, bottom, top) = view.bounds();
     let step = f64::from(grid_step(view.world_per_pixel as f32));
     let stroke = view.pixels_to_world(1.0);
-    if step > 0.0 {
+    if chrome.show_grid && step > 0.0 {
         for index in (left / step).ceil() as i64..=(right / step).floor() as i64 {
             let x = index as f64 * step;
             let _ = write!(
@@ -340,6 +340,9 @@ fn write_grid_and_axes(svg: &mut String, view: &ViewSpec) {
                 -y, -y, chrome.grid
             );
         }
+    }
+    if !chrome.show_axes {
+        return;
     }
     if bottom <= 0.0 && top >= 0.0 {
         let _ = write!(
@@ -362,6 +365,9 @@ fn write_axis_labels(svg: &mut String, view: &ViewSpec) {
     let Some(chrome) = &view.chrome else {
         return;
     };
+    if !chrome.show_axes {
+        return;
+    }
     let Ok(font) = latex_rust::MathFont::from_bytes(geodesic_presentation::TEX_GYRE_DEJAVU_MATH)
     else {
         return;

@@ -285,6 +285,36 @@ fn versions_before_captions_still_load() {
 }
 
 #[test]
+fn canvas_settings_round_trip_only_when_non_default() {
+    let default = load("(geodesic 11 (point A 0 0))").expect("default canvas");
+    assert!(default.canvas.grid);
+    assert!(default.canvas.axes);
+    assert!(!save(&default).contains("(canvas"));
+
+    let project = load("(geodesic 11 (point A 0 0) (canvas grid off axes off))").expect("canvas");
+    assert!(!project.canvas.grid);
+    assert!(!project.canvas.axes);
+    let saved = save(&project);
+    assert!(
+        saved.contains("(canvas grid off axes off)"),
+        "unexpected serialization: {saved}"
+    );
+    assert_eq!(load(&saved).expect("round trip"), project);
+}
+
+#[test]
+fn versions_before_canvas_settings_default_to_shown() {
+    let project = load("(geodesic 10 (point A 0 0))").expect("version 10 project");
+    assert_eq!(project.canvas, geodesic_document::CanvasSettings::default());
+}
+
+#[test]
+fn canvas_settings_reject_unknown_names_and_values() {
+    assert!(load("(geodesic 11 (canvas grid maybe))").is_err());
+    assert!(load("(geodesic 11 (canvas ruler on))").is_err());
+}
+
+#[test]
 fn imports_supported_objects_and_reports_unsupported_ones() {
     let xml = r#"<geogebra><construction><element type="point" label="point_a"><coords x="1" y="2" z="1"/></element><element type="circle" label="circle_a" definition="Circle"/><script/></construction></geogebra>"#;
     let mut bytes = Cursor::new(Vec::new());

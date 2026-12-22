@@ -163,39 +163,43 @@ pub(super) fn paint_scene(
     }
     let half = size / 2.0;
     let show_hidden = state.cursor_world.is_some();
-    let step = f64::from(grid_step(scale));
-    let spacing = step / f64::from(scale);
-    let mut grid = Vec::new();
-    for (vertical, extent, center) in [(true, half.x, origin.x), (false, half.y, origin.y)] {
-        let start =
-            ((f64::from(center) - f64::from(extent) * f64::from(scale)) / step).ceil() * step;
-        let start = (start - f64::from(center)) / f64::from(scale);
-        let count = (f64::from(extent) * 2.0 / spacing).ceil() as usize + 1;
-        for index in 0..count {
-            let coordinate = (start + index as f64 * spacing) as f32;
-            grid.push(if vertical {
-                (
-                    Vec2::new(coordinate, -half.y),
-                    Vec2::new(coordinate, half.y),
-                )
-            } else {
-                (
-                    Vec2::new(-half.x, coordinate),
-                    Vec2::new(half.x, coordinate),
-                )
-            });
+    if state.project.canvas.grid {
+        let step = f64::from(grid_step(scale));
+        let spacing = step / f64::from(scale);
+        let mut grid = Vec::new();
+        for (vertical, extent, center) in [(true, half.x, origin.x), (false, half.y, origin.y)] {
+            let start =
+                ((f64::from(center) - f64::from(extent) * f64::from(scale)) / step).ceil() * step;
+            let start = (start - f64::from(center)) / f64::from(scale);
+            let count = (f64::from(extent) * 2.0 / spacing).ceil() as usize + 1;
+            for index in 0..count {
+                let coordinate = (start + index as f64 * spacing) as f32;
+                grid.push(if vertical {
+                    (
+                        Vec2::new(coordinate, -half.y),
+                        Vec2::new(coordinate, half.y),
+                    )
+                } else {
+                    (
+                        Vec2::new(-half.x, coordinate),
+                        Vec2::new(half.x, coordinate),
+                    )
+                });
+            }
         }
+        painter.lines(grid, 1.0, palette.grid);
     }
-    painter.lines(grid, 1.0, palette.grid);
-    let zero = -origin / scale;
-    let mut axes = Vec::new();
-    if zero.y.abs() <= half.y {
-        axes.push((Vec2::new(-half.x, zero.y), Vec2::new(half.x, zero.y)));
+    if state.project.canvas.axes {
+        let zero = -origin / scale;
+        let mut axes = Vec::new();
+        if zero.y.abs() <= half.y {
+            axes.push((Vec2::new(-half.x, zero.y), Vec2::new(half.x, zero.y)));
+        }
+        if zero.x.abs() <= half.x {
+            axes.push((Vec2::new(zero.x, -half.y), Vec2::new(zero.x, half.y)));
+        }
+        painter.lines(axes, 1.0, palette.axes);
     }
-    if zero.x.abs() <= half.x {
-        axes.push((Vec2::new(zero.x, -half.y), Vec2::new(zero.x, half.y)));
-    }
-    painter.lines(axes, 1.0, palette.axes);
     let Some(snapshot) = state.preview_snapshot.as_ref() else {
         return;
     };

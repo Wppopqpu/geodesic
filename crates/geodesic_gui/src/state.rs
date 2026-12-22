@@ -17,6 +17,17 @@ pub(crate) const HIDDEN_OBJECT_OPACITY: f64 = 0.1;
 /// Opacity multiplier for hidden objects while the show/hide tool is active.
 pub(crate) const HIDDEN_OBJECT_TOOL_OPACITY: f64 = 0.25;
 
+/// A camera change requested by toolbar buttons, applied on the next frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ViewRequest {
+    /// Halve the visible world span.
+    ZoomIn,
+    /// Double the visible world span.
+    ZoomOut,
+    /// Return to the default scale and center.
+    Reset,
+}
+
 #[derive(Resource, Default)]
 pub(crate) struct GuiState {
     pub(crate) project: Project,
@@ -79,6 +90,8 @@ pub(crate) struct GuiState {
     pub(crate) regular_polygon_sides: u32,
     /// How the rotation tools derive their transform from clicked points.
     pub(crate) similarity_source: SimilaritySourceChoice,
+    /// Deferred zoom or reset requested by the toolbar.
+    pub(crate) view_request: Option<ViewRequest>,
 }
 
 /// The point sequence a rotation tool reads.
@@ -649,6 +662,23 @@ impl GuiState {
         let visible = self.project.is_visible(label);
         self.project.set_visible(label, !visible);
         self.message = format!("{} {label}", if visible { "hid" } else { "showed" });
+        self.sync_lisp_draft();
+    }
+
+    /// Replaces the canvas display settings and records them in the draft.
+    ///
+    /// View settings are not part of the undo history; they are persisted with
+    /// the project but never change the construction.
+    pub(crate) fn set_canvas(&mut self, canvas: geodesic_document::CanvasSettings) {
+        if !self.project_is_editable() {
+            "resolve or discard the Lisp draft before changing the view"
+                .clone_into(&mut self.message);
+            return;
+        }
+        if self.project.canvas == canvas {
+            return;
+        }
+        self.project.canvas = canvas;
         self.sync_lisp_draft();
     }
 

@@ -173,6 +173,8 @@ fn chrome_is_only_drawn_when_requested() {
                 grid: "#e0e0e6".to_owned(),
                 axes: "#595966".to_owned(),
                 text_color: "#55555f".to_owned(),
+                show_grid: true,
+                show_axes: true,
             }),
             ..ViewSpec::default()
         },
@@ -182,6 +184,39 @@ fn chrome_is_only_drawn_when_requested() {
     assert!(themed.contains("stroke=\"#e0e0e6\""));
     assert!(themed.contains("stroke=\"#595966\""));
     assert!(themed.contains("<g transform="), "axis labels are typeset");
+}
+
+#[test]
+fn hidden_grid_and_axes_are_not_drawn() {
+    let project = geodesic_document::Project::default();
+    let chrome = |show_grid, show_axes| geodesic_presentation::CanvasChrome {
+        background: "#f7f7fa".to_owned(),
+        grid: "#e0e0e6".to_owned(),
+        axes: "#595966".to_owned(),
+        text_color: "#55555f".to_owned(),
+        show_grid,
+        show_axes,
+    };
+    let render = |show_grid, show_axes| {
+        render_project_in_view(
+            &project,
+            &ViewSpec {
+                chrome: Some(chrome(show_grid, show_axes)),
+                ..ViewSpec::default()
+            },
+        )
+        .expect("svg")
+    };
+    let both = render(true, true);
+    assert!(both.contains("stroke=\"#e0e0e6\""));
+    assert!(both.contains("stroke=\"#595966\""));
+    let no_grid = render(false, true);
+    assert!(!no_grid.contains("stroke=\"#e0e0e6\""));
+    assert!(no_grid.contains("stroke=\"#595966\""));
+    let no_axes = render(true, false);
+    assert!(no_axes.contains("stroke=\"#e0e0e6\""));
+    assert!(!no_axes.contains("stroke=\"#595966\""));
+    assert!(!no_axes.contains("<g transform="), "no axis labels");
 }
 
 #[test]

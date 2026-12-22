@@ -5,7 +5,7 @@ use crate::{
         DEFAULT_PROJECT_FILE_NAME, PROJECT_EXTENSION, export_svg, load_project,
         native_project_path, save_project,
     },
-    state::{AboutDialog, ActiveTool, GuiState, TOOLBAR_HEIGHT},
+    state::{AboutDialog, ActiveTool, GuiState, TOOLBAR_HEIGHT, ViewRequest},
 };
 
 use super::tool_icons::IconPainter;
@@ -229,6 +229,8 @@ fn toolbar_contents(
 ) {
     file_menu(ui, state, view, math);
     ui.separator();
+    view_controls(ui, state);
+    ui.separator();
     let mut icons = IconPainter::default();
     for tools in TOOL_STACKS {
         tool_stack(ui, state, &mut icons, tools);
@@ -303,6 +305,39 @@ fn file_menu(
             show_svg_preview(ui, state, view, export.rect, math);
         }
     });
+}
+
+/// Canvas display toggles and camera buttons, kept next to the file menu.
+fn view_controls(ui: &mut egui::Ui, state: &mut GuiState) {
+    ui.menu_button("View", |ui| {
+        let mut canvas = state.project.canvas;
+        let editable = state.project_is_editable();
+        let grid = ui.add_enabled(editable, egui::Checkbox::new(&mut canvas.grid, "Show grid"));
+        let axes = ui.add_enabled(editable, egui::Checkbox::new(&mut canvas.axes, "Show axes"));
+        if grid.changed() || axes.changed() {
+            state.set_canvas(canvas);
+        }
+        ui.separator();
+        for (label, request) in [
+            ("Zoom in", ViewRequest::ZoomIn),
+            ("Zoom out", ViewRequest::ZoomOut),
+            ("Reset view", ViewRequest::Reset),
+        ] {
+            if ui.button(label).clicked() {
+                state.view_request = Some(request);
+                ui.close();
+            }
+        }
+    });
+    for (label, request, hint) in [
+        ("−", ViewRequest::ZoomOut, "Zoom out"),
+        ("+", ViewRequest::ZoomIn, "Zoom in"),
+        ("⌂", ViewRequest::Reset, "Reset view"),
+    ] {
+        if ui.button(label).on_hover_text(hint).clicked() {
+            state.view_request = Some(request);
+        }
+    }
 }
 
 /// Shows the SVG viewport next to a hovered export entry.

@@ -50,6 +50,7 @@ pub(crate) fn application_chrome(
                 transform.translation,
                 projection.scale,
                 system_theme,
+                state.project.canvas,
             )
         }
         _ => geodesic_presentation::ViewSpec::default(),
@@ -83,6 +84,7 @@ pub(crate) fn application_chrome(
                 &windows,
                 &camera,
                 &math,
+                state.project.canvas.axes,
             );
             captions::draw_captions(ui, &state, &math, &windows, &camera, caption_color);
         });

@@ -69,7 +69,11 @@ pub(crate) fn draw_axis_labels(
     windows: &Query<&Window, With<PrimaryWindow>>,
     camera: &Query<(&Transform, &Projection), With<Camera2d>>,
     typesetting: &crate::math::MathTypesetting,
+    show_axes: bool,
 ) {
+    if !show_axes {
+        return;
+    }
     let (Ok(window), Ok((transform, Projection::Orthographic(orthographic)))) =
         (windows.single(), camera.single())
     else {
@@ -238,6 +242,7 @@ pub(crate) fn canvas_view(
     translation: bevy::math::Vec3,
     scale: f32,
     system_theme: Option<WindowTheme>,
+    canvas: geodesic_document::CanvasSettings,
 ) -> geodesic_presentation::ViewSpec {
     let palette = canvas_palette(system_theme);
     geodesic_presentation::ViewSpec {
@@ -251,6 +256,8 @@ pub(crate) fn canvas_view(
             grid: palette_hex(palette.grid),
             axes: palette_hex(palette.axes),
             text_color: hex_color(palette.axis_text),
+            show_grid: canvas.grid,
+            show_axes: canvas.axes,
         }),
     }
 }

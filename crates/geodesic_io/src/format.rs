@@ -6,8 +6,9 @@ use geodesic_core::{
 };
 
 use geodesic_document::{
-    LinePattern, MarkKey, MarkKind, ObjectStyle, PointShape, Project, ProjectError, Script,
-    StyleBinding, StyleCategory, validate_marks, validate_style_references, validate_visibility,
+    CanvasSettings, LinePattern, MarkKey, MarkKind, ObjectStyle, PointShape, Project, ProjectError,
+    Script, StyleBinding, StyleCategory, validate_marks, validate_style_references,
+    validate_visibility,
 };
 
 use crate::SCHEMA_VERSION;
@@ -72,6 +73,15 @@ pub fn save(project: &Project) -> String {
             continue;
         }
         let _ = write!(output, " (hide {label})");
+    }
+    if project.canvas != CanvasSettings::default() {
+        let state = |shown: bool| if shown { "on" } else { "off" };
+        let _ = write!(
+            output,
+            " (canvas grid {} axes {})",
+            state(project.canvas.grid),
+            state(project.canvas.axes)
+        );
     }
     output.push(')');
     pretty_document(&output)
@@ -507,6 +517,28 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
         }
         "hide" if form.len() == 2 => {
             project.hidden.insert(parse_label(form, 1)?);
+        }
+        "canvas" if form.len() % 2 == 1 => {
+            for pair in form[1..].chunks(2) {
+                let shown = match symbol(&pair[1])? {
+                    "on" => true,
+                    "off" => false,
+                    other => {
+                        return Err(ProjectError::Invalid(format!(
+                            "unknown canvas setting value `{other}`"
+                        )));
+                    }
+                };
+                match symbol(&pair[0])? {
+                    "grid" => project.canvas.grid = shown,
+                    "axes" => project.canvas.axes = shown,
+                    other => {
+                        return Err(ProjectError::Invalid(format!(
+                            "unknown canvas setting `{other}`"
+                        )));
+                    }
+                }
+            }
         }
         other => {
             return Err(ProjectError::Invalid(format!(

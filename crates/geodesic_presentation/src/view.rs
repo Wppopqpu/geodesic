@@ -131,7 +131,7 @@ pub fn clip_segment(
     Some((at(low), at(high)))
 }
 
-/// On-screen canvas colors mirrored by an SVG export.
+/// On-screen canvas chrome mirrored by an SVG export.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CanvasChrome {
     /// Canvas background as `#RRGGBB`.
@@ -142,6 +142,10 @@ pub struct CanvasChrome {
     pub axes: String,
     /// Color for captions and axis tick labels as `#RRGGBB`.
     pub text_color: String,
+    /// Whether the background grid is shown.
+    pub show_grid: bool,
+    /// Whether the coordinate axes and their tick labels are shown.
+    pub show_axes: bool,
 }
 
 /// World-unit grid spacing for a canvas scale, targeting about 50 pixels.

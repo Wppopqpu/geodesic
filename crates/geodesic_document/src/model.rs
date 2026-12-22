@@ -4,11 +4,31 @@ use geodesic_core::{Construction, Label, ObjectDefinition};
 
 use crate::{MarkKey, MarkKind};
 
+/// Canvas display settings persisted with the project.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CanvasSettings {
+    /// Whether the background coordinate grid is drawn.
+    pub grid: bool,
+    /// Whether the coordinate axes and their tick labels are drawn.
+    pub axes: bool,
+}
+
+impl Default for CanvasSettings {
+    fn default() -> Self {
+        Self {
+            grid: true,
+            axes: true,
+        }
+    }
+}
+
 /// A complete persisted project document.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Project {
     /// The geometric construction.
     pub construction: Construction,
+    /// Canvas display settings shared by the desktop canvas and SVG export.
+    pub canvas: CanvasSettings,
     /// Explicit application-owned script sections. They are data until dispatched.
     pub scripts: Vec<Script>,
     /// Complete concrete styles or named fallback references indexed by object label.
