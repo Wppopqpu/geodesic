@@ -1,7 +1,7 @@
 use bevy_egui::egui;
 use geodesic_core::Label;
 
-use crate::state::GuiState;
+use crate::state::{GuiState, InputModifiers};
 
 fn conic_renderability_hint(
     classification: geodesic_core::ConicRenderability,
@@ -163,14 +163,22 @@ fn show_algebra_row(
         })
         .inner;
     if response.clicked() {
-        let modifiers = ui.input(|input| input.modifiers);
+        let keyboard = ui.input(|input| input.modifiers);
+        // The same modifier source as the canvas, so touch latches reach
+        // algebra clicks too.
+        let modifiers = InputModifiers::from_sources(
+            keyboard.alt,
+            keyboard.command || keyboard.shift,
+            keyboard.shift,
+            state.modifier_latch,
+        );
         if state.active_tool != crate::state::ActiveTool::Move {
             crate::canvas::apply_tool_label(state, label.clone(), modifiers.alt);
-        } else if modifiers.shift {
+        } else if modifiers.marquee {
             // Only a range selection needs the ordered labels.
             let order: Vec<_> = snapshot.iter().map(|(label, _)| label.clone()).collect();
             state.select_range(&order, label);
-        } else if modifiers.command {
+        } else if modifiers.extend_selection {
             state.toggle_selected(label.clone());
         } else {
             state.select_only(label.clone());

@@ -27,6 +27,55 @@ pub(crate) struct CompletionUi {
     pub(crate) dismissed: bool,
 }
 
+/// Modifiers a touch interface has latched on, standing in for held keys.
+///
+/// A latched modifier stays active until the interface clears it, so a tap can
+/// substitute for holding Alt, Shift, or Ctrl. A keyboard leaves every field
+/// false.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ModifierLatch {
+    /// Alt, for the alternate tool and marking modes.
+    pub(crate) alt: bool,
+    /// Shift, Ctrl, or Super, for extending instead of replacing the selection.
+    pub(crate) extend_selection: bool,
+    /// Shift, for starting a marquee on empty canvas.
+    pub(crate) marquee: bool,
+}
+
+impl ModifierLatch {
+    /// Drops every latched modifier, for a tool change or a touch release.
+    pub(crate) fn clear(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// Effective modifiers for one frame, combining held keys with latches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct InputModifiers {
+    /// Alt is held or latched.
+    pub(crate) alt: bool,
+    /// Shift, Ctrl, or Super is held, or selection extension is latched.
+    pub(crate) extend_selection: bool,
+    /// Shift is held or marquee intent is latched.
+    pub(crate) marquee: bool,
+}
+
+impl InputModifiers {
+    /// Combines keyboard sources with latched ones; either source enables a flag.
+    pub(crate) const fn from_sources(
+        keyboard_alt: bool,
+        keyboard_extend_selection: bool,
+        keyboard_shift: bool,
+        latch: ModifierLatch,
+    ) -> Self {
+        Self {
+            alt: keyboard_alt || latch.alt,
+            extend_selection: keyboard_extend_selection || latch.extend_selection,
+            marquee: keyboard_shift || latch.marquee,
+        }
+    }
+}
+
 /// A camera change requested by toolbar buttons, applied on the next frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ViewRequest {
@@ -90,6 +139,8 @@ pub(crate) struct GuiState {
     /// The currently open product attribution dialog, if any.
     pub(crate) about_dialog: Option<AboutDialog>,
     pub(crate) active_tool: ActiveTool,
+    /// Touch-latched stand-ins for held modifier keys.
+    pub(crate) modifier_latch: ModifierLatch,
     pub(crate) tool_inputs: Vec<Label>,
     /// Kind recorded by the marking tool.
     pub(crate) mark_kind: MarkKind,
@@ -129,11 +180,17 @@ impl GuiState {
         if tool != ActiveTool::Move {
             self.clear_selection();
         }
-        self.active_tool = tool;
+        self.set_active_tool(tool);
         self.tool_inputs.clear();
         self.regular_polygon_input = None;
         self.mark_pending = None;
         self.message = self.tool_hint().to_owned();
+    }
+
+    /// Changes the active tool and drops latched modifiers that belonged to it.
+    pub(crate) fn set_active_tool(&mut self, tool: ActiveTool) {
+        self.active_tool = tool;
+        self.modifier_latch.clear();
     }
 }
 
@@ -1052,5 +1109,104 @@ impl History {
         }
         self.position += 1;
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ActiveTool, GuiState, InputModifiers, ModifierLatch};
+
+    /// Keyboard `(alt, extend, shift)`, the latch, and the expected effective
+    /// `(alt, extend, marquee)` flags.
+    struct Case {
+        keyboard: (bool, bool, bool),
+        latch: ModifierLatch,
+        expected: (bool, bool, bool),
+    }
+
+    fn case(
+        keyboard: (bool, bool, bool),
+        latch: (bool, bool, bool),
+        expected: (bool, bool, bool),
+    ) -> Case {
+        Case {
+            keyboard,
+            latch: ModifierLatch {
+                alt: latch.0,
+                extend_selection: latch.1,
+                marquee: latch.2,
+            },
+            expected,
+        }
+    }
+
+    #[test]
+    fn input_modifiers_combine_keyboard_and_latch() {
+        let cases = [
+            (
+                "neither source",
+                case(
+                    (false, false, false),
+                    (false, false, false),
+                    (false, false, false),
+                ),
+            ),
+            (
+                "keyboard only",
+                case(
+                    (true, true, true),
+                    (false, false, false),
+                    (true, true, true),
+                ),
+            ),
+            (
+                "latch only",
+                case(
+                    (false, false, false),
+                    (true, true, true),
+                    (true, true, true),
+                ),
+            ),
+            (
+                "both sources",
+                case(
+                    (true, false, true),
+                    (false, true, false),
+                    (true, true, true),
+                ),
+            ),
+            (
+                "keyboard and latch on every flag",
+                case((true, true, true), (true, true, true), (true, true, true)),
+            ),
+        ];
+        for (name, case) in cases {
+            let (key_alt, key_extend, key_shift) = case.keyboard;
+            let modifiers =
+                InputModifiers::from_sources(key_alt, key_extend, key_shift, case.latch);
+            assert_eq!(
+                (modifiers.alt, modifiers.extend_selection, modifiers.marquee),
+                case.expected,
+                "case: {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn changing_the_active_tool_clears_latches() {
+        let mut state = GuiState {
+            modifier_latch: ModifierLatch {
+                alt: true,
+                extend_selection: true,
+                marquee: true,
+            },
+            ..GuiState::default()
+        };
+        state.select_tool(ActiveTool::Line);
+        assert_eq!(state.modifier_latch, ModifierLatch::default());
+
+        state.modifier_latch.alt = true;
+        state.set_active_tool(ActiveTool::Move);
+        assert_eq!(state.modifier_latch, ModifierLatch::default());
     }
 }

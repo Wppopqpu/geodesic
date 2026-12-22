@@ -6,7 +6,7 @@ use bevy::{
 use bevy_egui::EguiContexts;
 use geodesic_core::GeoCommand;
 
-use crate::state::{ActiveTool, CanvasContextMenu, DragGesture, GuiState};
+use crate::state::{ActiveTool, CanvasContextMenu, DragGesture, GuiState, InputModifiers};
 
 use super::drag::{apply_drag, drag_preview, drag_target};
 use super::selection::{
@@ -127,11 +127,22 @@ pub(crate) fn canvas_input(
     }
 
     // The marking tool locks construction, but panning and zooming stay available.
-    let alt = keyboard.pressed(KeyCode::AltLeft) || keyboard.pressed(KeyCode::AltRight);
+    // Held keys and touch latches feed one modifier source for every decision below.
+    let modifiers = InputModifiers::from_sources(
+        alt_pressed(&keyboard),
+        extend_selection_pressed(&keyboard),
+        shift_pressed(&keyboard),
+        state.modifier_latch,
+    );
     if state.active_tool == ActiveTool::Mark {
         if cursor_is_on_canvas && mouse_buttons.just_pressed(MouseButton::Left) {
             if select_canvas_object(&state.project, world, orthographic.scale).is_some() {
-                super::marking::handle_click(state.as_mut(), world, orthographic.scale, alt);
+                super::marking::handle_click(
+                    state.as_mut(),
+                    world,
+                    orthographic.scale,
+                    modifiers.alt,
+                );
                 state.pan_cursor = None;
             } else {
                 state.pan_cursor = Some(cursor);
@@ -203,7 +214,7 @@ pub(crate) fn canvas_input(
     }
 
     let hovered = if cursor_is_on_canvas {
-        tool_hover_target(state.as_ref(), world, orthographic.scale, alt)
+        tool_hover_target(state.as_ref(), world, orthographic.scale, modifiers.alt)
     } else {
         Vec::new()
     };
@@ -227,11 +238,11 @@ pub(crate) fn canvas_input(
                     .clone_into(&mut state.message);
                 return;
             }
-            apply_tool_click(state.as_mut(), world, orthographic.scale, alt);
+            apply_tool_click(state.as_mut(), world, orthographic.scale, modifiers.alt);
             return;
         }
-        let extend = extend_selection_pressed(&keyboard);
-        let shift = keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight);
+        let extend = modifiers.extend_selection;
+        let marquee = modifiers.marquee;
         match select_canvas_object(&state.project, world, orthographic.scale) {
             Some(label) if extend => state.toggle_selected(label),
             Some(label) if state.is_selected(&label) => {
@@ -239,7 +250,7 @@ pub(crate) fn canvas_input(
                 state.selection_anchor = Some(label);
             }
             Some(label) => state.select_only(label),
-            None if shift => {
+            None if marquee => {
                 let corner = cursor_to_canvas(cursor, window);
                 state.marquee = Some(crate::state::Marquee {
                     start: corner,
@@ -321,6 +332,16 @@ pub(super) fn extend_selection_pressed(keyboard: &ButtonInput<KeyCode>) -> bool 
     ]
     .into_iter()
     .any(|key| keyboard.pressed(key))
+}
+
+/// Whether either Alt key is held.
+fn alt_pressed(keyboard: &ButtonInput<KeyCode>) -> bool {
+    keyboard.pressed(KeyCode::AltLeft) || keyboard.pressed(KeyCode::AltRight)
+}
+
+/// Whether either Shift key is held.
+fn shift_pressed(keyboard: &ButtonInput<KeyCode>) -> bool {
+    keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight)
 }
 
 /// Promotes a pending press to a drag once the pointer leaves the click radius.

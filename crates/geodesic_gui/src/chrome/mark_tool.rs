@@ -30,7 +30,7 @@ pub(super) fn show_mark_window(context: &egui::Context, state: &mut GuiState) {
             }
             ui.weak("Automatic marks come from the construction.");
             if ui.button("Done").clicked() {
-                state.active_tool = ActiveTool::Move;
+                state.set_active_tool(ActiveTool::Move);
                 state.mark_pending = None;
             }
         });
