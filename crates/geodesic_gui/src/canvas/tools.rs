@@ -8,28 +8,137 @@ use crate::state::{ActiveTool, GuiState};
 
 use super::selection::{canvas_candidates, select_canvas_object, select_canvas_point};
 
+/// What the next canvas input of a tool must be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NextParameter {
+    /// A point; with Alt a directed straight object stands for its point at
+    /// infinity.
+    Point,
+    /// A point that the construction later requires to be real affine.
+    RealAffinePoint,
+    /// A line, segment, or ray.
+    SupportingLocus,
+    /// A line, segment, ray, or conic.
+    Locus,
+    /// A point or a conic.
+    PointOrConic,
+    /// A filled polygon.
+    FilledPolygon,
+    /// Any object.
+    Any,
+}
+
+/// The next parameter the active tool expects.
+fn next_parameter(state: &GuiState) -> NextParameter {
+    match state.active_tool {
+        ActiveTool::Move | ActiveTool::Mark | ActiveTool::Visibility => NextParameter::Any,
+        ActiveTool::Point | ActiveTool::PointOnLocus | ActiveTool::Intersection => {
+            NextParameter::Locus
+        }
+        ActiveTool::PolygonArea => NextParameter::FilledPolygon,
+        ActiveTool::Midpoint if state.tool_inputs.is_empty() => NextParameter::PointOrConic,
+        ActiveTool::Parallel | ActiveTool::Perpendicular | ActiveTool::Parabola
+            if !state.tool_inputs.is_empty() =>
+        {
+            NextParameter::SupportingLocus
+        }
+        ActiveTool::Segment
+        | ActiveTool::Ray
+        | ActiveTool::Vector
+        | ActiveTool::CircularArc
+        | ActiveTool::CircularSector
+        | ActiveTool::Semicircle
+        | ActiveTool::FilledPolygon
+        | ActiveTool::RegularPolygon
+        | ActiveTool::AngleBisector
+        | ActiveTool::PerpendicularBisector => NextParameter::RealAffinePoint,
+        ActiveTool::Line
+        | ActiveTool::CircleCenterPoint
+        | ActiveTool::CircleThreePoints
+        | ActiveTool::Ellipse
+        | ActiveTool::Hyperbola
+        | ActiveTool::ConicFivePoints
+        | ActiveTool::Parallel
+        | ActiveTool::Perpendicular
+        | ActiveTool::Parabola
+        | ActiveTool::Midpoint => NextParameter::Point,
+    }
+}
+
+fn accepts_parameter(
+    state: &GuiState,
+    snapshot: &GeometrySnapshot,
+    label: &Label,
+    parameter: NextParameter,
+    alt: bool,
+) -> bool {
+    let object = snapshot.object(label);
+    let object = object.as_ref();
+    match parameter {
+        NextParameter::Point => match object {
+            Some(GeometricObject::Point(_)) => true,
+            Some(object) if alt => object.point_value().is_some(),
+            _ => false,
+        },
+        NextParameter::RealAffinePoint => matches!(object, Some(GeometricObject::Point(_))),
+        NextParameter::SupportingLocus => matches!(
+            object,
+            Some(GeometricObject::Line(_) | GeometricObject::Segment(_) | GeometricObject::Ray(_))
+        ),
+        NextParameter::Locus => matches!(
+            object,
+            Some(
+                GeometricObject::Line(_)
+                    | GeometricObject::Segment(_)
+                    | GeometricObject::Ray(_)
+                    | GeometricObject::Conic(_)
+            )
+        ),
+        NextParameter::PointOrConic => {
+            matches!(
+                object,
+                Some(GeometricObject::Point(_) | GeometricObject::Conic(_))
+            ) || (alt && object.is_some_and(|object| object.point_value().is_some()))
+        }
+        NextParameter::FilledPolygon => is_area_target(state, label),
+        NextParameter::Any => true,
+    }
+}
+
 pub(super) fn tool_hover_target(
     state: &GuiState,
     world: Vec2,
     camera_scale: f32,
     alt: bool,
-) -> Option<geodesic_core::Label> {
+) -> Vec<geodesic_core::Label> {
     if state.regular_polygon_input.is_some() {
-        return None;
+        return Vec::new();
     }
-    match state.active_tool {
-        ActiveTool::Move | ActiveTool::Point | ActiveTool::Mark | ActiveTool::Visibility => None,
-        ActiveTool::PolygonArea => canvas_candidates(&state.project, world, camera_scale)
-            .into_iter()
-            .find(|label| is_area_target(state, label)),
-        ActiveTool::PointOnLocus | ActiveTool::Intersection => {
-            select_canvas_point_path(&state.project, world, camera_scale)
+    let parameter = next_parameter(state);
+    let Ok(snapshot) = state.project.construction.evaluate() else {
+        return Vec::new();
+    };
+    let candidates = canvas_candidates(&state.project, world, camera_scale);
+    if state.tool_inputs.is_empty()
+        && matches!(
+            state.active_tool,
+            ActiveTool::Point | ActiveTool::Intersection
+        )
+    {
+        let intersectable: Vec<_> = candidates
+            .iter()
+            .filter(|label| is_intersectable(&snapshot, label))
+            .cloned()
+            .collect();
+        if let Some((first, second)) = best_intersection_pair(&snapshot, &intersectable) {
+            return vec![first, second];
         }
-        ActiveTool::Parallel | ActiveTool::Perpendicular if !state.tool_inputs.is_empty() => {
-            select_canvas_supporting_locus(&state.project, world, camera_scale)
-        }
-        _ => select_point_input(state, world, camera_scale, alt),
     }
+    candidates
+        .into_iter()
+        .find(|label| accepts_parameter(state, &snapshot, label, parameter, alt))
+        .into_iter()
+        .collect()
 }
 
 /// Whether a label names a filled polygon the area tool can measure.
@@ -332,8 +441,7 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
 /// intersection at a crossing.
 fn apply_point_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
     if let Some(existing) = select_canvas_point(&state.project, world, camera_scale) {
-        state.select_only(existing.clone());
-        state.message = format!("selected point {existing}");
+        state.message = format!("point {existing} already exists");
         return;
     }
     let snapshot = state.project.construction.evaluate().ok();
@@ -396,6 +504,149 @@ fn create_point_on_locus(state: &mut GuiState, locus: Label, world: Vec2) {
             state.sync_lisp_draft();
         }
         Err(error) => state.message = format!("error: {error}"),
+    }
+}
+
+/// Points the active cursor tool would define at a world position.
+///
+/// Only tools that pick a point directly from the cursor preview a point.
+pub(super) fn tool_point_preview(
+    state: &GuiState,
+    world: Vec2,
+    camera_scale: f32,
+) -> Vec<ProjectivePoint> {
+    match state.active_tool {
+        ActiveTool::Point => point_tool_preview(state, world, camera_scale),
+        ActiveTool::PointOnLocus => point_on_locus_preview(state, world, camera_scale),
+        ActiveTool::Intersection => intersection_tool_preview(state, world, camera_scale),
+        _ => Vec::new(),
+    }
+}
+
+fn point_tool_preview(state: &GuiState, world: Vec2, camera_scale: f32) -> Vec<ProjectivePoint> {
+    if select_canvas_point(&state.project, world, camera_scale).is_some() {
+        return Vec::new();
+    }
+    let Ok(snapshot) = state.project.construction.evaluate() else {
+        return Vec::new();
+    };
+    let candidates: Vec<_> = canvas_candidates(&state.project, world, camera_scale)
+        .into_iter()
+        .filter(|label| is_intersectable(&snapshot, label))
+        .collect();
+    if let Some((first, second)) = best_intersection_pair(&snapshot, &candidates) {
+        let Some(point) = closest_intersection_point(state, &first, &second, world) else {
+            return Vec::new();
+        };
+        if existing_intersection(state, &first, &second, point).is_some() {
+            return Vec::new();
+        }
+        return vec![point];
+    }
+    let Some(locus) = select_canvas_point_path(&state.project, world, camera_scale) else {
+        return Vec::new();
+    };
+    let Some(parameter) = locus_parameter(&state.project.construction, &locus, world) else {
+        return Vec::new();
+    };
+    snapshot
+        .object(&locus)
+        .and_then(|object| locus_point(&object, parameter))
+        .into_iter()
+        .collect()
+}
+
+fn point_on_locus_preview(
+    state: &GuiState,
+    world: Vec2,
+    camera_scale: f32,
+) -> Vec<ProjectivePoint> {
+    let Some(locus) = select_canvas_point_path(&state.project, world, camera_scale) else {
+        return Vec::new();
+    };
+    let Some(parameter) = locus_parameter(&state.project.construction, &locus, world) else {
+        return Vec::new();
+    };
+    state
+        .project
+        .construction
+        .evaluate()
+        .ok()
+        .and_then(|snapshot| snapshot.object(&locus))
+        .and_then(|object| locus_point(&object, parameter))
+        .into_iter()
+        .collect()
+}
+
+fn intersection_tool_preview(
+    state: &GuiState,
+    world: Vec2,
+    camera_scale: f32,
+) -> Vec<ProjectivePoint> {
+    let Ok(snapshot) = state.project.construction.evaluate() else {
+        return Vec::new();
+    };
+    let Some(first) = state.tool_inputs.first() else {
+        let candidates: Vec<_> = canvas_candidates(&state.project, world, camera_scale)
+            .into_iter()
+            .filter(|label| is_intersectable(&snapshot, label))
+            .collect();
+        let Some((first, second)) = best_intersection_pair(&snapshot, &candidates) else {
+            return Vec::new();
+        };
+        let Some(point) = closest_intersection_point(state, &first, &second, world) else {
+            return Vec::new();
+        };
+        if existing_intersection(state, &first, &second, point).is_some() {
+            return Vec::new();
+        }
+        return vec![point];
+    };
+    let Some(second) = canvas_candidates(&state.project, world, camera_scale)
+        .into_iter()
+        .find(|label| label != first && is_intersectable(&snapshot, label))
+    else {
+        return Vec::new();
+    };
+    let excluded = geodesic_document::marked_intersections(&state.project, first, &second);
+    state
+        .project
+        .construction
+        .remaining_intersection_candidates(first, &second, &excluded)
+        .map(|remaining| remaining.into_iter().map(|(_, point)| point).collect())
+        .unwrap_or_default()
+}
+
+/// Evaluates a locus parameter on an evaluated supporting object.
+fn locus_point(object: &GeometricObject, parameter: f64) -> Option<ProjectivePoint> {
+    match object {
+        GeometricObject::Line(line) => {
+            let Renderability::Renderable(line) = line.renderability() else {
+                return None;
+            };
+            Some(ProjectivePoint::real_affine(
+                -line.a * line.c + parameter * line.b,
+                -line.b * line.c - parameter * line.a,
+            ))
+        }
+        GeometricObject::Segment(segment) => Some(
+            RealAffinePoint {
+                x: segment.start.x + parameter * (segment.end.x - segment.start.x),
+                y: segment.start.y + parameter * (segment.end.y - segment.start.y),
+            }
+            .projective(),
+        ),
+        GeometricObject::Ray(ray) => Some(
+            RealAffinePoint {
+                x: ray.origin.x + parameter * (ray.through.x - ray.origin.x),
+                y: ray.origin.y + parameter * (ray.through.y - ray.origin.y),
+            }
+            .projective(),
+        ),
+        GeometricObject::Conic(conic) => conic
+            .point_at_locus_parameter(LocusParameter::real(parameter))
+            .ok(),
+        _ => None,
     }
 }
 
@@ -507,20 +758,26 @@ fn select_canvas_conic(state: &GuiState, world: Vec2, camera_scale: f32) -> Opti
         .find(|label| matches!(snapshot.object(label), Some(GeometricObject::Conic(_))))
 }
 
-fn create_closest_intersection(state: &mut GuiState, first: Label, second: Label, world: Vec2) {
-    let branch = closest_branch(state, &first, &second, world);
-    let point = state
+/// The intersection branch nearest the cursor for a pair of loci.
+fn closest_intersection_point(
+    state: &GuiState,
+    first: &Label,
+    second: &Label,
+    world: Vec2,
+) -> Option<ProjectivePoint> {
+    let branch = closest_branch(state, first, second, world);
+    state
         .project
         .construction
-        .intersection_candidates(&first, &second)
-        .ok()
-        .and_then(|candidates| {
-            candidates
-                .into_iter()
-                .find(|(candidate, _)| *candidate == branch)
-                .map(|(_, point)| point)
-        });
-    let Some(point) = point else {
+        .intersection_candidates(first, second)
+        .ok()?
+        .into_iter()
+        .find(|(candidate, _)| *candidate == branch)
+        .map(|(_, point)| point)
+}
+
+fn create_closest_intersection(state: &mut GuiState, first: Label, second: Label, world: Vec2) {
+    let Some(point) = closest_intersection_point(state, &first, &second, world) else {
         "error: intersection is not defined here".clone_into(&mut state.message);
         return;
     };

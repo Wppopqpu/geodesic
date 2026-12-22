@@ -8,8 +8,8 @@ use crate::presentation::bevy_color;
 use crate::state::{ActiveTool, DragPreview, GuiState};
 
 use super::hit::{
-    bp_to_pixels, line_width_pixels, point_radius_pixels, selection_highlight_radius,
-    selection_highlight_width,
+    bp_to_pixels, line_width_pixels, point_radius_pixels, point_radius_pixels_from_diameter,
+    selection_highlight_radius, selection_highlight_width,
 };
 use super::view::{clipped_ray, grid_step};
 
@@ -29,9 +29,7 @@ pub(super) fn selected_canvas_color(style: &geodesic_document::ObjectStyle) -> C
 /// Whether an object draws its highlight halo: selected, a tool input, or the
 /// object under the cursor while a construction tool is active.
 pub(super) fn is_highlighted(state: &GuiState, label: &geodesic_core::Label) -> bool {
-    state.is_selected(label)
-        || state.tool_inputs.contains(label)
-        || state.hovered.as_ref() == Some(label)
+    state.is_selected(label) || state.tool_inputs.contains(label) || state.hovered.contains(label)
 }
 
 /// Everything outside [`GuiState`] that changes the painted canvas.
@@ -250,6 +248,12 @@ pub(super) fn paint_scene(
         if let GeometricObject::Point(point) = object {
             paint_point(painter, state, label, *point, half, origin, scale);
         }
+    }
+    if matches!(
+        state.active_tool,
+        ActiveTool::Point | ActiveTool::PointOnLocus | ActiveTool::Intersection
+    ) {
+        paint_point_preview(painter, state, half, origin, scale);
     }
     if state.active_tool == ActiveTool::Mark {
         super::marking::paint_overlay(painter, state, snapshot, half, origin, scale, time);
@@ -782,6 +786,38 @@ pub(super) fn paint_sector(
                 style.line_pattern,
             );
         }
+    }
+}
+
+/// Draws the actual point a cursor tool would define at 50% opacity.
+fn paint_point_preview(
+    painter: &mut PathPainter,
+    state: &GuiState,
+    half: Vec2,
+    origin: Vec2,
+    scale: f32,
+) {
+    let Some(world) = state.cursor_world else {
+        return;
+    };
+    let points = super::tools::tool_point_preview(state, world, scale);
+    if points.is_empty() {
+        return;
+    }
+    let style =
+        geodesic_document::ObjectStyle::default_for(geodesic_document::StyleCategory::Point);
+    let color = canvas_color(&style);
+    let color = color.with_alpha(color.alpha() * 0.5);
+    let radius = point_radius_pixels_from_diameter(style.point_diameter);
+    for point in points {
+        let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+            continue;
+        };
+        let center = affine_to_screen(point, origin, scale);
+        if !center.is_finite() || (center.abs() - half).max_element() > radius + 1.0 {
+            continue;
+        }
+        painter.disk(center, radius, color);
     }
 }
 

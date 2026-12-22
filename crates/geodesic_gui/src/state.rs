@@ -41,8 +41,8 @@ pub(crate) struct GuiState {
     pub(crate) extra_selected: BTreeSet<Label>,
     /// Last label clicked without a range modifier, used by shift-range selection.
     pub(crate) selection_anchor: Option<Label>,
-    /// Object under the cursor while a construction tool is active.
-    pub(crate) hovered: Option<Label>,
+    /// Objects under the cursor that the active tool could use next.
+    pub(crate) hovered: Vec<Label>,
     /// Active selection rectangle while extending the selection on the canvas.
     pub(crate) marquee: Option<Marquee>,
     /// One linear undo and redo history across construction and style edits.

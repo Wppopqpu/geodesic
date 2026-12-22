@@ -58,9 +58,7 @@ pub(crate) fn canvas_input(
     // consume pointer input instead of also selecting or dragging the geometry
     // behind them.
     if egui_wants_pointer_input && !canvas_gesture_active {
-        if state.hovered.is_some() {
-            state.hovered = None;
-        }
+        state.hovered.clear();
         if state.cursor_world.is_some() {
             state.cursor_world = None;
         }
@@ -73,14 +71,14 @@ pub(crate) fn canvas_input(
             || state.preview.is_some()
             || state.pan_cursor.is_some()
             || state.middle_pan_cursor.is_some()
-            || state.hovered.is_some()
+            || !state.hovered.is_empty()
             || state.cursor_world.is_some()
         {
             state.dragging = None;
             state.preview = None;
             state.pan_cursor = None;
             state.middle_pan_cursor = None;
-            state.hovered = None;
+            state.hovered.clear();
             state.cursor_world = None;
         }
         return;
@@ -146,9 +144,7 @@ pub(crate) fn canvas_input(
             cursor,
             &mouse_buttons,
         );
-        if state.hovered.is_some() {
-            state.hovered = None;
-        }
+        state.hovered.clear();
         return;
     }
 
@@ -159,8 +155,9 @@ pub(crate) fn canvas_input(
                 select_canvas_object_including_hidden(&state.project, world, orthographic.scale)
             })
             .flatten();
-        if state.hovered != target {
-            state.hovered.clone_from(&target);
+        let hovered: Vec<_> = target.iter().cloned().collect();
+        if state.hovered != hovered {
+            state.hovered = hovered;
         }
         if cursor_is_on_canvas && mouse_buttons.just_pressed(MouseButton::Left) {
             if let Some(label) = target {
@@ -205,9 +202,11 @@ pub(crate) fn canvas_input(
         return;
     }
 
-    let hovered = cursor_is_on_canvas
-        .then(|| tool_hover_target(state.as_ref(), world, orthographic.scale, alt))
-        .flatten();
+    let hovered = if cursor_is_on_canvas {
+        tool_hover_target(state.as_ref(), world, orthographic.scale, alt)
+    } else {
+        Vec::new()
+    };
     if state.hovered != hovered {
         state.hovered = hovered;
     }

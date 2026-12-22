@@ -1349,11 +1349,139 @@ fn point_tool_at_a_crossing_creates_an_intersection() {
 }
 
 #[test]
-fn point_tool_selects_an_existing_point() {
+fn point_tool_ignores_an_existing_point() {
     let mut state = GuiState::default();
     state.replace_project(geodesic_io::load("(geodesic 8 (point A 1 1))").expect("project"));
     state.active_tool = ActiveTool::Point;
     apply_tool_click(&mut state, Vec2::new(1.0, 1.0), 0.01, false);
     assert_eq!(state.project.construction.definitions().count(), 1);
-    assert_eq!(state.selection(), vec![Label::parse("A").expect("label")]);
+    assert_eq!(state.selection(), Vec::new());
+    assert!(
+        state.message.contains("already exists"),
+        "{}",
+        state.message
+    );
+}
+
+#[test]
+fn point_tool_hover_highlights_only_loci() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 8 (point A 5 5) (line l 0 1 0))").expect("project"),
+    );
+    state.active_tool = ActiveTool::Point;
+    assert_eq!(
+        super::tools::tool_hover_target(&state, Vec2::new(5.0, 5.0), 0.01, false),
+        Vec::new()
+    );
+    assert_eq!(
+        super::tools::tool_hover_target(&state, Vec2::ZERO, 0.01, false),
+        vec![Label::parse("l").expect("label")]
+    );
+}
+
+#[test]
+fn alt_makes_a_line_a_point_candidate_only_for_point_parameters() {
+    let mut state = GuiState::default();
+    state.replace_project(geodesic_io::load("(geodesic 8 (line l 0 1 0))").expect("project"));
+    let line = vec![Label::parse("l").expect("label")];
+    state.active_tool = ActiveTool::Line;
+    assert_eq!(
+        super::tools::tool_hover_target(&state, Vec2::ZERO, 0.01, false),
+        Vec::new()
+    );
+    assert_eq!(
+        super::tools::tool_hover_target(&state, Vec2::ZERO, 0.01, true),
+        line
+    );
+    state.active_tool = ActiveTool::Segment;
+    assert_eq!(
+        super::tools::tool_hover_target(&state, Vec2::ZERO, 0.01, true),
+        Vec::new()
+    );
+}
+
+#[test]
+fn midpoint_tool_hover_switches_from_conic_to_point() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 8 (point O 0 0) (circle_center_radius c O 2) (point P 5 0))")
+            .expect("project"),
+    );
+    state.active_tool = ActiveTool::Midpoint;
+    assert_eq!(
+        super::tools::tool_hover_target(&state, Vec2::new(2.0, 0.0), 0.01, false),
+        vec![Label::parse("c").expect("label")]
+    );
+    state.tool_inputs.push(Label::parse("P").expect("label"));
+    assert_eq!(
+        super::tools::tool_hover_target(&state, Vec2::new(2.0, 0.0), 0.01, false),
+        Vec::new()
+    );
+}
+
+#[test]
+fn point_preview_snaps_to_the_actual_definition() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 8 (line l 0 1 0) (line m 1 0 0))").expect("project"),
+    );
+    state.active_tool = ActiveTool::Point;
+    let preview = super::tools::tool_point_preview(&state, Vec2::new(3.0, 0.0), 0.01);
+    assert_eq!(preview.len(), 1);
+    let Some(GeometricObject::Line(line)) = state
+        .project
+        .construction
+        .evaluate()
+        .expect("snapshot")
+        .object(&Label::parse("l").expect("label"))
+    else {
+        panic!("line");
+    };
+    assert!(line.is_incident_with(preview[0]));
+    let preview = super::tools::tool_point_preview(&state, Vec2::ZERO, 0.01);
+    assert_eq!(preview.len(), 1);
+    assert!(preview[0].is_equivalent_to(ProjectivePoint::real_affine(0.0, 0.0)));
+}
+
+#[test]
+fn point_preview_is_empty_on_an_existing_point() {
+    let mut state = GuiState::default();
+    state.replace_project(geodesic_io::load("(geodesic 8 (point A 1 1))").expect("project"));
+    state.active_tool = ActiveTool::Point;
+    assert_eq!(
+        super::tools::tool_point_preview(&state, Vec2::new(1.0, 1.0), 0.01),
+        Vec::new()
+    );
+}
+
+#[test]
+fn intersection_preview_lists_remaining_branches() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 8 (point O 0 0) (circle_center_radius c O 2) (line l 1 0 0) (intersection x1 l c 1))",
+        )
+        .expect("project"),
+    );
+    state.active_tool = ActiveTool::Intersection;
+    state.tool_inputs.push(Label::parse("l").expect("label"));
+    let preview = super::tools::tool_point_preview(&state, Vec2::new(2.0, 0.0), 0.01);
+    assert_eq!(preview.len(), 1, "one branch remains");
+    assert!(preview[0].is_equivalent_to(ProjectivePoint::real_affine(0.0, -2.0)));
+}
+
+#[test]
+fn intersection_tool_hover_highlights_both_crossing_objects() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 8 (line l1 1 0 0) (line l2 0 1 0))").expect("project"),
+    );
+    for tool in [ActiveTool::Intersection, ActiveTool::Point] {
+        state.active_tool = tool;
+        let hovered = super::tools::tool_hover_target(&state, Vec2::ZERO, 0.01, false);
+        assert_eq!(hovered.len(), 2, "{tool:?}: {hovered:?}");
+        assert!(hovered.contains(&Label::parse("l1").expect("label")));
+        assert!(hovered.contains(&Label::parse("l2").expect("label")));
+    }
 }
