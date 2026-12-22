@@ -58,9 +58,9 @@ pub(super) fn line_conic(
 ///
 /// The first conic is rationally parameterized from one of its points and the
 /// second is substituted into that parameterization, giving a quartic in the
-/// parameter. Points are deduplicated and ordered lexicographically by their
-/// phase-normalized homogeneous coordinates, so the order is deterministic but
-/// may change when two intersection points coalesce.
+/// parameter. Points are deduplicated and ordered with real points first, then
+/// lexicographically by their phase-normalized homogeneous coordinates. The
+/// order is deterministic but may change when two intersection points coalesce.
 ///
 /// # Errors
 ///
@@ -469,6 +469,12 @@ fn push_unique(points: &mut Vec<ProjectivePoint>, point: ProjectivePoint) {
     }
 }
 
+/// Orders intersection points for canonical branch numbering.
+///
+/// Real points come first, including real points at infinity. Within each group
+/// the order is lexicographic on phase-normalized coordinates. The order is
+/// deterministic and stays continuous while every point keeps its real or
+/// non-real status; branches may be relabeled when points coalesce.
 fn compare_points(left: &ProjectivePoint, right: &ProjectivePoint) -> std::cmp::Ordering {
     let key = |point: ProjectivePoint| {
         point
@@ -478,15 +484,29 @@ fn compare_points(left: &ProjectivePoint, right: &ProjectivePoint) -> std::cmp::
             .flat_map(|value| [value.re, value.im])
             .collect::<Vec<_>>()
     };
-    let left = key(*left);
-    let right = key(*right);
-    for (left, right) in left.iter().zip(&right) {
-        let ordering = left.total_cmp(right);
-        if ordering != std::cmp::Ordering::Equal {
-            return ordering;
-        }
-    }
-    std::cmp::Ordering::Equal
+    (!is_real_point(*left))
+        .cmp(&!is_real_point(*right))
+        .then_with(|| {
+            let left = key(*left);
+            let right = key(*right);
+            for (left, right) in left.iter().zip(&right) {
+                let ordering = left.total_cmp(right);
+                if ordering != std::cmp::Ordering::Equal {
+                    return ordering;
+                }
+            }
+            std::cmp::Ordering::Equal
+        })
+}
+
+/// Whether phase-normalized homogeneous coordinates are real within the
+/// standard tolerance.
+fn is_real_point(point: ProjectivePoint) -> bool {
+    point.normalized_coordinates().is_some_and(|coordinates| {
+        coordinates
+            .iter()
+            .all(|value| value.im.abs() <= STANDARD_PRECISION)
+    })
 }
 
 type Polynomial = Vec<ComplexCoordinate>;
@@ -935,5 +955,43 @@ mod tests {
             conic_conic(circle(0.0, 0.0, 1.0), circle(0.0, 0.0, 1.0)),
             Err(crate::ProjectiveError::NonUniqueIntersection)
         );
+    }
+
+    #[test]
+    fn real_intersections_are_ordered_before_imaginary_ones() {
+        let circle = circle(0.0, 0.0, 1.0);
+        let parabola = ComplexProjectiveConic {
+            coefficients: [
+                1.0.into(),
+                0.0.into(),
+                0.0.into(),
+                0.0.into(),
+                (-1.0).into(),
+                0.0.into(),
+            ],
+        };
+        let points = conic_conic(circle, parabola).expect("intersections");
+        assert_eq!(points.len(), 4);
+        let real: Vec<_> = points
+            .iter()
+            .map(|point| super::is_real_point(*point))
+            .collect();
+        assert_eq!(real, vec![true, true, false, false]);
+        for point in &points {
+            assert!(circle.is_incident_with(*point));
+            assert!(parabola.is_incident_with(*point));
+        }
+
+        let scaled = ComplexProjectiveConic {
+            coefficients: parabola
+                .coefficients
+                .map(|value| value * Complex64::new(0.0, 2.0)),
+        };
+        let scaled_points = conic_conic(circle, scaled).expect("scaled intersections");
+        let scaled_real: Vec<_> = scaled_points
+            .iter()
+            .map(|point| super::is_real_point(*point))
+            .collect();
+        assert_eq!(scaled_real, vec![true, true, false, false]);
     }
 }
