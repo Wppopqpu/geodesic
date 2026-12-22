@@ -2,14 +2,14 @@
 //!
 //! Solutions are returned in a canonical order so that indexed intersection
 //! branches stay on the same geometric point while the inputs move. For a line
-//! and a conic the order follows the line parameter; for two circles it follows
-//! the radical-axis parameter.
+//! and a conic the order follows the line parameter; for two conics a rational
+//! parameterization of the first fixes a deterministic order.
 
 use crate::{
     ComplexCoordinate, ProjectiveError, ProjectiveLine, ProjectivePoint, STANDARD_PRECISION,
 };
 
-use super::{ComplexProjectiveConic, object::normalized_real_coefficients};
+use super::{ComplexProjectiveConic, object::determinant3};
 
 type Homogeneous = [ComplexCoordinate; 3];
 
@@ -27,8 +27,9 @@ pub(super) fn line_conic(
 ) -> Result<Vec<ProjectivePoint>, ProjectiveError> {
     let (point, direction) = line_frame(line);
     let (value, slope, curvature) = conic_pair_values(conic, point, direction);
+    let magnitude = curvature.norm().max(slope.norm()).max(value.norm());
     let parameters = solve_quadratic(curvature, slope, value)?;
-    Ok(parameters
+    let mut points: Vec<_> = parameters
         .into_iter()
         .filter_map(|parameter| {
             ProjectivePoint::new(
@@ -38,50 +39,696 @@ pub(super) fn line_conic(
             )
             .ok()
         })
-        .collect())
+        .collect();
+    // An isotropic direction makes the quadratic linear: the second
+    // intersection is the direction's point at infinity.
+    if curvature.norm() <= STANDARD_PRECISION * magnitude
+        && slope.norm() > STANDARD_PRECISION * magnitude
+        && let Ok(infinity) = ProjectivePoint::new(direction[0], direction[1], direction[2])
+        && !points
+            .iter()
+            .any(|existing| existing.is_equivalent_to(infinity))
+    {
+        points.push(infinity);
+    }
+    Ok(points)
 }
 
 /// Returns the points shared by two conics in canonical order.
 ///
-/// The current conic slice only constructs circles, so this subtracts the two
-/// normalized circle equations into their radical axis and intersects it with
-/// the first circle.
+/// The first conic is rationally parameterized from one of its points and the
+/// second is substituted into that parameterization, giving a quartic in the
+/// parameter. Points are deduplicated and ordered lexicographically by their
+/// phase-normalized homogeneous coordinates, so the order is deterministic but
+/// may change when two intersection points coalesce.
 ///
 /// # Errors
 ///
-/// Returns [`ProjectiveError::UnsupportedConicIntersection`] when either conic
-/// is not a circle, and [`ProjectiveError::NonUniqueIntersection`] when the
-/// inputs are the same circle.
+/// Returns [`ProjectiveError::NonUniqueIntersection`] when the conics share a
+/// component or cannot be parameterized, and
+/// [`ProjectiveError::NoIntersection`] when no point of the first conic can be
+/// found.
 pub(super) fn conic_conic(
     first: ComplexProjectiveConic,
     second: ComplexProjectiveConic,
 ) -> Result<Vec<ProjectivePoint>, ProjectiveError> {
-    let first_terms = circle_terms(first).ok_or(ProjectiveError::UnsupportedConicIntersection)?;
-    let second_terms = circle_terms(second).ok_or(ProjectiveError::UnsupportedConicIntersection)?;
-    let axis = ProjectiveLine::new(
-        first_terms[0] - second_terms[0],
-        first_terms[1] - second_terms[1],
-        first_terms[2] - second_terms[2],
-    )
-    .map_err(|_| ProjectiveError::NonUniqueIntersection)?;
-    line_conic(axis, first)
+    if same_conic(first, second) {
+        return Err(ProjectiveError::NonUniqueIntersection);
+    }
+    if let Some(lines) = factor_degenerate(first) {
+        return intersect_lines_with_conic(&lines, second);
+    }
+    if let Some(lines) = factor_degenerate(second) {
+        return intersect_lines_with_conic(&lines, first);
+    }
+    let first_matrix = symmetric_matrix(first.coefficients());
+    let second_matrix = symmetric_matrix(second.coefficients());
+    let anchor = point_on_conic(first)?;
+    let (line_zero, line_one) = two_lines_through(anchor)?;
+    let direction = [
+        poly_linear(line_zero.coefficients()[1], line_one.coefficients()[1]),
+        poly_linear(-line_zero.coefficients()[0], -line_one.coefficients()[0]),
+        poly_zero(),
+    ];
+    let line_coefficients = [
+        poly_linear(line_zero.coefficients()[0], line_one.coefficients()[0]),
+        poly_linear(line_zero.coefficients()[1], line_one.coefficients()[1]),
+        poly_linear(line_zero.coefficients()[2], line_one.coefficients()[2]),
+    ];
+    let first_linear = conic_pair_poly(first_matrix, anchor.coordinates(), &direction);
+    let first_quadratic = conic_direction_poly(first_matrix, &direction);
+    let second_linear = conic_pair_poly(second_matrix, anchor.coordinates(), &direction);
+    let second_quadratic = conic_direction_poly(second_matrix, &direction);
+    let second_value =
+        conic_matrix_value(second_matrix, anchor.coordinates(), anchor.coordinates());
+    let constant = poly_scale(&poly_mul(&first_quadratic, &first_quadratic), second_value);
+    let linear = poly_scale(
+        &poly_mul(&poly_mul(&first_linear, &second_linear), &first_quadratic),
+        ComplexCoordinate::new(-4.0, 0.0),
+    );
+    let quadratic = poly_scale(
+        &poly_mul(&poly_mul(&first_linear, &first_linear), &second_quadratic),
+        4.0.into(),
+    );
+    let quartic = poly_add(&poly_add(&constant, &linear), &quadratic);
+    if quartic.is_empty() {
+        return Err(ProjectiveError::NonUniqueIntersection);
+    }
+    let roots = polynomial_roots(&quartic);
+    let mut points = Vec::new();
+    for root in roots {
+        let coefficients = [
+            poly_eval(&line_coefficients[0], root),
+            poly_eval(&line_coefficients[1], root),
+            poly_eval(&line_coefficients[2], root),
+        ];
+        let Ok(line) = ProjectiveLine::new(coefficients[0], coefficients[1], coefficients[2])
+        else {
+            continue;
+        };
+        collect_second_intersections(line, first, second, anchor, &mut points)?;
+    }
+    collect_second_intersections(line_one, first, second, anchor, &mut points)?;
+    if first.is_incident_with(anchor) && second.is_incident_with(anchor) {
+        push_unique(&mut points, anchor);
+    }
+    points.sort_by(compare_points);
+    Ok(points)
 }
 
-/// Returns `(d, e, f)` for a circle written as `x² + y² + d*x + e*y + f = 0`.
-#[allow(
-    clippy::many_single_char_names,
-    reason = "The coefficient names mirror the homogeneous conic equation."
-)]
-fn circle_terms(conic: ComplexProjectiveConic) -> Option<[ComplexCoordinate; 3]> {
-    let [a, b, c, d, e, f] = normalized_real_coefficients(conic.coefficients())?;
-    let magnitude = a.norm().max(1.0);
-    if a.norm() <= STANDARD_PRECISION
-        || (a - c).norm() > STANDARD_PRECISION * magnitude
-        || b.norm() > STANDARD_PRECISION * magnitude
-    {
+/// Intersects each line component with a conic, deduplicating the result.
+fn intersect_lines_with_conic(
+    lines: &[ProjectiveLine],
+    conic: ComplexProjectiveConic,
+) -> Result<Vec<ProjectivePoint>, ProjectiveError> {
+    let mut points = Vec::new();
+    for line in lines {
+        for point in line_conic(*line, conic)? {
+            push_unique(&mut points, point);
+        }
+    }
+    points.sort_by(compare_points);
+    Ok(points)
+}
+
+/// Factors a singular conic into its one or two projective line components.
+fn factor_degenerate(conic: ComplexProjectiveConic) -> Option<Vec<ProjectiveLine>> {
+    let matrix = symmetric_matrix(conic.coefficients());
+    let scale = matrix
+        .iter()
+        .flatten()
+        .map(|value| value.norm())
+        .fold(0.0_f64, f64::max);
+    if scale == 0.0 {
         return None;
     }
-    Some([d / a, e / a, f / a])
+    let normalized = matrix.map(|row| row.map(|value| value / scale));
+    if determinant3(normalized).norm() > STANDARD_PRECISION {
+        return None;
+    }
+    let crosses = [
+        cross(normalized[0], normalized[1]),
+        cross(normalized[0], normalized[2]),
+        cross(normalized[1], normalized[2]),
+    ];
+    if crosses
+        .iter()
+        .flatten()
+        .all(|value| value.norm() <= STANDARD_PRECISION)
+    {
+        let row = normalized.iter().max_by(|left, right| {
+            left.iter()
+                .map(|value| value.norm())
+                .fold(0.0_f64, f64::max)
+                .total_cmp(
+                    &right
+                        .iter()
+                        .map(|value| value.norm())
+                        .fold(0.0_f64, f64::max),
+                )
+        })?;
+        let line = ProjectiveLine::new(row[0], row[1], row[2]).ok()?;
+        return Some(vec![line]);
+    }
+    let smooth = point_on_conic(conic).ok()?;
+    let tangent = normal_times_point(&normalized, smooth.coordinates());
+    let first = ProjectiveLine::new(tangent[0], tangent[1], tangent[2]).ok()?;
+    let first_coefficients = first.coefficients();
+
+    let mut system = [[ComplexCoordinate::new(0.0, 0.0); 3]; 3];
+    let mut right = [ComplexCoordinate::new(0.0, 0.0); 3];
+    for index in 0..3 {
+        let mut sample = [ComplexCoordinate::new(0.0, 0.0); 3];
+        sample[index] = ComplexCoordinate::new(1.0, 0.0);
+        let mut dot = first_coefficients
+            .iter()
+            .zip(sample)
+            .map(|(coefficient, value)| coefficient * value)
+            .sum::<ComplexCoordinate>();
+        if dot.norm() <= STANDARD_PRECISION {
+            let self_dot = first_coefficients
+                .iter()
+                .map(|value| value * value)
+                .sum::<ComplexCoordinate>();
+            if self_dot.norm() > STANDARD_PRECISION {
+                for (value, coefficient) in sample.iter_mut().zip(first_coefficients) {
+                    *value += coefficient;
+                }
+                dot = self_dot;
+            } else {
+                for alternative in 0..3 {
+                    if alternative != index
+                        && first_coefficients[alternative].norm() > STANDARD_PRECISION
+                    {
+                        sample[alternative] += ComplexCoordinate::new(1.0, 0.0);
+                        dot = first_coefficients[alternative];
+                        break;
+                    }
+                }
+            }
+        }
+        if dot.norm() <= STANDARD_PRECISION {
+            return None;
+        }
+        system[index] = sample;
+        right[index] = conic_matrix_value(normalized, sample, sample) / dot;
+    }
+    let second = solve3(system, right)?;
+    let second = ProjectiveLine::new(second[0], second[1], second[2]).ok()?;
+    Some(vec![first, second])
+}
+
+fn cross(left: [ComplexCoordinate; 3], right: [ComplexCoordinate; 3]) -> [ComplexCoordinate; 3] {
+    [
+        left[1] * right[2] - left[2] * right[1],
+        left[2] * right[0] - left[0] * right[2],
+        left[0] * right[1] - left[1] * right[0],
+    ]
+}
+
+fn normal_times_point(
+    matrix: &[[ComplexCoordinate; 3]; 3],
+    point: [ComplexCoordinate; 3],
+) -> [ComplexCoordinate; 3] {
+    let mut result = [ComplexCoordinate::new(0.0, 0.0); 3];
+    for (row, value) in result.iter_mut().enumerate() {
+        for (column, coordinate) in point.iter().enumerate() {
+            *value += matrix[row][column] * coordinate;
+        }
+    }
+    result
+}
+
+/// Solves a complex `3 × 3` linear system by Gaussian elimination.
+#[allow(
+    clippy::needless_range_loop,
+    reason = "Elimination mutates one row while reading the pivot row."
+)]
+fn solve3(
+    mut matrix: [[ComplexCoordinate; 3]; 3],
+    mut right: [ComplexCoordinate; 3],
+) -> Option<[ComplexCoordinate; 3]> {
+    for column in 0..3 {
+        let pivot = (column..3).max_by(|left, right_index| {
+            matrix[*left][column]
+                .norm()
+                .total_cmp(&matrix[*right_index][column].norm())
+        })?;
+        if matrix[pivot][column].norm() <= STANDARD_PRECISION {
+            return None;
+        }
+        matrix.swap(column, pivot);
+        right.swap(column, pivot);
+        let divisor = matrix[column][column];
+        for index in column..3 {
+            matrix[column][index] /= divisor;
+        }
+        right[column] /= divisor;
+        for row in 0..3 {
+            if row == column {
+                continue;
+            }
+            let factor = matrix[row][column];
+            for index in column..3 {
+                matrix[row][index] -= factor * matrix[column][index];
+            }
+            right[row] -= factor * right[column];
+        }
+    }
+    Some(right)
+}
+
+/// Whether two conics have proportional coefficient vectors.
+fn same_conic(first: ComplexProjectiveConic, second: ComplexProjectiveConic) -> bool {
+    let left = first.coefficients();
+    let right = second.coefficients();
+    let scale = left
+        .iter()
+        .map(|value| value.norm())
+        .fold(0.0_f64, f64::max)
+        .max(1.0);
+    let Some((pivot, value)) = right
+        .iter()
+        .copied()
+        .enumerate()
+        .max_by(|left, right| left.1.norm().total_cmp(&right.1.norm()))
+    else {
+        return false;
+    };
+    if value.norm() == 0.0 {
+        return false;
+    }
+    let factor = left[pivot] / value;
+    left.iter()
+        .zip(right)
+        .all(|(left, right)| (left - factor * right).norm() <= STANDARD_PRECISION * scale)
+}
+
+#[allow(
+    clippy::many_single_char_names,
+    reason = "The names mirror the homogeneous conic coefficients."
+)]
+fn symmetric_matrix(coefficients: [ComplexCoordinate; 6]) -> [[ComplexCoordinate; 3]; 3] {
+    let [a, b, c, d, e, f] = coefficients;
+    let half = ComplexCoordinate::new(0.5, 0.0);
+    [
+        [a, half * b, half * d],
+        [half * b, c, half * e],
+        [half * d, half * e, f],
+    ]
+}
+
+fn conic_matrix_value(
+    matrix: [[ComplexCoordinate; 3]; 3],
+    left: [ComplexCoordinate; 3],
+    right: [ComplexCoordinate; 3],
+) -> ComplexCoordinate {
+    let mut value = ComplexCoordinate::new(0.0, 0.0);
+    for row in 0..3 {
+        for column in 0..3 {
+            value += left[row] * matrix[row][column] * right[column];
+        }
+    }
+    value
+}
+
+/// A smooth point of the conic when one is reachable, preferring renderable
+/// points.
+pub(super) fn point_on_conic(
+    conic: ComplexProjectiveConic,
+) -> Result<ProjectivePoint, ProjectiveError> {
+    let matrix = symmetric_matrix(conic.coefficients());
+    let mut best: Option<(usize, ProjectivePoint)> = None;
+    for line in [
+        ProjectiveLine::new(1.0.into(), 0.0.into(), 0.0.into()),
+        ProjectiveLine::new(0.0.into(), 1.0.into(), 0.0.into()),
+        ProjectiveLine::new(0.0.into(), 0.0.into(), 1.0.into()),
+        ProjectiveLine::new(1.0.into(), 0.0.into(), (-1.0).into()),
+        ProjectiveLine::new(0.0.into(), 1.0.into(), (-1.0).into()),
+        ProjectiveLine::new(1.0.into(), 1.0.into(), 0.0.into()),
+    ] {
+        let Ok(line) = line else {
+            continue;
+        };
+        let Ok(points) = line_conic(line, conic) else {
+            continue;
+        };
+        for point in points {
+            let smooth = is_smooth(matrix, point);
+            let renderable = matches!(point.renderability(), crate::Renderability::Renderable(_));
+            let score = usize::from(smooth) * 2 + usize::from(renderable);
+            if best.is_none_or(|(best_score, _)| score > best_score) {
+                best = Some((score, point));
+            }
+        }
+    }
+    best.map(|(_, point)| point)
+        .ok_or(ProjectiveError::NoIntersection)
+}
+
+/// Whether the conic gradient is non-zero at a point, which excludes a singular
+/// point of a degenerate conic.
+fn is_smooth(matrix: [[ComplexCoordinate; 3]; 3], point: ProjectivePoint) -> bool {
+    let coordinates = point.coordinates();
+    let mut gradient = [ComplexCoordinate::new(0.0, 0.0); 3];
+    for row in 0..3 {
+        for column in 0..3 {
+            gradient[row] += matrix[row][column] * coordinates[column];
+        }
+    }
+    gradient
+        .iter()
+        .any(|value| value.norm() > STANDARD_PRECISION)
+}
+
+/// Two distinct lines through a point.
+pub(super) fn two_lines_through(
+    point: ProjectivePoint,
+) -> Result<(ProjectiveLine, ProjectiveLine), ProjectiveError> {
+    let mut chosen: Option<ProjectiveLine> = None;
+    for candidate in [
+        ProjectivePoint::new(1.0.into(), 0.0.into(), 0.0.into()),
+        ProjectivePoint::new(0.0.into(), 1.0.into(), 0.0.into()),
+        ProjectivePoint::new(0.0.into(), 0.0.into(), 1.0.into()),
+        ProjectivePoint::new(1.0.into(), 1.0.into(), 0.0.into()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if candidate.is_equivalent_to(point) {
+            continue;
+        }
+        let Ok(line) = crate::projective::line_through(point, candidate) else {
+            continue;
+        };
+        match chosen {
+            None => chosen = Some(line),
+            Some(first) if !same_line(first, line) => return Ok((first, line)),
+            Some(_) => {}
+        }
+    }
+    Err(ProjectiveError::NonUniqueIntersection)
+}
+
+#[allow(
+    clippy::many_single_char_names,
+    reason = "The names mirror the homogeneous line coefficients."
+)]
+fn same_line(first: ProjectiveLine, second: ProjectiveLine) -> bool {
+    let [a, b, c] = first.coefficients();
+    let [x, y, z] = second.coefficients();
+    let cross = [b * z - c * y, c * x - a * z, a * y - b * x];
+    cross.iter().all(|value| value.norm() <= STANDARD_PRECISION)
+}
+
+/// Adds the second intersection of `line` with `first` when it lies on `second`.
+fn collect_second_intersections(
+    line: ProjectiveLine,
+    first: ComplexProjectiveConic,
+    second: ComplexProjectiveConic,
+    anchor: ProjectivePoint,
+    points: &mut Vec<ProjectivePoint>,
+) -> Result<(), ProjectiveError> {
+    for point in line_conic(line, first)? {
+        if point.is_equivalent_to(anchor) {
+            continue;
+        }
+        if second.is_incident_with(point) {
+            push_unique(points, point);
+        }
+    }
+    Ok(())
+}
+
+fn push_unique(points: &mut Vec<ProjectivePoint>, point: ProjectivePoint) {
+    if !points
+        .iter()
+        .any(|existing| existing.is_equivalent_to(point))
+    {
+        points.push(point);
+    }
+}
+
+fn compare_points(left: &ProjectivePoint, right: &ProjectivePoint) -> std::cmp::Ordering {
+    let key = |point: ProjectivePoint| {
+        point
+            .normalized_coordinates()
+            .unwrap_or_else(|| point.coordinates())
+            .iter()
+            .flat_map(|value| [value.re, value.im])
+            .collect::<Vec<_>>()
+    };
+    let left = key(*left);
+    let right = key(*right);
+    for (left, right) in left.iter().zip(&right) {
+        let ordering = left.total_cmp(right);
+        if ordering != std::cmp::Ordering::Equal {
+            return ordering;
+        }
+    }
+    std::cmp::Ordering::Equal
+}
+
+type Polynomial = Vec<ComplexCoordinate>;
+
+fn poly_zero() -> Polynomial {
+    Vec::new()
+}
+
+fn poly_linear(constant: ComplexCoordinate, linear: ComplexCoordinate) -> Polynomial {
+    vec![constant, linear]
+}
+
+fn poly_trim(mut polynomial: Polynomial) -> Polynomial {
+    while polynomial.last().is_some_and(|value| value.norm() == 0.0) {
+        polynomial.pop();
+    }
+    polynomial
+}
+
+fn poly_add(left: &Polynomial, right: &Polynomial) -> Polynomial {
+    let length = left.len().max(right.len());
+    let mut sum = Vec::with_capacity(length);
+    for index in 0..length {
+        let value = left.get(index).copied().unwrap_or_default()
+            + right.get(index).copied().unwrap_or_default();
+        sum.push(value);
+    }
+    poly_trim(sum)
+}
+
+fn poly_scale(polynomial: &Polynomial, factor: ComplexCoordinate) -> Polynomial {
+    poly_trim(polynomial.iter().map(|value| value * factor).collect())
+}
+
+fn poly_mul(left: &Polynomial, right: &Polynomial) -> Polynomial {
+    if left.is_empty() || right.is_empty() {
+        return poly_zero();
+    }
+    let mut product = vec![ComplexCoordinate::new(0.0, 0.0); left.len() + right.len() - 1];
+    for (left_index, left_value) in left.iter().enumerate() {
+        for (right_index, right_value) in right.iter().enumerate() {
+            product[left_index + right_index] += left_value * right_value;
+        }
+    }
+    poly_trim(product)
+}
+
+fn poly_eval(polynomial: &Polynomial, value: ComplexCoordinate) -> ComplexCoordinate {
+    polynomial
+        .iter()
+        .rev()
+        .fold(ComplexCoordinate::new(0.0, 0.0), |result, coefficient| {
+            result * value + coefficient
+        })
+}
+
+fn conic_pair_poly(
+    matrix: [[ComplexCoordinate; 3]; 3],
+    point: [ComplexCoordinate; 3],
+    direction: &[Polynomial; 3],
+) -> Polynomial {
+    let mut result = poly_zero();
+    for row in 0..3 {
+        for column in 0..3 {
+            let factor = point[row] * matrix[row][column];
+            if factor.norm() == 0.0 {
+                continue;
+            }
+            result = poly_add(&result, &poly_scale(&direction[column], factor));
+        }
+    }
+    result
+}
+
+fn conic_direction_poly(
+    matrix: [[ComplexCoordinate; 3]; 3],
+    direction: &[Polynomial; 3],
+) -> Polynomial {
+    let mut result = poly_zero();
+    for row in 0..3 {
+        for column in 0..3 {
+            let factor = matrix[row][column];
+            if factor.norm() == 0.0 {
+                continue;
+            }
+            result = poly_add(
+                &result,
+                &poly_scale(&poly_mul(&direction[row], &direction[column]), factor),
+            );
+        }
+    }
+    result
+}
+
+/// Roots of a polynomial given by low-to-high coefficients.
+///
+/// Repeated roots are removed through a numeric square-free factorization
+/// before iteration, which keeps tangential intersections accurate.
+fn polynomial_roots(coefficients: &Polynomial) -> Vec<ComplexCoordinate> {
+    let scale = coefficients
+        .iter()
+        .map(|value| value.norm())
+        .fold(0.0_f64, f64::max);
+    if scale == 0.0 {
+        return Vec::new();
+    }
+    let mut coefficients = coefficients.clone();
+    while coefficients.len() > 1
+        && coefficients
+            .last()
+            .is_some_and(|value| value.norm() <= STANDARD_PRECISION * scale)
+    {
+        coefficients.pop();
+    }
+    if coefficients.len() <= 1 {
+        return Vec::new();
+    }
+    let derivative = poly_derivative(&coefficients);
+    let gcd = polynomial_gcd(&coefficients, &derivative);
+    let square_free = if gcd.len() > 1 {
+        poly_divmod(&coefficients, &gcd).0
+    } else {
+        coefficients.clone()
+    };
+    durand_kerner(&square_free)
+}
+
+fn poly_derivative(polynomial: &Polynomial) -> Polynomial {
+    if polynomial.len() <= 1 {
+        return poly_zero();
+    }
+    poly_trim(
+        polynomial
+            .iter()
+            .enumerate()
+            .skip(1)
+            .map(|(index, value)| {
+                *value
+                    * ComplexCoordinate::from(f64::from(u32::try_from(index).unwrap_or(u32::MAX)))
+            })
+            .collect(),
+    )
+}
+
+fn poly_divmod(dividend: &Polynomial, divisor: &Polynomial) -> (Polynomial, Polynomial) {
+    let Some(leading) = divisor.last().copied() else {
+        return (poly_zero(), dividend.clone());
+    };
+    let mut remainder = dividend.clone();
+    let mut quotient =
+        vec![ComplexCoordinate::new(0.0, 0.0); dividend.len().saturating_sub(divisor.len() - 1)];
+    while remainder.len() >= divisor.len() {
+        let offset = remainder.len() - divisor.len();
+        let factor = remainder[remainder.len() - 1] / leading;
+        quotient[offset] = factor;
+        for (index, value) in divisor.iter().enumerate() {
+            remainder[index + offset] -= factor * value;
+        }
+        while remainder
+            .last()
+            .is_some_and(|value| value.norm() <= STANDARD_PRECISION)
+        {
+            remainder.pop();
+        }
+    }
+    (poly_trim(quotient), remainder)
+}
+
+fn polynomial_gcd(left: &Polynomial, right: &Polynomial) -> Polynomial {
+    let mut left = left.clone();
+    let mut right = right.clone();
+    while !right.is_empty() {
+        let scale = left
+            .iter()
+            .chain(&right)
+            .map(|value| value.norm())
+            .fold(0.0_f64, f64::max)
+            .max(1.0);
+        let (_, remainder) = poly_divmod(&left, &right);
+        if remainder
+            .iter()
+            .map(|value| value.norm())
+            .fold(0.0_f64, f64::max)
+            <= STANDARD_PRECISION * scale
+        {
+            break;
+        }
+        left = right;
+        right = remainder;
+    }
+    match right.last().copied() {
+        Some(leading) if leading.norm() > 0.0 => {
+            right.iter().map(|value| *value / leading).collect()
+        }
+        _ => vec![ComplexCoordinate::new(1.0, 0.0)],
+    }
+}
+
+fn durand_kerner(coefficients: &Polynomial) -> Vec<ComplexCoordinate> {
+    let degree = coefficients.len() - 1;
+    if degree == 0 {
+        return Vec::new();
+    }
+    let leading = coefficients[degree];
+    let monic: Vec<_> = coefficients.iter().map(|value| value / leading).collect();
+    if degree == 1 {
+        return vec![-monic[0]];
+    }
+    let radius = 1.0
+        + monic[..degree]
+            .iter()
+            .map(|value| value.norm())
+            .fold(0.0_f64, f64::max);
+    let seed = ComplexCoordinate::new(0.4, 0.9);
+    let mut roots = Vec::with_capacity(degree);
+    let mut power = ComplexCoordinate::new(1.0, 0.0);
+    for _ in 0..degree {
+        roots.push(power * radius);
+        power *= seed;
+    }
+    for _ in 0..200 {
+        let mut max_delta = 0.0_f64;
+        for index in 0..degree {
+            let value = poly_eval(&monic, roots[index]);
+            let mut denominator = ComplexCoordinate::new(1.0, 0.0);
+            for other in 0..degree {
+                if other != index {
+                    denominator *= roots[index] - roots[other];
+                }
+            }
+            if denominator.norm() == 0.0 {
+                continue;
+            }
+            let delta = value / denominator;
+            roots[index] -= delta;
+            max_delta = max_delta.max(delta.norm());
+        }
+        if max_delta <= 1e-14 * radius.max(1.0) {
+            break;
+        }
+    }
+    roots
 }
 
 /// Returns a finite point of the line and a direction vector along it.
@@ -234,28 +881,38 @@ mod tests {
     }
 
     #[test]
-    fn two_circles_meet_in_two_ordered_points() {
+    fn two_circles_meet_in_four_points_including_the_circular_ones() {
         let points = conic_conic(circle(0.0, 0.0, 1.0), circle(1.0, 0.0, 1.0)).expect("circles");
-        assert_eq!(points.len(), 2);
+        assert_eq!(points.len(), 4);
         let mut ys: Vec<_> = points
             .iter()
-            .map(|point| {
-                let (x, y) = affine(*point);
-                assert!((x - 0.5).abs() < 1e-9);
-                y
+            .filter_map(|point| match point.renderability() {
+                crate::Renderability::Renderable(point) => {
+                    assert!((point.x - 0.5).abs() < 1e-9);
+                    Some(point.y)
+                }
+                _ => None,
             })
             .collect();
+        assert_eq!(ys.len(), 2);
         ys.sort_by(f64::total_cmp);
         assert!((ys[0] + 3.0_f64.sqrt() / 2.0).abs() < 1e-9);
         assert!((ys[1] - 3.0_f64.sqrt() / 2.0).abs() < 1e-9);
     }
 
     #[test]
-    fn tangent_circles_yield_one_point() {
+    fn tangent_circles_yield_the_tangent_and_circular_points() {
         let points = conic_conic(circle(0.0, 0.0, 1.0), circle(2.0, 0.0, 1.0)).expect("circles");
-        assert_eq!(points.len(), 1);
-        let (x, y) = affine(points[0]);
-        assert!((x - 1.0).abs() < 1e-9 && y.abs() < 1e-9);
+        assert_eq!(points.len(), 3);
+        let renderable: Vec<_> = points
+            .iter()
+            .filter_map(|point| match point.renderability() {
+                crate::Renderability::Renderable(point) => Some(point),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(renderable.len(), 1);
+        assert!((renderable[0].x - 1.0).abs() < 1e-9 && renderable[0].y.abs() < 1e-9);
     }
 
     #[test]

@@ -12,6 +12,7 @@ fn conic_renderability_hint(
         ConicRenderability::NonReal => Some("Hidden: no supported real affine representation"),
         ConicRenderability::NoRealPoints => Some("Hidden: no real affine points"),
         ConicRenderability::AtInfinity => Some("Hidden: at infinity"),
+        ConicRenderability::Degenerate => Some("Hidden: degenerate conic"),
         ConicRenderability::NumericallyUncertain => {
             Some("Hidden: numerically uncertain real affine projection")
         }
@@ -164,7 +165,7 @@ fn show_algebra_row(
         geodesic_core::GeometricObject::Point(point) => renderability_hint(point.renderability()),
         geodesic_core::GeometricObject::Line(line) => renderability_hint(line.renderability()),
         geodesic_core::GeometricObject::Conic(conic) => {
-            conic_renderability_hint(conic.circle_renderability())
+            conic_renderability_hint(conic.renderability())
         }
         geodesic_core::GeometricObject::Segment(_)
         | geodesic_core::GeometricObject::Ray(_)

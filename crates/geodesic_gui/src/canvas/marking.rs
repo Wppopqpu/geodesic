@@ -5,8 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::color::Alpha;
 use bevy::prelude::{Color, Vec2};
 use geodesic_core::{
-    ConicRenderability, GeometricObject, GeometrySnapshot, Label, ProjectivePoint, Renderability,
-    marked_line_span,
+    GeometricObject, GeometrySnapshot, Label, ProjectivePoint, Renderability, marked_line_span,
 };
 use geodesic_document::{MarkCommand, MarkKey, MarkOrigin, Project, merged_marks};
 
@@ -15,7 +14,7 @@ use crate::state::{GuiState, MarkPending};
 
 use super::extent::line_extension;
 use super::hit::line_is_hit;
-use super::paint::{affine_to_screen, canvas_color};
+use super::paint::{affine_to_screen, affine_view, canvas_color};
 use super::selection::select_canvas_object;
 
 /// One point–trajectory pair the marking tool can show or mark.
@@ -275,13 +274,23 @@ fn hint_track(
             }
         }
         GeometricObject::Conic(conic) => {
-            if let ConicRenderability::Renderable(circle) = conic.circle_renderability() {
+            let geodesic_core::ConicRenderability::Renderable(shape) = conic.renderability() else {
+                return;
+            };
+            if let geodesic_core::AffineConic::Circle(circle) = shape {
                 hint_circle(
                     painter,
                     at(circle.center),
                     (circle.radius / f64::from(scale)) as f32,
                     color,
                 );
+                return;
+            }
+            for polyline in shape.polylines(affine_view(origin, half, scale)) {
+                let points: Vec<Vec2> = polyline.into_iter().map(at).collect();
+                for pair in points.windows(2) {
+                    painter.line(pair[0], pair[1], 1.5, color);
+                }
             }
         }
         GeometricObject::CircularArc(arc) => {

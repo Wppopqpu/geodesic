@@ -106,11 +106,39 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
         apply_intersection_click(state, world, camera_scale);
         return;
     }
-    let expects_supporting_locus = matches!(
+    if state.active_tool == ActiveTool::Midpoint
+        && state.tool_inputs.is_empty()
+        && select_canvas_point(&state.project, world, camera_scale).is_none()
+        && let Some(conic) = select_canvas_conic(state, world, camera_scale)
+    {
+        let Some(label) = next_prefixed_labels(&state.project.construction, "center", 1)
+            .and_then(|labels| labels.first().cloned())
+        else {
+            "error: unable to create an object label".clone_into(&mut state.message);
+            return;
+        };
+        match state
+            .project
+            .construction
+            .apply(GeoCommand::AddConicCenter {
+                label: label.clone(),
+                conic,
+            }) {
+            Ok(()) => {
+                state.select_only(label.clone());
+                state.message = format!("created center {label}");
+                state.sync_lisp_draft();
+            }
+            Err(error) => state.message = format!("error: {error}"),
+        }
+        return;
+    }
+    let expects_supporting_locus = (matches!(
         state.active_tool,
         ActiveTool::PointOnLocus | ActiveTool::Parallel | ActiveTool::Perpendicular
     ) && (state.active_tool == ActiveTool::PointOnLocus
-        || !state.tool_inputs.is_empty());
+        || !state.tool_inputs.is_empty()))
+        || (state.active_tool == ActiveTool::Parabola && !state.tool_inputs.is_empty());
     let input = if state.active_tool == ActiveTool::PointOnLocus {
         select_canvas_point_path(&state.project, world, camera_scale)
     } else if expects_supporting_locus {
@@ -186,13 +214,18 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
             first: inputs[0].clone(),
             second: inputs[1].clone(),
         },
-        ActiveTool::PointOnLocus => GeoCommand::AddPointOnLocus {
-            label: label.clone(),
-            locus: inputs[0].clone(),
-            parameter: LocusParameter::real(
-                locus_parameter(&state.project.construction, &inputs[0], world).unwrap_or(0.0),
-            ),
-        },
+        ActiveTool::PointOnLocus => {
+            let Some(parameter) = locus_parameter(&state.project.construction, &inputs[0], world)
+            else {
+                "point on this locus is not supported".clone_into(&mut state.message);
+                return;
+            };
+            GeoCommand::AddPointOnLocus {
+                label: label.clone(),
+                locus: inputs[0].clone(),
+                parameter: LocusParameter::real(parameter),
+            }
+        }
         ActiveTool::Segment => GeoCommand::AddSegment {
             label: label.clone(),
             start: inputs[0].clone(),
@@ -244,6 +277,31 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
             first: inputs[0].clone(),
             second: inputs[1].clone(),
             third: inputs[2].clone(),
+        },
+        ActiveTool::ConicFivePoints => GeoCommand::AddConicFivePoints {
+            label: label.clone(),
+            first: inputs[0].clone(),
+            second: inputs[1].clone(),
+            third: inputs[2].clone(),
+            fourth: inputs[3].clone(),
+            fifth: inputs[4].clone(),
+        },
+        ActiveTool::Ellipse => GeoCommand::AddEllipseFociPoint {
+            label: label.clone(),
+            first_focus: inputs[0].clone(),
+            second_focus: inputs[1].clone(),
+            point: inputs[2].clone(),
+        },
+        ActiveTool::Hyperbola => GeoCommand::AddHyperbolaFociPoint {
+            label: label.clone(),
+            first_focus: inputs[0].clone(),
+            second_focus: inputs[1].clone(),
+            point: inputs[2].clone(),
+        },
+        ActiveTool::Parabola => GeoCommand::AddParabolaFocusDirectrix {
+            label: label.clone(),
+            focus: inputs[0].clone(),
+            directrix: inputs[1].clone(),
         },
         ActiveTool::CircularArc => GeoCommand::AddCircularArc {
             label: label.clone(),
@@ -375,6 +433,14 @@ fn select_point_input(
     })
 }
 
+/// A conic under the cursor, used by the midpoint/center tool.
+fn select_canvas_conic(state: &GuiState, world: Vec2, camera_scale: f32) -> Option<Label> {
+    let snapshot = state.project.construction.evaluate().ok()?;
+    canvas_candidates(&state.project, world, camera_scale)
+        .into_iter()
+        .find(|label| matches!(snapshot.object(label), Some(GeometricObject::Conic(_))))
+}
+
 fn create_closest_intersection(state: &mut GuiState, first: Label, second: Label, world: Vec2) {
     let branch = closest_branch(state, &first, &second, world);
     let point = state
@@ -498,7 +564,7 @@ fn distance_to_cursor(point: ProjectivePoint, cursor: RealAffinePoint) -> f64 {
 fn create_all_intersections(state: &mut GuiState, first: Label, second: Label) {
     let excluded = geodesic_document::marked_intersections(&state.project, &first, &second);
     if excluded.is_empty() {
-        create_all_intersections_by_limit(state, first, second);
+        create_all_intersections_exact(state, first, second);
         return;
     }
     let remaining = match state
@@ -548,18 +614,22 @@ fn create_all_intersections(state: &mut GuiState, first: Label, second: Label) {
     }
 }
 
-fn create_all_intersections_by_limit(state: &mut GuiState, first: Label, second: Label) {
+fn create_all_intersections_exact(state: &mut GuiState, first: Label, second: Label) {
     let count = match state
         .project
         .construction
-        .intersection_branch_limit(&first, &second)
+        .intersection_candidates(&first, &second)
     {
-        Ok(count) => count,
+        Ok(candidates) => u32::try_from(candidates.len()).unwrap_or(u32::MAX),
         Err(error) => {
             state.message = format!("error: {error}");
             return;
         }
     };
+    if count == 0 {
+        "no intersection exists".clone_into(&mut state.message);
+        return;
+    }
     let Some(labels) =
         next_tool_labels(&state.project.construction, ActiveTool::Intersection, count)
     else {
@@ -638,12 +708,16 @@ pub(super) fn locus_parameter(
             Some(affine_locus_parameter(ray.origin, ray.through, world).max(0.0))
         }
         GeometricObject::Conic(conic) => {
-            let geodesic_core::ConicRenderability::Renderable(circle) =
-                conic.circle_renderability()
-            else {
-                return None;
-            };
-            Some((f64::from(world.y) - circle.center.y).atan2(f64::from(world.x) - circle.center.x))
+            if let geodesic_core::ConicRenderability::Renderable(
+                geodesic_core::AffineConic::Circle(circle),
+            ) = conic.renderability()
+            {
+                return Some(
+                    (f64::from(world.y) - circle.center.y)
+                        .atan2(f64::from(world.x) - circle.center.x),
+                );
+            }
+            closest_conic_parameter(conic, world)
         }
         GeometricObject::Point(_)
         | GeometricObject::Vector(_)
@@ -665,6 +739,39 @@ pub(super) fn affine_locus_parameter(
         / (dx * dx + dy * dy)
 }
 
+/// Samples a conic's locus parameter to find the point nearest the cursor.
+fn closest_conic_parameter(
+    conic: geodesic_core::ComplexProjectiveConic,
+    world: Vec2,
+) -> Option<f64> {
+    let cursor = geodesic_core::RealAffinePoint {
+        x: f64::from(world.x),
+        y: f64::from(world.y),
+    };
+    let samples = 128_u32;
+    let mut best: Option<(f64, f64)> = None;
+    for index in 0..=samples {
+        let fraction = f64::from(index) / f64::from(samples);
+        let parameter = (std::f64::consts::PI * (fraction - 0.5)).tan();
+        if !parameter.is_finite() {
+            continue;
+        }
+        let Ok(point) =
+            conic.point_at_locus_parameter(geodesic_core::LocusParameter::real(parameter))
+        else {
+            continue;
+        };
+        let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+            continue;
+        };
+        let distance = point.distance_to(cursor);
+        if best.is_none_or(|(best_distance, _)| distance < best_distance) {
+            best = Some((distance, parameter));
+        }
+    }
+    best.map(|(_, parameter)| parameter)
+}
+
 pub(crate) fn next_tool_label(construction: &Construction, tool: ActiveTool) -> Option<Label> {
     next_tool_labels(construction, tool, 1)?.first().cloned()
 }
@@ -675,12 +782,20 @@ pub(crate) fn next_tool_labels(
     tool: ActiveTool,
     count: u32,
 ) -> Option<Vec<Label>> {
+    next_prefixed_labels(construction, tool.label_prefix(), count)
+}
+
+fn next_prefixed_labels(
+    construction: &Construction,
+    prefix: &str,
+    count: u32,
+) -> Option<Vec<Label>> {
     let mut labels = Vec::new();
     for index in 1_u32.. {
         if u32::try_from(labels.len()).ok()? >= count {
             break;
         }
-        let label = Label::parse(format!("{}_{index}", tool.label_prefix())).ok()?;
+        let label = Label::parse(format!("{prefix}_{index}")).ok()?;
         if construction.contains_label(&label) {
             continue;
         }

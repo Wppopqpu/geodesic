@@ -167,7 +167,9 @@ fn collect_definition_marks(
         | ObjectDefinition::TranslatedPolygon { .. }
         | ObjectDefinition::Midpoint { .. }
         | ObjectDefinition::PerpendicularBisector { .. }
-        | ObjectDefinition::LineAngleBisector { .. } => {}
+        | ObjectDefinition::LineAngleBisector { .. }
+        | ObjectDefinition::ParabolaFocusDirectrix { .. }
+        | ObjectDefinition::ConicCenter { .. } => {}
         ObjectDefinition::LineThrough { first, second }
         | ObjectDefinition::RegularPolygon { first, second, .. } => {
             push(marks, label, first);
@@ -179,7 +181,9 @@ fn collect_definition_marks(
             push(marks, second, label);
         }
         ObjectDefinition::ParallelThrough { point, .. }
-        | ObjectDefinition::PerpendicularThrough { point, .. } => push(marks, label, point),
+        | ObjectDefinition::PerpendicularThrough { point, .. }
+        | ObjectDefinition::EllipseFociPoint { point, .. }
+        | ObjectDefinition::HyperbolaFociPoint { point, .. } => push(marks, label, point),
         ObjectDefinition::Segment { start, end }
         | ObjectDefinition::Vector { start, end }
         | ObjectDefinition::CircularArc { start, end, .. }
@@ -204,6 +208,17 @@ fn collect_definition_marks(
             push(marks, label, first);
             push(marks, label, second);
             push(marks, label, third);
+        }
+        ObjectDefinition::ConicFivePoints {
+            first,
+            second,
+            third,
+            fourth,
+            fifth,
+        } => {
+            for point in [first, second, third, fourth, fifth] {
+                push(marks, label, point);
+            }
         }
         ObjectDefinition::CircularSector { center, start, end } => {
             push(marks, label, center);

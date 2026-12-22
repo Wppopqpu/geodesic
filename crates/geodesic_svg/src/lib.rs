@@ -1,8 +1,8 @@
 //! Deterministic SVG rendering from immutable geometry snapshots.
 #![forbid(unsafe_code)]
 use geodesic_core::{
-    ConicRenderability, GeometricObject, GeometrySnapshot, ProjectiveLine, Renderability,
-    STANDARD_PRECISION, marked_line_span,
+    AffineConic, AffineView, ConicRenderability, GeometricObject, GeometrySnapshot, ProjectiveLine,
+    Renderability, STANDARD_PRECISION, marked_line_span,
 };
 use geodesic_document::{LinePattern, ObjectStyle, PointShape, Project, flandre, merged_marks};
 use geodesic_presentation::{LOGICAL_PIXELS_PER_BP, LabelArea, ViewSpec, axis_labels, grid_step};
@@ -87,8 +87,9 @@ pub fn render_project_for_export(
 
 /// World bounds of visible drawable objects and caption text.
 ///
-/// Points, segments, vectors, and polygons are included; unbounded lines and
-/// rays, circles and circular arcs, measurements, and hidden objects are not.
+/// Points, segments, vectors, polygons, circles, and ellipses are included;
+/// unbounded conics, lines and rays, circular arcs, measurements, and hidden
+/// objects are not.
 fn content_bounds(
     project: &Project,
     snapshot: &GeometrySnapshot,
@@ -118,9 +119,37 @@ fn content_bounds(
                     geometry.include(vertex.x, vertex.y);
                 }
             }
+            GeometricObject::Conic(conic) => {
+                let ConicRenderability::Renderable(shape) = conic.renderability() else {
+                    continue;
+                };
+                match shape {
+                    AffineConic::Circle(circle) => {
+                        geometry.include(
+                            circle.center.x - circle.radius,
+                            circle.center.y - circle.radius,
+                        );
+                        geometry.include(
+                            circle.center.x + circle.radius,
+                            circle.center.y + circle.radius,
+                        );
+                    }
+                    AffineConic::Ellipse(ellipse) => {
+                        let (sin, cos) = ellipse.rotation.sin_cos();
+                        let half_x = (ellipse.semi_major * cos).hypot(ellipse.semi_minor * sin);
+                        let half_y = (ellipse.semi_major * sin).hypot(ellipse.semi_minor * cos);
+                        geometry.include(ellipse.center.x - half_x, ellipse.center.y - half_y);
+                        geometry.include(ellipse.center.x + half_x, ellipse.center.y + half_y);
+                    }
+                    AffineConic::Hyperbola(_)
+                    | AffineConic::Parabola(_)
+                    | AffineConic::LinePair(_)
+                    | AffineConic::DoubleLine(_) => {}
+                    AffineConic::Point(point) => geometry.include(point.x, point.y),
+                }
+            }
             GeometricObject::Line(_)
             | GeometricObject::Ray(_)
-            | GeometricObject::Conic(_)
             | GeometricObject::CircularArc(_)
             | GeometricObject::CircularSector(_)
             | GeometricObject::Measurement(_) => {}
@@ -366,21 +395,73 @@ fn write_conic(
     project: Option<&Project>,
     view: &ViewSpec,
 ) {
-    let ConicRenderability::Renderable(circle) = conic.circle_renderability() else {
+    let ConicRenderability::Renderable(shape) = conic.renderability() else {
         return;
     };
     let style = style_for(project, label);
+    if let AffineConic::Circle(circle) = shape {
+        let _ = write!(
+            svg,
+            "<circle id=\"{label}\" cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-opacity=\"{}\"{} />",
+            circle.center.x,
+            -circle.center.y,
+            circle.radius,
+            style.color,
+            line_width(&style, view),
+            style.opacity,
+            dash_attributes(&style, view)
+        );
+        return;
+    }
+    let closed = matches!(shape, AffineConic::Ellipse(_));
+    let mut path = String::new();
+    let mut dots = Vec::new();
+    for polyline in shape.polylines(affine_view(view)) {
+        if polyline.len() == 1 {
+            dots.push(polyline[0]);
+            continue;
+        }
+        let Some(first) = polyline.first() else {
+            continue;
+        };
+        let _ = write!(path, "M {} {}", first.x, -first.y);
+        for point in &polyline[1..] {
+            let _ = write!(path, " L {} {}", point.x, -point.y);
+        }
+        if closed {
+            path.push('Z');
+        }
+    }
+    if path.is_empty() {
+        for dot in dots {
+            let _ = write!(
+                svg,
+                "<circle id=\"{label}\" cx=\"{}\" cy=\"{}\" r=\"1.5\" fill=\"{}\" fill-opacity=\"{}\" />",
+                dot.x, -dot.y, style.color, style.opacity
+            );
+        }
+        return;
+    }
     let _ = write!(
         svg,
-        "<circle id=\"{label}\" cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-opacity=\"{}\"{} />",
-        circle.center.x,
-        -circle.center.y,
-        circle.radius,
+        "<path id=\"{label}\" d=\"{path}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-opacity=\"{}\"{} />",
         style.color,
         line_width(&style, view),
         style.opacity,
         dash_attributes(&style, view)
     );
+}
+
+/// The conic sampling window of a view.
+pub(crate) fn affine_view(view: &ViewSpec) -> AffineView {
+    AffineView {
+        center: geodesic_core::RealAffinePoint {
+            x: view.center_x,
+            y: view.center_y,
+        },
+        half_width: view.half_width,
+        half_height: view.half_height,
+    }
 }
 
 fn write_line(

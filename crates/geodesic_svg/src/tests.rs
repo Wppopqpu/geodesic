@@ -445,3 +445,19 @@ fn export_view_includes_caption_text() {
         without_text.half_height
     );
 }
+
+#[test]
+fn renders_general_conics_as_paths() {
+    let project = geodesic_io::load(
+        "(geodesic 8 (point F1 -2 0) (point F2 2 0) (point P 0 3) (ellipse E F1 F2 P))",
+    )
+    .expect("project");
+    let view = ViewSpec {
+        half_width: 8.0,
+        half_height: 8.0,
+        ..ViewSpec::default()
+    };
+    let svg = render_project_in_view(&project, &view).expect("render");
+    assert!(svg.contains("id=\"E\""), "{svg}");
+    assert!(svg.contains("<path"), "{svg}");
+}

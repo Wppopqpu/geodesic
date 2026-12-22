@@ -328,6 +328,41 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
                 second: parse_label(form, 3)?,
                 third: parse_label(form, 4)?,
             })?,
+        "conic_five_points" => project.construction.apply(GeoCommand::AddConicFivePoints {
+            label: parse_label(form, 1)?,
+            first: parse_label(form, 2)?,
+            second: parse_label(form, 3)?,
+            third: parse_label(form, 4)?,
+            fourth: parse_label(form, 5)?,
+            fifth: parse_label(form, 6)?,
+        })?,
+        "ellipse" => project
+            .construction
+            .apply(GeoCommand::AddEllipseFociPoint {
+                label: parse_label(form, 1)?,
+                first_focus: parse_label(form, 2)?,
+                second_focus: parse_label(form, 3)?,
+                point: parse_label(form, 4)?,
+            })?,
+        "hyperbola" => project
+            .construction
+            .apply(GeoCommand::AddHyperbolaFociPoint {
+                label: parse_label(form, 1)?,
+                first_focus: parse_label(form, 2)?,
+                second_focus: parse_label(form, 3)?,
+                point: parse_label(form, 4)?,
+            })?,
+        "parabola" => project
+            .construction
+            .apply(GeoCommand::AddParabolaFocusDirectrix {
+                label: parse_label(form, 1)?,
+                focus: parse_label(form, 2)?,
+                directrix: parse_label(form, 3)?,
+            })?,
+        "center" => project.construction.apply(GeoCommand::AddConicCenter {
+            label: parse_label(form, 1)?,
+            conic: parse_label(form, 2)?,
+        })?,
         "circular_arc" => project.construction.apply(GeoCommand::AddCircularArc {
             label: parse_label(form, 1)?,
             center: parse_label(form, 2)?,
@@ -519,6 +554,33 @@ fn dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<Label>
             second,
             third,
         } => written.contains(first) && written.contains(second) && written.contains(third),
+        ObjectDefinition::ConicFivePoints {
+            first,
+            second,
+            third,
+            fourth,
+            fifth,
+        } => [first, second, third, fourth, fifth]
+            .into_iter()
+            .all(|point| written.contains(point)),
+        ObjectDefinition::EllipseFociPoint {
+            first_focus,
+            second_focus,
+            point,
+        }
+        | ObjectDefinition::HyperbolaFociPoint {
+            first_focus,
+            second_focus,
+            point,
+        } => {
+            written.contains(first_focus)
+                && written.contains(second_focus)
+                && written.contains(point)
+        }
+        ObjectDefinition::ParabolaFocusDirectrix { focus, directrix } => {
+            written.contains(focus) && written.contains(directrix)
+        }
+        ObjectDefinition::ConicCenter { conic } => written.contains(conic),
         ObjectDefinition::CircularArc { center, start, end }
         | ObjectDefinition::CircularSector { center, start, end } => {
             written.contains(center) && written.contains(start) && written.contains(end)
@@ -689,6 +751,44 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
                 output,
                 " (circle_three_points {label} {first} {second} {third})"
             );
+        }
+        ObjectDefinition::ConicFivePoints {
+            first,
+            second,
+            third,
+            fourth,
+            fifth,
+        } => {
+            let _ = write!(
+                output,
+                " (conic_five_points {label} {first} {second} {third} {fourth} {fifth})"
+            );
+        }
+        ObjectDefinition::EllipseFociPoint {
+            first_focus,
+            second_focus,
+            point,
+        } => {
+            let _ = write!(
+                output,
+                " (ellipse {label} {first_focus} {second_focus} {point})"
+            );
+        }
+        ObjectDefinition::HyperbolaFociPoint {
+            first_focus,
+            second_focus,
+            point,
+        } => {
+            let _ = write!(
+                output,
+                " (hyperbola {label} {first_focus} {second_focus} {point})"
+            );
+        }
+        ObjectDefinition::ParabolaFocusDirectrix { focus, directrix } => {
+            let _ = write!(output, " (parabola {label} {focus} {directrix})");
+        }
+        ObjectDefinition::ConicCenter { conic } => {
+            let _ = write!(output, " (center {label} {conic})");
         }
         ObjectDefinition::CircularArc { center, start, end } => {
             let _ = write!(output, " (circular_arc {label} {center} {start} {end})");

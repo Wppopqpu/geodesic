@@ -66,6 +66,7 @@ errors.
 | `BuiltinObject` | An immutable projective object supplied by every `Construction`: the circular points `builtin::I = (1 : i : 0)` and `builtin::J = (1 : -i : 0)` and the line at infinity `builtin::infinity_line`. Built-ins are never persisted or undone. |
 | `PointValue` | The projective point an object denotes in a point position: a point itself, or the point at infinity of a directed straight object (line, segment, ray, or vector). This is a notation-level coercion; the object keeps its own kind. |
 | `RemainingIntersection` | A dependent point defined as the n-th canonical intersection of two loci after excluding listed points. Its definition stores the excluded labels explicitly. |
+| `AffineConic` | The supported real affine locus of a projective conic: a circle, ellipse, hyperbola, or parabola, with parametric sampling used by renderers. |
 
 Avoid overloaded terms such as "entity", "node", or "element" when one of
 the domain terms above is more precise.

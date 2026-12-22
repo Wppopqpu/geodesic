@@ -720,3 +720,25 @@ fn round_trips_marks_on_builtin_labels() {
         Some(&geodesic_document::MarkKind::Ordinary)
     );
 }
+
+#[test]
+fn round_trips_general_conic_constructions() {
+    let source = "(geodesic 8 (point A 0 0) (point B 2 0) (point C 0 2) (point D -1 1) (point E -2 0) (conic_five_points c5 A B C D E) (point F1 -1 0) (point F2 1 0) (point P 0 2) (ellipse ell F1 F2 P) (hyperbola hyp F1 F2 P) (line axis 0 1 0) (parabola par P axis) (center center_of_ell ell))";
+    let project = load(source).expect("project");
+    let saved = save(&project);
+    let restored = load(&saved).expect("round trip");
+    assert_eq!(
+        restored.construction.definitions().collect::<Vec<_>>(),
+        project.construction.definitions().collect::<Vec<_>>()
+    );
+    assert!(saved.contains("(conic_five_points"), "{saved}");
+    assert!(saved.contains("(ellipse ell"), "{saved}");
+    assert!(saved.contains("(hyperbola hyp"), "{saved}");
+    assert!(saved.contains("(parabola par"), "{saved}");
+    assert!(saved.contains("(center center_of_ell ell)"), "{saved}");
+    let snapshot = restored.construction.evaluate().expect("snapshot");
+    assert!(matches!(
+        snapshot.object(&Label::parse("center_of_ell").expect("label")),
+        Some(geodesic_core::GeometricObject::Point(_))
+    ));
+}

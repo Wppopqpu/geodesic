@@ -56,7 +56,8 @@ impl StyleCategory {
             | ObjectDefinition::Intersection { .. }
             | ObjectDefinition::RemainingIntersection { .. }
             | ObjectDefinition::Midpoint { .. }
-            | ObjectDefinition::PointOnLocus { .. } => Self::Point,
+            | ObjectDefinition::PointOnLocus { .. }
+            | ObjectDefinition::ConicCenter { .. } => Self::Point,
             ObjectDefinition::FreeLine(_)
             | ObjectDefinition::LineThrough { .. }
             | ObjectDefinition::ParallelThrough { .. }
@@ -70,6 +71,10 @@ impl StyleCategory {
             ObjectDefinition::CircleCenterPoint { .. }
             | ObjectDefinition::CircleCenterRadius { .. }
             | ObjectDefinition::CircleThreePoints { .. }
+            | ObjectDefinition::ConicFivePoints { .. }
+            | ObjectDefinition::EllipseFociPoint { .. }
+            | ObjectDefinition::HyperbolaFociPoint { .. }
+            | ObjectDefinition::ParabolaFocusDirectrix { .. }
             | ObjectDefinition::CircularArc { .. }
             | ObjectDefinition::CircularSector { .. }
             | ObjectDefinition::Semicircle { .. } => Self::Conic,

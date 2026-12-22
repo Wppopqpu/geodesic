@@ -130,6 +130,7 @@ mod tests {
             vec![
                 "point",
                 "polygon_area",
+                "parabola",
                 "perpendicular_bisector",
                 "perpendicular",
                 "parallel",
@@ -156,6 +157,11 @@ mod tests {
                 "circle_center_point",
                 "circle_center_radius",
                 "circle_three_points",
+                "conic_five_points",
+                "ellipse",
+                "hyperbola",
+                "parabola",
+                "center",
                 "circular_arc",
                 "circular_sector",
                 "semicircle",
@@ -250,7 +256,7 @@ mod tests {
     fn command_hints_describe_the_expected_arguments() {
         assert_eq!(
             command_hint(":"),
-            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :circle_center_point | :circle_center_radius | :circle_three_points | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :perpendicular | :parallel | :intersection | :intersection_remaining | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :caption | :mark | :unmark | :hide | :show | :undo | :redo"
+            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :circle_center_point | :circle_center_radius | :circle_three_points | :conic_five_points | :ellipse | :hyperbola | :parabola | :center | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :perpendicular | :parallel | :intersection | :intersection_remaining | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :caption | :mark | :unmark | :hide | :show | :undo | :redo"
         );
         assert_eq!(
             command_hint(":line diagonal"),
@@ -983,5 +989,29 @@ mod tests {
             ghosted > normal,
             "the show/hide tool must strengthen the ghost"
         );
+    }
+
+    #[test]
+    fn ex_commands_create_conics_and_centers() {
+        let mut construction = Construction::new();
+        for command in [
+            ":point F1 -1 0",
+            ":point F2 1 0",
+            ":point P 0 2",
+            ":ellipse E F1 F2 P",
+            ":center C E",
+        ] {
+            execute_command(&mut construction, command)
+                .unwrap_or_else(|error| panic!("{command}: {error}"));
+        }
+        let snapshot = construction.evaluate().expect("snapshot");
+        assert!(matches!(
+            snapshot.object(&Label::parse("E").expect("label")),
+            Some(GeometricObject::Conic(_))
+        ));
+        assert!(matches!(
+            snapshot.object(&Label::parse("C").expect("label")),
+            Some(GeometricObject::Point(_))
+        ));
     }
 }

@@ -9,7 +9,7 @@ use super::hit::{
     arc_is_hit, bounded_is_hit, circle_is_hit, point_is_hit_radius, point_radius_pixels,
     ray_is_hit, sector_is_hit,
 };
-use super::paint::affine_to_screen;
+use super::paint::{affine_to_screen, affine_view};
 use super::view::{clipped_line, clipped_ray};
 
 /// Selects every object fully inside the marquee rectangle.
@@ -94,12 +94,14 @@ pub(crate) fn caption_anchor(
     half: Vec2,
 ) -> Option<Vec2> {
     if let GeometricObject::Conic(conic) = object {
-        let geodesic_core::ConicRenderability::Renderable(circle) = conic.circle_renderability()
-        else {
+        let geodesic_core::ConicRenderability::Renderable(shape) = conic.renderability() else {
             return None;
         };
-        let center = affine_to_screen(circle.center, origin, scale);
-        return Some(center + Vec2::X * (circle.radius as f32 / scale));
+        let anchor = shape
+            .sample_points(affine_view(origin, half, scale))
+            .into_iter()
+            .max_by(|left, right| left.x.total_cmp(&right.x))?;
+        return Some(affine_to_screen(anchor, origin, scale));
     }
     let points = marquee_sample_points(project, snapshot, label, object, origin, scale, half)?;
     (!points.is_empty()).then(|| points.iter().copied().sum::<Vec2>() / points.len() as f32)
@@ -166,19 +168,16 @@ pub(super) fn marquee_sample_points(
         }
         GeometricObject::Vector(vector) => Some(vec![point(vector.start), point(vector.end)]),
         GeometricObject::Conic(conic) => {
-            let geodesic_core::ConicRenderability::Renderable(circle) =
-                conic.circle_renderability()
-            else {
+            let geodesic_core::ConicRenderability::Renderable(shape) = conic.renderability() else {
                 return None;
             };
-            let center = affine_to_screen(circle.center, origin, scale);
-            let radius = circle.radius as f32 / scale;
-            Some(vec![
-                center + Vec2::X * radius,
-                center - Vec2::X * radius,
-                center + Vec2::Y * radius,
-                center - Vec2::Y * radius,
-            ])
+            Some(
+                shape
+                    .sample_points(affine_view(origin, half, scale))
+                    .into_iter()
+                    .map(|point| affine_to_screen(point, origin, scale))
+                    .collect(),
+            )
         }
         GeometricObject::CircularArc(arc) => {
             Some(vec![point(arc.center), point(arc.start), point(arc.end)])
@@ -287,9 +286,9 @@ fn select_canvas_object_with(
                     }
                     GeometricObject::Conic(conic)
                         if matches!(
-                            conic.circle_renderability(),
-                            geodesic_core::ConicRenderability::Renderable(circle)
-                                if circle_is_hit(circle.center, circle.radius, world, camera_scale)
+                            conic.renderability(),
+                            geodesic_core::ConicRenderability::Renderable(shape)
+                                if conic_is_hit(shape, world, camera_scale)
                         ) =>
                     {
                         Some(label.clone())
@@ -329,6 +328,72 @@ fn select_canvas_object_with(
 #[allow(
     clippy::cast_possible_truncation,
     reason = "Canvas hit testing is performed in Bevy's f32 world coordinates."
+)]
+/// Whether the cursor is near a conic's real affine locus.
+fn conic_is_hit(shape: geodesic_core::AffineConic, world: Vec2, camera_scale: f32) -> bool {
+    use geodesic_core::AffineConic;
+    let cursor = geodesic_core::RealAffinePoint {
+        x: f64::from(world.x),
+        y: f64::from(world.y),
+    };
+    let tolerance = f64::from(super::LINE_SELECTION_RADIUS_PIXELS * camera_scale);
+    let anchor = match shape {
+        AffineConic::Circle(circle) => {
+            if circle_is_hit(circle.center, circle.radius, world, camera_scale) {
+                return true;
+            }
+            circle.center
+        }
+        AffineConic::Ellipse(ellipse) => ellipse.center,
+        AffineConic::Hyperbola(hyperbola) => hyperbola.center,
+        AffineConic::Parabola(parabola) => parabola.vertex,
+        AffineConic::LinePair(pair) => {
+            return [pair.first, pair.second]
+                .into_iter()
+                .any(|line| line_distance(line, cursor) <= tolerance);
+        }
+        AffineConic::DoubleLine(line) => return line_distance(line, cursor) <= tolerance,
+        AffineConic::Point(point) => return point.distance_to(cursor) <= tolerance,
+    };
+    let reach = anchor.distance_to(cursor) + 1.0;
+    let view = geodesic_core::AffineView {
+        center: anchor,
+        half_width: reach * 2.0,
+        half_height: reach * 2.0,
+    };
+    shape.polylines(view).into_iter().any(|polyline| {
+        polyline.windows(2).any(|pair| {
+            segment_distance(
+                (cursor.x, cursor.y),
+                (pair[0].x, pair[0].y),
+                (pair[1].x, pair[1].y),
+            ) <= tolerance
+        })
+    })
+}
+
+fn line_distance(
+    line: geodesic_core::RealAffineLine,
+    point: geodesic_core::RealAffinePoint,
+) -> f64 {
+    (line.a * point.x + line.b * point.y + line.c).abs()
+}
+
+/// Euclidean distance from a point to a segment.
+fn segment_distance(point: (f64, f64), start: (f64, f64), end: (f64, f64)) -> f64 {
+    let (dx, dy) = (end.0 - start.0, end.1 - start.1);
+    let length_squared = dx * dx + dy * dy;
+    if length_squared <= f64::EPSILON {
+        return (point.0 - start.0).hypot(point.1 - start.1);
+    }
+    let parameter =
+        (((point.0 - start.0) * dx + (point.1 - start.1) * dy) / length_squared).clamp(0.0, 1.0);
+    (point.0 - (start.0 + parameter * dx)).hypot(point.1 - (start.1 + parameter * dy))
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Canvas hit testing uses Bevy's f32 world coordinates."
 )]
 pub(super) fn canvas_candidates(
     project: &geodesic_document::Project,
@@ -371,9 +436,9 @@ pub(super) fn canvas_candidates(
                 bounded_is_hit(vector.start, vector.end, world, camera_scale)
             }
             GeometricObject::Conic(conic) => matches!(
-                conic.circle_renderability(),
-                geodesic_core::ConicRenderability::Renderable(circle)
-                    if circle_is_hit(circle.center, circle.radius, world, camera_scale)
+                conic.renderability(),
+                geodesic_core::ConicRenderability::Renderable(shape)
+                    if conic_is_hit(shape, world, camera_scale)
             ),
             GeometricObject::CircularArc(arc) => {
                 arc_is_hit(arc.center, arc.start, arc.end, world, camera_scale)

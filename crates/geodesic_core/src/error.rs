@@ -50,8 +50,8 @@ pub enum ProjectiveError {
     /// The intersection has fewer points than the requested branch.
     #[error("intersection does not have the requested branch")]
     IntersectionBranchMissing,
-    /// Conic intersection currently requires two circles.
-    #[error("conic intersection requires circles")]
+    /// Conic intersection is not supported for the supplied conics.
+    #[error("unsupported conic intersection")]
     UnsupportedConicIntersection,
     /// A circle needs a finite affine center, even when it is complex.
     #[error("circle construction requires a finite affine center")]
@@ -117,7 +117,7 @@ pub enum CommandError {
         maximum: u32,
     },
     /// A multi-point intersection command received the wrong number of labels.
-    #[error("intersection needs {expected} labels, received {count}")]
+    #[error("intersection accepts between 1 and {expected} labels, received {count}")]
     InvalidIntersectionLabels { count: usize, expected: u32 },
     /// A remaining-intersection index is zero or beyond the pair's maximum.
     #[error("intersection `{label}` requires a remaining index between 1 and {maximum}")]

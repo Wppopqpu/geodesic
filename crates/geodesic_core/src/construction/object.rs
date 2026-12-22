@@ -32,12 +32,13 @@ pub struct AffineVector {
 /// A complex projective conic written as
 /// `a*x² + b*x*y + c*y² + d*x*z + e*y*z + f*z² = 0`.
 ///
-/// The first circle slice only constructs conics through the two circular
-/// points at infinity. The value intentionally retains complex coefficients
-/// even when its real affine locus is not drawable.
+/// Circle constructors produce conics through the two circular points at
+/// infinity; the general constructors cover ellipses, hyperbolas, parabolas,
+/// and the unique conic through five points. The value intentionally retains
+/// complex coefficients even when its real affine locus is not drawable.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ComplexProjectiveConic {
-    coefficients: [ComplexCoordinate; 6],
+    pub(super) coefficients: [ComplexCoordinate; 6],
 }
 
 /// A finite real circle available to canvas and export adapters.
@@ -52,14 +53,16 @@ pub struct AffineCircle {
 /// Display classification for a conic's real affine locus.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ConicRenderability {
-    /// A circle that may be rendered in the initial canvas chart.
-    Renderable(AffineCircle),
+    /// A supported real affine conic.
+    Renderable(super::conic::AffineConic),
     /// Its complex coefficients have no stable real affine representative.
     NonReal,
     /// It is real but has no real affine points.
     NoRealPoints,
     /// Its projective locus is wholly at infinity in this chart.
     AtInfinity,
+    /// It is a degenerate real locus without a supported curve.
+    Degenerate,
     /// Classification is close to a tolerance or conditioning boundary.
     NumericallyUncertain,
 }
@@ -178,54 +181,26 @@ impl ComplexProjectiveConic {
     }
 
     /// Classifies the real affine circle represented by this conic.
-    #[allow(
-        clippy::many_single_char_names,
-        reason = "The coefficient names mirror the homogeneous conic equation."
-    )]
+    ///
+    /// Non-circular conics report [`ConicRenderability::NonReal`] so existing
+    /// circle-only callers keep their meaning; use [`Self::renderability`] for
+    /// the general classification.
     #[must_use]
     pub fn circle_renderability(&self) -> ConicRenderability {
-        let Some(values) = normalized_real_coefficients(self.coefficients) else {
-            return ConicRenderability::NumericallyUncertain;
-        };
-        let residual = values
-            .iter()
-            .map(|value| value.im.abs())
-            .fold(0.0_f64, f64::max);
-        if residual > crate::projective::REALITY_AMBIGUITY_LIMIT {
-            return ConicRenderability::NonReal;
+        match self.renderability() {
+            ConicRenderability::Renderable(super::conic::AffineConic::Circle(circle)) => {
+                ConicRenderability::Renderable(super::conic::AffineConic::Circle(circle))
+            }
+            ConicRenderability::Renderable(_) => ConicRenderability::NonReal,
+            other => other,
         }
-        if residual > STANDARD_PRECISION {
-            return ConicRenderability::NumericallyUncertain;
-        }
-        let [a, b, c, d, e, f] = values.map(|value| value.re);
-        if a.abs() <= STANDARD_PRECISION || c.abs() <= STANDARD_PRECISION {
-            return ConicRenderability::AtInfinity;
-        }
-        if b.abs() > STANDARD_PRECISION || (a - c).abs() > STANDARD_PRECISION {
-            return ConicRenderability::NonReal;
-        }
-        let center = RealAffinePoint {
-            x: -d / (2.0 * a),
-            y: -e / (2.0 * a),
-        };
-        let radius_squared = center.x.mul_add(center.x, center.y * center.y) - f / a;
-        if radius_squared < -STANDARD_PRECISION {
-            return ConicRenderability::NoRealPoints;
-        }
-        if radius_squared <= STANDARD_PRECISION {
-            return ConicRenderability::NumericallyUncertain;
-        }
-        ConicRenderability::Renderable(AffineCircle {
-            center,
-            radius: radius_squared.sqrt(),
-        })
     }
 
     /// Returns a point on this conic at the given angle parameter.
     ///
-    /// The current conic slice only constructs circles, so the parameter is the
-    /// polar angle around the (possibly complex) center and the result stays
-    /// exactly on the conic for complex angles too.
+    /// Only circles support this parameterization in the current slice: the
+    /// parameter is the polar angle around the (possibly complex) center and
+    /// the result stays exactly on the conic for complex angles too.
     #[allow(
         clippy::many_single_char_names,
         reason = "The coefficient names mirror the homogeneous conic equation."
@@ -265,7 +240,7 @@ fn complex_affine_coordinates(
         .ok_or(crate::ProjectiveError::NonFiniteConicCenter)
 }
 
-fn determinant3(matrix: [[ComplexCoordinate; 3]; 3]) -> ComplexCoordinate {
+pub(super) fn determinant3(matrix: [[ComplexCoordinate; 3]; 3]) -> ComplexCoordinate {
     matrix[0][0] * (matrix[1][1] * matrix[2][2] - matrix[1][2] * matrix[2][1])
         - matrix[0][1] * (matrix[1][0] * matrix[2][2] - matrix[1][2] * matrix[2][0])
         + matrix[0][2] * (matrix[1][0] * matrix[2][1] - matrix[1][1] * matrix[2][0])
@@ -431,6 +406,30 @@ pub enum ObjectDefinition {
         second: Label,
         third: Label,
     },
+    /// A conic through five points.
+    ConicFivePoints {
+        first: Label,
+        second: Label,
+        third: Label,
+        fourth: Label,
+        fifth: Label,
+    },
+    /// An ellipse from two foci and a point on it.
+    EllipseFociPoint {
+        first_focus: Label,
+        second_focus: Label,
+        point: Label,
+    },
+    /// A hyperbola from two foci and a point on it.
+    HyperbolaFociPoint {
+        first_focus: Label,
+        second_focus: Label,
+        point: Label,
+    },
+    /// A parabola from a focus and a directrix.
+    ParabolaFocusDirectrix { focus: Label, directrix: Label },
+    /// The center of a conic, or its point at infinity for a parabola.
+    ConicCenter { conic: Label },
     /// A real circular arc with center, start and end points.
     CircularArc {
         center: Label,

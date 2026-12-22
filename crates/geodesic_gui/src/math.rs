@@ -171,6 +171,10 @@ pub(crate) fn paint_latex(
 }
 
 /// Builds the algebra-panel formula for one object definition.
+#[allow(
+    clippy::too_many_lines,
+    reason = "Every construction form maps to one formula in a single exhaustive dispatch."
+)]
 pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> String {
     let name = label_latex(label);
     let relation = match definition {
@@ -243,6 +247,27 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
             second,
             third,
         } => call("Circle", &[first, second, third]),
+        ObjectDefinition::ConicFivePoints {
+            first,
+            second,
+            third,
+            fourth,
+            fifth,
+        } => call("Conic", &[first, second, third, fourth, fifth]),
+        ObjectDefinition::EllipseFociPoint {
+            first_focus,
+            second_focus,
+            point,
+        } => call("Ellipse", &[first_focus, second_focus, point]),
+        ObjectDefinition::HyperbolaFociPoint {
+            first_focus,
+            second_focus,
+            point,
+        } => call("Hyperbola", &[first_focus, second_focus, point]),
+        ObjectDefinition::ParabolaFocusDirectrix { focus, directrix } => {
+            call("Parabola", &[focus, directrix])
+        }
+        ObjectDefinition::ConicCenter { conic } => call("Center", &[conic]),
         ObjectDefinition::CircularArc { center, start, end } => call("Arc", &[center, start, end]),
         ObjectDefinition::CircularSector { center, start, end } => {
             call("Sector", &[center, start, end])

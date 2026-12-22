@@ -196,6 +196,76 @@ impl Construction {
                 )
                 .map_err(|source| projective_error(label, source))?,
             ),
+            ObjectDefinition::ConicFivePoints {
+                first,
+                second,
+                third,
+                fourth,
+                fifth,
+            } => GeometricObject::Conic(
+                ComplexProjectiveConic::through_five_points([
+                    self.point_dependency(label, first, objects, undefined)?,
+                    self.point_dependency(label, second, objects, undefined)?,
+                    self.point_dependency(label, third, objects, undefined)?,
+                    self.point_dependency(label, fourth, objects, undefined)?,
+                    self.point_dependency(label, fifth, objects, undefined)?,
+                ])
+                .map_err(|source| projective_error(label, source))?,
+            ),
+            ObjectDefinition::EllipseFociPoint {
+                first_focus,
+                second_focus,
+                point,
+            } => GeometricObject::Conic(
+                ComplexProjectiveConic::ellipse_foci_point(
+                    self.point_dependency(label, first_focus, objects, undefined)?,
+                    self.point_dependency(label, second_focus, objects, undefined)?,
+                    self.point_dependency(label, point, objects, undefined)?,
+                )
+                .map_err(|source| projective_error(label, source))?,
+            ),
+            ObjectDefinition::HyperbolaFociPoint {
+                first_focus,
+                second_focus,
+                point,
+            } => GeometricObject::Conic(
+                ComplexProjectiveConic::hyperbola_foci_point(
+                    self.point_dependency(label, first_focus, objects, undefined)?,
+                    self.point_dependency(label, second_focus, objects, undefined)?,
+                    self.point_dependency(label, point, objects, undefined)?,
+                )
+                .map_err(|source| projective_error(label, source))?,
+            ),
+            ObjectDefinition::ParabolaFocusDirectrix { focus, directrix } => {
+                GeometricObject::Conic(
+                    ComplexProjectiveConic::parabola_focus_directrix(
+                        self.point_dependency(label, focus, objects, undefined)?,
+                        self.supporting_locus_dependency(label, directrix, objects, undefined)?
+                            .line()
+                            .map_err(|source| projective_error(label, source))?,
+                    )
+                    .map_err(|source| projective_error(label, source))?,
+                )
+            }
+            ObjectDefinition::ConicCenter { conic } => {
+                match self
+                    .evaluate_label(conic, objects, undefined)
+                    .map_err(|error| dependency_error(label, conic, error))?
+                {
+                    GeometricObject::Conic(conic) => GeometricObject::Point(
+                        conic
+                            .center()
+                            .map_err(|source| projective_error(label, source))?,
+                    ),
+                    _ => {
+                        return Err(EvaluationError::WrongDependencyKind {
+                            label: label.clone(),
+                            dependency: conic.clone(),
+                            expected: "conic",
+                        });
+                    }
+                }
+            }
             ObjectDefinition::CircularArc { center, start, end } => {
                 let (center, start, end) =
                     self.affine_triple(label, center, start, end, objects, undefined)?;
@@ -606,7 +676,7 @@ impl SupportingLocus {
                 require_real_parameter(parameter)?.max(0.0),
             )
             .projective()),
-            Self::Conic(conic) => conic.point_at_angle(parameter.value()),
+            Self::Conic(conic) => conic.point_at_locus_parameter(parameter),
         }
     }
 }

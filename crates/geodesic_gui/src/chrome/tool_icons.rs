@@ -9,7 +9,9 @@ use std::sync::LazyLock;
 use bevy::color::Alpha;
 use bevy::prelude::*;
 use bevy_egui::egui;
-use geodesic_core::{ConicRenderability, GeometricObject, GeometrySnapshot, Renderability};
+use geodesic_core::{
+    AffineConic, AffineView, ConicRenderability, GeometricObject, GeometrySnapshot, Renderability,
+};
 use geodesic_presentation::Bounds2;
 
 use crate::path_renderer::PathPainter;
@@ -86,6 +88,22 @@ const SOURCES: &[(ActiveTool, &str)] = &[
     (
         ActiveTool::CircleThreePoints,
         include_str!("../../icons/circle_three_points.geodesic.lisp"),
+    ),
+    (
+        ActiveTool::ConicFivePoints,
+        include_str!("../../icons/conic_five_points.geodesic.lisp"),
+    ),
+    (
+        ActiveTool::Ellipse,
+        include_str!("../../icons/ellipse.geodesic.lisp"),
+    ),
+    (
+        ActiveTool::Hyperbola,
+        include_str!("../../icons/hyperbola.geodesic.lisp"),
+    ),
+    (
+        ActiveTool::Parabola,
+        include_str!("../../icons/parabola.geodesic.lisp"),
     ),
     (
         ActiveTool::CircularArc,
@@ -188,11 +206,24 @@ fn icon_from_source(source: &str) -> Result<Vec<IconPrimitive>, String> {
                 end: normalize(vector.end),
             }),
             GeometricObject::Conic(conic) => {
-                if let ConicRenderability::Renderable(circle) = conic.circle_renderability() {
+                let ConicRenderability::Renderable(shape) = conic.renderability() else {
+                    continue;
+                };
+                if let geodesic_core::AffineConic::Circle(circle) = shape {
                     primitives.push(IconPrimitive::Circle {
                         center: normalize(circle.center),
                         radius: (circle.radius / f64::from(half)) as f32,
                     });
+                } else {
+                    for polyline in shape.polylines(conic_view(shape)) {
+                        if polyline.len() == 1 {
+                            primitives.push(IconPrimitive::Dot(normalize(polyline[0])));
+                        } else {
+                            primitives.push(IconPrimitive::Polyline(
+                                polyline.into_iter().map(&normalize).collect(),
+                            ));
+                        }
+                    }
                 }
             }
             GeometricObject::CircularArc(arc) => primitives.push(IconPrimitive::Polyline(
@@ -282,7 +313,10 @@ fn icon_bounds(
                 bounds.include(vector.end.x, vector.end.y);
             }
             GeometricObject::Conic(conic) => {
-                if let ConicRenderability::Renderable(circle) = conic.circle_renderability() {
+                let ConicRenderability::Renderable(shape) = conic.renderability() else {
+                    continue;
+                };
+                if let geodesic_core::AffineConic::Circle(circle) = shape {
                     bounds.include(
                         circle.center.x - circle.radius,
                         circle.center.y - circle.radius,
@@ -291,6 +325,10 @@ fn icon_bounds(
                         circle.center.x + circle.radius,
                         circle.center.y + circle.radius,
                     );
+                } else {
+                    for point in shape.sample_points(conic_view(shape)) {
+                        bounds.include(point.x, point.y);
+                    }
                 }
             }
             GeometricObject::CircularArc(arc) => bounds.include_arc(
@@ -317,6 +355,48 @@ fn icon_bounds(
         }
     }
     bounds.tuple()
+}
+
+/// A sampling window sized to a conic's own parameters for small icons.
+fn conic_view(shape: AffineConic) -> AffineView {
+    match shape {
+        AffineConic::Circle(circle) => AffineView {
+            center: circle.center,
+            half_width: circle.radius * 1.2,
+            half_height: circle.radius * 1.2,
+        },
+        AffineConic::Ellipse(ellipse) => {
+            let radius = ellipse.semi_major.max(ellipse.semi_minor) * 1.2;
+            AffineView {
+                center: ellipse.center,
+                half_width: radius,
+                half_height: radius,
+            }
+        }
+        AffineConic::Hyperbola(hyperbola) => {
+            let radius = (hyperbola.semi_transverse + hyperbola.semi_conjugate) * 3.0;
+            AffineView {
+                center: hyperbola.center,
+                half_width: radius,
+                half_height: radius,
+            }
+        }
+        AffineConic::Parabola(parabola) => {
+            let radius = parabola.focal_length * 16.0;
+            AffineView {
+                center: parabola.vertex,
+                half_width: radius,
+                half_height: radius,
+            }
+        }
+        AffineConic::LinePair(_) | AffineConic::DoubleLine(_) | AffineConic::Point(_) => {
+            AffineView {
+                center: geodesic_core::RealAffinePoint { x: 0.0, y: 0.0 },
+                half_width: 2.0,
+                half_height: 2.0,
+            }
+        }
+    }
 }
 
 /// Reusable path painter for drawing tool icons into egui.

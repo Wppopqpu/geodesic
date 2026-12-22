@@ -274,7 +274,7 @@ pub(crate) enum ActiveTool {
     Parallel,
     /// Construct a perpendicular through a point from a supporting line.
     Perpendicular,
-    /// Select two points to create their midpoint.
+    /// Select two points for their midpoint, or a conic for its center.
     Midpoint,
     /// Select two points to create their perpendicular bisector.
     PerpendicularBisector,
@@ -284,6 +284,14 @@ pub(crate) enum ActiveTool {
     CircleCenterPoint,
     /// Select three points on a circle.
     CircleThreePoints,
+    /// Select five points for a conic.
+    ConicFivePoints,
+    /// Select two foci and a point for an ellipse.
+    Ellipse,
+    /// Select two foci and a point for a hyperbola.
+    Hyperbola,
+    /// Select a focus and a directrix for a parabola.
+    Parabola,
     /// Select a center and two points defining a counterclockwise arc.
     CircularArc,
     /// Select a center and two points defining a filled sector.
@@ -303,7 +311,7 @@ pub(crate) enum ActiveTool {
 }
 
 impl ActiveTool {
-    pub(crate) const ALL: [Self; 23] = [
+    pub(crate) const ALL: [Self; 27] = [
         Self::Move,
         Self::Point,
         Self::PointOnLocus,
@@ -319,6 +327,10 @@ impl ActiveTool {
         Self::AngleBisector,
         Self::CircleCenterPoint,
         Self::CircleThreePoints,
+        Self::ConicFivePoints,
+        Self::Ellipse,
+        Self::Hyperbola,
+        Self::Parabola,
         Self::CircularArc,
         Self::CircularSector,
         Self::Semicircle,
@@ -341,11 +353,15 @@ impl ActiveTool {
             Self::Vector => "Vector",
             Self::Parallel => "Parallel",
             Self::Perpendicular => "Perpendicular",
-            Self::Midpoint => "Midpoint",
+            Self::Midpoint => "Midpoint or center",
             Self::PerpendicularBisector => "Perp bisector",
             Self::AngleBisector => "Angle bisector",
             Self::CircleCenterPoint => "Circle",
             Self::CircleThreePoints => "Circle through 3 points",
+            Self::ConicFivePoints => "Conic through 5 points",
+            Self::Ellipse => "Ellipse",
+            Self::Hyperbola => "Hyperbola",
+            Self::Parabola => "Parabola",
             Self::CircularArc => "Circular arc",
             Self::CircularSector => "Circular sector",
             Self::Semicircle => "Semicircle",
@@ -372,11 +388,15 @@ impl ActiveTool {
             | Self::PerpendicularBisector
             | Self::CircleCenterPoint
             | Self::Semicircle
+            | Self::Parabola
             | Self::RegularPolygon => 2,
             Self::AngleBisector
             | Self::CircleThreePoints
+            | Self::Ellipse
+            | Self::Hyperbola
             | Self::CircularArc
             | Self::CircularSector => 3,
+            Self::ConicFivePoints => 5,
         }
     }
 
@@ -396,6 +416,10 @@ impl ActiveTool {
             Self::AngleBisector => "angle_bisector",
             Self::CircleCenterPoint => "circle",
             Self::CircleThreePoints => "circle_three_points",
+            Self::ConicFivePoints => "conic",
+            Self::Ellipse => "ellipse",
+            Self::Hyperbola => "hyperbola",
+            Self::Parabola => "parabola",
             Self::CircularArc => "circular_arc",
             Self::CircularSector => "circular_sector",
             Self::Semicircle => "semicircle",

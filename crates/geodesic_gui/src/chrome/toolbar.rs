@@ -36,6 +36,10 @@ pub(super) const TOOL_STACKS: [&[ActiveTool]; 8] = [
     &[
         ActiveTool::CircleCenterPoint,
         ActiveTool::CircleThreePoints,
+        ActiveTool::ConicFivePoints,
+        ActiveTool::Ellipse,
+        ActiveTool::Hyperbola,
+        ActiveTool::Parabola,
         ActiveTool::CircularArc,
         ActiveTool::CircularSector,
         ActiveTool::Semicircle,

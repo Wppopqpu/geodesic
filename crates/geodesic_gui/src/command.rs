@@ -153,6 +153,55 @@ pub(crate) fn execute_command(
             },
             "circle",
         ),
+        "conic_five_points" if fields.len() == 7 => apply_relation(
+            construction,
+            GeoCommand::AddConicFivePoints {
+                label: parse_label(fields[1])?,
+                first: parse_label(fields[2])?,
+                second: parse_label(fields[3])?,
+                third: parse_label(fields[4])?,
+                fourth: parse_label(fields[5])?,
+                fifth: parse_label(fields[6])?,
+            },
+            "conic",
+        ),
+        "ellipse" if fields.len() == 5 => apply_relation(
+            construction,
+            GeoCommand::AddEllipseFociPoint {
+                label: parse_label(fields[1])?,
+                first_focus: parse_label(fields[2])?,
+                second_focus: parse_label(fields[3])?,
+                point: parse_label(fields[4])?,
+            },
+            "ellipse",
+        ),
+        "hyperbola" if fields.len() == 5 => apply_relation(
+            construction,
+            GeoCommand::AddHyperbolaFociPoint {
+                label: parse_label(fields[1])?,
+                first_focus: parse_label(fields[2])?,
+                second_focus: parse_label(fields[3])?,
+                point: parse_label(fields[4])?,
+            },
+            "hyperbola",
+        ),
+        "parabola" if fields.len() == 4 => apply_relation(
+            construction,
+            GeoCommand::AddParabolaFocusDirectrix {
+                label: parse_label(fields[1])?,
+                focus: parse_label(fields[2])?,
+                directrix: parse_label(fields[3])?,
+            },
+            "parabola",
+        ),
+        "center" if fields.len() == 3 => apply_relation(
+            construction,
+            GeoCommand::AddConicCenter {
+                label: parse_label(fields[1])?,
+                conic: parse_label(fields[2])?,
+            },
+            "center",
+        ),
         "circular_arc" if fields.len() == 5 => apply_relation(
             construction,
             GeoCommand::AddCircularArc {
@@ -637,6 +686,53 @@ const COMMANDS: &[CommandSpec] = &[
         variadic: false,
     },
     CommandSpec {
+        name: "conic_five_points",
+        usage: "usage: :conic_five_points label first second third fourth fifth",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Point,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "ellipse",
+        usage: "usage: :ellipse label first_focus second_focus point",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Point,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "hyperbola",
+        usage: "usage: :hyperbola label first_focus second_focus point",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Point,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "parabola",
+        usage: "usage: :parabola label focus directrix",
+        arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::StraightLocus],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "center",
+        usage: "usage: :center label conic",
+        arguments: &[ArgKind::NewLabel, ArgKind::AnyObject],
+        variadic: false,
+    },
+    CommandSpec {
         name: "circular_arc",
         usage: "usage: :circular_arc label center start end",
         arguments: &[
@@ -814,7 +910,7 @@ pub(crate) fn commands_for_tool(tool: ActiveTool) -> &'static [&'static str] {
         ActiveTool::Point => &["point"],
         ActiveTool::PointOnLocus => &["point_on_locus"],
         ActiveTool::Intersection => &["intersection"],
-        ActiveTool::Midpoint => &["midpoint"],
+        ActiveTool::Midpoint => &["midpoint", "center"],
         ActiveTool::Line => &["line"],
         ActiveTool::Segment => &["segment"],
         ActiveTool::Ray => &["ray"],
@@ -825,6 +921,10 @@ pub(crate) fn commands_for_tool(tool: ActiveTool) -> &'static [&'static str] {
         ActiveTool::AngleBisector => &["angle_bisector"],
         ActiveTool::CircleCenterPoint => &["circle_center_point"],
         ActiveTool::CircleThreePoints => &["circle_three_points"],
+        ActiveTool::ConicFivePoints => &["conic_five_points"],
+        ActiveTool::Ellipse => &["ellipse"],
+        ActiveTool::Hyperbola => &["hyperbola"],
+        ActiveTool::Parabola => &["parabola"],
         ActiveTool::CircularArc => &["circular_arc"],
         ActiveTool::CircularSector => &["circular_sector"],
         ActiveTool::Semicircle => &["semicircle"],

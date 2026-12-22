@@ -35,9 +35,10 @@ fn constructs_circles_with_complex_projective_invariants() {
         let Some(GeometricObject::Conic(circle)) = snapshot.object(&label(circle_label)) else {
             panic!("circle");
         };
-        let crate::ConicRenderability::Renderable(circle_value) = circle.circle_renderability()
+        let crate::ConicRenderability::Renderable(crate::AffineConic::Circle(circle_value)) =
+            circle.circle_renderability()
         else {
-            panic!("real circle");
+            panic!("real circle: {:?}", circle.renderability());
         };
         let expected_radius = if circle_label == "circle_by_center" {
             3.0
@@ -145,4 +146,39 @@ fn circular_arcs_reject_mismatched_radii_and_persist_valid_objects() {
                 }
             )
     }));
+}
+
+#[test]
+fn points_on_a_non_circle_conic_follow_the_locus() {
+    let mut construction = Construction::new();
+    for (name, x, y) in [("f1", -1.0, 0.0), ("f2", 1.0, 0.0), ("through", 0.0, 2.0)] {
+        add_point(&mut construction, name, x, y);
+    }
+    construction
+        .apply(GeoCommand::AddEllipseFociPoint {
+            label: label("ellipse"),
+            first_focus: label("f1"),
+            second_focus: label("f2"),
+            point: label("through"),
+        })
+        .expect("ellipse");
+    for (name, parameter) in [("p0", 0.0), ("p1", 1.0), ("p2", -2.5)] {
+        construction
+            .apply(GeoCommand::AddPointOnLocus {
+                label: label(name),
+                locus: label("ellipse"),
+                parameter: LocusParameter::real(parameter),
+            })
+            .expect("point on ellipse");
+    }
+    let snapshot = construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Conic(ellipse)) = snapshot.object(&label("ellipse")) else {
+        panic!("ellipse");
+    };
+    for name in ["p0", "p1", "p2"] {
+        let Some(GeometricObject::Point(point)) = snapshot.object(&label(name)) else {
+            panic!("{name}");
+        };
+        assert!(ellipse.is_incident_with(point), "{name}");
+    }
 }

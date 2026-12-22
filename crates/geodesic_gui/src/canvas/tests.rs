@@ -348,7 +348,15 @@ fn circular_canvas_strokes_apply_patterns_and_sector_opacity() {
             let mut painter = PathPainter::default();
             match object {
                 GeometricObject::Conic(conic) => {
-                    paint_conic(&mut painter, &state, &label, conic, Vec2::ZERO, 0.1);
+                    paint_conic(
+                        &mut painter,
+                        &state,
+                        &label,
+                        conic,
+                        Vec2::splat(10.0),
+                        Vec2::ZERO,
+                        0.1,
+                    );
                 }
                 GeometricObject::CircularArc(arc) => {
                     paint_arc(&mut painter, &state, &label, arc, Vec2::ZERO, 0.1);
@@ -1138,4 +1146,142 @@ fn alt_click_feeds_a_line_as_a_point_to_a_tool() {
         })
         .expect("created line");
     assert!(created.is_incident_with(ProjectivePoint::real_affine(5.0, 3.0)));
+}
+
+#[test]
+fn midpoint_tool_creates_a_conic_center() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 8 (point O 0 0) (circle_center_radius c O 2))")
+            .expect("project"),
+    );
+    state.active_tool = ActiveTool::Midpoint;
+    apply_tool_click(&mut state, Vec2::new(2.0, 0.0), 0.01, false);
+    let label = Label::parse("center_1").expect("label");
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Point(point)) = snapshot.object(&label) else {
+        panic!("expected a center point: {}", state.message);
+    };
+    assert!(point.is_equivalent_to(ProjectivePoint::real_affine(0.0, 0.0)));
+}
+
+#[test]
+fn midpoint_tool_still_creates_a_point_midpoint() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 8 (point A 0 0) (point B 4 0))").expect("project"),
+    );
+    state.active_tool = ActiveTool::Midpoint;
+    apply_tool_click(&mut state, Vec2::new(0.0, 0.0), 0.01, false);
+    apply_tool_click(&mut state, Vec2::new(4.0, 0.0), 0.01, false);
+    let label = Label::parse("midpoint_1").expect("label");
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Point(point)) = snapshot.object(&label) else {
+        panic!("expected a midpoint: {}", state.message);
+    };
+    assert!(point.is_equivalent_to(ProjectivePoint::real_affine(2.0, 0.0)));
+}
+
+#[test]
+fn ellipse_tool_creates_a_conic() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 8 (point F1 -1 0) (point F2 1 0) (point P 0 2))")
+            .expect("project"),
+    );
+    state.active_tool = ActiveTool::Ellipse;
+    for point in [
+        Vec2::new(-1.0, 0.0),
+        Vec2::new(1.0, 0.0),
+        Vec2::new(0.0, 2.0),
+    ] {
+        apply_tool_click(&mut state, point, 0.01, false);
+    }
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Conic(conic)) =
+        snapshot.object(&Label::parse("ellipse_1").expect("label"))
+    else {
+        panic!("expected an ellipse: {}", state.message);
+    };
+    assert!(matches!(
+        conic.renderability(),
+        geodesic_core::ConicRenderability::Renderable(geodesic_core::AffineConic::Ellipse(_))
+    ));
+}
+
+#[test]
+fn parabola_tool_takes_a_focus_and_a_directrix() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 8 (point F 0 1) (point A -1 -1) (point B 1 -1) (line_through d A B))",
+        )
+        .expect("project"),
+    );
+    state.active_tool = ActiveTool::Parabola;
+    apply_tool_click(&mut state, Vec2::new(0.0, 1.0), 0.01, false);
+    apply_tool_click(&mut state, Vec2::new(0.0, -1.0), 0.01, false);
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Conic(conic)) =
+        snapshot.object(&Label::parse("parabola_1").expect("label"))
+    else {
+        panic!("expected a parabola: {}", state.message);
+    };
+    assert!(matches!(
+        conic.renderability(),
+        geodesic_core::ConicRenderability::Renderable(geodesic_core::AffineConic::Parabola(_))
+    ));
+}
+
+#[test]
+fn conic_five_points_tool_creates_a_conic() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 8 (point A 0.9 0) (point B 0.28 0.57) (point C -0.73 0.35) (point D -0.73 -0.35) (point E 0.28 -0.57))",
+        )
+        .expect("project"),
+    );
+    state.active_tool = ActiveTool::ConicFivePoints;
+    for point in [
+        Vec2::new(0.9, 0.0),
+        Vec2::new(0.28, 0.57),
+        Vec2::new(-0.73, 0.35),
+        Vec2::new(-0.73, -0.35),
+        Vec2::new(0.28, -0.57),
+    ] {
+        apply_tool_click(&mut state, point, 0.01, false);
+    }
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    assert!(
+        matches!(
+            snapshot.object(&Label::parse("conic_1").expect("label")),
+            Some(GeometricObject::Conic(_))
+        ),
+        "{}",
+        state.message
+    );
+}
+
+#[test]
+fn point_on_locus_tool_accepts_a_non_circle_conic() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 8 (point F1 -1 0) (point F2 1 0) (point P 0 2) (ellipse E F1 F2 P))",
+        )
+        .expect("project"),
+    );
+    state.active_tool = ActiveTool::PointOnLocus;
+    apply_tool_click(&mut state, Vec2::new(5.0_f32.sqrt(), 0.0), 0.01, false);
+    let label = Label::parse("point_on_locus_1").expect("label");
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Point(point)) = snapshot.object(&label) else {
+        panic!("expected a point on the ellipse: {}", state.message);
+    };
+    let Some(GeometricObject::Conic(ellipse)) = snapshot.object(&Label::parse("E").expect("label"))
+    else {
+        panic!("ellipse");
+    };
+    assert!(ellipse.is_incident_with(point));
 }

@@ -146,6 +146,11 @@ pub(super) fn drag_target(
             ObjectDefinition::LineThrough { .. }
             | ObjectDefinition::Intersection { .. }
             | ObjectDefinition::RemainingIntersection { .. }
+            | ObjectDefinition::ConicFivePoints { .. }
+            | ObjectDefinition::EllipseFociPoint { .. }
+            | ObjectDefinition::HyperbolaFociPoint { .. }
+            | ObjectDefinition::ParabolaFocusDirectrix { .. }
+            | ObjectDefinition::ConicCenter { .. }
             | ObjectDefinition::ParallelThrough { .. }
             | ObjectDefinition::PerpendicularThrough { .. }
             | ObjectDefinition::Segment { .. }

@@ -123,6 +123,11 @@ impl ProjectivePoint {
             .all(|(left, right)| (left - right).norm() <= STANDARD_PRECISION)
     }
 
+    /// Returns phase-normalized homogeneous coordinates when they are finite.
+    pub(crate) fn normalized_coordinates(self) -> Option<[ComplexCoordinate; 3]> {
+        normalized(self.coordinates).ok()
+    }
+
     /// Builds one of the circular points at infinity `(1 : ±i : 0)`.
     pub(crate) fn circular_point(imaginary: f64) -> Self {
         Self {

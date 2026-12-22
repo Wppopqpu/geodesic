@@ -14,7 +14,8 @@ mod polygon;
 mod projective;
 
 pub use construction::{
-    AffineCircle, AffineCircularArc, AffineCircularSector, AffineRay, AffineSegment, AffineVector,
+    AffineCircle, AffineCircularArc, AffineCircularSector, AffineConic, AffineEllipse,
+    AffineHyperbola, AffineParabola, AffineRay, AffineSegment, AffineVector, AffineView,
     CIRCULAR_POINT_I, CIRCULAR_POINT_J, ComplexProjectiveConic, ConicRenderability, Construction,
     GeoCommand, GeometricObject, GeometrySnapshot, LINE_AT_INFINITY, LineAngleBisectorBranch,
     LocusParameter, ObjectDefinition,

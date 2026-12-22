@@ -199,7 +199,8 @@ impl Construction {
                 second,
             } => {
                 let maximum = self.intersection_branch_limit(&first, &second)?;
-                if labels.len() != usize::try_from(maximum).unwrap_or(usize::MAX) {
+                let count = u32::try_from(labels.len()).unwrap_or(u32::MAX);
+                if labels.is_empty() || count > maximum {
                     return Err(CommandError::InvalidIntersectionLabels {
                         count: labels.len(),
                         expected: maximum,
@@ -365,6 +366,80 @@ impl Construction {
                         third,
                     },
                 )
+            }
+            GeoCommand::AddConicFivePoints {
+                label,
+                first,
+                second,
+                third,
+                fourth,
+                fifth,
+            } => {
+                for dependency in [&first, &second, &third, &fourth, &fifth] {
+                    self.require_point(dependency)?;
+                }
+                self.insert(
+                    label,
+                    ObjectDefinition::ConicFivePoints {
+                        first,
+                        second,
+                        third,
+                        fourth,
+                        fifth,
+                    },
+                )
+            }
+            GeoCommand::AddEllipseFociPoint {
+                label,
+                first_focus,
+                second_focus,
+                point,
+            } => {
+                self.require_point(&first_focus)?;
+                self.require_point(&second_focus)?;
+                self.require_point(&point)?;
+                self.insert(
+                    label,
+                    ObjectDefinition::EllipseFociPoint {
+                        first_focus,
+                        second_focus,
+                        point,
+                    },
+                )
+            }
+            GeoCommand::AddHyperbolaFociPoint {
+                label,
+                first_focus,
+                second_focus,
+                point,
+            } => {
+                self.require_point(&first_focus)?;
+                self.require_point(&second_focus)?;
+                self.require_point(&point)?;
+                self.insert(
+                    label,
+                    ObjectDefinition::HyperbolaFociPoint {
+                        first_focus,
+                        second_focus,
+                        point,
+                    },
+                )
+            }
+            GeoCommand::AddParabolaFocusDirectrix {
+                label,
+                focus,
+                directrix,
+            } => {
+                self.require_point(&focus)?;
+                self.require_supporting_line(&directrix)?;
+                self.insert(
+                    label,
+                    ObjectDefinition::ParabolaFocusDirectrix { focus, directrix },
+                )
+            }
+            GeoCommand::AddConicCenter { label, conic } => {
+                self.require_conic(&conic)?;
+                self.insert(label, ObjectDefinition::ConicCenter { conic })
             }
             GeoCommand::AddCircularArc {
                 label,
@@ -693,11 +768,9 @@ impl Construction {
         let second = self.intersectable_kind(second)?;
         Ok(match (first, second) {
             (IntersectableKind::Straight, IntersectableKind::Straight) => 1,
-            // A straight locus meets a circle in two points, and the current
-            // conic slice only constructs circles, which share at most two
-            // points.
-            (IntersectableKind::Straight | IntersectableKind::Conic, IntersectableKind::Conic)
+            (IntersectableKind::Straight, IntersectableKind::Conic)
             | (IntersectableKind::Conic, IntersectableKind::Straight) => 2,
+            (IntersectableKind::Conic, IntersectableKind::Conic) => 4,
         })
     }
 
@@ -721,6 +794,19 @@ impl Construction {
             Some(_) => Err(CommandError::WrongObjectKind {
                 label: label.clone(),
                 expected: "line, segment, ray, or circle",
+            }),
+            None => Err(CommandError::UnknownLabel {
+                label: label.clone(),
+            }),
+        }
+    }
+
+    fn require_conic(&self, label: &Label) -> Result<(), CommandError> {
+        match self.definition(label) {
+            Some(definition) if is_conic(definition) => Ok(()),
+            Some(_) => Err(CommandError::WrongObjectKind {
+                label: label.clone(),
+                expected: "conic",
             }),
             None => Err(CommandError::UnknownLabel {
                 label: label.clone(),
@@ -823,6 +909,25 @@ fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
             second,
             third,
         } => vec![first, second, third],
+        ObjectDefinition::ConicFivePoints {
+            first,
+            second,
+            third,
+            fourth,
+            fifth,
+        } => vec![first, second, third, fourth, fifth],
+        ObjectDefinition::EllipseFociPoint {
+            first_focus,
+            second_focus,
+            point,
+        }
+        | ObjectDefinition::HyperbolaFociPoint {
+            first_focus,
+            second_focus,
+            point,
+        } => vec![first_focus, second_focus, point],
+        ObjectDefinition::ParabolaFocusDirectrix { focus, directrix } => vec![focus, directrix],
+        ObjectDefinition::ConicCenter { conic } => vec![conic],
         ObjectDefinition::CircularArc { center, start, end }
         | ObjectDefinition::CircularSector { center, start, end } => {
             vec![center, start, end]
@@ -851,7 +956,7 @@ fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
 enum IntersectableKind {
     /// A line, segment, or ray.
     Straight,
-    /// A conic, currently always a circle.
+    /// A conic.
     Conic,
 }
 
@@ -876,6 +981,10 @@ fn is_conic(definition: &ObjectDefinition) -> bool {
         ObjectDefinition::CircleCenterPoint { .. }
             | ObjectDefinition::CircleCenterRadius { .. }
             | ObjectDefinition::CircleThreePoints { .. }
+            | ObjectDefinition::ConicFivePoints { .. }
+            | ObjectDefinition::EllipseFociPoint { .. }
+            | ObjectDefinition::HyperbolaFociPoint { .. }
+            | ObjectDefinition::ParabolaFocusDirectrix { .. }
     )
 }
 

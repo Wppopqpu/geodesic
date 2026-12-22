@@ -234,7 +234,7 @@ pub(super) fn paint_scene(
             paint_vector(painter, state, label, *vector, origin, scale);
         }
         if let GeometricObject::Conic(conic) = object {
-            paint_conic(painter, state, label, *conic, origin, scale);
+            paint_conic(painter, state, label, *conic, half, origin, scale);
         }
         if let GeometricObject::CircularArc(arc) = object {
             paint_arc(painter, state, label, *arc, origin, scale);
@@ -312,6 +312,18 @@ pub(super) fn affine_to_screen(
         ((point.x - f64::from(origin.x)) / f64::from(scale)) as f32,
         ((point.y - f64::from(origin.y)) / f64::from(scale)) as f32,
     )
+}
+
+/// The world-coordinate window covered by a viewport.
+pub(super) fn affine_view(origin: Vec2, half: Vec2, scale: f32) -> geodesic_core::AffineView {
+    geodesic_core::AffineView {
+        center: geodesic_core::RealAffinePoint {
+            x: f64::from(origin.x),
+            y: f64::from(origin.y),
+        },
+        half_width: f64::from(half.x) * f64::from(scale),
+        half_height: f64::from(half.y) * f64::from(scale),
+    }
 }
 
 pub(super) fn paint_filled_polygon(
@@ -599,13 +611,51 @@ pub(super) fn paint_conic(
     state: &GuiState,
     label: &geodesic_core::Label,
     conic: geodesic_core::ComplexProjectiveConic,
+    half: Vec2,
     origin: Vec2,
     scale: f32,
 ) {
-    let geodesic_core::ConicRenderability::Renderable(circle) = conic.circle_renderability() else {
+    let geodesic_core::ConicRenderability::Renderable(shape) = conic.renderability() else {
         return;
     };
     let style = state.display_style(label);
+    let geodesic_core::AffineConic::Circle(circle) = shape else {
+        for polyline in shape.polylines(affine_view(origin, half, scale)) {
+            let points: Vec<Vec2> = polyline
+                .into_iter()
+                .map(|point| affine_to_screen(point, origin, scale))
+                .collect();
+            if points.len() == 1 {
+                painter.circle(
+                    points[0],
+                    line_width_pixels(style.line_width),
+                    line_width_pixels(style.line_width),
+                    canvas_color(&style),
+                );
+                continue;
+            }
+            if points.len() < 2 {
+                continue;
+            }
+            if is_highlighted(state, label) {
+                paint_styled_stroke(
+                    painter,
+                    &points,
+                    selection_highlight_width(line_width_pixels(style.line_width)),
+                    selected_canvas_color(&style),
+                    style.line_pattern,
+                );
+            }
+            paint_styled_stroke(
+                painter,
+                &points,
+                line_width_pixels(style.line_width),
+                canvas_color(&style),
+                style.line_pattern,
+            );
+        }
+        return;
+    };
     let center = affine_to_screen(circle.center, origin, scale);
     let radius = circle.radius as f32 / scale;
     if radius.is_finite() {

@@ -101,6 +101,37 @@ pub enum GeoCommand {
         second: Label,
         third: Label,
     },
+    /// Adds the conic through five points.
+    AddConicFivePoints {
+        label: Label,
+        first: Label,
+        second: Label,
+        third: Label,
+        fourth: Label,
+        fifth: Label,
+    },
+    /// Adds an ellipse from two foci and a point on it.
+    AddEllipseFociPoint {
+        label: Label,
+        first_focus: Label,
+        second_focus: Label,
+        point: Label,
+    },
+    /// Adds a hyperbola from two foci and a point on it.
+    AddHyperbolaFociPoint {
+        label: Label,
+        first_focus: Label,
+        second_focus: Label,
+        point: Label,
+    },
+    /// Adds a parabola from a focus and a directrix.
+    AddParabolaFocusDirectrix {
+        label: Label,
+        focus: Label,
+        directrix: Label,
+    },
+    /// Adds the center of a conic.
+    AddConicCenter { label: Label, conic: Label },
     /// Adds a real-affine circular arc, traversed counterclockwise.
     AddCircularArc {
         label: Label,

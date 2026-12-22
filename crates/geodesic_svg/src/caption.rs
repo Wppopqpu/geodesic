@@ -264,10 +264,14 @@ fn caption_color(
 )]
 fn caption_anchor(object: &GeometricObject, view: &ViewSpec) -> Option<(f64, f64)> {
     if let GeometricObject::Conic(conic) = object {
-        let ConicRenderability::Renderable(circle) = conic.circle_renderability() else {
+        let ConicRenderability::Renderable(shape) = conic.renderability() else {
             return None;
         };
-        return Some((circle.center.x + circle.radius, circle.center.y));
+        let anchor = shape
+            .sample_points(crate::affine_view(view))
+            .into_iter()
+            .max_by(|left, right| left.x.total_cmp(&right.x))?;
+        return Some((anchor.x, anchor.y));
     }
     let samples = sample_points(object, view)?;
     if samples.is_empty() {
