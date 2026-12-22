@@ -11,10 +11,11 @@ pub(crate) const PROJECT_EXTENSION: &str = "geodesic.lisp";
 pub(crate) const DEFAULT_PROJECT_FILE_NAME: &str = "untitled.geodesic.lisp";
 
 pub(crate) fn native_project_path(path: &Path) -> PathBuf {
-    if path
-        .extension()
-        .is_some_and(|extension| extension == "lisp")
-    {
+    let has_project_suffix = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.ends_with(&format!(".{PROJECT_EXTENSION}")));
+    if has_project_suffix {
         path.to_owned()
     } else {
         path.with_extension(PROJECT_EXTENSION)
@@ -79,6 +80,14 @@ mod tests {
         );
         assert_eq!(
             native_project_path(&PathBuf::from("diagram.geodesic.lisp")),
+            PathBuf::from("diagram.geodesic.lisp")
+        );
+        assert_eq!(
+            native_project_path(&PathBuf::from("diagram.lisp")),
+            PathBuf::from("diagram.geodesic.lisp")
+        );
+        assert_eq!(
+            native_project_path(&PathBuf::from("diagram.txt")),
             PathBuf::from("diagram.geodesic.lisp")
         );
         assert_eq!(PROJECT_EXTENSION, "geodesic.lisp");

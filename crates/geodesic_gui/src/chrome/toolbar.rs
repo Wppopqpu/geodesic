@@ -2,7 +2,8 @@ use bevy_egui::egui;
 
 use crate::{
     document::{
-        DEFAULT_PROJECT_FILE_NAME, export_svg, load_project, native_project_path, save_project,
+        DEFAULT_PROJECT_FILE_NAME, PROJECT_EXTENSION, export_svg, load_project,
+        native_project_path, save_project,
     },
     state::{AboutDialog, ActiveTool, GuiState, TOOLBAR_HEIGHT},
 };
@@ -250,7 +251,7 @@ fn file_menu(
     ui.menu_button("File", |ui| {
         if ui.button("Open…").clicked() {
             if let Some(path) = rfd::FileDialog::new()
-                .add_filter("Geodesic project", &["lisp"])
+                .add_filter("Geodesic project", &[PROJECT_EXTENSION])
                 .add_filter("GeoGebra archive", &["ggb"])
                 .pick_file()
             {
@@ -331,7 +332,7 @@ fn save_from_menu(state: &mut GuiState, force_choose_path: bool) {
     }
     .or_else(|| {
         rfd::FileDialog::new()
-            .add_filter("Geodesic project", &["lisp"])
+            .add_filter("Geodesic project", &[PROJECT_EXTENSION])
             .set_file_name(DEFAULT_PROJECT_FILE_NAME)
             .save_file()
             .map(|path| native_project_path(&path))
