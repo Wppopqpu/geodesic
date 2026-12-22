@@ -3,19 +3,12 @@ name = "geodesic_gui"
 version = "0.1.0"
 edition = "2024"
 
-[lib]
-name = "geodesic_gui"
-crate-type = ["lib", "cdylib"]
-
 [dependencies]
 bevy = "0.20.0"
 bevy_egui = "0.43.1"
 # General path fill/stroke tessellation (including Bezier curves) is not
 # provided by Bevy's primitive meshes or gizmos. Kept inside the GUI adapter.
 lyon_tessellation = "1.0.22"
-# Native desktop dialogs are required for user-selected project and SVG paths;
-# Bevy and egui intentionally do not provide an OS file-picker abstraction.
-rfd = "0.17.2"
 # The standard library has no cross-platform font discovery. Unix resolves
 # generic families with fc-match; fontique matches through CoreText or
 # DirectWrite elsewhere.
@@ -29,9 +22,12 @@ geodesic_svg = { path = "../geodesic_svg" }
 # renderer avoids shipping a TeX engine or a webview.
 latex-rust = { version = "3.0.3", features = ["egui"] }
 
-# Android builds are launched by the game activity and need its entry point.
-[target.'cfg(target_os = "android")'.dependencies]
-bevy = { version = "0.20.0", features = ["android-game-activity"] }
+# Native desktop dialogs are required for user-selected project and SVG paths;
+# Bevy and egui intentionally do not provide an OS file-picker abstraction.
+# Android has no rfd backend: the file-dialog module stubs the dialogs there
+# until Storage Access Framework support lands.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rfd = "0.17.2"
 
 [lints]
 workspace = true

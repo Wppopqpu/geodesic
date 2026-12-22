@@ -1,0 +1,19 @@
+[package]
+name = "geodesic_android"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "geodesic_android"
+crate-type = ["cdylib"]
+
+[dependencies]
+geodesic_gui = { path = "../geodesic_gui" }
+bevy = "0.20.0"
+
+# Android builds are launched by the game activity and need its entry point.
+[target.'cfg(target_os = "android")'.dependencies]
+bevy = { version = "0.20.0", features = ["android-game-activity"] }
+
+[lints]
+workspace = true

@@ -9,6 +9,7 @@ members = [
     "crates/geodesic_cli",
     "crates/geodesic_mcp",
     "crates/geodesic_gui",
+    "crates/geodesic_android",
 ]
 resolver = "3"
 

@@ -2,8 +2,7 @@ use bevy_egui::egui;
 
 use crate::{
     document::{
-        DEFAULT_PROJECT_FILE_NAME, PROJECT_EXTENSION, export_svg, load_project,
-        native_project_path, save_project,
+        DEFAULT_PROJECT_FILE_NAME, export_svg, load_project, native_project_path, save_project,
     },
     state::{AboutDialog, ActiveTool, GuiState, TOOLBAR_HEIGHT},
 };
@@ -235,11 +234,7 @@ fn file_menu(
 ) {
     ui.menu_button("File", |ui| {
         if ui.button("Open…").clicked() {
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("Geodesic project", &[PROJECT_EXTENSION])
-                .add_filter("GeoGebra archive", &["ggb"])
-                .pick_file()
-            {
+            if let Some(path) = crate::file_dialog::open_project() {
                 match load_project(&path) {
                     Ok((project, message)) => {
                         let imported = path.extension().is_some_and(|extension| extension == "ggb");
@@ -272,11 +267,7 @@ fn file_menu(
             egui::Button::new("Export SVG…"),
         );
         if export.clicked() {
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("Scalable Vector Graphics", &["svg"])
-                .set_file_name("untitled.svg")
-                .save_file()
-            {
+            if let Some(path) = crate::file_dialog::export_svg() {
                 state.message = export_svg(&path, &state.project, view).map_or_else(
                     |error| format!("error: {error}"),
                     |()| format!("exported {}", path.display()),
@@ -329,10 +320,7 @@ fn save_from_menu(state: &mut GuiState, force_choose_path: bool) {
         state.document_path.clone()
     }
     .or_else(|| {
-        rfd::FileDialog::new()
-            .add_filter("Geodesic project", &[PROJECT_EXTENSION])
-            .set_file_name(DEFAULT_PROJECT_FILE_NAME)
-            .save_file()
+        crate::file_dialog::save_project(DEFAULT_PROJECT_FILE_NAME)
             .map(|path| native_project_path(&path))
     });
     let Some(path) = path else {

@@ -1,13 +1,12 @@
 //! Native Bevy canvas and `egui` application chrome.
 #![forbid(unsafe_code)]
 
-use bevy::prelude::bevy_main;
-
 mod app;
 mod canvas;
 mod chrome;
 mod command;
 mod document;
+mod file_dialog;
 mod fonts;
 mod math;
 mod path_renderer;
@@ -41,11 +40,4 @@ pub(crate) use state::GuiState;
 /// Runs the desktop canvas and application chrome.
 pub fn run() {
     app::run();
-}
-
-/// Process entry point. On Android this is the `cdylib` entry invoked by the
-/// game activity; on desktop the binary calls [`run`] directly.
-#[bevy_main]
-pub fn main() {
-    run();
 }

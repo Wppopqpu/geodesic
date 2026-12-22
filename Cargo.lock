@@ -3243,6 +3243,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "geodesic_android"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "geodesic_gui",
+]
+
+[[package]]
 name = "geodesic_cli"
 version = "0.1.0"
 dependencies = [
