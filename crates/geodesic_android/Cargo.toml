@@ -9,11 +9,11 @@ crate-type = ["cdylib"]
 
 [dependencies]
 geodesic_gui = { path = "../geodesic_gui" }
-bevy = "0.20.0"
+bevy = { version = "0.20.0", default-features = false }
 
 # Android builds are launched by the game activity and need its entry point.
 [target.'cfg(target_os = "android")'.dependencies]
-bevy = { version = "0.20.0", features = ["android-game-activity"] }
+bevy = { version = "0.20.0", default-features = false, features = ["android-game-activity"] }
 
 [lints]
 workspace = true
