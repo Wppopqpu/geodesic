@@ -4,6 +4,7 @@ mod tests {
         GuiState, command_completions, command_hint, execute_command, execute_project_command,
         hex_color, history_next, history_previous, replace_completion, rgb,
     };
+    use bevy::prelude::Vec2;
     use bevy_egui::egui;
     use geodesic_core::{
         Construction, GeoCommand, GeometricObject, Label, ProjectiveLine, ProjectivePoint,
@@ -1106,11 +1107,17 @@ mod tests {
         );
         let label = Label::parse("P").expect("label");
         let base = geodesic_document::effective_style(&state.project, &label).opacity;
+        state.cursor_world = Some(Vec2::ZERO);
         let normal = state.display_style(&label).opacity;
-        assert!((normal - base * crate::state::HIDDEN_OBJECT_OPACITY).abs() < f64::EPSILON);
+        assert!(
+            (normal - base * f64::from(crate::state::HIDDEN_OBJECT_OPACITY)).abs() < f64::EPSILON
+        );
         state.active_tool = crate::state::ActiveTool::Visibility;
         let ghosted = state.display_style(&label).opacity;
-        assert!((ghosted - base * crate::state::HIDDEN_OBJECT_TOOL_OPACITY).abs() < f64::EPSILON);
+        assert!(
+            (ghosted - base * f64::from(crate::state::HIDDEN_OBJECT_TOOL_OPACITY)).abs()
+                < f64::EPSILON
+        );
         assert!(
             ghosted > normal,
             "the show/hide tool must strengthen the ghost"

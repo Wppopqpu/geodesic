@@ -24,6 +24,16 @@ pub(crate) fn reveal_opacity(factor: f32) -> f32 {
     LINE_REVEAL_MIN_OPACITY + (LINE_REVEAL_OPACITY - LINE_REVEAL_MIN_OPACITY) * factor
 }
 
+/// Final opacity fraction for a hidden object.
+///
+/// `baseline` is the ghost kept by the active tool or pointer presence.
+/// Proximity can only raise it, so a near pointer reveals more than the floor
+/// instead of being capped by it.
+pub(crate) fn hidden_reveal_opacity(baseline: f32, proximity: Option<f32>) -> f32 {
+    let proximity = proximity.map_or(0.0, reveal_opacity);
+    baseline.max(proximity)
+}
+
 /// How marks determine the visible part of a line.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum LineExtent {

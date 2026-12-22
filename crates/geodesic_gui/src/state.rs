@@ -11,9 +11,9 @@ pub(crate) const COMMAND_BAR_HEIGHT: f32 = 44.0;
 pub(crate) const MESSAGE_BAR_VERTICAL_PADDING: f32 = 8.0;
 pub(crate) const LISP_DRAFT_DEBOUNCE_SECONDS: f64 = 0.3;
 /// Opacity multiplier for hidden objects on the canvas.
-pub(crate) const HIDDEN_OBJECT_OPACITY: f64 = 0.1;
+pub(crate) const HIDDEN_OBJECT_OPACITY: f32 = 0.1;
 /// Opacity multiplier for hidden objects while the show/hide tool is active.
-pub(crate) const HIDDEN_OBJECT_TOOL_OPACITY: f64 = 0.25;
+pub(crate) const HIDDEN_OBJECT_TOOL_OPACITY: f32 = 0.25;
 
 /// Transient state of the command-bar completion popup.
 #[derive(Default)]
@@ -937,19 +937,36 @@ impl GuiState {
 
     /// Resolved style for painting.
     ///
-    /// Hidden objects stay faintly visible on the canvas while the cursor is
-    /// inside it, with a stronger ghost while the show/hide tool is active.
+    /// Hidden objects stay faintly visible on the canvas whenever the ghost
+    /// baseline applies, with a stronger ghost while the show/hide tool is
+    /// active.
     pub(crate) fn display_style(&self, label: &Label) -> geodesic_document::ObjectStyle {
-        let mut style = geodesic_document::effective_style(&self.project, label);
+        let mut style = self.base_style(label);
         if !self.project.is_visible(label) {
-            let opacity = if self.active_tool == ActiveTool::Visibility {
-                HIDDEN_OBJECT_TOOL_OPACITY
-            } else {
-                HIDDEN_OBJECT_OPACITY
-            };
-            style.opacity *= opacity;
+            style.opacity *= f64::from(self.hidden_ghost_opacity());
         }
         style
+    }
+
+    /// Effective style before the canvas-only hidden-object ghost.
+    pub(crate) fn base_style(&self, label: &Label) -> geodesic_document::ObjectStyle {
+        geodesic_document::effective_style(&self.project, label)
+    }
+
+    /// Opacity multiplier for hidden objects on the canvas.
+    ///
+    /// A construction tool keeps a 10% ghost visible even without a pointer so
+    /// hidden objects remain usable as targets. The show/hide tool keeps its
+    /// stronger ghost, and the Move tool ghosts only while the pointer is on
+    /// the canvas.
+    pub(crate) fn hidden_ghost_opacity(&self) -> f32 {
+        if self.active_tool == ActiveTool::Visibility {
+            HIDDEN_OBJECT_TOOL_OPACITY
+        } else if self.active_tool != ActiveTool::Move || self.cursor_world.is_some() {
+            HIDDEN_OBJECT_OPACITY
+        } else {
+            0.0
+        }
     }
 
     /// Returns whether the shared history has an action to undo.

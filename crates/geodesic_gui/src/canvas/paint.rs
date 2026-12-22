@@ -209,7 +209,7 @@ pub(super) fn paint_scene(
         return;
     }
     let half = size / 2.0;
-    let show_hidden = state.cursor_world.is_some();
+    let show_hidden = state.hidden_ghost_opacity() > 0.0;
     if state.project.canvas.grid {
         let step = f64::from(grid_step(scale));
         let spacing = step / f64::from(scale);
@@ -995,16 +995,19 @@ pub(super) fn paint_line(
         origin,
         scale,
     );
-    let Some(cursor_world) = state.cursor_world else {
-        return;
-    };
+    let proximity = state.cursor_world.map(|cursor_world| {
+        super::extent::reveal_factor(Some(cursor_world), origin, scale, &segments)
+    });
     let hidden = !state.project.is_visible(label);
     let alpha = if hidden {
-        // A hidden line keeps the uniform ghost opacity of other hidden objects.
-        style.opacity as f32
+        let base = state.base_style(label);
+        base.opacity as f32
+            * super::extent::hidden_reveal_opacity(state.hidden_ghost_opacity(), proximity)
     } else {
-        let factor = super::extent::reveal_factor(Some(cursor_world), origin, scale, &segments);
-        style.opacity as f32 * super::extent::reveal_opacity(factor)
+        let Some(proximity) = proximity else {
+            return;
+        };
+        style.opacity as f32 * super::extent::reveal_opacity(proximity)
     };
     let color = canvas_color(&style).with_alpha(alpha);
     for (start, end) in segments {

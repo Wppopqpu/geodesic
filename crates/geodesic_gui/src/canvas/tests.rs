@@ -1004,6 +1004,33 @@ fn reveal_opacity_fades_between_fixed_limits() {
 }
 
 #[test]
+fn hidden_reveal_keeps_the_tool_baseline_as_a_floor() {
+    let mut state = GuiState::default();
+    assert!((state.hidden_ghost_opacity() - 0.0).abs() < 1e-6);
+
+    state.active_tool = ActiveTool::Point;
+    let active = state.hidden_ghost_opacity();
+    assert!((active - crate::state::HIDDEN_OBJECT_OPACITY).abs() < 1e-6);
+    let far = super::extent::hidden_reveal_opacity(active, Some(0.0));
+    let near = super::extent::hidden_reveal_opacity(active, Some(1.0));
+    assert!((far - active).abs() < 1e-6, "a far pointer keeps the floor");
+    assert!(
+        near > far,
+        "a near pointer must reveal more than the baseline"
+    );
+    assert!((near - super::extent::reveal_opacity(1.0)).abs() < 1e-6);
+
+    state.active_tool = ActiveTool::Move;
+    assert!((state.hidden_ghost_opacity() - 0.0).abs() < 1e-6);
+    state.cursor_world = Some(Vec2::ZERO);
+    assert!((state.hidden_ghost_opacity() - crate::state::HIDDEN_OBJECT_OPACITY).abs() < 1e-6);
+
+    state.active_tool = ActiveTool::Visibility;
+    state.cursor_world = None;
+    assert!((state.hidden_ghost_opacity() - crate::state::HIDDEN_OBJECT_TOOL_OPACITY).abs() < 1e-6);
+}
+
+#[test]
 fn hidden_objects_ghost_only_inside_the_canvas() {
     let mut state = GuiState::default();
     state.replace_project(
@@ -1044,25 +1071,34 @@ fn hidden_objects_ghost_only_inside_the_canvas() {
     let in_canvas = alphas(&state);
     assert!(has_alpha(
         &in_canvas,
-        base * crate::state::HIDDEN_OBJECT_OPACITY
+        base * f64::from(crate::state::HIDDEN_OBJECT_OPACITY)
     ));
     assert!(!has_alpha(
         &in_canvas,
-        base * crate::state::HIDDEN_OBJECT_TOOL_OPACITY
+        base * f64::from(crate::state::HIDDEN_OBJECT_TOOL_OPACITY)
     ));
 
     state.active_tool = ActiveTool::Visibility;
     let tool = alphas(&state);
     assert!(has_alpha(
         &tool,
-        base * crate::state::HIDDEN_OBJECT_TOOL_OPACITY
+        base * f64::from(crate::state::HIDDEN_OBJECT_TOOL_OPACITY)
     ));
 
+    // A construction tool keeps the 10% ghost even without a pointer.
+    state.active_tool = ActiveTool::Point;
     state.cursor_world = None;
+    let tool_outside = alphas(&state);
+    assert!(has_alpha(
+        &tool_outside,
+        base * f64::from(crate::state::HIDDEN_OBJECT_OPACITY)
+    ));
+
+    state.active_tool = ActiveTool::Move;
     let outside = alphas(&state);
     assert!(
         outside.iter().all(|alpha| *alpha > 0.5),
-        "hidden objects must vanish outside the canvas: {outside:?}"
+        "hidden objects must vanish outside the canvas with the Move tool: {outside:?}"
     );
 
     let mut preview = GuiState {
