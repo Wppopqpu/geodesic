@@ -37,6 +37,8 @@ pub(crate) use presentation::{clamp_label_position, hex_color, rgb, submit_comma
 #[cfg(test)]
 pub(crate) use state::GuiState;
 
+pub use presentation::set_system_theme_hint;
+
 /// Runs the desktop canvas and application chrome.
 pub fn run() {
     app::run();

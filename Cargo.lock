@@ -3288,6 +3288,7 @@ dependencies = [
  "geodesic_io",
  "geodesic_presentation",
  "geodesic_svg",
+ "jni 0.22.4",
  "resvg",
 ]
 

@@ -5,7 +5,7 @@
 //! `forbid(unsafe_code)` guarantee in the GUI crate intact.
 #![allow(
     unsafe_code,
-    reason = "`#[bevy_main]` expands to an `#[unsafe(no_mangle)]` entry point."
+    reason = "`#[bevy_main]` and the JNI export expand to `#[unsafe(no_mangle)]` entry points."
 )]
 
 use bevy::prelude::bevy_main;
@@ -13,4 +13,19 @@ use bevy::prelude::bevy_main;
 #[bevy_main]
 pub fn main() {
     geodesic_gui::run();
+}
+
+/// Forwards Android's night-mode state to the GUI's theme hint.
+///
+/// `MainActivity` calls this static native method from `onCreate` and
+/// `onConfigurationChanged` because winit's Android backend does not expose
+/// the system theme.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_geodesic_app_MainActivity_nativeSetDarkMode(
+    _env: jni::EnvUnowned<'_>,
+    _class: jni::objects::JClass<'_>,
+    dark_mode: jni::sys::jboolean,
+) {
+    geodesic_gui::set_system_theme_hint(!dark_mode);
 }

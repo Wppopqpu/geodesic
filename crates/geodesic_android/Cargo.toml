@@ -19,8 +19,11 @@ geodesic_svg = { path = "../geodesic_svg" }
 resvg = "0.51.0"
 
 # Android builds are launched by the game activity and need its entry point.
+# The JNI types describe the theme callback exported to `MainActivity`; the
+# crate is already in the dependency graph through android-activity.
 [target.'cfg(target_os = "android")'.dependencies]
 bevy = { version = "0.20.0", default-features = false, features = ["android-game-activity"] }
+jni = "0.22.4"
 
 [lints]
 workspace = true

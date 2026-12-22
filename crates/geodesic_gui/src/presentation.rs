@@ -135,9 +135,64 @@ fn resolved_visuals(system_theme: Option<WindowTheme>) -> egui::Theme {
     }
 }
 
+/// Marker for a platform which has not reported its theme yet.
+const THEME_UNKNOWN: u8 = 0;
+const THEME_LIGHT: u8 = 1;
+const THEME_DARK: u8 = 2;
+
+/// The last theme reported by the host platform.
+///
+/// Android cannot expose its night mode through winit, so `MainActivity`
+/// forwards it over JNI. The value is read every frame, which makes a platform
+/// callback take effect live.
+static SYSTEM_THEME_HINT: std::sync::atomic::AtomicU8 =
+    std::sync::atomic::AtomicU8::new(THEME_UNKNOWN);
+
+/// Records whether the host platform currently uses its light theme.
+///
+/// This hint takes precedence over the window theme and the Unix desktop
+/// detection; it stays unknown until a platform reports one.
+pub fn set_system_theme_hint(light: bool) {
+    store_system_theme_hint(Some(if light {
+        WindowTheme::Light
+    } else {
+        WindowTheme::Dark
+    }));
+}
+
+fn store_system_theme_hint(theme: Option<WindowTheme>) {
+    let state = match theme {
+        Some(WindowTheme::Light) => THEME_LIGHT,
+        Some(WindowTheme::Dark) => THEME_DARK,
+        None => THEME_UNKNOWN,
+    };
+    SYSTEM_THEME_HINT.store(state, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn system_theme_hint() -> Option<WindowTheme> {
+    match SYSTEM_THEME_HINT.load(std::sync::atomic::Ordering::Relaxed) {
+        THEME_LIGHT => Some(WindowTheme::Light),
+        THEME_DARK => Some(WindowTheme::Dark),
+        _ => None,
+    }
+}
+
 /// Resolves the system theme from the window, with the Unix desktop fallback.
 pub(crate) fn system_theme(windows: &Query<&Window, With<PrimaryWindow>>) -> Option<WindowTheme> {
-    unix_system_theme().or_else(|| windows.single().ok().and_then(|window| window.window_theme))
+    resolve_system_theme(system_theme_hint(), unix_system_theme, || {
+        windows.single().ok().and_then(|window| window.window_theme)
+    })
+}
+
+/// Resolves the theme sources in priority order: platform hint, desktop
+/// settings, then the window. The fallbacks stay lazy so an available hint
+/// skips detection entirely.
+fn resolve_system_theme(
+    hint: Option<WindowTheme>,
+    desktop: impl FnOnce() -> Option<WindowTheme>,
+    window: impl FnOnce() -> Option<WindowTheme>,
+) -> Option<WindowTheme> {
+    hint.or_else(desktop).or_else(window)
 }
 
 /// Theme-dependent colors of the canvas drawing surface.
@@ -273,9 +328,50 @@ pub(crate) fn rgb(color: &str) -> [u8; 3] {
 
 #[cfg(test)]
 mod tests {
-    use super::{canvas_palette, resolved_visuals, theme_from_desktop};
+    use super::{
+        canvas_palette, resolve_system_theme, resolved_visuals, set_system_theme_hint,
+        store_system_theme_hint, system_theme_hint, theme_from_desktop,
+    };
     use bevy::window::WindowTheme;
     use bevy_egui::egui;
+
+    #[test]
+    fn platform_theme_hint_takes_precedence_over_desktop_and_window() {
+        assert_eq!(
+            resolve_system_theme(
+                Some(WindowTheme::Dark),
+                || Some(WindowTheme::Light),
+                || Some(WindowTheme::Light),
+            ),
+            Some(WindowTheme::Dark)
+        );
+        assert_eq!(
+            resolve_system_theme(
+                None,
+                || Some(WindowTheme::Dark),
+                || { Some(WindowTheme::Light) }
+            ),
+            Some(WindowTheme::Dark)
+        );
+        assert_eq!(
+            resolve_system_theme(None, || None, || Some(WindowTheme::Light)),
+            Some(WindowTheme::Light)
+        );
+        assert_eq!(resolve_system_theme(None, || None, || None), None);
+    }
+
+    #[test]
+    fn platform_theme_hint_reports_unknown_light_and_dark() {
+        // Tests in this binary share the hint; no other test reads it.
+        store_system_theme_hint(None);
+        assert_eq!(system_theme_hint(), None);
+        set_system_theme_hint(true);
+        assert_eq!(system_theme_hint(), Some(WindowTheme::Light));
+        set_system_theme_hint(false);
+        assert_eq!(system_theme_hint(), Some(WindowTheme::Dark));
+        store_system_theme_hint(None);
+        assert_eq!(system_theme_hint(), None);
+    }
 
     #[test]
     fn canvas_palette_tracks_the_system_theme() {
