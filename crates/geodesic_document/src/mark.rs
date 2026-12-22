@@ -170,6 +170,7 @@ fn collect_definition_marks(
         | ObjectDefinition::LineAngleBisector { .. }
         | ObjectDefinition::ParabolaFocusDirectrix { .. }
         | ObjectDefinition::ConicCenter { .. }
+        | ObjectDefinition::Transformed { .. }
         | ObjectDefinition::RegularPolygonVertex { .. } => {}
         ObjectDefinition::LineThrough { first, second }
         | ObjectDefinition::RegularPolygon { first, second, .. } => {

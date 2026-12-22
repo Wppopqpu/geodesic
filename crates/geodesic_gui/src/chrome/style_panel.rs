@@ -61,15 +61,9 @@ impl StyleEditTarget {
         let label = state.selected.clone()?;
         let selection = state.selection();
         let multi = selection.len() > 1;
-        let category = state
-            .project
-            .construction
-            .definitions()
-            .find_map(|(candidate, definition)| {
-                (candidate == &label)
-                    .then_some(geodesic_document::StyleCategory::for_definition(definition))
-            })
-            .unwrap_or(geodesic_document::StyleCategory::Point);
+        let category =
+            geodesic_document::StyleCategory::for_label(&state.project.construction, &label)
+                .unwrap_or(geodesic_document::StyleCategory::Point);
         let bound_preset = match state.project.object_styles.get(&label) {
             Some(geodesic_document::StyleBinding::Fallback(preset)) => Some(preset.clone()),
             Some(geodesic_document::StyleBinding::Concrete(_)) | None => None,

@@ -21,6 +21,8 @@ pub(super) fn validate_with_steel(source: &str) -> Result<(), ScriptError> {
     fn geo_point_on_locus_complex(_: String, _: String, _: f64, _: f64) {}
     fn geo_move_point_on_locus_complex(_: String, _: f64, _: f64) {}
     fn geo_regular_polygon(_: String, _: String, _: String, _: isize) {}
+    fn geo_five_labels(_: String, _: String, _: String, _: String, _: String) {}
+    fn geo_six_labels(_: String, _: String, _: String, _: String, _: String, _: String) {}
     let mut engine = Engine::new();
     engine.register_fn("geo::point", geo_point);
     engine.register_fn("geo::point_complex", geo_point_complex);
@@ -63,6 +65,14 @@ pub(super) fn validate_with_steel(source: &str) -> Result<(), ScriptError> {
         engine.register_fn(name, geo_angle_bisector);
     }
     engine.register_fn("geo::line_angle_bisectors", geo_line_angle_bisectors);
+    for name in ["geo::reflect_line", "geo::reflect_point"] {
+        engine.register_fn(name, geo_relation);
+    }
+    engine.register_fn("geo::translate", geo_angle_bisector);
+    for name in ["geo::rotate", "geo::dilate"] {
+        engine.register_fn(name, geo_five_labels);
+    }
+    engine.register_fn("geo::rotate_pairs", geo_six_labels);
     engine
         .compile_and_run_raw_program(source.to_owned())
         .map(|_| ())

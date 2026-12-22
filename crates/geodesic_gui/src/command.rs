@@ -1,6 +1,6 @@
 use geodesic_core::{
     Construction, GeoCommand, GeometricObject, Label, LocusParameter, ProjectivePoint,
-    parallel_through,
+    TransformDefinition, parallel_through,
 };
 
 use crate::state::{ActiveTool, GuiState, MAX_COMPLETIONS};
@@ -41,6 +41,80 @@ pub(crate) fn execute_command(
                 .map_err(|error| error.to_string())?;
             Ok(format!("translated polygon {label}"))
         }
+        "reflect_line" if fields.len() == 4 => apply_relation(
+            construction,
+            GeoCommand::AddTransformed {
+                label: parse_label(fields[1])?,
+                object: parse_label(fields[2])?,
+                transform: TransformDefinition::ReflectLine {
+                    axis: parse_label(fields[3])?,
+                },
+            },
+            "reflected object",
+        ),
+        "reflect_point" if fields.len() == 4 => apply_relation(
+            construction,
+            GeoCommand::AddTransformed {
+                label: parse_label(fields[1])?,
+                object: parse_label(fields[2])?,
+                transform: TransformDefinition::ReflectPoint {
+                    center: parse_label(fields[3])?,
+                },
+            },
+            "reflected object",
+        ),
+        "translate" if fields.len() == 5 => apply_relation(
+            construction,
+            GeoCommand::AddTransformed {
+                label: parse_label(fields[1])?,
+                object: parse_label(fields[2])?,
+                transform: TransformDefinition::Translate {
+                    from: parse_label(fields[3])?,
+                    to: parse_label(fields[4])?,
+                },
+            },
+            "translated object",
+        ),
+        "rotate" if fields.len() == 6 => apply_relation(
+            construction,
+            GeoCommand::AddTransformed {
+                label: parse_label(fields[1])?,
+                object: parse_label(fields[2])?,
+                transform: TransformDefinition::Rotate {
+                    center: parse_label(fields[3])?,
+                    from: parse_label(fields[4])?,
+                    to: parse_label(fields[5])?,
+                },
+            },
+            "rotated object",
+        ),
+        "rotate_pairs" if fields.len() == 7 => apply_relation(
+            construction,
+            GeoCommand::AddTransformed {
+                label: parse_label(fields[1])?,
+                object: parse_label(fields[2])?,
+                transform: TransformDefinition::RotatePairs {
+                    first: parse_label(fields[3])?,
+                    first_image: parse_label(fields[4])?,
+                    second: parse_label(fields[5])?,
+                    second_image: parse_label(fields[6])?,
+                },
+            },
+            "rotated object",
+        ),
+        "dilate" if fields.len() == 6 => apply_relation(
+            construction,
+            GeoCommand::AddTransformed {
+                label: parse_label(fields[1])?,
+                object: parse_label(fields[2])?,
+                transform: TransformDefinition::Dilate {
+                    center: parse_label(fields[3])?,
+                    from: parse_label(fields[4])?,
+                    to: parse_label(fields[5])?,
+                },
+            },
+            "dilated object",
+        ),
         "point" if fields.len() == 4 => {
             let label = parse_label(fields[1])?;
             let x = parse_coordinate(fields[2])?;
@@ -669,6 +743,70 @@ const COMMANDS: &[CommandSpec] = &[
         variadic: false,
     },
     CommandSpec {
+        name: "reflect_line",
+        usage: "usage: :reflect_line label object axis",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::AnyObject,
+            ArgKind::StraightLocus,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "reflect_point",
+        usage: "usage: :reflect_point label object center",
+        arguments: &[ArgKind::NewLabel, ArgKind::AnyObject, ArgKind::Point],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "translate",
+        usage: "usage: :translate label object from to",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::AnyObject,
+            ArgKind::Point,
+            ArgKind::Point,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "rotate",
+        usage: "usage: :rotate label object center from to",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::AnyObject,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Point,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "rotate_pairs",
+        usage: "usage: :rotate_pairs label object first first_image second second_image",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::AnyObject,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Point,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "dilate",
+        usage: "usage: :dilate label object center from to",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::AnyObject,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Point,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
         name: "circle_center_point",
         usage: "usage: :circle_center_point label center point",
         arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::Point],
@@ -934,6 +1072,11 @@ pub(crate) fn commands_for_tool(tool: ActiveTool) -> &'static [&'static str] {
         ActiveTool::CircularArc => &["circular_arc"],
         ActiveTool::CircularSector => &["circular_sector"],
         ActiveTool::Semicircle => &["semicircle"],
+        ActiveTool::ReflectLine => &["reflect_line"],
+        ActiveTool::ReflectPoint => &["reflect_point"],
+        ActiveTool::Translate => &["translate"],
+        ActiveTool::Rotate => &["rotate", "rotate_pairs"],
+        ActiveTool::Dilate => &["dilate"],
     }
 }
 

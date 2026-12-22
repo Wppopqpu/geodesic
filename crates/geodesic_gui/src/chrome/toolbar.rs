@@ -9,7 +9,7 @@ use crate::{
 
 use super::tool_icons::IconPainter;
 
-pub(super) const TOOL_STACKS: [&[ActiveTool]; 8] = [
+pub(super) const TOOL_STACKS: [&[ActiveTool]; 9] = [
     &[ActiveTool::Move],
     &[ActiveTool::Visibility],
     &[ActiveTool::FilledPolygon, ActiveTool::RegularPolygon],
@@ -43,6 +43,13 @@ pub(super) const TOOL_STACKS: [&[ActiveTool]; 8] = [
         ActiveTool::CircularArc,
         ActiveTool::CircularSector,
         ActiveTool::Semicircle,
+    ],
+    &[
+        ActiveTool::ReflectLine,
+        ActiveTool::ReflectPoint,
+        ActiveTool::Rotate,
+        ActiveTool::Translate,
+        ActiveTool::Dilate,
     ],
 ];
 const TOOLBAR_SCROLL_STEP: f32 = 180.0;
@@ -174,6 +181,9 @@ fn select_tool(state: &mut GuiState, tool: ActiveTool) {
         _ if tool == ActiveTool::FilledPolygon => {
             "select vertices and close at the first vertex".to_owned()
         }
+        _ if tool.is_transform() => state
+            .tool_hint()
+            .map_or_else(|| "select an object".to_owned(), str::to_owned),
         0 if tool == ActiveTool::Point => "click the canvas to create a point".to_owned(),
         0 => "select and drag free objects".to_owned(),
         count => format!("select {count} points for {}", tool.name().to_lowercase()),

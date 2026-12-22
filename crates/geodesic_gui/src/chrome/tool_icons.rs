@@ -134,6 +134,26 @@ const SOURCES: &[(ActiveTool, &str)] = &[
         include_str!("../../icons/mark.geodesic.lisp"),
     ),
     (
+        ActiveTool::ReflectLine,
+        include_str!("../../icons/reflect_line.geodesic.lisp"),
+    ),
+    (
+        ActiveTool::ReflectPoint,
+        include_str!("../../icons/reflect_point.geodesic.lisp"),
+    ),
+    (
+        ActiveTool::Translate,
+        include_str!("../../icons/translate.geodesic.lisp"),
+    ),
+    (
+        ActiveTool::Rotate,
+        include_str!("../../icons/rotate.geodesic.lisp"),
+    ),
+    (
+        ActiveTool::Dilate,
+        include_str!("../../icons/dilate.geodesic.lisp"),
+    ),
+    (
         ActiveTool::Visibility,
         include_str!("../../icons/visibility.geodesic.lisp"),
     ),

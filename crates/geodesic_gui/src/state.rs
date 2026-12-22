@@ -77,6 +77,62 @@ pub(crate) struct GuiState {
     /// Two chosen vertices while the regular-polygon dialog is open.
     pub(crate) regular_polygon_input: Option<(Label, Label)>,
     pub(crate) regular_polygon_sides: u32,
+    /// How the rotation tools derive their transform from clicked points.
+    pub(crate) similarity_source: SimilaritySourceChoice,
+}
+
+/// The point sequence a rotation tool reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SimilaritySourceChoice {
+    /// A center and one corresponding pair.
+    #[default]
+    CenterPair,
+    /// Two corresponding pairs without an explicit center.
+    TwoPairs,
+}
+
+impl GuiState {
+    /// The next input the active transform tool expects, if any.
+    #[allow(
+        clippy::match_same_arms,
+        reason = "The two modes repeat a hint at different steps."
+    )]
+    pub(crate) fn tool_hint(&self) -> Option<&'static str> {
+        let step = self.tool_inputs.len();
+        Some(match self.active_tool {
+            ActiveTool::ReflectLine => match step {
+                0 => "select an object to reflect",
+                _ => "select the mirror line",
+            },
+            ActiveTool::ReflectPoint => match step {
+                0 => "select an object to reflect",
+                _ => "select the center point",
+            },
+            ActiveTool::Translate => match step {
+                0 => "select an object to translate",
+                1 => "select the start point of the translation",
+                _ => "select the end point of the translation",
+            },
+            ActiveTool::Dilate => match step {
+                0 => "select an object to dilate",
+                1 => "select the center of the dilation",
+                2 => "select a source point",
+                _ => "select its image point",
+            },
+            ActiveTool::Rotate => match (self.similarity_source, step) {
+                (SimilaritySourceChoice::CenterPair, 0) => "select an object to rotate",
+                (SimilaritySourceChoice::CenterPair, 1) => "select the center of rotation",
+                (SimilaritySourceChoice::CenterPair, 2) => "select a source point",
+                (SimilaritySourceChoice::CenterPair, _) => "select its image point",
+                (SimilaritySourceChoice::TwoPairs, 0) => "select an object to rotate",
+                (SimilaritySourceChoice::TwoPairs, 1) => "select the first source point",
+                (SimilaritySourceChoice::TwoPairs, 2) => "select its image point",
+                (SimilaritySourceChoice::TwoPairs, 3) => "select the second source point",
+                (SimilaritySourceChoice::TwoPairs, _) => "select its image point",
+            },
+            _ => return None,
+        })
+    }
 }
 
 /// A canvas selection rectangle in viewport-local pixels, with the origin at
@@ -302,6 +358,16 @@ pub(crate) enum ActiveTool {
     FilledPolygon,
     /// Select the first side and enter the number of vertices.
     RegularPolygon,
+    /// Reflect an object across a line.
+    ReflectLine,
+    /// Reflect an object across a point.
+    ReflectPoint,
+    /// Translate an object from one point to another.
+    Translate,
+    /// Rotate an object around a center.
+    Rotate,
+    /// Scale an object around a center.
+    Dilate,
     /// Measure the area of a filled polygon.
     PolygonArea,
     /// Record point–trajectory incidences on the canvas.
@@ -311,7 +377,7 @@ pub(crate) enum ActiveTool {
 }
 
 impl ActiveTool {
-    pub(crate) const ALL: [Self; 27] = [
+    pub(crate) const ALL: [Self; 32] = [
         Self::Move,
         Self::Point,
         Self::PointOnLocus,
@@ -336,6 +402,11 @@ impl ActiveTool {
         Self::Semicircle,
         Self::FilledPolygon,
         Self::RegularPolygon,
+        Self::ReflectLine,
+        Self::ReflectPoint,
+        Self::Translate,
+        Self::Rotate,
+        Self::Dilate,
         Self::PolygonArea,
         Self::Mark,
         Self::Visibility,
@@ -367,12 +438,21 @@ impl ActiveTool {
             Self::Semicircle => "Semicircle",
             Self::FilledPolygon => "Polygon",
             Self::RegularPolygon => "Regular polygon",
+            Self::ReflectLine => "Reflect about line",
+            Self::ReflectPoint => "Reflect about point",
+            Self::Translate => "Translate",
+            Self::Rotate => "Rotate",
+            Self::Dilate => "Dilate",
             Self::PolygonArea => "Area",
             Self::Mark => "Mark",
             Self::Visibility => "Show/Hide",
         }
     }
 
+    #[allow(
+        clippy::match_same_arms,
+        reason = "Transform tools share counts with unrelated tools by coincidence."
+    )]
     pub(crate) const fn input_count(self) -> usize {
         match self {
             Self::Move | Self::Point | Self::FilledPolygon | Self::Mark | Self::Visibility => 0,
@@ -390,6 +470,9 @@ impl ActiveTool {
             | Self::Semicircle
             | Self::Parabola
             | Self::RegularPolygon => 2,
+            Self::ReflectLine | Self::ReflectPoint => 2,
+            Self::Translate => 3,
+            Self::Rotate | Self::Dilate => 4,
             Self::AngleBisector
             | Self::CircleThreePoints
             | Self::Ellipse
@@ -400,6 +483,18 @@ impl ActiveTool {
         }
     }
 
+    /// Whether this tool builds a transformed image of another object.
+    pub(crate) const fn is_transform(self) -> bool {
+        matches!(
+            self,
+            Self::ReflectLine | Self::ReflectPoint | Self::Translate | Self::Rotate | Self::Dilate
+        )
+    }
+
+    #[allow(
+        clippy::match_same_arms,
+        reason = "Several tools reuse a prefix-like word while remaining distinct tools."
+    )]
     pub(crate) const fn label_prefix(self) -> &'static str {
         match self {
             Self::Move | Self::Point => "point",
@@ -425,6 +520,11 @@ impl ActiveTool {
             Self::Semicircle => "semicircle",
             Self::FilledPolygon => "polygon",
             Self::RegularPolygon => "regular_polygon",
+            Self::ReflectLine => "reflected_line",
+            Self::ReflectPoint => "reflected_point",
+            Self::Translate => "translated",
+            Self::Rotate => "rotated",
+            Self::Dilate => "dilated",
             Self::PolygonArea => "area",
             Self::Mark => "mark",
             Self::Visibility => "visibility",

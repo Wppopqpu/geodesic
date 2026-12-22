@@ -10,6 +10,7 @@ use crate::{
 };
 
 use super::intersection::{conic_conic, line_conic};
+use super::transform::{ComplexAffineTransform, TransformDefinition, TransformError};
 use super::{
     AffineCircularArc, AffineCircularSector, AffineRay, AffineSegment, AffineVector,
     ComplexProjectiveConic, Construction, GeometricObject, GeometrySnapshot, ObjectDefinition,
@@ -373,6 +374,24 @@ impl Construction {
             ObjectDefinition::RegularPolygonVertex { polygon, index } => {
                 GeometricObject::Point(self.polygon_vertex(label, polygon, *index, context)?)
             }
+            ObjectDefinition::Transformed { object, transform } => {
+                let source = self
+                    .evaluate_label(object, context)
+                    .map_err(|error| dependency_error(label, object, error))?;
+                let matrix = self.transform_matrix(label, transform, context)?;
+                matrix.apply(&source).map_err(|error| match error {
+                    TransformError::UnsupportedObject => EvaluationError::WrongDependencyKind {
+                        label: label.clone(),
+                        dependency: object.clone(),
+                        expected: "point, line, segment, ray, vector, conic, or filled polygon",
+                    },
+                    TransformError::Projective(source) => projective_error(label, source),
+                    TransformError::Polygon(source) => EvaluationError::Polygon {
+                        label: label.clone(),
+                        source,
+                    },
+                })?
+            }
             ObjectDefinition::Midpoint { first, second } => GeometricObject::Point(
                 midpoint(
                     self.point_dependency(label, first, context)?,
@@ -623,6 +642,69 @@ impl Construction {
             dependency: dependency.clone(),
             expected: "line, segment, or ray",
         })
+    }
+
+    /// Resolves a transform definition against the current construction.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "One exhaustive match keeps every transform kind's dependencies explicit."
+    )]
+    fn transform_matrix(
+        &self,
+        label: &Label,
+        transform: &TransformDefinition,
+        context: &mut EvaluationContext,
+    ) -> Result<ComplexAffineTransform, EvaluationError> {
+        let matrix = |result: Result<ComplexAffineTransform, ProjectiveError>| {
+            result.map_err(|source| projective_error(label, source))
+        };
+        match transform {
+            TransformDefinition::ReflectLine { axis } => {
+                let line = self
+                    .supporting_locus_dependency(label, axis, context)?
+                    .line()
+                    .map_err(|source| projective_error(label, source))?;
+                matrix(ComplexAffineTransform::reflection(line))
+            }
+            TransformDefinition::ReflectPoint { center } => {
+                let center = self.point_dependency(label, center, context)?;
+                matrix(ComplexAffineTransform::half_turn(center))
+            }
+            TransformDefinition::Translate { from, to } => {
+                let from = self.point_dependency(label, from, context)?;
+                let to = self.point_dependency(label, to, context)?;
+                matrix(ComplexAffineTransform::translation(from, to))
+            }
+            TransformDefinition::Rotate { center, from, to } => {
+                let center = self.point_dependency(label, center, context)?;
+                let from = self.point_dependency(label, from, context)?;
+                let to = self.point_dependency(label, to, context)?;
+                matrix(ComplexAffineTransform::from_center_pair(center, from, to))
+            }
+            TransformDefinition::Dilate { center, from, to } => {
+                let center = self.point_dependency(label, center, context)?;
+                let from = self.point_dependency(label, from, context)?;
+                let to = self.point_dependency(label, to, context)?;
+                matrix(ComplexAffineTransform::dilate(center, from, to))
+            }
+            TransformDefinition::RotatePairs {
+                first,
+                first_image,
+                second,
+                second_image,
+            } => {
+                let first = self.point_dependency(label, first, context)?;
+                let first_image = self.point_dependency(label, first_image, context)?;
+                let second = self.point_dependency(label, second, context)?;
+                let second_image = self.point_dependency(label, second_image, context)?;
+                matrix(ComplexAffineTransform::from_pairs(
+                    first,
+                    first_image,
+                    second,
+                    second_image,
+                ))
+            }
+        }
     }
 
     fn affine_pair(

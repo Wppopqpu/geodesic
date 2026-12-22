@@ -5,6 +5,7 @@ mod conic;
 mod evaluate;
 mod intersection;
 mod object;
+mod transform;
 
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,7 @@ pub use object::{
     ComplexProjectiveConic, ConicRenderability, GeometricObject, LineAngleBisectorBranch,
     LocusParameter, ObjectDefinition,
 };
+pub use transform::{ComplexAffineTransform, TransformDefinition, TransformError};
 
 use crate::Label;
 

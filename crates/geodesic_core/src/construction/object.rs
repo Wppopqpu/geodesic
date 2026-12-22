@@ -424,6 +424,11 @@ pub enum ObjectDefinition {
     },
     /// One vertex of a regular polygon's evaluated outline.
     RegularPolygonVertex { polygon: Label, index: u32 },
+    /// A transformed image of another construction object.
+    Transformed {
+        object: Label,
+        transform: super::transform::TransformDefinition,
+    },
     /// The midpoint of two real finite points.
     Midpoint { first: Label, second: Label },
     /// The perpendicular bisector of two real finite points.

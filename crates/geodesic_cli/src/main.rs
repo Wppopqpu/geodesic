@@ -157,6 +157,44 @@ enum Operation {
         dx: f64,
         dy: f64,
     },
+    AddReflectedLine {
+        label: String,
+        object: String,
+        axis: String,
+    },
+    AddReflectedPoint {
+        label: String,
+        object: String,
+        center: String,
+    },
+    AddTranslatedObject {
+        label: String,
+        object: String,
+        from: String,
+        to: String,
+    },
+    AddRotated {
+        label: String,
+        object: String,
+        center: String,
+        from: String,
+        to: String,
+    },
+    AddDilated {
+        label: String,
+        object: String,
+        center: String,
+        from: String,
+        to: String,
+    },
+    AddRotatedPairs {
+        label: String,
+        object: String,
+        first: String,
+        first_image: String,
+        second: String,
+        second_image: String,
+    },
     AddMidpoint {
         label: String,
         first: String,
@@ -475,6 +513,106 @@ fn apply_operation(
                 polygon: parse_label(&polygon)?,
                 dx,
                 dy,
+            },
+        ),
+        Operation::AddReflectedLine {
+            label,
+            object,
+            axis,
+        } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddTransformed {
+                label: parse_label(&label)?,
+                object: parse_label(&object)?,
+                transform: geodesic_core::TransformDefinition::ReflectLine {
+                    axis: parse_label(&axis)?,
+                },
+            },
+        ),
+        Operation::AddReflectedPoint {
+            label,
+            object,
+            center,
+        } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddTransformed {
+                label: parse_label(&label)?,
+                object: parse_label(&object)?,
+                transform: geodesic_core::TransformDefinition::ReflectPoint {
+                    center: parse_label(&center)?,
+                },
+            },
+        ),
+        Operation::AddTranslatedObject {
+            label,
+            object,
+            from,
+            to,
+        } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddTransformed {
+                label: parse_label(&label)?,
+                object: parse_label(&object)?,
+                transform: geodesic_core::TransformDefinition::Translate {
+                    from: parse_label(&from)?,
+                    to: parse_label(&to)?,
+                },
+            },
+        ),
+        Operation::AddRotated {
+            label,
+            object,
+            center,
+            from,
+            to,
+        } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddTransformed {
+                label: parse_label(&label)?,
+                object: parse_label(&object)?,
+                transform: geodesic_core::TransformDefinition::Rotate {
+                    center: parse_label(&center)?,
+                    from: parse_label(&from)?,
+                    to: parse_label(&to)?,
+                },
+            },
+        ),
+        Operation::AddDilated {
+            label,
+            object,
+            center,
+            from,
+            to,
+        } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddTransformed {
+                label: parse_label(&label)?,
+                object: parse_label(&object)?,
+                transform: geodesic_core::TransformDefinition::Dilate {
+                    center: parse_label(&center)?,
+                    from: parse_label(&from)?,
+                    to: parse_label(&to)?,
+                },
+            },
+        ),
+        Operation::AddRotatedPairs {
+            label,
+            object,
+            first,
+            first_image,
+            second,
+            second_image,
+        } => apply_relation(
+            project,
+            geodesic_core::GeoCommand::AddTransformed {
+                label: parse_label(&label)?,
+                object: parse_label(&object)?,
+                transform: geodesic_core::TransformDefinition::RotatePairs {
+                    first: parse_label(&first)?,
+                    first_image: parse_label(&first_image)?,
+                    second: parse_label(&second)?,
+                    second_image: parse_label(&second_image)?,
+                },
             },
         ),
         Operation::TranslateFilledPolygon { label, dx, dy } => apply_relation(

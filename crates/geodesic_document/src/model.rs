@@ -49,6 +49,10 @@ pub enum StyleCategory {
 
 impl StyleCategory {
     /// Classifies an object definition for default-style lookup.
+    #[allow(
+        clippy::match_same_arms,
+        reason = "A transformed object's fallback is explicit; for_label resolves its source category."
+    )]
     #[must_use]
     pub const fn for_definition(definition: &ObjectDefinition) -> Self {
         match definition {
@@ -83,7 +87,29 @@ impl StyleCategory {
             | ObjectDefinition::RegularPolygon { .. }
             | ObjectDefinition::PolygonArea { .. }
             | ObjectDefinition::TranslatedPolygon { .. } => Self::Polygon,
+            // A transformed object takes its source's category; callers with
+            // the construction use [`Self::for_label`].
+            ObjectDefinition::Transformed { .. } => Self::Point,
         }
+    }
+
+    /// Classifies a labelled object, following transform sources to their input.
+    #[must_use]
+    pub fn for_label(construction: &Construction, label: &Label) -> Option<Self> {
+        let mut current = label.clone();
+        let mut visited = BTreeSet::new();
+        while visited.insert(current.clone()) {
+            let definition = construction
+                .definitions()
+                .find_map(|(candidate, definition)| {
+                    (candidate == &current).then_some(definition)
+                })?;
+            match definition {
+                ObjectDefinition::Transformed { object, .. } => current = object.clone(),
+                other => return Some(Self::for_definition(other)),
+            }
+        }
+        None
     }
 }
 

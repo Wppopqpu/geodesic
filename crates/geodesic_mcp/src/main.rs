@@ -247,6 +247,56 @@ fn apply_request(
             dx: json_number(command, "dx")?,
             dy: json_number(command, "dy")?,
         },
+        "reflect_line" => geodesic_core::GeoCommand::AddTransformed {
+            label: json_label(command, "label")?,
+            object: json_label(command, "object")?,
+            transform: geodesic_core::TransformDefinition::ReflectLine {
+                axis: json_label(command, "axis")?,
+            },
+        },
+        "reflect_point" => geodesic_core::GeoCommand::AddTransformed {
+            label: json_label(command, "label")?,
+            object: json_label(command, "object")?,
+            transform: geodesic_core::TransformDefinition::ReflectPoint {
+                center: json_label(command, "center")?,
+            },
+        },
+        "translate_object" => geodesic_core::GeoCommand::AddTransformed {
+            label: json_label(command, "label")?,
+            object: json_label(command, "object")?,
+            transform: geodesic_core::TransformDefinition::Translate {
+                from: json_label(command, "from")?,
+                to: json_label(command, "to")?,
+            },
+        },
+        "rotate_object" => geodesic_core::GeoCommand::AddTransformed {
+            label: json_label(command, "label")?,
+            object: json_label(command, "object")?,
+            transform: geodesic_core::TransformDefinition::Rotate {
+                center: json_label(command, "center")?,
+                from: json_label(command, "from")?,
+                to: json_label(command, "to")?,
+            },
+        },
+        "dilate_object" => geodesic_core::GeoCommand::AddTransformed {
+            label: json_label(command, "label")?,
+            object: json_label(command, "object")?,
+            transform: geodesic_core::TransformDefinition::Dilate {
+                center: json_label(command, "center")?,
+                from: json_label(command, "from")?,
+                to: json_label(command, "to")?,
+            },
+        },
+        "rotate_pairs" => geodesic_core::GeoCommand::AddTransformed {
+            label: json_label(command, "label")?,
+            object: json_label(command, "object")?,
+            transform: geodesic_core::TransformDefinition::RotatePairs {
+                first: json_label(command, "first")?,
+                first_image: json_label(command, "first_image")?,
+                second: json_label(command, "second")?,
+                second_image: json_label(command, "second_image")?,
+            },
+        },
         "add_regular_polygon" => geodesic_core::GeoCommand::AddRegularPolygon {
             label: json_label(command, "label")?,
             first: json_label(command, "first")?,

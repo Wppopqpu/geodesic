@@ -1,4 +1,6 @@
-use geodesic_core::{Construction, GeoCommand, Label, LocusParameter, ProjectivePoint};
+use geodesic_core::{
+    Construction, GeoCommand, Label, LocusParameter, ProjectivePoint, TransformDefinition,
+};
 
 use crate::{ScriptError, ScriptLimits, steel::validate_with_steel};
 
@@ -64,6 +66,66 @@ fn parse_command(
                 dy: parse_number(dy, source)?,
             })
         }
+        ["geo::reflect_line", object, source_object, axis] => Ok(GeoCommand::AddTransformed {
+            label: label(object)?,
+            object: label(source_object)?,
+            transform: TransformDefinition::ReflectLine { axis: label(axis)? },
+        }),
+        ["geo::reflect_point", object, source_object, center] => Ok(GeoCommand::AddTransformed {
+            label: label(object)?,
+            object: label(source_object)?,
+            transform: TransformDefinition::ReflectPoint {
+                center: label(center)?,
+            },
+        }),
+        ["geo::translate", object, source_object, from, to] => Ok(GeoCommand::AddTransformed {
+            label: label(object)?,
+            object: label(source_object)?,
+            transform: TransformDefinition::Translate {
+                from: label(from)?,
+                to: label(to)?,
+            },
+        }),
+        ["geo::rotate", object, source_object, center, from, to] => {
+            Ok(GeoCommand::AddTransformed {
+                label: label(object)?,
+                object: label(source_object)?,
+                transform: TransformDefinition::Rotate {
+                    center: label(center)?,
+                    from: label(from)?,
+                    to: label(to)?,
+                },
+            })
+        }
+        ["geo::dilate", object, source_object, center, from, to] => {
+            Ok(GeoCommand::AddTransformed {
+                label: label(object)?,
+                object: label(source_object)?,
+                transform: TransformDefinition::Dilate {
+                    center: label(center)?,
+                    from: label(from)?,
+                    to: label(to)?,
+                },
+            })
+        }
+        [
+            "geo::rotate_pairs",
+            object,
+            source_object,
+            first,
+            first_image,
+            second,
+            second_image,
+        ] => Ok(GeoCommand::AddTransformed {
+            label: label(object)?,
+            object: label(source_object)?,
+            transform: TransformDefinition::RotatePairs {
+                first: label(first)?,
+                first_image: label(first_image)?,
+                second: label(second)?,
+                second_image: label(second_image)?,
+            },
+        }),
         ["geo::polygon_area", object, polygon] => Ok(GeoCommand::AddPolygonArea {
             label: label(object)?,
             polygon: label(polygon)?,
@@ -448,6 +510,38 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
             let y = parse_number(y, "number")?;
             Ok(format!("(geo::move_line \"{label}\" {x:?} {y:?})"))
         }
+        [
+            name @ ("geo::reflect_line" | "geo::reflect_point"),
+            object,
+            source_object,
+            parameter,
+        ] => Ok(format!(
+            "({name} \"{object}\" \"{source_object}\" \"{parameter}\")"
+        )),
+        ["geo::translate", object, source_object, from, to] => Ok(format!(
+            "(geo::translate \"{object}\" \"{source_object}\" \"{from}\" \"{to}\")"
+        )),
+        [
+            name @ ("geo::rotate" | "geo::dilate"),
+            object,
+            source_object,
+            center,
+            from,
+            to,
+        ] => Ok(format!(
+            "({name} \"{object}\" \"{source_object}\" \"{center}\" \"{from}\" \"{to}\")"
+        )),
+        [
+            "geo::rotate_pairs",
+            object,
+            source_object,
+            first,
+            first_image,
+            second,
+            second_image,
+        ] => Ok(format!(
+            "(geo::rotate_pairs \"{object}\" \"{source_object}\" \"{first}\" \"{first_image}\" \"{second}\" \"{second_image}\")"
+        )),
         _ => Err(ScriptError::Invalid(fields.join(" "))),
     }
 }

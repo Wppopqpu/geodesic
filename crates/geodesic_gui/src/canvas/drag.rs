@@ -170,6 +170,7 @@ pub(super) fn drag_target(
             | ObjectDefinition::FilledPolygon { .. }
             | ObjectDefinition::RegularPolygon { .. }
             | ObjectDefinition::PolygonArea { .. }
+            | ObjectDefinition::Transformed { .. }
             | ObjectDefinition::TranslatedPolygon { .. } => None,
         })
 }

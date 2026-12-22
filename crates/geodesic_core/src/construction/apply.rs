@@ -2,7 +2,9 @@ use std::collections::btree_map::Entry;
 
 use crate::{CommandError, Label};
 
-use super::{Construction, GeoCommand, LineAngleBisectorBranch, ObjectDefinition};
+use super::{
+    Construction, GeoCommand, LineAngleBisectorBranch, ObjectDefinition, TransformDefinition,
+};
 
 impl Construction {
     /// Applies one command after validating all referenced labels and object kinds.
@@ -598,6 +600,47 @@ impl Construction {
                     ObjectDefinition::RegularPolygonVertex { polygon, index },
                 )
             }
+            GeoCommand::AddTransformed {
+                label,
+                object,
+                transform,
+            } => {
+                if self.definition(&object).is_none() {
+                    return Err(CommandError::UnknownLabel { label: object });
+                }
+                let image = transform.clone();
+                match transform {
+                    TransformDefinition::ReflectLine { axis } => {
+                        self.require_supporting_line(&axis)?;
+                    }
+                    TransformDefinition::ReflectPoint { center } => {
+                        self.require_point(&center)?;
+                    }
+                    TransformDefinition::Translate { from, to }
+                    | TransformDefinition::Rotate { from, to, .. }
+                    | TransformDefinition::Dilate { from, to, .. } => {
+                        self.require_point(&from)?;
+                        self.require_point(&to)?;
+                    }
+                    TransformDefinition::RotatePairs {
+                        first,
+                        first_image,
+                        second,
+                        second_image,
+                    } => {
+                        for point in [first, first_image, second, second_image] {
+                            self.require_point(&point)?;
+                        }
+                    }
+                }
+                self.insert(
+                    label,
+                    ObjectDefinition::Transformed {
+                        object,
+                        transform: image,
+                    },
+                )
+            }
             GeoCommand::TranslateFilledPolygon { label, dx, dy } => {
                 let vertices: Vec<&Label> = match self.definitions.get(&label) {
                     Some(ObjectDefinition::FilledPolygon { vertices }) => vertices.iter().collect(),
@@ -750,11 +793,7 @@ impl Construction {
 
     fn require_point(&self, label: &Label) -> Result<(), CommandError> {
         match self.definition(label) {
-            Some(definition)
-                if is_point_definition(definition) || is_directional_definition(definition) =>
-            {
-                Ok(())
-            }
+            Some(definition) if self.resolves_to_point(definition) => Ok(()),
             Some(_) => Err(CommandError::WrongObjectKind {
                 label: label.clone(),
                 expected: "point or directed straight object",
@@ -767,7 +806,7 @@ impl Construction {
 
     fn require_supporting_line(&self, label: &Label) -> Result<(), CommandError> {
         match self.definition(label) {
-            Some(definition) if is_supporting_line(definition) => Ok(()),
+            Some(definition) if self.resolves_to_supporting_line(definition) => Ok(()),
             Some(_) => Err(CommandError::WrongObjectKind {
                 label: label.clone(),
                 expected: "line, segment, or ray",
@@ -776,6 +815,41 @@ impl Construction {
                 label: label.clone(),
             }),
         }
+    }
+
+    /// Whether a definition denotes a point, following transform sources.
+    fn resolves_to_point(&self, definition: &ObjectDefinition) -> bool {
+        is_point_definition(definition)
+            || is_directional_definition(definition)
+            || match definition {
+                ObjectDefinition::Transformed { object, .. } => self
+                    .definition(object)
+                    .is_some_and(|source| self.resolves_to_point(source)),
+                _ => false,
+            }
+    }
+
+    /// Whether a definition denotes a line, segment, or ray, following
+    /// transform sources.
+    fn resolves_to_supporting_line(&self, definition: &ObjectDefinition) -> bool {
+        is_supporting_line(definition)
+            || match definition {
+                ObjectDefinition::Transformed { object, .. } => self
+                    .definition(object)
+                    .is_some_and(|source| self.resolves_to_supporting_line(source)),
+                _ => false,
+            }
+    }
+
+    /// Whether a definition denotes a conic, following transform sources.
+    fn resolves_to_conic(&self, definition: &ObjectDefinition) -> bool {
+        is_conic(definition)
+            || match definition {
+                ObjectDefinition::Transformed { object, .. } => self
+                    .definition(object)
+                    .is_some_and(|source| self.resolves_to_conic(source)),
+                _ => false,
+            }
     }
 
     /// Returns how many canonical intersection branches a pair of objects has.
@@ -800,8 +874,10 @@ impl Construction {
 
     fn intersectable_kind(&self, label: &Label) -> Result<IntersectableKind, CommandError> {
         match self.definition(label) {
-            Some(definition) if is_supporting_line(definition) => Ok(IntersectableKind::Straight),
-            Some(definition) if is_conic(definition) => Ok(IntersectableKind::Conic),
+            Some(definition) if self.resolves_to_supporting_line(definition) => {
+                Ok(IntersectableKind::Straight)
+            }
+            Some(definition) if self.resolves_to_conic(definition) => Ok(IntersectableKind::Conic),
             Some(_) => Err(CommandError::WrongObjectKind {
                 label: label.clone(),
                 expected: "line, segment, ray, or circle",
@@ -814,7 +890,12 @@ impl Construction {
 
     fn require_locus(&self, label: &Label) -> Result<(), CommandError> {
         match self.definition(label) {
-            Some(definition) if is_supporting_line(definition) || is_conic(definition) => Ok(()),
+            Some(definition)
+                if self.resolves_to_supporting_line(definition)
+                    || self.resolves_to_conic(definition) =>
+            {
+                Ok(())
+            }
             Some(_) => Err(CommandError::WrongObjectKind {
                 label: label.clone(),
                 expected: "line, segment, ray, or circle",
@@ -827,7 +908,7 @@ impl Construction {
 
     fn require_conic(&self, label: &Label) -> Result<(), CommandError> {
         match self.definition(label) {
-            Some(definition) if is_conic(definition) => Ok(()),
+            Some(definition) if self.resolves_to_conic(definition) => Ok(()),
             Some(_) => Err(CommandError::WrongObjectKind {
                 label: label.clone(),
                 expected: "conic",
@@ -971,6 +1052,11 @@ fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
         } => {
             let mut dependencies = vec![first, second];
             dependencies.extend(excluded);
+            dependencies
+        }
+        ObjectDefinition::Transformed { object, transform } => {
+            let mut dependencies = vec![object];
+            dependencies.extend(transform.dependencies());
             dependencies
         }
     }

@@ -7,7 +7,7 @@ use super::paint::{paint_arc, paint_conic, paint_sector};
 use super::selection::{canvas_candidates, marquee_captures, select_canvas_object};
 use super::tools::apply_tool_click;
 use crate::path_renderer::PathPainter;
-use crate::state::{ActiveTool, GuiState};
+use crate::state::{ActiveTool, GuiState, SimilaritySourceChoice};
 use bevy::prelude::Vec2;
 use bevy::render::mesh::{Indices, Mesh, VertexAttributeValues};
 use geodesic_core::{GeometricObject, Label, ProjectivePoint};
@@ -1625,4 +1625,74 @@ fn conic_locus_parameter_is_refined_between_samples() {
             "parameter {value} recovered {distance} away"
         );
     }
+}
+
+#[test]
+fn transform_tools_create_dependent_images() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 10 (point A -2 0) (point B 2 0) (line_through axis A B) (point P 1 1))",
+        )
+        .expect("project"),
+    );
+    state.active_tool = ActiveTool::ReflectLine;
+    apply_tool_click(&mut state, Vec2::new(1.0, 1.0), 0.01, false);
+    apply_tool_click(&mut state, Vec2::new(0.5, 0.0), 0.01, false);
+    let label = Label::parse("reflected_line_1").expect("label");
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Point(point)) = snapshot.object(&label) else {
+        panic!("expected the reflected point: {}", state.message);
+    };
+    assert!(point.is_equivalent_to(ProjectivePoint::real_affine(1.0, -1.0)));
+}
+
+#[test]
+fn rotation_tool_follows_the_selected_point_sequence() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 10 (point O 0 0) (point A 1 0) (point B 0 1) (point P 1 1) (point C 0 2) (point D -2 0))")
+            .expect("project"),
+    );
+    state.active_tool = ActiveTool::Rotate;
+    state.similarity_source = SimilaritySourceChoice::CenterPair;
+    for position in [(1.0, 1.0), (0.0, 0.0), (1.0, 0.0), (0.0, 1.0)] {
+        apply_tool_click(&mut state, Vec2::new(position.0, position.1), 0.01, false);
+    }
+    let label = Label::parse("rotated_1").expect("label");
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Point(point)) = snapshot.object(&label) else {
+        panic!("expected the rotated point: {}", state.message);
+    };
+    assert!(point.is_equivalent_to(ProjectivePoint::real_affine(-1.0, 1.0)));
+
+    state.active_tool = ActiveTool::Rotate;
+    state.similarity_source = SimilaritySourceChoice::TwoPairs;
+    for position in [(1.0, 1.0), (1.0, 0.0), (0.0, 2.0), (0.0, 1.0), (-2.0, 0.0)] {
+        apply_tool_click(&mut state, Vec2::new(position.0, position.1), 0.01, false);
+    }
+    let label = Label::parse("rotated_2").expect("label");
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Point(point)) = snapshot.object(&label) else {
+        panic!("expected the second rotated point: {}", state.message);
+    };
+    assert!(
+        point.is_equivalent_to(ProjectivePoint::real_affine(-2.0, 2.0)),
+        "{point:?}"
+    );
+}
+
+#[test]
+fn transform_tool_hints_name_the_next_input() {
+    let mut state = GuiState {
+        active_tool: ActiveTool::Rotate,
+        ..GuiState::default()
+    };
+    assert_eq!(state.tool_hint(), Some("select an object to rotate"));
+    state.tool_inputs.push(Label::parse("P").expect("label"));
+    assert_eq!(state.tool_hint(), Some("select the center of rotation"));
+    state.similarity_source = SimilaritySourceChoice::TwoPairs;
+    assert_eq!(state.tool_hint(), Some("select the first source point"));
+    state.active_tool = ActiveTool::ReflectLine;
+    assert_eq!(state.tool_hint(), Some("select the mirror line"));
 }

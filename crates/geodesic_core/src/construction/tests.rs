@@ -10,6 +10,7 @@ mod intersection;
 mod locus;
 mod polygon;
 mod straight;
+mod transform;
 
 fn label(value: &str) -> Label {
     Label::parse(value).expect("test labels are valid")

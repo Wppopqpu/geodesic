@@ -289,6 +289,11 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
             label_latex(polygon)
         ),
         ObjectDefinition::PolygonArea { polygon } => call("Area", &[polygon]),
+        ObjectDefinition::Transformed { object, transform } => format!(
+            "= \\mathrm{{Transform}}\\left({};\\ {}\\right)",
+            label_latex(object),
+            transform_latex(transform)
+        ),
         ObjectDefinition::TranslatedPolygon { polygon, dx, dy } => format!(
             "= \\mathrm{{Translate}}\\left({};\\ {},\\ {}\\right)",
             label_latex(polygon),
@@ -297,6 +302,44 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
         ),
     };
     format!("{name} {relation}")
+}
+
+fn transform_latex(transform: &geodesic_core::TransformDefinition) -> String {
+    use geodesic_core::TransformDefinition as T;
+    let pair = |first: &Label, second: &Label| {
+        format!("{},\\ {}", label_latex(first), label_latex(second))
+    };
+    match transform {
+        T::ReflectLine { axis } => {
+            format!("\\mathrm{{Reflect}}\\left({}\\right)", label_latex(axis))
+        }
+        T::ReflectPoint { center } => {
+            format!("\\mathrm{{HalfTurn}}\\left({}\\right)", label_latex(center))
+        }
+        T::Translate { from, to } => {
+            format!("\\mathrm{{Translate}}\\left({}\\right)", pair(from, to))
+        }
+        T::Rotate { center, from, to } => format!(
+            "\\mathrm{{Rotate}}\\left({};\\ {}\\right)",
+            label_latex(center),
+            pair(from, to)
+        ),
+        T::Dilate { center, from, to } => format!(
+            "\\mathrm{{Dilate}}\\left({};\\ {}\\right)",
+            label_latex(center),
+            pair(from, to)
+        ),
+        T::RotatePairs {
+            first,
+            first_image,
+            second,
+            second_image,
+        } => format!(
+            "\\mathrm{{Rotate}}\\left({};\\ {}\\right)",
+            pair(first, first_image),
+            pair(second, second_image)
+        ),
+    }
 }
 
 fn call(name: &str, labels: &[&Label]) -> String {

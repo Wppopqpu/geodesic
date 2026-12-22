@@ -10,13 +10,8 @@ use crate::{ObjectStyle, Project, ProjectError, StyleBinding, StyleCategory};
 /// category default; mutation APIs should reject creating such references.
 #[must_use]
 pub fn effective_style(project: &Project, label: &Label) -> ObjectStyle {
-    let category = project
-        .construction
-        .definitions()
-        .find_map(|(candidate, definition)| {
-            (candidate == label).then_some(StyleCategory::for_definition(definition))
-        })
-        .unwrap_or(StyleCategory::Point);
+    let category =
+        StyleCategory::for_label(&project.construction, label).unwrap_or(StyleCategory::Point);
     let fallback = project.category_presets.get(&category);
     let binding = project
         .object_styles
@@ -124,13 +119,8 @@ pub fn resolved_style_preset(project: &Project, label: &Label) -> Option<Label> 
             StyleBinding::Concrete(_) => None,
         };
     }
-    let category = project
-        .construction
-        .definitions()
-        .find_map(|(candidate, definition)| {
-            (candidate == label).then_some(StyleCategory::for_definition(definition))
-        })
-        .unwrap_or(StyleCategory::Point);
+    let category =
+        StyleCategory::for_label(&project.construction, label).unwrap_or(StyleCategory::Point);
     resolved_preset(project, project.category_presets.get(&category)?)
 }
 

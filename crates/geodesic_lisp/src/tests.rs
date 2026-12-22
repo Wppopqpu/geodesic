@@ -275,3 +275,27 @@ fn dispatches_all_circular_construction_primitives() {
         );
     }
 }
+
+#[test]
+fn dispatches_transform_primitives() {
+    let mut construction = Construction::new();
+    let source = "(geo::point o 0 0) (geo::point a 1 0) (geo::point b 0 1) (geo::point p 1 1) \
+        (geo::line_through axis o a) \
+        (geo::reflect_line r1 p axis) (geo::reflect_point r2 p o) (geo::translate r3 p o a) \
+        (geo::rotate r4 p o a b) (geo::dilate r6 p o a b) \
+        (geo::rotate_pairs r7 p a b o a)";
+    assert_eq!(
+        dispatch(source, &mut construction, ScriptLimits::default()).expect("transform commands"),
+        11
+    );
+    let snapshot = construction.evaluate().expect("evaluation");
+    for name in ["r1", "r2", "r3", "r4", "r6", "r7"] {
+        assert!(
+            matches!(
+                snapshot.object(&Label::parse(name).expect("label")),
+                Some(geodesic_core::GeometricObject::Point(_))
+            ),
+            "{name}"
+        );
+    }
+}

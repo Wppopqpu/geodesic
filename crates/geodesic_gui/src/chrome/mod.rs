@@ -8,6 +8,7 @@ mod command_bar;
 mod context_menu;
 mod dialogs;
 mod mark_tool;
+mod similarity_tool;
 mod style_panel;
 mod tool_icons;
 mod toolbar;
@@ -55,6 +56,7 @@ pub(crate) fn application_chrome(
     };
     dialogs::show_regular_polygon_dialog(context, &mut state);
     mark_tool::show_mark_window(context, &mut state);
+    similarity_tool::show_similarity_window(context, &mut state);
     let mut viewport_ui = egui::Ui::new(
         context.clone(),
         "viewport".into(),

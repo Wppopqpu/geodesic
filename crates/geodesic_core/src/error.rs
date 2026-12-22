@@ -68,6 +68,12 @@ pub enum ProjectiveError {
     /// The conic has no parameterization in the current circle-only slice.
     #[error("conic parameterization requires a circle")]
     UnsupportedConicParameterization,
+    /// An affine construction needs a finite point, not a point at infinity.
+    #[error("construction requires a finite affine point")]
+    InfiniteAffinePoint,
+    /// A transformation matrix is not invertible.
+    #[error("transformation matrix is not invertible")]
+    DegenerateTransform,
 }
 
 /// Failure while applying a command to a construction.

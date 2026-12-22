@@ -1,5 +1,7 @@
 use crate::{Label, LocusParameter, ProjectiveLine, ProjectivePoint};
 
+use super::TransformDefinition;
+
 /// A command accepted by the core construction boundary.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GeoCommand {
@@ -184,6 +186,12 @@ pub enum GeoCommand {
         label: Label,
         polygon: Label,
         index: u32,
+    },
+    /// Adds a transformed image of another object.
+    AddTransformed {
+        label: Label,
+        object: Label,
+        transform: TransformDefinition,
     },
     /// Translates a polygon whose vertices are distinct free real-affine points.
     TranslateFilledPolygon { label: Label, dx: f64, dy: f64 },

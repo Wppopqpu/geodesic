@@ -762,3 +762,32 @@ fn round_trips_regular_polygon_vertices() {
         ));
     }
 }
+
+#[test]
+fn round_trips_transformed_objects() {
+    let source = "(geodesic 10 (point A 0 0) (point B 1 0) (point C 0 1) \
+        (line_through axis A B) (circle_center_point c A B) \
+        (transformed R1 c (reflect_line axis)) \
+        (transformed R2 c (reflect_point A)) \
+        (transformed R3 c (translate A B)) \
+        (transformed R4 c (rotate A B C)) \
+        (transformed R6 c (dilate A B C)) \
+        (transformed R7 c (rotate_pairs A B C A)))";
+    let project = load(source).expect("project");
+    let saved = save(&project);
+    for form in [
+        "(reflect_line axis)",
+        "(reflect_point A)",
+        "(translate A B)",
+        "(rotate A B C)",
+        "(dilate A B C)",
+        "(rotate_pairs A B C A)",
+    ] {
+        assert!(saved.contains(form), "missing {form}: {saved}");
+    }
+    let restored = load(&saved).expect("round trip");
+    assert_eq!(
+        restored.construction.definitions().collect::<Vec<_>>(),
+        project.construction.definitions().collect::<Vec<_>>()
+    );
+}

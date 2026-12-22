@@ -1,10 +1,10 @@
 use bevy::prelude::*;
 use geodesic_core::{
     Construction, GeoCommand, GeometricObject, GeometrySnapshot, Label, LocusParameter,
-    ObjectDefinition, ProjectivePoint, RealAffinePoint, Renderability,
+    ObjectDefinition, ProjectivePoint, RealAffinePoint, Renderability, TransformDefinition,
 };
 
-use crate::state::{ActiveTool, GuiState};
+use crate::state::{ActiveTool, GuiState, SimilaritySourceChoice};
 
 use super::selection::{canvas_candidates, select_canvas_object, select_canvas_point};
 
@@ -24,8 +24,21 @@ enum NextParameter {
     PointOrConic,
     /// A filled polygon.
     FilledPolygon,
+    /// An object the transform tools can map.
+    Transformable,
     /// Any object.
     Any,
+}
+
+/// How many canvas inputs the active tool needs before it commits.
+fn required_inputs(state: &GuiState) -> usize {
+    match state.active_tool {
+        ActiveTool::Rotate => match state.similarity_source {
+            SimilaritySourceChoice::CenterPair => 4,
+            SimilaritySourceChoice::TwoPairs => 5,
+        },
+        tool => tool.input_count(),
+    }
 }
 
 /// The next parameter the active tool expects.
@@ -36,6 +49,8 @@ fn next_parameter(state: &GuiState) -> NextParameter {
             NextParameter::Locus
         }
         ActiveTool::PolygonArea => NextParameter::FilledPolygon,
+        tool if tool.is_transform() && state.tool_inputs.is_empty() => NextParameter::Transformable,
+        ActiveTool::ReflectLine => NextParameter::SupportingLocus,
         ActiveTool::Midpoint if state.tool_inputs.is_empty() => NextParameter::PointOrConic,
         ActiveTool::Parallel | ActiveTool::Perpendicular | ActiveTool::Parabola
             if !state.tool_inputs.is_empty() =>
@@ -51,7 +66,11 @@ fn next_parameter(state: &GuiState) -> NextParameter {
         | ActiveTool::FilledPolygon
         | ActiveTool::RegularPolygon
         | ActiveTool::AngleBisector
-        | ActiveTool::PerpendicularBisector => NextParameter::RealAffinePoint,
+        | ActiveTool::PerpendicularBisector
+        | ActiveTool::ReflectPoint
+        | ActiveTool::Translate
+        | ActiveTool::Rotate
+        | ActiveTool::Dilate => NextParameter::RealAffinePoint,
         ActiveTool::Line
         | ActiveTool::CircleCenterPoint
         | ActiveTool::CircleThreePoints
@@ -101,8 +120,35 @@ fn accepts_parameter(
             ) || (alt && object.is_some_and(|object| object.point_value().is_some()))
         }
         NextParameter::FilledPolygon => is_area_target(state, label),
+        NextParameter::Transformable => object.is_some_and(is_transformable_object),
         NextParameter::Any => true,
     }
+}
+
+/// Whether an evaluated object has a transformed representation.
+fn is_transformable_object(object: &GeometricObject) -> bool {
+    matches!(
+        object,
+        GeometricObject::Point(_)
+            | GeometricObject::Line(_)
+            | GeometricObject::Segment(_)
+            | GeometricObject::Ray(_)
+            | GeometricObject::Vector(_)
+            | GeometricObject::Conic(_)
+            | GeometricObject::FilledPolygon(_)
+    )
+}
+
+/// The nearest object the transform tools can map.
+fn select_transformable_object(state: &GuiState, world: Vec2, camera_scale: f32) -> Option<Label> {
+    let snapshot = state.project.construction.evaluate().ok()?;
+    canvas_candidates(&state.project, world, camera_scale)
+        .into_iter()
+        .find(|label| {
+            snapshot
+                .object(label)
+                .is_some_and(|object| is_transformable_object(&object))
+        })
 }
 
 pub(super) fn tool_hover_target(
@@ -192,16 +238,14 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
         create_conic_center(state, conic);
         return;
     }
-    let expects_supporting_locus = (matches!(
-        state.active_tool,
-        ActiveTool::PointOnLocus | ActiveTool::Parallel | ActiveTool::Perpendicular
-    ) && (state.active_tool == ActiveTool::PointOnLocus
-        || !state.tool_inputs.is_empty()))
-        || (state.active_tool == ActiveTool::Parabola && !state.tool_inputs.is_empty());
+    let parameter = next_parameter(state);
+    let expects_supporting_locus = parameter == NextParameter::SupportingLocus;
     let input = if state.active_tool == ActiveTool::PointOnLocus {
         select_canvas_point_path(&state.project, world, camera_scale)
     } else if expects_supporting_locus {
         select_canvas_supporting_locus(&state.project, world, camera_scale)
+    } else if parameter == NextParameter::Transformable {
+        select_transformable_object(state, world, camera_scale)
     } else {
         select_point_input(state, world, camera_scale, alt)
     };
@@ -210,6 +254,9 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
             "select a line, segment, ray, or circle".clone_into(&mut state.message);
         } else if expects_supporting_locus {
             "select a line, segment, or ray".clone_into(&mut state.message);
+        } else if parameter == NextParameter::Transformable {
+            "select a point, line, segment, ray, vector, conic, or polygon"
+                .clone_into(&mut state.message);
         } else {
             "select a real affine point".clone_into(&mut state.message);
         }
@@ -248,11 +295,16 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
     if state.tool_inputs.last() != Some(&input) {
         state.tool_inputs.push(input);
     }
-    let expected = state.active_tool.input_count();
+    let expected = required_inputs(state);
     if state.tool_inputs.len() < expected {
-        state.message = format!(
-            "select {} more point(s)",
-            expected - state.tool_inputs.len()
+        state.message = state.tool_hint().map_or_else(
+            || {
+                format!(
+                    "select {} more point(s)",
+                    expected - state.tool_inputs.len()
+                )
+            },
+            str::to_owned,
         );
         return;
     }
@@ -438,7 +490,7 @@ pub(crate) fn apply_tool_label(state: &mut GuiState, label: Label, alt: bool) {
                 return;
             }
             state.tool_inputs.push(label);
-            let expected = state.active_tool.input_count();
+            let expected = required_inputs(state);
             if state.tool_inputs.len() < expected {
                 state.message = format!(
                     "select {} more point(s)",
@@ -1272,6 +1324,54 @@ fn finish_generic_tool(state: &mut GuiState, inputs: &[Label], world: Vec2) {
             label: label.clone(),
             start: inputs[0].clone(),
             end: inputs[1].clone(),
+        },
+        ActiveTool::ReflectLine => GeoCommand::AddTransformed {
+            label: label.clone(),
+            object: inputs[0].clone(),
+            transform: TransformDefinition::ReflectLine {
+                axis: inputs[1].clone(),
+            },
+        },
+        ActiveTool::ReflectPoint => GeoCommand::AddTransformed {
+            label: label.clone(),
+            object: inputs[0].clone(),
+            transform: TransformDefinition::ReflectPoint {
+                center: inputs[1].clone(),
+            },
+        },
+        ActiveTool::Translate => GeoCommand::AddTransformed {
+            label: label.clone(),
+            object: inputs[0].clone(),
+            transform: TransformDefinition::Translate {
+                from: inputs[1].clone(),
+                to: inputs[2].clone(),
+            },
+        },
+        ActiveTool::Rotate => GeoCommand::AddTransformed {
+            label: label.clone(),
+            object: inputs[0].clone(),
+            transform: match state.similarity_source {
+                SimilaritySourceChoice::CenterPair => TransformDefinition::Rotate {
+                    center: inputs[1].clone(),
+                    from: inputs[2].clone(),
+                    to: inputs[3].clone(),
+                },
+                SimilaritySourceChoice::TwoPairs => TransformDefinition::RotatePairs {
+                    first: inputs[1].clone(),
+                    first_image: inputs[2].clone(),
+                    second: inputs[3].clone(),
+                    second_image: inputs[4].clone(),
+                },
+            },
+        },
+        ActiveTool::Dilate => GeoCommand::AddTransformed {
+            label: label.clone(),
+            object: inputs[0].clone(),
+            transform: TransformDefinition::Dilate {
+                center: inputs[1].clone(),
+                from: inputs[2].clone(),
+                to: inputs[3].clone(),
+            },
         },
         ActiveTool::Move
         | ActiveTool::Point
