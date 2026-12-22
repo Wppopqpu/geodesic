@@ -3,6 +3,10 @@ name = "geodesic_gui"
 version = "0.1.0"
 edition = "2024"
 
+[lib]
+name = "geodesic_gui"
+crate-type = ["lib", "cdylib"]
+
 [dependencies]
 bevy = "0.20.0"
 bevy_egui = "0.43.1"
@@ -24,6 +28,10 @@ geodesic_svg = { path = "../geodesic_svg" }
 # LaTeX math typesetting for algebra formulas and canvas captions. A pure-Rust
 # renderer avoids shipping a TeX engine or a webview.
 latex-rust = { version = "3.0.3", features = ["egui"] }
+
+# Android builds are launched by the game activity and need its entry point.
+[target.'cfg(target_os = "android")'.dependencies]
+bevy = { version = "0.20.0", features = ["android-game-activity"] }
 
 [lints]
 workspace = true
