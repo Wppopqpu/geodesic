@@ -52,4 +52,4 @@ pub(crate) use tools::{add_regular_polygon, apply_tool_label, next_tool_label, n
 pub(crate) use view::grid_step;
 #[cfg(test)]
 pub(crate) use view::{canvas_contains, clipped_line, next_zoom_scale};
-pub(crate) use view_controls::apply_view_requests;
+pub(crate) use view_controls::{apply_view_requests, view_shortcuts};

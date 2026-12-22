@@ -2,7 +2,9 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiPlugin, EguiPrimaryContextPass, EguiStartupSet};
 
-use crate::canvas::{apply_view_requests, canvas_input, draw_canvas, refresh_preview_snapshot};
+use crate::canvas::{
+    apply_view_requests, canvas_input, draw_canvas, refresh_preview_snapshot, view_shortcuts,
+};
 use crate::chrome::application_chrome;
 use crate::fonts::install_system_fonts;
 use crate::state::{GuiState, SIDE_PANEL_WIDTH};
@@ -33,6 +35,7 @@ pub(crate) fn run() {
             (
                 apply_canvas_theme,
                 apply_view_requests,
+                view_shortcuts,
                 canvas_input,
                 refresh_preview_snapshot,
                 draw_canvas,

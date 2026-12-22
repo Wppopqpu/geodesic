@@ -1,6 +1,7 @@
-//! Camera requests from toolbar view controls.
+//! Camera requests and keyboard shortcuts for the canvas view.
 
 use bevy::prelude::*;
+use bevy_egui::EguiContexts;
 
 use crate::state::{GuiState, ViewRequest};
 
@@ -9,12 +10,62 @@ use super::view::next_zoom_scale;
 /// Scale factor of one zoom-in step; its reciprocal zooms out.
 const ZOOM_IN_FACTOR: f32 = 0.8;
 
+/// Keyboard pan speed in logical pixels per second.
+const PAN_PIXELS_PER_SECOND: f32 = 480.0;
+
 /// Default camera scale shared with the SVG exporter.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "The camera projection stores the shared view constant as f32."
 )]
 const NORMAL_SCALE: f32 = geodesic_presentation::NORMAL_WORLD_PER_PIXEL as f32;
+
+/// A one-shot keyboard action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shortcut {
+    Undo,
+    Redo,
+    ZoomIn,
+    ZoomOut,
+    Reset,
+}
+
+/// Resolves a just-pressed key into a shortcut.
+///
+/// Bare keys are only recognized without a command modifier so they never
+/// shadow text editing or platform shortcuts.
+pub(crate) fn shortcut_for(key: KeyCode, control: bool, alt: bool, meta: bool) -> Option<Shortcut> {
+    let plain = !control && !alt && !meta;
+    match key {
+        KeyCode::KeyU if plain => Some(Shortcut::Undo),
+        KeyCode::KeyR if control && !alt && !meta => Some(Shortcut::Redo),
+        KeyCode::Equal | KeyCode::NumpadAdd if plain => Some(Shortcut::ZoomIn),
+        KeyCode::Minus | KeyCode::NumpadSubtract if plain => Some(Shortcut::ZoomOut),
+        KeyCode::Digit0 | KeyCode::Numpad0 if plain => Some(Shortcut::Reset),
+        _ => None,
+    }
+}
+
+/// Unit camera direction for held h/j/k/l keys.
+///
+/// The direction is the movement of the viewport, so `h` reveals more of the
+/// left side and `j` more of the bottom.
+pub(crate) fn pan_direction(keyboard: &ButtonInput<KeyCode>) -> Vec2 {
+    let mut direction = Vec2::ZERO;
+    if keyboard.pressed(KeyCode::KeyH) {
+        direction.x -= 1.0;
+    }
+    if keyboard.pressed(KeyCode::KeyL) {
+        direction.x += 1.0;
+    }
+    if keyboard.pressed(KeyCode::KeyK) {
+        direction.y += 1.0;
+    }
+    if keyboard.pressed(KeyCode::KeyJ) {
+        direction.y -= 1.0;
+    }
+    direction.normalize_or_zero()
+}
 
 /// Applies a deferred toolbar request to the camera.
 pub(crate) fn apply_view_requests(
@@ -58,11 +109,87 @@ pub(crate) fn apply_view_request(
     }
 }
 
+/// Applies Vim-style view and history keys while no text input has focus.
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Bevy system parameters are owned wrappers."
+)]
+pub(crate) fn view_shortcuts(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    time: Res<Time>,
+    mut egui_contexts: EguiContexts,
+    mut camera: Query<(&mut Transform, &mut Projection), With<Camera2d>>,
+    mut state: ResMut<GuiState>,
+) {
+    if egui_contexts
+        .ctx_mut()
+        .is_ok_and(|context| context.egui_wants_keyboard_input())
+    {
+        return;
+    }
+    let control = keyboard.pressed(KeyCode::ControlLeft) || keyboard.pressed(KeyCode::ControlRight);
+    let alt = keyboard.pressed(KeyCode::AltLeft) || keyboard.pressed(KeyCode::AltRight);
+    let meta = keyboard.pressed(KeyCode::SuperLeft) || keyboard.pressed(KeyCode::SuperRight);
+    let Ok((mut transform, mut projection)) = camera.single_mut() else {
+        return;
+    };
+    let Projection::Orthographic(orthographic) = projection.as_mut() else {
+        return;
+    };
+    for key in keyboard.get_just_pressed() {
+        let Some(shortcut) = shortcut_for(*key, control, alt, meta) else {
+            continue;
+        };
+        match shortcut {
+            Shortcut::Undo => apply_history_shortcut(&mut state, false),
+            Shortcut::Redo => apply_history_shortcut(&mut state, true),
+            Shortcut::ZoomIn => {
+                apply_view_request(ViewRequest::ZoomIn, &mut transform, orthographic);
+            }
+            Shortcut::ZoomOut => {
+                apply_view_request(ViewRequest::ZoomOut, &mut transform, orthographic);
+            }
+            Shortcut::Reset => {
+                apply_view_request(ViewRequest::Reset, &mut transform, orthographic);
+            }
+        }
+    }
+    if !control && !alt && !meta {
+        let direction = pan_direction(&keyboard);
+        if direction != Vec2::ZERO {
+            let delta = direction * PAN_PIXELS_PER_SECOND * time.delta_secs() * orthographic.scale;
+            transform.translation.x += delta.x;
+            transform.translation.y += delta.y;
+        }
+    }
+}
+
+/// Applies undo or redo with the same messages as the command bar.
+fn apply_history_shortcut(state: &mut GuiState, redo: bool) {
+    if !state.project_is_editable() {
+        "error: resolve or discard the invalid Lisp draft first".clone_into(&mut state.message);
+        return;
+    }
+    let changed = if redo {
+        state.redo_last()
+    } else {
+        state.undo_last()
+    };
+    state.message = match (changed, redo) {
+        (true, false) => "undone".to_owned(),
+        (true, true) => "redone".to_owned(),
+        (false, false) => "error: nothing to undo".to_owned(),
+        (false, true) => "error: nothing to redo".to_owned(),
+    };
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{NORMAL_SCALE, ZOOM_IN_FACTOR, apply_view_request};
+    use super::{
+        NORMAL_SCALE, Shortcut, ZOOM_IN_FACTOR, apply_view_request, pan_direction, shortcut_for,
+    };
     use crate::state::ViewRequest;
-    use bevy::prelude::{OrthographicProjection, Transform};
+    use bevy::prelude::{ButtonInput, KeyCode, OrthographicProjection, Transform, Vec2};
 
     #[test]
     fn zoom_in_shrinks_and_zoom_out_grows_the_world_span() {
@@ -89,5 +216,51 @@ mod tests {
             transform.translation,
             bevy::prelude::Vec3::new(0.0, 0.0, 1.0)
         );
+    }
+
+    #[test]
+    fn shortcuts_require_their_modifiers() {
+        assert_eq!(
+            shortcut_for(KeyCode::KeyU, false, false, false),
+            Some(Shortcut::Undo)
+        );
+        assert_eq!(shortcut_for(KeyCode::KeyU, true, false, false), None);
+        assert_eq!(
+            shortcut_for(KeyCode::KeyR, true, false, false),
+            Some(Shortcut::Redo)
+        );
+        assert_eq!(shortcut_for(KeyCode::KeyR, false, false, false), None);
+        assert_eq!(
+            shortcut_for(KeyCode::Equal, false, false, false),
+            Some(Shortcut::ZoomIn)
+        );
+        assert_eq!(
+            shortcut_for(KeyCode::Minus, false, false, false),
+            Some(Shortcut::ZoomOut)
+        );
+        assert_eq!(
+            shortcut_for(KeyCode::Digit0, false, false, false),
+            Some(Shortcut::Reset)
+        );
+        assert_eq!(shortcut_for(KeyCode::Digit0, true, false, false), None);
+    }
+
+    #[test]
+    fn hjkl_pans_in_unit_directions() {
+        let press = |keys: &[KeyCode]| {
+            let mut keyboard = ButtonInput::<KeyCode>::default();
+            for key in keys {
+                keyboard.press(*key);
+            }
+            pan_direction(&keyboard)
+        };
+        assert_eq!(press(&[KeyCode::KeyH]), Vec2::new(-1.0, 0.0));
+        assert_eq!(press(&[KeyCode::KeyL]), Vec2::new(1.0, 0.0));
+        assert_eq!(press(&[KeyCode::KeyK]), Vec2::new(0.0, 1.0));
+        assert_eq!(press(&[KeyCode::KeyJ]), Vec2::new(0.0, -1.0));
+        assert_eq!(press(&[KeyCode::KeyH, KeyCode::KeyL]), Vec2::ZERO);
+        let diagonal = press(&[KeyCode::KeyH, KeyCode::KeyJ]);
+        let expected = Vec2::new(-1.0, -1.0).normalize();
+        assert!((diagonal - expected).length() < 1e-6);
     }
 }

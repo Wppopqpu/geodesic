@@ -330,9 +330,9 @@ fn view_controls(ui: &mut egui::Ui, state: &mut GuiState) {
         }
     });
     for (label, request, hint) in [
-        ("−", ViewRequest::ZoomOut, "Zoom out"),
-        ("+", ViewRequest::ZoomIn, "Zoom in"),
-        ("⌂", ViewRequest::Reset, "Reset view"),
+        ("−", ViewRequest::ZoomOut, "Zoom out (-)"),
+        ("+", ViewRequest::ZoomIn, "Zoom in (+)"),
+        ("⌂", ViewRequest::Reset, "Reset view (0)"),
     ] {
         if ui.button(label).on_hover_text(hint).clicked() {
             state.view_request = Some(request);
