@@ -123,7 +123,7 @@ pub(super) fn show_style_panel(ui: &mut egui::Ui, state: &mut GuiState) {
                             state.discard_lisp_draft();
                         }
                     } else if let Some(target) = StyleEditTarget::new(state) {
-                        show_selection_header(ui, state, &target);
+                        show_selection_header(ui, &target);
                         show_visibility_toggle(ui, state, &target);
                         show_preset_controls(ui, state, &target);
                         let mut style =
@@ -141,25 +141,11 @@ pub(super) fn show_style_panel(ui: &mut egui::Ui, state: &mut GuiState) {
         });
 }
 
-fn show_selection_header(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
+fn show_selection_header(ui: &mut egui::Ui, target: &StyleEditTarget) {
     ui.horizontal(|ui| {
         ui.label(target.label.to_string());
         if target.multi {
             ui.weak(format!("+ {} selected", target.selection.len() - 1));
-        }
-    });
-    ui.horizontal(|ui| {
-        if ui
-            .add_enabled(state.can_undo(), egui::Button::new("Undo"))
-            .clicked()
-        {
-            state.undo_last();
-        }
-        if ui
-            .add_enabled(state.can_redo(), egui::Button::new("Redo"))
-            .clicked()
-        {
-            state.redo_last();
         }
     });
 }

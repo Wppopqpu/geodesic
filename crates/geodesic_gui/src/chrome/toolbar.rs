@@ -283,6 +283,26 @@ fn file_menu(
     });
 }
 
+/// Undo and redo, kept in the menu row above the tools.
+fn edit_menu(ui: &mut egui::Ui, state: &mut GuiState) {
+    ui.menu_button("Edit", |ui| {
+        if ui
+            .add_enabled(state.can_undo(), egui::Button::new("Undo"))
+            .clicked()
+        {
+            state.undo_last();
+            ui.close();
+        }
+        if ui
+            .add_enabled(state.can_redo(), egui::Button::new("Redo"))
+            .clicked()
+        {
+            state.redo_last();
+            ui.close();
+        }
+    });
+}
+
 /// Canvas display toggles, kept in the menu row above the tools.
 fn view_menu(ui: &mut egui::Ui, state: &mut GuiState) {
     ui.menu_button("View", |ui| {
@@ -355,6 +375,7 @@ pub(super) fn show_toolbar(
             // group, while the construction tools scroll on their own row.
             ui.horizontal(|ui| {
                 file_menu(ui, state, files, view, math);
+                edit_menu(ui, state);
                 view_menu(ui, state);
             });
             tool_row(ui, state);
