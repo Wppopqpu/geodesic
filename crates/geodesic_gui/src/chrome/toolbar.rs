@@ -183,17 +183,6 @@ fn tool_hover_text(tool: ActiveTool) -> String {
     }
 }
 
-fn select_tool(state: &mut GuiState, tool: ActiveTool) {
-    if tool != ActiveTool::Move {
-        state.clear_selection();
-    }
-    state.active_tool = tool;
-    state.tool_inputs.clear();
-    state.regular_polygon_input = None;
-    state.mark_pending = None;
-    state.message = state.tool_hint().to_owned();
-}
-
 fn tool_stack(
     ui: &mut egui::Ui,
     state: &mut GuiState,
@@ -209,14 +198,14 @@ fn tool_stack(
         .on_hover_text(tool_hover_text(active))
         .clicked()
     {
-        select_tool(state, active);
+        state.select_tool(active);
     }
     if tools.len() > 1 {
         let menu = toolbar_symbol_button(ui, ToolbarSymbol::ChevronDown);
         egui::Popup::menu(&menu).show(|ui| {
             for &tool in tools {
                 if toolbar_menu_entry(ui, icons, tool, state.active_tool == tool).clicked() {
-                    select_tool(state, tool);
+                    state.select_tool(tool);
                     ui.close();
                 }
             }
@@ -456,7 +445,7 @@ fn tool_row(ui: &mut egui::Ui, state: &mut GuiState) {
 
 #[cfg(test)]
 mod tests {
-    use super::{select_tool, tool_hover_text};
+    use super::tool_hover_text;
     use crate::state::{ActiveTool, GuiState};
     use geodesic_core::Label;
 
@@ -475,10 +464,10 @@ mod tests {
         let mut state = GuiState::default();
         let label = Label::parse("A").expect("label");
         state.select_only(label.clone());
-        select_tool(&mut state, ActiveTool::Line);
+        state.select_tool(ActiveTool::Line);
         assert_eq!(state.selection(), Vec::new());
         state.select_only(label.clone());
-        select_tool(&mut state, ActiveTool::Move);
+        state.select_tool(ActiveTool::Move);
         assert_eq!(state.selection(), vec![label]);
     }
 }

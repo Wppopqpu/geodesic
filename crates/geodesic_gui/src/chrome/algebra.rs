@@ -111,6 +111,17 @@ pub(super) fn show_algebra_panel(
         });
 }
 
+/// LaTeX for an object's definition, falling back to its label.
+///
+/// Undefined objects keep their definition text so the algebra panel shows
+/// what they were meant to be, not just an error.
+fn definition_latex(project: &geodesic_document::Project, label: &Label) -> String {
+    project.construction.definition(label).map_or_else(
+        || label.to_string(),
+        |definition| crate::math::algebra_latex(label, definition),
+    )
+}
+
 fn show_algebra_entries(
     ui: &mut egui::Ui,
     state: &mut GuiState,
@@ -121,7 +132,12 @@ fn show_algebra_entries(
         show_algebra_row(ui, state, math, snapshot, label, object);
     }
     for (label, error) in snapshot.undefined() {
-        ui.monospace(format!("{label}: undefined"));
+        let latex = definition_latex(&state.project, label);
+        let color = ui.visuals().text_color();
+        ui.horizontal(|ui| {
+            crate::math::paint_latex(ui, math, &latex, color, 11, egui::Sense::hover(), false);
+        });
+        ui.small("undefined");
         ui.colored_label(egui::Color32::from_rgb(190, 55, 55), error.to_string());
     }
 }
@@ -134,10 +150,7 @@ fn show_algebra_row(
     label: &Label,
     object: &geodesic_core::GeometricObject,
 ) {
-    let latex = state.project.construction.definition(label).map_or_else(
-        || label.to_string(),
-        |definition| crate::math::algebra_latex(label, definition),
-    );
+    let latex = definition_latex(&state.project, label);
     let selected = state.is_selected(label);
     let color = if selected {
         ui.visuals().strong_text_color()
@@ -182,5 +195,31 @@ fn show_algebra_row(
     }
     if let Some(hint) = hint {
         ui.small(hint);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::definition_latex;
+    use geodesic_core::Label;
+
+    #[test]
+    fn undefined_objects_keep_their_definition() {
+        // A circle through three collinear points has no value.
+        let project = geodesic_io::load(
+            "(geodesic 6 (point A 0 0) (point B 1 0) (point C 2 0) (circle_three_points k A B C))",
+        )
+        .expect("project");
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        let label = Label::parse("k").expect("label");
+        assert!(
+            snapshot
+                .undefined()
+                .any(|(undefined, _)| undefined == &label),
+            "expected k to be undefined"
+        );
+        let latex = definition_latex(&project, &label);
+        assert!(latex.contains('k'), "{latex}");
+        assert!(latex.contains("Circle"), "{latex}");
     }
 }

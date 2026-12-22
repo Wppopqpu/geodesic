@@ -120,6 +120,21 @@ impl GuiState {
         self.active_tool
             .input_hint(self.tool_inputs.len(), self.similarity_source)
     }
+
+    /// Activates a tool and resets its transient input state.
+    ///
+    /// Choosing the move tool keeps the current selection; every other tool
+    /// starts from a clean selection.
+    pub(crate) fn select_tool(&mut self, tool: ActiveTool) {
+        if tool != ActiveTool::Move {
+            self.clear_selection();
+        }
+        self.active_tool = tool;
+        self.tool_inputs.clear();
+        self.regular_polygon_input = None;
+        self.mark_pending = None;
+        self.message = self.tool_hint().to_owned();
+    }
 }
 
 /// A canvas selection rectangle in viewport-local pixels, with the origin at

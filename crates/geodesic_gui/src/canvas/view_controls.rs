@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use bevy_egui::EguiContexts;
 
-use crate::state::{GuiState, ViewRequest};
+use crate::state::{ActiveTool, GuiState, ViewRequest};
 
 use super::view::next_zoom_scale;
 
@@ -153,6 +153,11 @@ pub(crate) fn view_shortcuts(
                 apply_view_request(ViewRequest::Reset, &mut transform, orthographic);
             }
         }
+    }
+    if !control && !alt && !meta && keyboard.just_pressed(KeyCode::Escape) {
+        // Escape falls back to the move tool when no text input owns the
+        // keyboard; the guard above already skips focused text boxes.
+        state.select_tool(ActiveTool::Move);
     }
     if !control && !alt && !meta {
         let direction = pan_direction(&keyboard);
