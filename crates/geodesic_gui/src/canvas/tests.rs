@@ -1285,3 +1285,75 @@ fn point_on_locus_tool_accepts_a_non_circle_conic() {
     };
     assert!(ellipse.is_incident_with(point));
 }
+
+#[test]
+fn point_tool_creates_a_free_point_on_empty_canvas() {
+    let mut state = GuiState {
+        active_tool: ActiveTool::Point,
+        ..GuiState::default()
+    };
+    apply_tool_click(&mut state, Vec2::new(1.0, 1.0), 0.01, false);
+    let label = Label::parse("point_1").expect("label");
+    assert!(matches!(
+        state
+            .project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&label),
+        Some(GeometricObject::Point(_))
+    ));
+}
+
+#[test]
+fn point_tool_on_a_line_creates_a_constrained_point() {
+    let mut state = GuiState::default();
+    state.replace_project(geodesic_io::load("(geodesic 8 (line l 0 1 0))").expect("project"));
+    state.active_tool = ActiveTool::Point;
+    apply_tool_click(&mut state, Vec2::new(3.0, 0.0), 0.01, false);
+    let label = Label::parse("point_on_locus_1").expect("label");
+    assert!(matches!(
+        state.project.construction.definition(&label),
+        Some(geodesic_core::ObjectDefinition::PointOnLocus { .. })
+    ));
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Point(point)) = snapshot.object(&label) else {
+        panic!("expected a constrained point: {}", state.message);
+    };
+    let Some(GeometricObject::Line(line)) = snapshot.object(&Label::parse("l").expect("label"))
+    else {
+        panic!("line");
+    };
+    assert!(line.is_incident_with(point));
+}
+
+#[test]
+fn point_tool_at_a_crossing_creates_an_intersection() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load("(geodesic 8 (line l1 1 0 0) (line l2 0 1 0))").expect("project"),
+    );
+    state.active_tool = ActiveTool::Point;
+    apply_tool_click(&mut state, Vec2::ZERO, 0.01, false);
+    let label = Label::parse("intersection_1").expect("label");
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Point(point)) = snapshot.object(&label) else {
+        panic!("expected an intersection: {}", state.message);
+    };
+    for name in ["l1", "l2"] {
+        let Some(object) = snapshot.object(&Label::parse(name).expect("label")) else {
+            panic!("{name}");
+        };
+        assert!(object.is_incident_with(point));
+    }
+}
+
+#[test]
+fn point_tool_selects_an_existing_point() {
+    let mut state = GuiState::default();
+    state.replace_project(geodesic_io::load("(geodesic 8 (point A 1 1))").expect("project"));
+    state.active_tool = ActiveTool::Point;
+    apply_tool_click(&mut state, Vec2::new(1.0, 1.0), 0.01, false);
+    assert_eq!(state.project.construction.definitions().count(), 1);
+    assert_eq!(state.selection(), vec![Label::parse("A").expect("label")]);
+}

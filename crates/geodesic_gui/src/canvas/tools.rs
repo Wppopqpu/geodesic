@@ -85,21 +85,7 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
         return;
     }
     if state.active_tool == ActiveTool::Point {
-        let Some(label) = next_tool_label(&state.project.construction, ActiveTool::Point) else {
-            "error: unable to create an object label".clone_into(&mut state.message);
-            return;
-        };
-        match state.project.construction.apply(GeoCommand::AddPoint {
-            label: label.clone(),
-            point: ProjectivePoint::real_affine(f64::from(world.x), f64::from(world.y)),
-        }) {
-            Ok(()) => {
-                state.select_only(label.clone());
-                state.message = format!("created point {label}");
-                state.sync_lisp_draft();
-            }
-            Err(error) => state.message = format!("error: {error}"),
-        }
+        apply_point_click(state, world, camera_scale);
         return;
     }
     if state.active_tool == ActiveTool::Intersection {
@@ -342,6 +328,77 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
     }
 }
 
+/// The Point tool: free on empty canvas, constrained on a locus, or an
+/// intersection at a crossing.
+fn apply_point_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
+    if let Some(existing) = select_canvas_point(&state.project, world, camera_scale) {
+        state.select_only(existing.clone());
+        state.message = format!("selected point {existing}");
+        return;
+    }
+    let snapshot = state.project.construction.evaluate().ok();
+    let candidates: Vec<_> = canvas_candidates(&state.project, world, camera_scale)
+        .into_iter()
+        .filter(|label| {
+            snapshot
+                .as_ref()
+                .is_some_and(|snapshot| is_intersectable(snapshot, label))
+        })
+        .collect();
+    if let Some(snapshot) = &snapshot
+        && let Some((first, second)) = best_intersection_pair(snapshot, &candidates)
+    {
+        create_closest_intersection(state, first, second, world);
+        return;
+    }
+    if let Some(locus) = select_canvas_point_path(&state.project, world, camera_scale) {
+        create_point_on_locus(state, locus, world);
+        return;
+    }
+    let Some(label) = next_tool_label(&state.project.construction, ActiveTool::Point) else {
+        "error: unable to create an object label".clone_into(&mut state.message);
+        return;
+    };
+    match state.project.construction.apply(GeoCommand::AddPoint {
+        label: label.clone(),
+        point: ProjectivePoint::real_affine(f64::from(world.x), f64::from(world.y)),
+    }) {
+        Ok(()) => {
+            state.select_only(label.clone());
+            state.message = format!("created point {label}");
+            state.sync_lisp_draft();
+        }
+        Err(error) => state.message = format!("error: {error}"),
+    }
+}
+
+/// Creates a point constrained to a locus at the clicked parameter.
+fn create_point_on_locus(state: &mut GuiState, locus: Label, world: Vec2) {
+    let Some(parameter) = locus_parameter(&state.project.construction, &locus, world) else {
+        "point on this locus is not supported".clone_into(&mut state.message);
+        return;
+    };
+    let Some(label) = next_tool_label(&state.project.construction, ActiveTool::PointOnLocus) else {
+        "error: unable to create an object label".clone_into(&mut state.message);
+        return;
+    };
+    match state
+        .project
+        .construction
+        .apply(GeoCommand::AddPointOnLocus {
+            label: label.clone(),
+            locus,
+            parameter: LocusParameter::real(parameter),
+        }) {
+        Ok(()) => {
+            state.select_only(label.clone());
+            state.message = format!("created point on object {label}");
+            state.sync_lisp_draft();
+        }
+        Err(error) => state.message = format!("error: {error}"),
+    }
+}
+
 /// Handles one click of the intersection tool.
 ///
 /// A click that hits two loci at once defines only the intersection closest to
@@ -361,8 +418,7 @@ fn apply_intersection_click(state: &mut GuiState, world: Vec2, camera_scale: f32
         return;
     };
     if state.tool_inputs.is_empty()
-        && candidates.len() >= 2
-        && let Some((first, second)) = best_pair(&snapshot, &candidates)
+        && let Some((first, second)) = best_intersection_pair(&snapshot, &candidates)
     {
         create_closest_intersection(state, first, second, world);
         return;
@@ -393,6 +449,16 @@ fn is_intersectable(snapshot: &GeometrySnapshot, label: &Label) -> bool {
                 | GeometricObject::Conic(_)
         )
     )
+}
+
+/// Picks the pair to intersect when a click hits at least two objects.
+fn best_intersection_pair(
+    snapshot: &GeometrySnapshot,
+    candidates: &[Label],
+) -> Option<(Label, Label)> {
+    (candidates.len() >= 2)
+        .then(|| best_pair(snapshot, candidates))
+        .flatten()
 }
 
 /// Prefers a straight locus paired with a conic when a click hits several
