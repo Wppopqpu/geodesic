@@ -71,7 +71,7 @@ pub(crate) fn application_chrome(
     style_panel::show_style_panel(&mut viewport_ui, &mut state);
     command_bar::show_command_bar(&mut viewport_ui, &mut state, command_bar_tab_pressed);
     command_bar::show_message_bar(&mut viewport_ui, &mut state);
-    let caption_color = crate::presentation::canvas_palette(system_theme).axis_text;
+    let caption_color = crate::presentation::egui_color(geodesic_document::flandre::MATHROSE);
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE)
         .show(&mut viewport_ui, |ui| {

@@ -164,14 +164,7 @@ fn paint_captions(
     let font_size = caption_font_size(factor);
     for placed in geodesic_svg::caption_placements(&state.project, snapshot, view) {
         let position = caption_position(placed.origin, view, factor, rect);
-        let color = view.chrome.as_ref().map_or_else(
-            || {
-                crate::presentation::egui_color(
-                    &geodesic_document::effective_style(&state.project, &placed.label).color,
-                )
-            },
-            |chrome| crate::presentation::egui_color(&chrome.text_color),
-        );
+        let color = crate::presentation::egui_color(geodesic_document::flandre::MATHROSE);
         if !crate::math::paint_latex_at(painter, font, &placed.caption, font_size, color, position)
         {
             painter.text(

@@ -184,7 +184,7 @@ pub(super) fn write_captions(svg: &mut String, project: &Project, view: &ViewSpe
         return;
     };
     for placed in placed_captions(project, &snapshot, view, &font) {
-        let color = caption_color(project, &placed.label, view);
+        let color = caption_color();
         let id = format!("caption-{}", placed.label);
         write_math_at(
             svg,
@@ -224,7 +224,7 @@ pub(super) fn write_math_at(
     let Ok(document) = latex_rust::latex_to_svg(latex, font, &options) else {
         return;
     };
-    let Some(body) = svg_group_body(&document) else {
+    let Some(body) = svg_group(&document) else {
         return;
     };
     let id = id.map_or_else(String::new, |id| format!(" id=\"{id}\""));
@@ -234,24 +234,17 @@ pub(super) fn write_math_at(
     );
 }
 
-/// Extracts the drawable body from a self-contained math SVG document.
-fn svg_group_body(document: &str) -> Option<&str> {
+/// Extracts the self-contained math group, keeping its fill attribute, from a
+/// math SVG document.
+fn svg_group(document: &str) -> Option<&str> {
     let group = document.find("<g ")?;
-    let start = group + document[group..].find('>')? + 1;
-    let end = document.rfind("</g>")?;
-    (end > start).then(|| &document[start..end])
+    let end = document.rfind("</g>")? + "</g>".len();
+    (end > group).then(|| &document[group..end])
 }
 
-fn caption_color(
-    project: &Project,
-    label: &geodesic_core::Label,
-    view: &ViewSpec,
-) -> latex_rust::Color {
-    let hex = view.chrome.as_ref().map_or_else(
-        || geodesic_document::effective_style(project, label).color,
-        |chrome| chrome.text_color.clone(),
-    );
-    parse_hex(&hex)
+/// Caption ink: flandre's `mathrose`, the color its style gives math text.
+fn caption_color() -> latex_rust::Color {
+    parse_hex(geodesic_document::flandre::MATHROSE)
 }
 
 /// A real affine anchor for an object's caption, or `None` when it has none.

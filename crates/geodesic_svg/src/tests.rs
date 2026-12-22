@@ -191,6 +191,10 @@ fn renders_latex_captions_as_vector_paths() {
     let svg = super::render_project(&project).expect("render");
     assert!(svg.contains("<g id=\"caption-A\""), "{svg}");
     assert!(svg.contains("<path"), "{svg}");
+    assert!(
+        svg.to_lowercase().contains("a52d55"),
+        "captions use flandre's mathrose: {svg}"
+    );
 }
 
 #[test]
