@@ -2,7 +2,7 @@
 
 use super::drag::{apply_drag, drag_preview, drag_target};
 use super::hit::{arc_is_hit, selection_highlight_radius, selection_highlight_width};
-use super::input::{advance_drag, delete_selection, start_marquee};
+use super::input::{advance_drag, delete_selection, pointer_over_egui, start_marquee};
 use super::paint::{paint_arc, paint_conic, paint_sector};
 use super::selection::{canvas_candidates, marquee_captures, select_canvas_object};
 use super::tools::apply_tool_click;
@@ -10,6 +10,7 @@ use crate::path_renderer::PathPainter;
 use crate::state::{ActiveTool, GuiState, SimilaritySourceChoice};
 use bevy::prelude::Vec2;
 use bevy::render::mesh::{Indices, Mesh, VertexAttributeValues};
+use bevy_egui::egui;
 use geodesic_core::{GeometricObject, Label, ProjectivePoint};
 
 #[test]
@@ -46,6 +47,26 @@ fn starting_a_marquee_consumes_the_latched_modifier() {
         state.modifier_latch.alt,
         "other latches survive the marquee"
     );
+}
+
+#[test]
+fn a_floating_egui_window_owns_the_pointer() {
+    let context = egui::Context::default();
+    // The first pass registers the window's layer; the second exposes its
+    // final rectangle, as in the running application.
+    for _ in 0..2 {
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            egui::Window::new("Tools")
+                .default_pos(egui::pos2(10.0, 10.0))
+                .show(ui.ctx(), |ui| {
+                    ui.label("content");
+                });
+        });
+        output.textures_delta.clear();
+    }
+
+    assert!(pointer_over_egui(&context, Vec2::new(30.0, 30.0)));
+    assert!(!pointer_over_egui(&context, Vec2::new(600.0, 600.0)));
 }
 
 #[test]

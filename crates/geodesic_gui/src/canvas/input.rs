@@ -3,7 +3,7 @@ use bevy::{
     input::mouse::{MouseMotion, MouseWheel},
     window::PrimaryWindow,
 };
-use bevy_egui::EguiContexts;
+use bevy_egui::{EguiContexts, egui};
 use geodesic_core::GeoCommand;
 
 use crate::state::{ActiveTool, CanvasContextMenu, DragGesture, GuiState, InputModifiers};
@@ -48,9 +48,6 @@ pub(crate) fn canvas_input(
         state.marquee = None;
         state.hovered.clear();
     }
-    let egui_wants_pointer_input = egui_contexts
-        .ctx_mut()
-        .is_ok_and(|context| context.egui_wants_pointer_input());
     let Ok(window) = windows.single() else {
         return;
     };
@@ -60,6 +57,13 @@ pub(crate) fn canvas_input(
         }
         return;
     };
+    // `egui_wants_pointer_input` reflects the previous egui pass. On touch
+    // there is no hover, so a tap on a floating window arrives before egui has
+    // registered the pointer there. The layer under the pointer is already
+    // known from that pass, so check it in the same frame as the tap.
+    let egui_wants_pointer_input = egui_contexts.ctx_mut().is_ok_and(|context| {
+        context.egui_wants_pointer_input() || pointer_over_egui(context, cursor)
+    });
     let cursor_is_on_canvas = canvas_contains(cursor, window, state.as_ref());
     let canvas_gesture_active = state.dragging.is_some()
         || state.pan_cursor.is_some()
@@ -433,6 +437,16 @@ fn open_context_menu(state: &mut GuiState, position: Vec2, world: Vec2, scale: f
         alternatives: context_menu_alternatives(&candidates, &target),
         target,
     });
+}
+
+/// Whether `position` lies over an egui layer other than the canvas background.
+///
+/// Menus, dialogs, and floating tool windows each own a layer, so a pointer
+/// over one of them must not also reach the geometry underneath.
+pub(super) fn pointer_over_egui(context: &egui::Context, position: Vec2) -> bool {
+    context
+        .layer_id_at(egui::pos2(position.x, position.y))
+        .is_some_and(|layer| layer != egui::LayerId::background())
 }
 
 /// Converts a window cursor position to viewport-local canvas pixels.
