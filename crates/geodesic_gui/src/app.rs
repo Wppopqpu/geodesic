@@ -3,7 +3,8 @@ use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiPlugin, EguiPrimaryContextPass, EguiStartupSet};
 
 use crate::canvas::{
-    apply_view_requests, canvas_input, draw_canvas, refresh_preview_snapshot, view_shortcuts,
+    CanvasPointer, TouchPointer, apply_view_requests, canvas_input, draw_canvas,
+    refresh_preview_snapshot, track_canvas_pointer, view_shortcuts,
 };
 use crate::chrome::application_chrome;
 use crate::fonts::install_system_fonts;
@@ -13,6 +14,8 @@ pub(crate) fn run() {
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.97, 0.97, 0.98)))
         .insert_resource(GuiState::default())
+        .init_resource::<CanvasPointer>()
+        .init_resource::<TouchPointer>()
         .add_plugins(DefaultPlugins.set(AssetPlugin {
             file_path: "../../assets".into(),
             ..default()
@@ -36,6 +39,7 @@ pub(crate) fn run() {
                 apply_canvas_theme,
                 apply_view_requests,
                 view_shortcuts,
+                track_canvas_pointer,
                 canvas_input,
                 refresh_preview_snapshot,
                 draw_canvas,

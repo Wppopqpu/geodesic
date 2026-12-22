@@ -9,6 +9,7 @@ use geodesic_core::GeoCommand;
 use crate::state::{ActiveTool, CanvasContextMenu, DragGesture, GuiState, InputModifiers};
 
 use super::drag::{apply_drag, drag_preview, drag_target};
+use super::pointer::{ButtonState, CanvasPointer};
 use super::selection::{
     apply_marquee_selection, canvas_candidates, context_menu_alternatives, context_menu_is_click,
     context_menu_target, select_canvas_object, select_canvas_object_including_hidden,
@@ -28,6 +29,7 @@ pub(crate) fn canvas_input(
     mut mouse_motion: MessageReader<MouseMotion>,
     mut egui_contexts: EguiContexts,
     windows: Query<&Window, With<PrimaryWindow>>,
+    pointer: Res<CanvasPointer>,
     mouse_buttons: Res<ButtonInput<MouseButton>>,
     keyboard: Res<ButtonInput<KeyCode>>,
     mut camera: Query<(&mut Transform, &mut Projection), With<Camera2d>>,
@@ -43,7 +45,7 @@ pub(crate) fn canvas_input(
     let Ok(window) = windows.single() else {
         return;
     };
-    let Some(cursor) = window.cursor_position() else {
+    let Some(cursor) = pointer.position else {
         if state.cursor_world.is_some() {
             state.cursor_world = None;
         }
@@ -135,7 +137,7 @@ pub(crate) fn canvas_input(
         state.modifier_latch,
     );
     if state.active_tool == ActiveTool::Mark {
-        if cursor_is_on_canvas && mouse_buttons.just_pressed(MouseButton::Left) {
+        if cursor_is_on_canvas && pointer.primary.just_pressed {
             if select_canvas_object(&state.project, world, orthographic.scale).is_some() {
                 super::marking::handle_click(
                     state.as_mut(),
@@ -153,7 +155,7 @@ pub(crate) fn canvas_input(
             orthographic.scale,
             state.as_mut(),
             cursor,
-            &mouse_buttons,
+            pointer.primary,
         );
         state.hovered.clear();
         return;
@@ -170,7 +172,7 @@ pub(crate) fn canvas_input(
         if state.hovered != hovered {
             state.hovered = hovered;
         }
-        if cursor_is_on_canvas && mouse_buttons.just_pressed(MouseButton::Left) {
+        if cursor_is_on_canvas && pointer.primary.just_pressed {
             if let Some(label) = target {
                 state.toggle_visibility(&label);
                 state.pan_cursor = None;
@@ -183,16 +185,16 @@ pub(crate) fn canvas_input(
             orthographic.scale,
             state.as_mut(),
             cursor,
-            &mouse_buttons,
+            pointer.primary,
         );
         return;
     }
 
-    if mouse_buttons.just_pressed(MouseButton::Right) && cursor_is_on_canvas {
+    if pointer.secondary.just_pressed && cursor_is_on_canvas {
         state.context_click_origin = Some(cursor);
         return;
     }
-    if mouse_buttons.just_released(MouseButton::Right) {
+    if pointer.secondary.just_released {
         let Some(origin) = state.context_click_origin.take() else {
             return;
         };
@@ -231,7 +233,7 @@ pub(crate) fn canvas_input(
     {
         delete_selection(state.as_mut());
     }
-    if cursor_is_on_canvas && mouse_buttons.just_pressed(MouseButton::Left) {
+    if cursor_is_on_canvas && pointer.primary.just_pressed {
         if state.active_tool != ActiveTool::Move {
             if !state.project_is_editable() {
                 "resolve or discard the Lisp draft before creating objects"
@@ -275,7 +277,7 @@ pub(crate) fn canvas_input(
             });
         state.pan_cursor = (state.selected.is_none() && state.marquee.is_none()).then_some(cursor);
     }
-    if mouse_buttons.pressed(MouseButton::Left) {
+    if pointer.primary.pressed {
         if let Some(marquee) = state.marquee.as_mut() {
             marquee.current = cursor_to_canvas(cursor, window);
         } else {
@@ -297,7 +299,7 @@ pub(crate) fn canvas_input(
             }
         }
     }
-    if mouse_buttons.just_released(MouseButton::Left) {
+    if pointer.primary.just_released {
         if let Some(marquee) = state.marquee.take() {
             apply_marquee_selection(
                 state.as_mut(),
@@ -351,15 +353,15 @@ pub(super) fn advance_drag(gesture: &mut DragGesture, cursor: Vec2) {
     gesture.active |= cursor.distance(gesture.origin) > super::DRAG_START_THRESHOLD_PIXELS;
 }
 
-/// Continues a left-button pan started on empty canvas.
+/// Continues a left-button or single-finger pan started on empty canvas.
 fn continue_pan(
     transform: &mut Transform,
     scale: f32,
     state: &mut GuiState,
     cursor: Vec2,
-    mouse_buttons: &ButtonInput<MouseButton>,
+    primary: ButtonState,
 ) {
-    if mouse_buttons.pressed(MouseButton::Left)
+    if primary.pressed
         && let Some(previous) = state.pan_cursor
     {
         let delta = cursor - previous;
@@ -367,7 +369,7 @@ fn continue_pan(
         transform.translation.y += delta.y * scale;
         state.pan_cursor = Some(cursor);
     }
-    if mouse_buttons.just_released(MouseButton::Left) {
+    if primary.just_released {
         state.pan_cursor = None;
     }
 }

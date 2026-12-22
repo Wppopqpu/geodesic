@@ -25,6 +25,7 @@ mod hit;
 mod input;
 mod marking;
 mod paint;
+mod pointer;
 mod preview;
 mod selection;
 mod tools;
@@ -43,6 +44,7 @@ pub(crate) use input::canvas_input;
 #[cfg(test)]
 pub(crate) use paint::preview_snapshot;
 pub(crate) use paint::{draw_canvas, refresh_preview_snapshot};
+pub(crate) use pointer::{CanvasPointer, TouchPointer, track_canvas_pointer};
 pub(crate) use preview::paint_svg_preview;
 pub(crate) use selection::caption_anchor;
 #[cfg(test)]
