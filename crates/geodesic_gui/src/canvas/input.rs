@@ -9,13 +9,13 @@ use geodesic_core::GeoCommand;
 use crate::state::{ActiveTool, CanvasContextMenu, DragGesture, GuiState, InputModifiers};
 
 use super::drag::{apply_drag, drag_preview, drag_target};
-use super::pointer::{ButtonState, CanvasPointer};
+use super::pointer::{ButtonState, CanvasPointer, TwoFingerDelta};
 use super::selection::{
     apply_marquee_selection, canvas_candidates, context_menu_alternatives, context_menu_is_click,
     context_menu_target, select_canvas_object, select_canvas_object_including_hidden,
 };
 use super::tools::{apply_tool_click, tool_hover_target};
-use super::view::{canvas_contains, next_zoom_scale, screen_to_world};
+use super::view::{canvas_contains, pan_camera, screen_to_world, zoom_about};
 
 #[allow(
     clippy::needless_pass_by_value,
@@ -39,6 +39,15 @@ pub(crate) fn canvas_input(
     // a sidebar can be applied later when the cursor returns to the canvas.
     let wheel_events: Vec<_> = mouse_wheel.read().copied().collect();
     let motion_events: Vec<_> = mouse_motion.read().copied().collect();
+    if pointer.suppress_single {
+        // A two-finger gesture owns the canvas. Discard the pending
+        // single-finger gesture without committing a click or drag.
+        state.dragging = None;
+        state.preview = None;
+        state.pan_cursor = None;
+        state.marquee = None;
+        state.hovered.clear();
+    }
     let egui_wants_pointer_input = egui_contexts
         .ctx_mut()
         .is_ok_and(|context| context.egui_wants_pointer_input());
@@ -55,7 +64,8 @@ pub(crate) fn canvas_input(
     let canvas_gesture_active = state.dragging.is_some()
         || state.pan_cursor.is_some()
         || state.middle_pan_cursor.is_some()
-        || state.marquee.is_some();
+        || state.marquee.is_some()
+        || pointer.two_finger.is_some();
     // The context menu is an egui overlay on top of the canvas. Let its buttons
     // consume pointer input instead of also selecting or dragging the geometry
     // behind them.
@@ -95,16 +105,17 @@ pub(crate) fn canvas_input(
         if !wheel_events.is_empty() {
             state.context_menu = None;
         }
-        let anchor = screen_to_world(cursor, window, transform.translation, orthographic.scale);
         for event in wheel_events {
-            let Some(next_scale) = next_zoom_scale(orthographic.scale, 1.0 - event.y * 0.1) else {
-                continue;
-            };
-            orthographic.scale = next_scale;
-            let after = screen_to_world(cursor, window, transform.translation, orthographic.scale);
-            let correction = anchor - after;
-            transform.translation.x += correction.x;
-            transform.translation.y += correction.y;
+            if let Some(step) = zoom_about(
+                cursor,
+                window,
+                transform.translation,
+                orthographic.scale,
+                1.0 - event.y * 0.1,
+            ) {
+                transform.translation = step.translation;
+                orthographic.scale = step.scale;
+            }
         }
     }
     if mouse_buttons.just_pressed(MouseButton::Middle) && cursor_is_on_canvas {
@@ -126,6 +137,22 @@ pub(crate) fn canvas_input(
         }
     } else if state.cursor_world.is_some() {
         state.cursor_world = None;
+    }
+    if let Some(gesture) = pointer.two_finger {
+        if cursor_is_on_canvas {
+            apply_two_finger_gesture(&mut transform, orthographic, window, gesture);
+            state.cursor_world = Some(screen_to_world(
+                cursor,
+                window,
+                transform.translation,
+                orthographic.scale,
+            ));
+        }
+        return;
+    }
+    if pointer.suppress_single {
+        // The finger left after a pinch is inert until every finger lifts.
+        return;
     }
 
     // The marking tool locks construction, but panning and zooming stay available.
@@ -371,6 +398,29 @@ fn continue_pan(
     }
     if primary.just_released {
         state.pan_cursor = None;
+    }
+}
+
+/// Applies one frame of two-finger pan and pinch around the centroid.
+///
+/// Panning keeps the grabbed world point under the centroid, then the anchored
+/// zoom keeps that same point fixed while the finger distance changes.
+fn apply_two_finger_gesture(
+    transform: &mut Transform,
+    orthographic: &mut OrthographicProjection,
+    window: &Window,
+    gesture: TwoFingerDelta,
+) {
+    transform.translation = pan_camera(transform.translation, orthographic.scale, gesture.pan);
+    if let Some(step) = zoom_about(
+        gesture.centroid,
+        window,
+        transform.translation,
+        orthographic.scale,
+        gesture.zoom_factor,
+    ) {
+        transform.translation = step.translation;
+        orthographic.scale = step.scale;
     }
 }
 

@@ -35,6 +35,47 @@ pub(crate) fn next_zoom_scale(current: f32, factor: f32) -> Option<f32> {
         .then_some(next)
 }
 
+/// Camera scale and translation after one zoom step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ZoomStep {
+    pub(super) scale: f32,
+    pub(super) translation: Vec3,
+}
+
+/// Zooms about a screen anchor, keeping the world point under it fixed.
+///
+/// Shared by the mouse wheel and the two-finger pinch so both anchor the same
+/// way. Returns `None` when the factor would produce an unusable scale.
+pub(super) fn zoom_about(
+    anchor: Vec2,
+    window: &Window,
+    translation: Vec3,
+    scale: f32,
+    factor: f32,
+) -> Option<ZoomStep> {
+    let next_scale = next_zoom_scale(scale, factor)?;
+    let before = screen_to_world(anchor, window, translation, scale);
+    let after = screen_to_world(anchor, window, translation, next_scale);
+    let correction = before - after;
+    Some(ZoomStep {
+        scale: next_scale,
+        translation: Vec3::new(
+            translation.x + correction.x,
+            translation.y + correction.y,
+            translation.z,
+        ),
+    })
+}
+
+/// Camera translation after dragging the world under a screen-space delta.
+pub(super) fn pan_camera(translation: Vec3, scale: f32, delta: Vec2) -> Vec3 {
+    Vec3::new(
+        translation.x - delta.x * scale,
+        translation.y + delta.y * scale,
+        translation.z,
+    )
+}
+
 #[allow(
     clippy::needless_pass_by_value,
     reason = "Bevy system parameters are owned wrappers."
