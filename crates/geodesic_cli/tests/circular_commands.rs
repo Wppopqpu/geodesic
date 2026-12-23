@@ -38,50 +38,58 @@ fn applies_circular_commands_through_the_command_line() -> Result<(), Box<dyn st
     fs::write(&project, FIXTURE).expect("fixture project");
 
     for &operation in CIRCULAR_OPERATIONS {
-        apply_operation(&project, operation);
+        apply_operation(&project, operation)?;
     }
 
     let final_project = fs::read_to_string(&project).expect("final project");
     for expected in EXPECTED_OBJECTS {
         assert!(final_project.contains(expected), "missing `{expected}`");
     }
-    assert_polygon_area(&project);
+    assert_polygon_area(&project)?;
     assert!(final_project.contains("(point O 1 2)"));
     Ok(())
 }
 
-fn apply_operation(project: &Path, operation: &[&str]) {
+fn apply_operation(project: &Path, operation: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     let output = Command::new(env!("CARGO_BIN_EXE_geodesic_cli"))
         .args(["apply"])
         .arg(project)
         .arg("--json")
         .args(operation)
         .output()
-        .expect("CLI invocation");
+        .map_err(|error| format!("CLI invocation: {error}"))?;
     assert!(
         output.status.success(),
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr),
     );
-    let response: serde_json::Value =
-        serde_json::from_slice(&output.stdout).expect("JSON response");
+    let response: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("JSON response: {error}"))?;
     let updated = response["project"]
         .as_str()
-        .expect("updated project")
+        .ok_or("updated project missing from response")?
         .to_owned();
-    fs::write(project, updated).expect("update project fixture");
+    fs::write(project, updated)
+        .map_err(|error| format!("update project fixture `{}`: {error}", project.display()))?;
+    Ok(())
 }
 
-fn assert_polygon_area(project: &Path) {
+fn assert_polygon_area(project: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let output = Command::new(env!("CARGO_BIN_EXE_geodesic_cli"))
         .arg("eval")
         .arg(project)
         .arg("--json")
         .output()
-        .expect("eval");
-    assert!(output.status.success());
-    let result: serde_json::Value = serde_json::from_slice(&output.stdout).expect("json");
+        .map_err(|error| format!("eval invocation: {error}"))?;
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr),
+    );
+    let result: serde_json::Value =
+        serde_json::from_slice(&output.stdout).map_err(|error| format!("eval JSON: {error}"))?;
     assert_eq!(result["measurements"]["area"], 2.0);
+    Ok(())
 }
 
 struct TestDirectory(PathBuf);

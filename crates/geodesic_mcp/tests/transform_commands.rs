@@ -1,16 +1,17 @@
 mod common;
 
-use common::Session;
+use common::{Session, TestResult};
 
 #[test]
-fn applies_transform_commands_through_json_rpc() {
-    let mut session = Session::start();
+fn applies_transform_commands_through_json_rpc() -> TestResult {
+    let mut session = Session::start()?;
     let mut project = "(geodesic 1 (point O 0 0) (point A 1 0) (point B 0 1) (point P 1 1) (line_through axis O A))".to_owned();
     for (id, command, expected) in transform_commands() {
-        project = session.apply(id, &project, &command);
+        project = session.apply(id, &project, &command)?;
         assert!(project.contains(expected), "missing {expected}: {project}");
     }
     session.finish();
+    Ok(())
 }
 
 fn transform_commands() -> [(i64, serde_json::Value, &'static str); 6] {

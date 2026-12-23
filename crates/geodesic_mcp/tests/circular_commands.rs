@@ -1,6 +1,6 @@
 mod common;
 
-use common::Session;
+use common::{Session, TestResult};
 
 const FIXTURE: &str = "(geodesic 1 (point O 0 0) (point A 2 0) (point B 0 2))";
 
@@ -18,20 +18,21 @@ const EXPECTED_OBJECTS: &[&str] = &[
 ];
 
 #[test]
-fn applies_circular_commands_through_json_rpc() {
-    let mut session = Session::start();
+fn applies_circular_commands_through_json_rpc() -> TestResult {
+    let mut session = Session::start()?;
     let mut project = FIXTURE.to_owned();
     for (id, command) in circular_commands() {
-        project = session.apply(id, &project, &command);
+        project = session.apply(id, &project, &command)?;
     }
     for expected in EXPECTED_OBJECTS {
         assert!(project.contains(expected), "missing `{expected}`");
     }
     let response = session.request(&serde_json::json!({
         "jsonrpc":"2.0","id":10,"method":"eval","params":{"project":project}
-    }));
+    }))?;
     assert_eq!(response["result"]["measurements"]["area"], 2.0);
     session.finish();
+    Ok(())
 }
 
 fn circular_commands() -> [(i64, serde_json::Value); 11] {

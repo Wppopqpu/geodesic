@@ -13,28 +13,33 @@ const PROJECT: &str = "(geodesic 1 \
      (style_use arc accent) \
      (style sector \"#ff0000\" 0.4 0.4 circle solid))";
 
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
 #[test]
-fn conic_category_preset_and_object_overrides_reach_svg() {
-    let project = load(PROJECT).expect("project");
-    let svg = geodesic_svg::render_project(&project).expect("svg");
+fn conic_category_preset_and_object_overrides_reach_svg() -> TestResult {
+    let project = load(PROJECT)?;
+    let svg = geodesic_svg::render_project(&project)?;
     let view = ViewSpec::default();
 
-    assert_default_conic_style(&svg, &view);
-    assert_accent_arc(&svg, &view);
-    assert_sector_override(&svg, &view);
+    assert_default_conic_style(&svg, &view)?;
+    assert_accent_arc(&svg, &view)?;
+    assert_sector_override(&svg, &view)?;
     assert!(
-        element(&svg, "A").contains(&format!(r#"fill="{}""#, geodesic_document::flandre::PLUM)),
+        element(&svg, "A")?.contains(&format!(r#"fill="{}""#, geodesic_document::flandre::PLUM)),
     );
+    Ok(())
 }
 
-fn element<'a>(svg: &'a str, label: &str) -> &'a str {
+fn element<'a>(svg: &'a str, label: &str) -> TestResult<&'a str> {
     let marker = format!(r#"id="{label}""#);
-    svg.split(&marker)
+    let element = svg
+        .split(&marker)
         .nth(1)
-        .expect("object in svg")
+        .ok_or_else(|| format!("object `{label}` not found in svg"))?;
+    element
         .split("/>")
         .next()
-        .expect("element end")
+        .ok_or_else(|| format!("unterminated element `{label}`").into())
 }
 
 // Styles persist PostScript points; the default view converts them at
@@ -51,9 +56,9 @@ fn dashed(view: &ViewSpec) -> String {
     )
 }
 
-fn assert_default_conic_style(svg: &str, view: &ViewSpec) {
+fn assert_default_conic_style(svg: &str, view: &ViewSpec) -> TestResult {
     for label in ["circle", "semi"] {
-        let shape = element(svg, label);
+        let shape = element(svg, label)?;
         assert!(shape.contains(r##"stroke="#123456""##), "{label}: {shape}");
         assert!(
             shape.contains(&format!(r#"stroke-width="{}""#, units(view, 2.5))),
@@ -65,22 +70,25 @@ fn assert_default_conic_style(svg: &str, view: &ViewSpec) {
         );
         assert!(shape.contains(&dashed(view)), "{label}: {shape}");
     }
+    Ok(())
 }
 
-fn assert_accent_arc(svg: &str, view: &ViewSpec) {
-    let arc = element(svg, "arc");
+fn assert_accent_arc(svg: &str, view: &ViewSpec) -> TestResult {
+    let arc = element(svg, "arc")?;
     assert!(arc.contains(r##"stroke="#abcdef""##));
     assert!(arc.contains(&format!(
         r#"stroke-dasharray="0 {}""#,
         units(view, geodesic_document::flandre::DOTTED_BP.1)
     )));
     assert!(arc.contains(r#"stroke-linecap="round""#));
+    Ok(())
 }
 
-fn assert_sector_override(svg: &str, view: &ViewSpec) {
-    let sector = element(svg, "sector");
+fn assert_sector_override(svg: &str, view: &ViewSpec) -> TestResult {
+    let sector = element(svg, "sector")?;
     assert!(sector.contains(r##"fill="#ff0000""##));
     assert!(sector.contains(r#"fill-opacity="0.1""#));
     assert!(sector.contains(&format!(r#"stroke-width="{}""#, units(view, 5.0))));
     assert!(!sector.contains("stroke-dasharray"));
+    Ok(())
 }
