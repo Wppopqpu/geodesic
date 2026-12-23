@@ -15,7 +15,8 @@ mod spec;
 mod tokens;
 
 pub(crate) use completion::{
-    CompletionItem, CompletionKind, CompletionState, command_completions, replace_completion,
+    CompletionItem, CompletionKind, CompletionState, command_completions, next_completion_index,
+    previous_completion_index, replace_completion,
 };
 #[cfg(test)]
 pub(crate) use dispatch::execute_command;

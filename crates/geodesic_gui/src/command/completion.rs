@@ -278,6 +278,22 @@ fn argument_summary(spec: &CommandSpec) -> String {
     summary
 }
 
+/// Moves the completion highlight one row down, wrapping at the end.
+///
+/// An empty list keeps the index at zero so callers never index out of bounds.
+pub(crate) fn next_completion_index(index: usize, len: usize) -> usize {
+    if len == 0 { 0 } else { (index + 1) % len }
+}
+
+/// Moves the completion highlight one row up, wrapping at the start.
+pub(crate) fn previous_completion_index(index: usize, len: usize) -> usize {
+    if len == 0 {
+        0
+    } else {
+        index.checked_sub(1).unwrap_or(len - 1)
+    }
+}
+
 /// Replaces the token under the caret with an accepted completion.
 pub(crate) fn replace_completion(source: &str, completion: &str) -> String {
     let (tokens, trailing_space) = command_tokens(source);
@@ -296,4 +312,32 @@ pub(crate) fn replace_completion(source: &str, completion: &str) -> String {
     let mut replaced = source.to_owned();
     replaced.replace_range(start..last.end, completion);
     replaced
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{next_completion_index, previous_completion_index, replace_completion};
+
+    #[test]
+    fn completion_navigation_wraps_in_both_directions() {
+        assert_eq!(next_completion_index(0, 3), 1);
+        assert_eq!(next_completion_index(2, 3), 0);
+        assert_eq!(previous_completion_index(2, 3), 1);
+        assert_eq!(previous_completion_index(0, 3), 2);
+    }
+
+    #[test]
+    fn completion_navigation_stays_at_zero_for_an_empty_list() {
+        assert_eq!(next_completion_index(0, 0), 0);
+        assert_eq!(previous_completion_index(0, 0), 0);
+        assert_eq!(next_completion_index(7, 0), 0);
+    }
+
+    #[test]
+    fn accepting_a_completion_keeps_the_leading_colon() {
+        assert_eq!(replace_completion(":po", "point"), ":point");
+        assert_eq!(replace_completion(":point a", "a"), ":point a");
+        assert_eq!(replace_completion(":point ", "a"), ":point a");
+        assert_eq!(replace_completion("", "save"), "save");
+    }
 }

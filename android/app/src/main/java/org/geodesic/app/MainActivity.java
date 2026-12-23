@@ -9,9 +9,12 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.View;
+import android.view.inputmethod.InputMethodManager;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import com.google.androidgamesdk.GameActivity;
 
@@ -82,6 +85,8 @@ public class MainActivity extends GameActivity {
 
     private static native void nativeSetDarkMode(boolean darkMode);
 
+    private static native void nativeSetKeyboardInset(float points);
+
     private static native void nativeFilePickerResult(
             int operation, int status, String displayName, String cachePath);
 
@@ -94,6 +99,7 @@ public class MainActivity extends GameActivity {
             pendingCachePath = savedInstanceState.getString(STATE_CACHE_PATH);
         }
         syncDarkMode();
+        installKeyboardInsetListener();
     }
 
     @Override
@@ -339,6 +345,56 @@ public class MainActivity extends GameActivity {
         boolean darkMode =
                 (uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         nativeSetDarkMode(darkMode);
+    }
+
+    /**
+     * Reports the IME inset to Rust. winit's Android backend does not deliver a content rect
+     * change for the soft keyboard, so the GUI pads its bottom panels from this value instead.
+     * The inset is converted from pixels to logical points (dp) for egui.
+     */
+    private void installKeyboardInsetListener() {
+        View decorView = getWindow().getDecorView();
+        ViewCompat.setOnApplyWindowInsetsListener(
+                decorView,
+                (view, windowInsets) -> {
+                    float density = getResources().getDisplayMetrics().density;
+                    int imeBottom =
+                            windowInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+                    nativeSetKeyboardInset(density > 0f ? imeBottom / density : 0f);
+                    return windowInsets;
+                });
+        ViewCompat.requestApplyInsets(decorView);
+    }
+
+    /**
+     * Shows the soft keyboard. Called from Rust over JNI when the command bar enters command
+     * mode on a touch device.
+     */
+    public void showSoftInput() {
+        runOnUiThread(
+                () -> {
+                    InputMethodManager manager =
+                            (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                    if (manager == null) {
+                        return;
+                    }
+                    manager.showSoftInput(
+                            getWindow().getDecorView(), InputMethodManager.SHOW_IMPLICIT);
+                });
+    }
+
+    /** Hides the soft keyboard. Called from Rust over JNI when command mode ends. */
+    public void hideSoftInput() {
+        runOnUiThread(
+                () -> {
+                    InputMethodManager manager =
+                            (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                    if (manager == null) {
+                        return;
+                    }
+                    manager.hideSoftInputFromWindow(
+                            getWindow().getDecorView().getWindowToken(), 0);
+                });
     }
 
     @Override

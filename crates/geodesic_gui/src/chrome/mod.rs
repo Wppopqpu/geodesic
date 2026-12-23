@@ -88,7 +88,13 @@ pub(crate) fn application_chrome(
     context_menu::show_context_menu(context, &mut state);
     algebra::show_algebra_panel(&mut viewport_ui, &mut state, &math);
     style_panel::show_style_panel(&mut viewport_ui, &mut state);
-    command_bar::show_command_bar(&mut viewport_ui, &mut state, command_bar_tab_pressed, &math);
+    command_bar::show_command_bar(
+        &mut viewport_ui,
+        &mut state,
+        command_bar_tab_pressed,
+        &math,
+        *platform,
+    );
     command_bar::show_message_bar(&mut viewport_ui, &mut state);
     let caption_color = crate::presentation::egui_color(geodesic_document::flandre::MATHROSE);
     egui::CentralPanel::default()

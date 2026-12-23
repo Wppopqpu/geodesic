@@ -123,6 +123,10 @@ and broad Classic 6 tool parity are explicitly later milestones.
 - The command bar supports history, completion, source-aware errors, and
   commands such as `:save`, `:export svg`, `:theme dark`, `:select point_a`,
   and `:line point_a point_b`.
+- On touch platforms, the bottom command strip is always present: tapping it
+  enters command mode and shows the soft keyboard. Completion is driven by
+  tapping rows and swiping the list, with large on-screen previous, next,
+  accept, and close controls; no Enter, Tab, or Ctrl+J/K is required.
 - Text inputs and script editors retain conventional non-modal editing behavior.
 
 ## Automation and headless use

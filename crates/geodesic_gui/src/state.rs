@@ -121,6 +121,8 @@ pub(crate) struct GuiState {
     pub(crate) command: String,
     pub(crate) command_bar_visible: bool,
     pub(crate) command_bar_focus_requested: bool,
+    /// Caret position to restore after a touch control edits the command.
+    pub(crate) command_cursor_request: Option<usize>,
     pub(crate) command_history: Vec<String>,
     pub(crate) history_cursor: Option<usize>,
     /// Transient state of the command-bar completion popup.
