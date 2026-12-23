@@ -227,7 +227,14 @@ pub(crate) fn drive_autosave(
     );
     match step {
         AutosaveStep::WriteRecovery => {
-            let contents = document::save_project(&state.project);
+            let contents = match document::save_project(&state.project) {
+                Ok(contents) => contents,
+                Err(error) => {
+                    state.message = format!("error: {error}");
+                    autosave.abandon();
+                    return;
+                }
+            };
             match files.write_recovery(&contents) {
                 Ok(()) => autosave.recovery_written(),
                 Err(message) => {
@@ -237,7 +244,14 @@ pub(crate) fn drive_autosave(
             }
         }
         AutosaveStep::SaveDocument => {
-            let contents = document::save_project(&state.project);
+            let contents = match document::save_project(&state.project) {
+                Ok(contents) => contents,
+                Err(error) => {
+                    state.message = format!("error: {error}");
+                    autosave.abandon();
+                    return;
+                }
+            };
             let suggested_name = document::project_file_name(state.document_name.as_deref());
             state.begin_save();
             if files.request_save_existing(state.workspace.active_id(), suggested_name, contents) {

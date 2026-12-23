@@ -277,7 +277,8 @@ pub(crate) struct LispDraft {
 impl Default for LispDraft {
     fn default() -> Self {
         Self {
-            source: geodesic_io::save(&Project::default()),
+            // A default project has no definitions to order, so it always saves.
+            source: geodesic_io::save(&Project::default()).unwrap_or_default(),
             state: LispDraftState::Clean,
         }
     }
@@ -319,8 +320,13 @@ impl Document {
 
     /// Updates the draft after a canvas, style, or command-bar mutation.
     pub(crate) fn sync_lisp_draft(&mut self) {
-        self.lisp_draft.source = geodesic_io::save(&self.project);
-        self.lisp_draft.state = LispDraftState::Clean;
+        match geodesic_io::save(&self.project) {
+            Ok(source) => {
+                self.lisp_draft.source = source;
+                self.lisp_draft.state = LispDraftState::Clean;
+            }
+            Err(error) => self.lisp_draft.state = LispDraftState::Invalid(error.to_string()),
+        }
         self.mark_edited();
     }
 

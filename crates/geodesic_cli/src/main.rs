@@ -119,7 +119,7 @@ fn import(path: &str) -> Result<String, String> {
     let bytes = fs::read(path).map_err(|error| error.to_string())?;
     let (project, report) = geodesic_io::import_ggb(&bytes).map_err(|error| error.to_string())?;
     let document = serde_json::json!({
-        "project": geodesic_io::save(&project),
+        "project": geodesic_io::save(&project).map_err(|error| error.to_string())?,
         "report": import_report(&report),
     });
     Ok(document.to_string())
@@ -213,7 +213,7 @@ fn eval_text(snapshot: &geodesic_core::GeometrySnapshot) -> String {
 fn apply(path: &str, json: bool, operation: Operation) -> Result<String, String> {
     let mut project = load_project(path)?;
     apply_operation(&mut project, operation)?;
-    let source = geodesic_io::save(&project);
+    let source = geodesic_io::save(&project).map_err(|error| error.to_string())?;
     Ok(if json {
         serde_json::json!({"project": source}).to_string()
     } else {

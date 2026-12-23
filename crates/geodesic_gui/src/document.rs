@@ -50,8 +50,15 @@ pub(crate) fn load_project(name: &str, bytes: &[u8]) -> Result<(Project, String)
 }
 
 /// Serializes the project as the bytes a save writes.
-pub(crate) fn save_project(project: &Project) -> Vec<u8> {
-    geodesic_io::save(project).into_bytes()
+///
+/// # Errors
+///
+/// Returns a user-facing message when the project's definitions cannot be
+/// ordered, so no caller can write a truncated document by accident.
+pub(crate) fn save_project(project: &Project) -> Result<Vec<u8>, String> {
+    geodesic_io::save(project)
+        .map(String::into_bytes)
+        .map_err(|error| error.to_string())
 }
 
 /// Renders the SVG export as the bytes an export writes.
@@ -113,7 +120,7 @@ mod tests {
     fn documents_round_trip_through_bytes() {
         let mut project = Project::default();
         project.canvas.grid = !project.canvas.grid;
-        let bytes = save_project(&project);
+        let bytes = save_project(&project).expect("project serializes");
         let (loaded, message) = load_project("diagram.geodesic.lisp", &bytes).expect("load");
         assert_eq!(loaded, project);
         assert_eq!(message, "opened diagram.geodesic.lisp");

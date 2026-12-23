@@ -367,7 +367,7 @@ mod tests {
         );
 
         execute_project_command(&mut state, r#":segment s "J" B"#).expect("caption reference");
-        let saved = geodesic_io::save(&state.project);
+        let saved = geodesic_io::save(&state.project).expect("project serializes");
         assert!(saved.contains("(segment s A B)"), "{saved}");
         assert!(!saved.contains(r#"(segment s "J""#), "{saved}");
     }

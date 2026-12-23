@@ -92,10 +92,10 @@ fn apply_response(
     project: &mut geodesic_document::Project,
 ) -> serde_json::Value {
     match apply_request(params, project) {
-        Ok(()) => success_response(
-            id,
-            serde_json::json!({"project": geodesic_io::save(project)}),
-        ),
+        Ok(()) => match geodesic_io::save(project) {
+            Ok(source) => success_response(id, serde_json::json!({"project": source})),
+            Err(error) => error_response(id, -32002, error.to_string()),
+        },
         Err(error) => error_response(id, -32602, error),
     }
 }

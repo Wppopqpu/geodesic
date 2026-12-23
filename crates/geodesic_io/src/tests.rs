@@ -2,8 +2,13 @@ use std::io::{Cursor, Write as _};
 
 use geodesic_core::Label;
 
-use crate::{import_ggb, load, save};
+use crate::{import_ggb, load, save as save_result};
 use geodesic_document::effective_style;
+
+/// Saves a project which is expected to serialize.
+fn save(project: &geodesic_document::Project) -> String {
+    save_result(project).expect("project serializes")
+}
 
 /// Counts evaluated objects that are not construction built-ins.
 fn evaluated_object_count(project: &geodesic_document::Project) -> usize {
@@ -820,6 +825,19 @@ fn round_trips_regular_polygon_vertices() {
             Some(geodesic_core::GeometricObject::Point(_))
         ));
     }
+}
+
+#[test]
+fn saves_definitions_in_dependency_order_before_their_dependents() {
+    let project =
+        load("(geodesic 12 (point Z 0 0) (point B 1 0) (segment A Z B))").expect("project");
+    assert_eq!(
+        save(&project),
+        format!(
+            "(geodesic {}\n  (point B 1 0)\n  (point Z 0 0)\n  (segment A Z B)\n)",
+            crate::SCHEMA_VERSION,
+        ),
+    );
 }
 
 #[test]

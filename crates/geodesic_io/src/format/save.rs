@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use geodesic_core::{Label, LocusParameter, ObjectDefinition};
-use geodesic_document::Project;
+use geodesic_document::{Project, ProjectError};
 
 use crate::SCHEMA_VERSION;
 
@@ -10,34 +10,91 @@ use super::metadata::{write_annotations, write_scripts, write_styles};
 use super::transform::write_transform;
 
 /// Serializes a project into canonical deterministic S-expression text.
-#[must_use]
-pub fn save(project: &Project) -> String {
+///
+/// # Errors
+///
+/// Returns [`ProjectError::Invalid`] when the construction's definitions cannot
+/// be put in dependency order, because of a dependency cycle or a reference to
+/// a label which is not in the construction.
+pub fn save(project: &Project) -> Result<String, ProjectError> {
     let mut output = format!("(geodesic {SCHEMA_VERSION}");
-    write_definitions(&mut output, project);
+    write_definitions(&mut output, project)?;
     write_scripts(&mut output, project);
     write_styles(&mut output, project);
     write_annotations(&mut output, project);
     output.push(')');
-    pretty_document(&output)
+    Ok(pretty_document(&output))
 }
 
 /// Writes every definition at most once, in dependency order.
-fn write_definitions(output: &mut String, project: &Project) {
+fn write_definitions(output: &mut String, project: &Project) -> Result<(), ProjectError> {
     let definitions: Vec<_> = project.construction.definitions().collect();
+    let dependencies: Vec<_> = definitions
+        .iter()
+        .map(|(label, definition)| ((*label).clone(), definition_dependencies(definition)))
+        .collect();
+    for index in order_definitions(&dependencies)? {
+        let (label, definition) = definitions[index];
+        write_definition(output, label, definition);
+    }
+    Ok(())
+}
+
+/// Orders definitions so every dependency precedes its dependent.
+///
+/// Repeatedly writes the ready definitions in declaration order. A whole pass
+/// may unlock later definitions which then also become ready in that pass, so
+/// the result matches the historical save order exactly.
+fn order_definitions(
+    dependencies: &[(Label, BTreeSet<Label>)],
+) -> Result<Vec<usize>, ProjectError> {
     let mut written = BTreeSet::new();
-    while written.len() < definitions.len() {
+    let mut order = Vec::with_capacity(dependencies.len());
+    while order.len() < dependencies.len() {
         let mut progressed = false;
-        for (label, definition) in &definitions {
-            if !written.contains(*label) && dependencies_written(definition, &written) {
-                write_definition(output, label, definition);
-                written.insert((*label).clone());
+        for (index, (label, required)) in dependencies.iter().enumerate() {
+            if !written.contains(label) && required.is_subset(&written) {
+                order.push(index);
+                written.insert(label.clone());
                 progressed = true;
             }
         }
         if !progressed {
-            break;
+            return Err(ProjectError::Invalid(format!(
+                "cannot order definitions: {}",
+                blocked_definitions(dependencies, &written),
+            )));
         }
     }
+    Ok(order)
+}
+
+/// Describes every unwritten definition and what it is still waiting for.
+fn blocked_definitions(
+    dependencies: &[(Label, BTreeSet<Label>)],
+    written: &BTreeSet<Label>,
+) -> String {
+    let known: BTreeSet<&Label> = dependencies.iter().map(|(label, _)| label).collect();
+    dependencies
+        .iter()
+        .filter(|(label, _)| !written.contains(label))
+        .map(|(label, required)| {
+            let waiting = required
+                .iter()
+                .filter(|dependency| !written.contains(*dependency))
+                .map(|dependency| {
+                    if known.contains(dependency) {
+                        format!("`{dependency}`")
+                    } else {
+                        format!("`{dependency}` (not in the construction)")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("`{label}` waits for {waiting}")
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn pretty_document(document: &str) -> String {
@@ -110,16 +167,15 @@ impl FormScanner {
     }
 }
 
-fn dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<Label>) -> bool {
+/// Every label a definition directly depends on.
+fn definition_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
     match definition {
-        ObjectDefinition::FreePoint(_) | ObjectDefinition::FreeLine(_) => true,
+        ObjectDefinition::FreePoint(_) | ObjectDefinition::FreeLine(_) => BTreeSet::new(),
         ObjectDefinition::FilledPolygon { .. }
         | ObjectDefinition::PolygonArea { .. }
         | ObjectDefinition::TranslatedPolygon { .. }
         | ObjectDefinition::RegularPolygon { .. }
-        | ObjectDefinition::RegularPolygonVertex { .. } => {
-            polygon_dependencies_written(definition, written)
-        }
+        | ObjectDefinition::RegularPolygonVertex { .. } => polygon_dependencies(definition),
         ObjectDefinition::LineThrough { .. }
         | ObjectDefinition::Intersection { .. }
         | ObjectDefinition::Segment { .. }
@@ -132,9 +188,7 @@ fn dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<Label>
         | ObjectDefinition::PerpendicularThrough { .. }
         | ObjectDefinition::PerpendicularFoot { .. }
         | ObjectDefinition::Ray { .. }
-        | ObjectDefinition::PointOnLocus { .. } => {
-            straight_dependencies_written(definition, written)
-        }
+        | ObjectDefinition::PointOnLocus { .. } => straight_dependencies(definition),
         ObjectDefinition::CircleCenterPoint { .. }
         | ObjectDefinition::CircleDiameter { .. }
         | ObjectDefinition::CircleCenterRadius { .. }
@@ -143,36 +197,28 @@ fn dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<Label>
         | ObjectDefinition::EllipseFociPoint { .. }
         | ObjectDefinition::HyperbolaFociPoint { .. }
         | ObjectDefinition::ParabolaFocusDirectrix { .. }
-        | ObjectDefinition::ConicCenter { .. } => conic_dependencies_written(definition, written),
+        | ObjectDefinition::ConicCenter { .. } => conic_dependencies(definition),
         ObjectDefinition::CircularArc { .. }
         | ObjectDefinition::CircularSector { .. }
-        | ObjectDefinition::Semicircle { .. } => curve_dependencies_written(definition, written),
+        | ObjectDefinition::Semicircle { .. } => curve_dependencies(definition),
         ObjectDefinition::RemainingIntersection { .. } | ObjectDefinition::Transformed { .. } => {
-            compound_dependencies_written(definition, written)
+            compound_dependencies(definition)
         }
     }
 }
 
-fn written_all(written: &BTreeSet<Label>, labels: &[&Label]) -> bool {
-    labels.iter().all(|label| written.contains(*label))
-}
-
-fn polygon_dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<Label>) -> bool {
+fn polygon_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
     match definition {
-        ObjectDefinition::FilledPolygon { vertices } => {
-            vertices.iter().all(|vertex| written.contains(vertex))
-        }
+        ObjectDefinition::FilledPolygon { vertices } => vertices.iter().cloned().collect(),
         ObjectDefinition::PolygonArea { polygon }
         | ObjectDefinition::TranslatedPolygon { polygon, .. }
-        | ObjectDefinition::RegularPolygonVertex { polygon, .. } => written.contains(polygon),
-        ObjectDefinition::RegularPolygon { first, second, .. } => {
-            written_all(written, &[first, second])
-        }
-        _ => unreachable!("dependencies_written routes only polygons here"),
+        | ObjectDefinition::RegularPolygonVertex { polygon, .. } => label_set(&[polygon]),
+        ObjectDefinition::RegularPolygon { first, second, .. } => label_set(&[first, second]),
+        _ => unreachable!("definition_dependencies routes only polygons here"),
     }
 }
 
-fn straight_dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<Label>) -> bool {
+fn straight_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
     match definition {
         ObjectDefinition::LineThrough { first, second }
         | ObjectDefinition::Intersection { first, second, .. }
@@ -186,46 +232,38 @@ fn straight_dependencies_written(definition: &ObjectDefinition, written: &BTreeS
         }
         | ObjectDefinition::Midpoint { first, second }
         | ObjectDefinition::PerpendicularBisector { first, second }
-        | ObjectDefinition::LineAngleBisector { first, second, .. } => {
-            written_all(written, &[first, second])
-        }
+        | ObjectDefinition::LineAngleBisector { first, second, .. } => label_set(&[first, second]),
         ObjectDefinition::ParallelThrough { point, line }
         | ObjectDefinition::PerpendicularThrough { point, line }
-        | ObjectDefinition::PerpendicularFoot { point, line } => {
-            written_all(written, &[point, line])
-        }
-        ObjectDefinition::Ray { origin, through } => written_all(written, &[origin, through]),
-        ObjectDefinition::PointOnLocus { locus, .. } => written.contains(locus),
+        | ObjectDefinition::PerpendicularFoot { point, line } => label_set(&[point, line]),
+        ObjectDefinition::Ray { origin, through } => label_set(&[origin, through]),
+        ObjectDefinition::PointOnLocus { locus, .. } => label_set(&[locus]),
         ObjectDefinition::AngleBisector {
             first,
             vertex,
             second,
-        } => written_all(written, &[first, vertex, second]),
-        _ => unreachable!("dependencies_written routes only straight objects here"),
+        } => label_set(&[first, vertex, second]),
+        _ => unreachable!("definition_dependencies routes only straight objects here"),
     }
 }
 
-fn conic_dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<Label>) -> bool {
+fn conic_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
     match definition {
-        ObjectDefinition::CircleCenterPoint { center, point } => {
-            written_all(written, &[center, point])
-        }
-        ObjectDefinition::CircleDiameter { first, second } => {
-            written_all(written, &[first, second])
-        }
-        ObjectDefinition::CircleCenterRadius { center, .. } => written.contains(center),
+        ObjectDefinition::CircleCenterPoint { center, point } => label_set(&[center, point]),
+        ObjectDefinition::CircleDiameter { first, second } => label_set(&[first, second]),
+        ObjectDefinition::CircleCenterRadius { center, .. } => label_set(&[center]),
         ObjectDefinition::CircleThreePoints {
             first,
             second,
             third,
-        } => written_all(written, &[first, second, third]),
+        } => label_set(&[first, second, third]),
         ObjectDefinition::ConicFivePoints {
             first,
             second,
             third,
             fourth,
             fifth,
-        } => written_all(written, &[first, second, third, fourth, fifth]),
+        } => label_set(&[first, second, third, fourth, fifth]),
         ObjectDefinition::EllipseFociPoint {
             first_focus,
             second_focus,
@@ -235,27 +273,27 @@ fn conic_dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<
             first_focus,
             second_focus,
             point,
-        } => written_all(written, &[first_focus, second_focus, point]),
+        } => label_set(&[first_focus, second_focus, point]),
         ObjectDefinition::ParabolaFocusDirectrix { focus, directrix } => {
-            written_all(written, &[focus, directrix])
+            label_set(&[focus, directrix])
         }
-        ObjectDefinition::ConicCenter { conic } => written.contains(conic),
-        _ => unreachable!("dependencies_written routes only conics here"),
+        ObjectDefinition::ConicCenter { conic } => label_set(&[conic]),
+        _ => unreachable!("definition_dependencies routes only conics here"),
     }
 }
 
-fn curve_dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<Label>) -> bool {
+fn curve_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
     match definition {
         ObjectDefinition::CircularArc { center, start, end }
         | ObjectDefinition::CircularSector { center, start, end } => {
-            written_all(written, &[center, start, end])
+            label_set(&[center, start, end])
         }
-        ObjectDefinition::Semicircle { start, end } => written_all(written, &[start, end]),
-        _ => unreachable!("dependencies_written routes only curves here"),
+        ObjectDefinition::Semicircle { start, end } => label_set(&[start, end]),
+        _ => unreachable!("definition_dependencies routes only curves here"),
     }
 }
 
-fn compound_dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<Label>) -> bool {
+fn compound_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
     match definition {
         ObjectDefinition::RemainingIntersection {
             first,
@@ -263,18 +301,22 @@ fn compound_dependencies_written(definition: &ObjectDefinition, written: &BTreeS
             excluded,
             ..
         } => {
-            written_all(written, &[first, second])
-                && excluded.iter().all(|excluded| written.contains(excluded))
+            let mut dependencies = label_set(&[first, second]);
+            dependencies.extend(excluded.iter().cloned());
+            dependencies
         }
         ObjectDefinition::Transformed { object, transform } => {
-            written.contains(object)
-                && transform
-                    .dependencies()
-                    .iter()
-                    .all(|dependency| written.contains(*dependency))
+            let mut dependencies = label_set(&[object]);
+            dependencies.extend(transform.dependencies().into_iter().cloned());
+            dependencies
         }
-        _ => unreachable!("dependencies_written routes only compound objects here"),
+        _ => unreachable!("definition_dependencies routes only compound objects here"),
     }
+}
+
+/// Collects labels into an owned dependency set.
+fn label_set(labels: &[&Label]) -> BTreeSet<Label> {
+    labels.iter().map(|label| (*label).clone()).collect()
 }
 
 fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefinition) {
@@ -578,5 +620,50 @@ fn write_relation(output: &mut String, label: &Label, definition: &ObjectDefinit
             );
         }
         _ => unreachable!("write_definition routes only relations here"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use geodesic_core::Label;
+    use geodesic_document::ProjectError;
+
+    use super::order_definitions;
+
+    fn label(name: &str) -> Label {
+        Label::parse(name).expect("label")
+    }
+
+    fn node(name: &str, dependencies: &[&str]) -> (Label, BTreeSet<Label>) {
+        (
+            label(name),
+            dependencies.iter().map(|name| label(name)).collect(),
+        )
+    }
+
+    #[test]
+    fn orders_dependencies_before_dependents_in_declaration_order() {
+        let nodes = vec![node("A", &["Z"]), node("B", &[]), node("Z", &[])];
+        assert_eq!(order_definitions(&nodes).expect("ordered"), vec![1, 2, 0]);
+    }
+
+    #[test]
+    fn unorderable_definitions_report_labels_and_their_dependencies() {
+        let nodes = vec![
+            node("A", &["B"]),
+            node("B", &["A"]),
+            node("C", &["missing"]),
+        ];
+        let error = order_definitions(&nodes).expect_err("cyclic definitions");
+        assert!(matches!(error, ProjectError::Invalid(_)));
+        let message = error.to_string();
+        assert!(message.contains("`A` waits for `B`"), "{message}");
+        assert!(message.contains("`B` waits for `A`"), "{message}");
+        assert!(
+            message.contains("`C` waits for `missing` (not in the construction)"),
+            "{message}",
+        );
     }
 }

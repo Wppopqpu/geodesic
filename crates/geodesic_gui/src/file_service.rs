@@ -465,7 +465,13 @@ pub(crate) fn save_document(
         return false;
     };
     let suggested_name = document::project_file_name(document.document_name.as_deref());
-    let contents = document::save_project(&document.project);
+    let contents = match document::save_project(&document.project) {
+        Ok(contents) => contents,
+        Err(error) => {
+            state.message = format!("error: {error}");
+            return false;
+        }
+    };
     let target = if choose_path
         || document.document_name.is_none()
         || document
@@ -523,9 +529,6 @@ impl FileBackend for UnavailableFileBackend {
         lock(&self.outcomes).pop_front()
     }
 }
-
-#[cfg(target_os = "android")]
-use std::collections::VecDeque;
 
 #[cfg(any(test, target_os = "android"))]
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -613,7 +616,9 @@ mod tests {
             request,
             &FileRequest::Save {
                 suggested_name: name.to_owned(),
-                contents: geodesic_io::save(project).into_bytes(),
+                contents: geodesic_io::save(project)
+                    .expect("project serializes")
+                    .into_bytes(),
                 target: FileTarget::Current,
             },
         );
@@ -839,7 +844,9 @@ mod tests {
     #[test]
     fn opening_a_valid_document_reuses_the_start_tab() {
         let project = changed_project();
-        let bytes = geodesic_io::save(&project).into_bytes();
+        let bytes = geodesic_io::save(&project)
+            .expect("project serializes")
+            .into_bytes();
         let mut state = GuiState::default();
         let start = state.workspace.active_id();
         apply_outcome(
@@ -871,7 +878,9 @@ mod tests {
                 None,
                 FileOutcome::Opened {
                     name: "first.geodesic.lisp".to_owned(),
-                    bytes: geodesic_io::save(&first_project).into_bytes(),
+                    bytes: geodesic_io::save(&first_project)
+                        .expect("project serializes")
+                        .into_bytes(),
                 },
             ),
         );
@@ -882,7 +891,9 @@ mod tests {
                 None,
                 FileOutcome::Opened {
                     name: "second.geodesic.lisp".to_owned(),
-                    bytes: geodesic_io::save(&Project::default()).into_bytes(),
+                    bytes: geodesic_io::save(&Project::default())
+                        .expect("project serializes")
+                        .into_bytes(),
                 },
             ),
         );
