@@ -325,8 +325,9 @@ mod tests {
         Label::parse(name).expect("label")
     }
 
-    #[test]
-    fn pruning_removed_objects_keeps_surviving_data() {
+    /// A project where `AB` depends on `A`, each object carries style,
+    /// caption and mark data, and `C` is hidden.
+    fn styled_project() -> Project {
         let mut project = Project::default();
         for (name, x) in [("A", 0.0), ("B", 1.0), ("C", 2.0)] {
             project
@@ -364,7 +365,12 @@ mod tests {
                 MarkKind::Ordinary,
             );
         }
+        project
+    }
 
+    #[test]
+    fn pruning_removed_objects_keeps_surviving_data() {
+        let mut project = styled_project();
         project
             .construction
             .apply(GeoCommand::Remove { label: label("A") })

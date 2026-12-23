@@ -1135,10 +1135,9 @@ fn trimmed_line_reveal_follows_the_pointer_only_for_move() {
     );
     state.preview_snapshot = state.project.construction.evaluate().ok();
     let palette = crate::presentation::canvas_palette(Some(bevy::window::WindowTheme::Light));
-    let line_opacity = f64::from(
+    let line_opacity =
         geodesic_document::effective_style(&state.project, &Label::parse("AB").expect("label"))
-            .opacity,
-    );
+            .opacity;
     let floor = line_opacity * f64::from(super::extent::LINE_REVEAL_MIN_OPACITY);
 
     state.active_tool = ActiveTool::Move;
