@@ -296,7 +296,9 @@ fn export_svg_entry(
         }
         ui.close();
     }
-    if export.hovered() {
+    // Touch has no hover: keep the preview while the press that started on the
+    // entry is still held, even if the pointer drifts off it.
+    if export.hovered() || export.is_pointer_button_down_on() {
         show_svg_preview(ui, state, view, export.rect, math);
     }
 }
