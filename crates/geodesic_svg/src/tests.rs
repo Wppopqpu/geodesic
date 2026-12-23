@@ -507,3 +507,72 @@ fn renders_general_conics_as_paths() {
     assert!(svg.contains(r#"id="E""#), "{svg}");
     assert!(svg.contains("<path"), "{svg}");
 }
+
+#[cfg(feature = "png")]
+mod png_export {
+    use crate::{
+        PngError, render_png, render_png_with_fonts, render_project_in_view, render_project_png,
+    };
+    use geodesic_presentation::ViewSpec;
+
+    /// Checks the PNG signature and reads the IHDR dimensions.
+    fn png_size(png: &[u8]) -> (u32, u32) {
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"), "PNG signature");
+        let width = u32::from_be_bytes(png[16..20].try_into().expect("width"));
+        let height = u32::from_be_bytes(png[20..24].try_into().expect("height"));
+        (width, height)
+    }
+
+    fn fixture_project() -> geodesic_document::Project {
+        geodesic_io::load("(geodesic 6 (point A 0 0) (point B 4 3))").expect("project")
+    }
+
+    #[test]
+    fn renders_png_with_scaled_dimensions() {
+        let svg = render_project_in_view(&fixture_project(), &ViewSpec::default()).expect("svg");
+        // The default view is 20 world units at 0.02 world per pixel, so the
+        // SVG is 1000 by 1000 logical pixels and scale 2 doubles both edges.
+        assert_eq!(png_size(&render_png(&svg, 2.0).expect("png")), (2000, 2000));
+        assert_eq!(png_size(&render_png(&svg, 0.5).expect("png")), (500, 500));
+    }
+
+    #[test]
+    fn render_project_png_uses_the_requested_view() {
+        let view = ViewSpec {
+            half_width: 5.0,
+            half_height: 5.0,
+            ..ViewSpec::default()
+        };
+        let png = render_project_png(&fixture_project(), &view, 1.0).expect("png");
+        assert_eq!(png_size(&png), (500, 500));
+    }
+
+    #[test]
+    fn malformed_svg_is_an_error() {
+        let error = render_png("<svg", 1.0).expect_err("malformed SVG");
+        assert!(matches!(error, PngError::Parse(_)), "{error:?}");
+    }
+
+    #[test]
+    fn invalid_scale_is_an_error() {
+        let svg = render_project_in_view(&fixture_project(), &ViewSpec::default()).expect("svg");
+        for scale in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            let error = render_png(&svg, scale).expect_err("invalid scale");
+            assert!(matches!(error, PngError::InvalidScale { .. }), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn supplied_fonts_render_text() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><text x="2" y="18" font-size="16">A</text></svg>"#;
+        let plain = resvg::tiny_skia::Pixmap::decode_png(&render_png(svg, 1.0).expect("png"))
+            .expect("decode");
+        assert!(plain.pixels().iter().all(|pixel| pixel.alpha() == 0));
+        let with_font = resvg::tiny_skia::Pixmap::decode_png(
+            &render_png_with_fonts(svg, 1.0, &[geodesic_presentation::TEX_GYRE_DEJAVU_MATH])
+                .expect("png with fonts"),
+        )
+        .expect("decode");
+        assert!(with_font.pixels().iter().any(|pixel| pixel.alpha() > 0));
+    }
+}

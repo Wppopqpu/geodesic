@@ -3388,6 +3388,8 @@ dependencies = [
  "geodesic_presentation",
  "latex-rust",
  "num-complex",
+ "resvg",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

@@ -3,6 +3,10 @@ use clap::{Parser, Subcommand};
 use geodesic_core::GeoCommand;
 use std::fs;
 use std::process::ExitCode;
+
+/// Project math face passed to the PNG rasterizer for any SVG text.
+const MATH_FONT: &[u8] = include_bytes!("../../../assets/fonts/texgyredejavu-math.otf");
+
 #[derive(Parser)]
 #[command(name = "geodesic")]
 struct Cli {
@@ -19,6 +23,16 @@ enum Command {
         /// Writes SVG to this file instead of stdout.
         #[arg(short, long)]
         output: Option<String>,
+    },
+    /// Renders a native project document to PNG on disk.
+    RenderPng {
+        project: String,
+        /// Writes PNG to this file.
+        #[arg(short, long)]
+        output: String,
+        /// Rasterization scale in pixels per SVG logical pixel.
+        #[arg(long, default_value_t = 2.0)]
+        scale: f32,
     },
     /// Imports a read-only .ggb archive and prints native project data.
     Import { archive: String },
@@ -249,6 +263,11 @@ fn run(command: Command) -> Result<String, String> {
     match command {
         Command::Validate { project } => validate(&project),
         Command::RenderSvg { project, output } => render_svg(&project, output.as_deref()),
+        Command::RenderPng {
+            project,
+            output,
+            scale,
+        } => render_png(&project, &output, scale),
         Command::Import { archive } => import(&archive),
         Command::Eval { project, json } => eval(&project, json),
         Command::Apply {
@@ -275,6 +294,16 @@ fn render_svg(path: &str, output: Option<&str>) -> Result<String, String> {
             .map_err(|error| error.to_string()),
         None => Ok(svg),
     }
+}
+
+fn render_png(path: &str, output: &str, scale: f32) -> Result<String, String> {
+    let project = load_project(path)?;
+    let svg = geodesic_svg::render_project(&project).map_err(|error| error.to_string())?;
+    let png = geodesic_svg::render_png_with_fonts(&svg, scale, &[MATH_FONT])
+        .map_err(|error| error.to_string())?;
+    fs::write(output, png)
+        .map(|()| format!("rendered {output}"))
+        .map_err(|error| error.to_string())
 }
 
 fn import(path: &str) -> Result<String, String> {

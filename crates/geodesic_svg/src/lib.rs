@@ -9,8 +9,14 @@ use geodesic_presentation::{LOGICAL_PIXELS_PER_BP, LabelArea, ViewSpec, axis_lab
 use std::fmt::Write;
 
 mod caption;
+#[cfg(feature = "png")]
+mod raster;
 
 pub use caption::{CaptionPlacement, caption_placements};
+#[cfg(feature = "png")]
+pub use raster::{
+    PngError, render_png, render_png_with_fonts, render_project_png, render_project_png_with_fonts,
+};
 
 #[cfg(test)]
 mod tests;

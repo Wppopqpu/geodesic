@@ -3,12 +3,19 @@ name = "geodesic_svg"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+# Opt-in PNG rasterization; GUI builds leave it off so they never link resvg.
+png = ["dep:resvg", "dep:thiserror"]
+
 [dependencies]
 geodesic_core = { path = "../geodesic_core" }
 geodesic_document = { path = "../geodesic_document" }
 geodesic_presentation = { path = "../geodesic_presentation" }
 # Captions export as LaTeX-rendered SVG paths, matching the GUI's math face.
 latex-rust = "3.0.3"
+# Reuses the version already in the workspace lock file via geodesic_android.
+resvg = { version = "0.51.0", optional = true }
+thiserror = { version = "2.0.17", optional = true }
 
 [dev-dependencies]
 geodesic_io = { path = "../geodesic_io" }
