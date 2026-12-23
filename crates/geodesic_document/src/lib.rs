@@ -16,7 +16,8 @@ pub use mark::{
 };
 pub use model::{
     CanvasSettings, CompatibilityPlaceholder, CompatibilityReport, LinePattern, ObjectStyle,
-    PointShape, Project, ProjectError, Script, StyleBinding, StyleCategory, validate_visibility,
+    PointShape, Project, ProjectError, Script, StyleBinding, StyleCategory,
+    prune_removed_object_data, validate_visibility,
 };
 pub use style::{
     apply_command, delete_style_preset, effective_style, rename_style_preset,

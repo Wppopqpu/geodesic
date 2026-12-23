@@ -293,9 +293,104 @@ pub fn validate_visibility(project: &Project) -> Result<(), ProjectError> {
     Ok(())
 }
 
+/// Drops per-object document data whose object is no longer constructed.
+///
+/// Styles, captions and hidden flags are kept only for surviving labels, and a
+/// mark only when both its track and its point survive. Presets are shared
+/// resources rather than object data, so they are left alone.
+pub fn prune_removed_object_data(project: &mut Project) {
+    let construction = &project.construction;
+    project
+        .object_styles
+        .retain(|label, _| construction.contains_label(label));
+    project
+        .captions
+        .retain(|label, _| construction.contains_label(label));
+    project
+        .hidden
+        .retain(|label| construction.contains_label(label));
+    project.marks.retain(|key, _| {
+        construction.contains_label(&key.track) && construction.contains_label(&key.point)
+    });
+}
+
 #[cfg(test)]
 mod tests {
-    use super::CanvasSettings;
+    use geodesic_core::{GeoCommand, Label, ProjectivePoint};
+
+    use super::{CanvasSettings, Project, prune_removed_object_data};
+    use crate::{MarkKey, MarkKind, StyleBinding};
+
+    fn label(name: &str) -> Label {
+        Label::parse(name).expect("label")
+    }
+
+    #[test]
+    fn pruning_removed_objects_keeps_surviving_data() {
+        let mut project = Project::default();
+        for (name, x) in [("A", 0.0), ("B", 1.0), ("C", 2.0)] {
+            project
+                .construction
+                .apply(GeoCommand::AddPoint {
+                    label: label(name),
+                    point: ProjectivePoint::real_affine(x, 0.0),
+                })
+                .expect("point");
+        }
+        project
+            .construction
+            .apply(GeoCommand::AddLineThrough {
+                label: label("AB"),
+                first: label("A"),
+                second: label("B"),
+            })
+            .expect("line");
+
+        for name in ["A", "AB", "C"] {
+            project
+                .object_styles
+                .insert(label(name), StyleBinding::Fallback(label("preset")));
+            project
+                .captions
+                .insert(label(name), format!("caption {name}"));
+        }
+        project.hidden.insert(label("C"));
+        for (track, point) in [("AB", "C"), ("AB", "A")] {
+            project.marks.insert(
+                MarkKey {
+                    track: label(track),
+                    point: label(point),
+                },
+                MarkKind::Ordinary,
+            );
+        }
+
+        project
+            .construction
+            .apply(GeoCommand::Remove { label: label("A") })
+            .expect("remove");
+        prune_removed_object_data(&mut project);
+
+        assert!(!project.construction.contains_label(&label("A")));
+        assert!(
+            !project.construction.contains_label(&label("AB")),
+            "the dependent line is removed with its point",
+        );
+        assert_eq!(
+            project.object_styles.keys().cloned().collect::<Vec<_>>(),
+            vec![label("C")],
+        );
+        assert_eq!(
+            project.captions.keys().cloned().collect::<Vec<_>>(),
+            vec![label("C")],
+        );
+        assert!(project.hidden.contains(&label("C")));
+        assert_eq!(project.hidden.len(), 1);
+        assert!(
+            project.marks.is_empty(),
+            "marks referencing a removed track or point are dropped",
+        );
+    }
 
     #[test]
     fn canvas_starts_without_grid_or_axes() {

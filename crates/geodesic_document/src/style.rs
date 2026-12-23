@@ -102,7 +102,12 @@ pub fn apply_command(
     project: &mut Project,
     command: GeoCommand,
 ) -> Result<(), geodesic_core::CommandError> {
-    project.construction.apply(command)
+    let removes = matches!(command, GeoCommand::Remove { .. });
+    project.construction.apply(command)?;
+    if removes {
+        crate::prune_removed_object_data(project);
+    }
+    Ok(())
 }
 
 /// Returns the preset that finally supplies `label`'s style, if any.

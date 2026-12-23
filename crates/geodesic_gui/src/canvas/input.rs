@@ -699,6 +699,7 @@ pub(crate) fn delete_selection(state: &mut GuiState) {
     }
     match state.project.construction.apply_batch(commands) {
         Ok(()) => {
+            geodesic_document::prune_removed_object_data(&mut state.project);
             state.clear_selection();
             "deleted selected objects".clone_into(&mut state.message);
             state.sync_lisp_draft();
