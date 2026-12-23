@@ -55,7 +55,7 @@ pub(super) fn show_tool_hud(context: &egui::Context, state: &mut GuiState, platf
     }
     egui::Window::new("Tools")
         .movable(true)
-        .collapsible(false)
+        .collapsible(true)
         .resizable(false)
         .default_pos(touch::window_default_pos(platform))
         .default_width(240.0)

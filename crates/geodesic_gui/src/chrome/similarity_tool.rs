@@ -16,7 +16,7 @@ pub(super) fn show_similarity_window(
     }
     let mut window = egui::Window::new("Rotation input")
         .resizable(false)
-        .collapsible(false)
+        .collapsible(true)
         .default_pos(touch::window_default_pos(platform));
     if platform.touch {
         window = window.constrain_to(touch::available_rect(context, platform));
