@@ -115,6 +115,7 @@ pub(crate) fn paint_svg_preview(
         &clean,
         &clean.pane(crate::state::PaneSlot::Left).pointer,
         clean.active_tool,
+        clean.selection_radius,
     );
     super::paint::paint_scene(
         &mut paths,

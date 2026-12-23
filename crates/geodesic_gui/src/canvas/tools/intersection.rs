@@ -19,10 +19,11 @@ pub(super) fn apply_intersection_click(state: &mut GuiState, world: Vec2, camera
         "error: unable to evaluate the construction".clone_into(&mut state.message);
         return;
     };
-    let candidates: Vec<_> = canvas_candidates(&state.project, world, camera_scale)
-        .into_iter()
-        .filter(|label| is_intersectable(&snapshot, label))
-        .collect();
+    let candidates: Vec<_> =
+        canvas_candidates(&state.project, world, camera_scale, state.selection_radius)
+            .into_iter()
+            .filter(|label| is_intersectable(&snapshot, label))
+            .collect();
     let Some(input) = candidates.first().cloned() else {
         "select a line, segment, ray, or circle".clone_into(&mut state.message);
         return;
@@ -94,12 +95,12 @@ pub(super) fn select_point_input(
     camera_scale: f32,
     alt: bool,
 ) -> Option<Label> {
-    select_canvas_point(&state.project, world, camera_scale).or_else(|| {
+    select_canvas_point(&state.project, world, camera_scale, state.selection_radius).or_else(|| {
         if !alt {
             return None;
         }
         let snapshot = state.project.construction.evaluate().ok()?;
-        canvas_candidates(&state.project, world, camera_scale)
+        canvas_candidates(&state.project, world, camera_scale, state.selection_radius)
             .into_iter()
             .find(|label| {
                 snapshot
@@ -117,7 +118,7 @@ pub(super) fn select_canvas_conic(
     camera_scale: f32,
 ) -> Option<Label> {
     let snapshot = state.project.construction.evaluate().ok()?;
-    canvas_candidates(&state.project, world, camera_scale)
+    canvas_candidates(&state.project, world, camera_scale, state.selection_radius)
         .into_iter()
         .find(|label| matches!(snapshot.object(label), Some(GeometricObject::Conic(_))))
 }

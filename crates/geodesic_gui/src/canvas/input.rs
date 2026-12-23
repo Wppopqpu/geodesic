@@ -524,7 +524,14 @@ fn handle_marking(
     alt: bool,
 ) {
     if frame.on_canvas && primary.just_pressed {
-        if select_canvas_object(&state.project, frame.world, frame.scale).is_some() {
+        if select_canvas_object(
+            &state.project,
+            frame.world,
+            frame.scale,
+            state.selection_radius,
+        )
+        .is_some()
+        {
             super::marking::handle_click(state, frame.world, frame.scale, alt);
             pointer.pan_cursor = None;
         } else {
@@ -544,7 +551,14 @@ fn handle_visibility(
 ) {
     let target = frame
         .on_canvas
-        .then(|| select_canvas_object_including_hidden(&state.project, frame.world, frame.scale))
+        .then(|| {
+            select_canvas_object_including_hidden(
+                &state.project,
+                frame.world,
+                frame.scale,
+                state.selection_radius,
+            )
+        })
         .flatten();
     let hovered: Vec<_> = target.iter().cloned().collect();
     if pointer.hovered != hovered {
@@ -652,7 +666,12 @@ fn apply_move_press(
     modifiers: InputModifiers,
 ) {
     let extend = modifiers.extend_selection;
-    match select_canvas_object(&state.project, frame.world, frame.scale) {
+    match select_canvas_object(
+        &state.project,
+        frame.world,
+        frame.scale,
+        state.selection_radius,
+    ) {
         Some(label) if extend => state.toggle_selected(label),
         Some(label) if state.is_selected(&label) => {
             state.selected = Some(label.clone());
@@ -844,7 +863,7 @@ fn open_context_menu(
     world: Vec2,
     scale: f32,
 ) {
-    let candidates = canvas_candidates(&state.project, world, scale);
+    let candidates = canvas_candidates(&state.project, world, scale, state.selection_radius);
     let Some(target) = context_menu_target(state.selected.as_ref(), &candidates) else {
         pointer.context_menu = None;
         return;

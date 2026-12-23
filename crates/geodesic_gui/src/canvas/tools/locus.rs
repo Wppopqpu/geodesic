@@ -1,14 +1,17 @@
 use bevy::prelude::*;
 use geodesic_core::GeometricObject;
 
+use crate::state::SelectionRadius;
+
 use super::super::selection::select_canvas_object;
 
 pub(super) fn select_canvas_supporting_locus(
     project: &geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
+    selection: SelectionRadius,
 ) -> Option<geodesic_core::Label> {
-    let label = select_canvas_object(project, world, camera_scale)?;
+    let label = select_canvas_object(project, world, camera_scale, selection)?;
     matches!(
         project.construction.evaluate().ok()?.object(&label),
         Some(GeometricObject::Line(_) | GeometricObject::Segment(_) | GeometricObject::Ray(_)),
@@ -20,8 +23,9 @@ pub(super) fn select_canvas_point_path(
     project: &geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
+    selection: SelectionRadius,
 ) -> Option<geodesic_core::Label> {
-    let label = select_canvas_object(project, world, camera_scale)?;
+    let label = select_canvas_object(project, world, camera_scale, selection)?;
     matches!(
         project.construction.evaluate().ok()?.object(&label),
         Some(

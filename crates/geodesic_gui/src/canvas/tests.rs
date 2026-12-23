@@ -1,17 +1,21 @@
 //! Canvas selection, hit-testing, and tool regressions.
 
 use super::drag::{apply_drag, drag_preview, drag_target};
-use super::hit::{arc_is_hit, selection_highlight_radius, selection_highlight_width};
+use super::hit::{
+    arc_is_hit, line_is_hit, point_is_hit, selection_highlight_radius, selection_highlight_width,
+};
 use super::input::{advance_drag, delete_selection, pointer_over_egui, start_marquee};
 use super::paint::{paint_arc, paint_conic, paint_sector};
 use super::selection::{canvas_candidates, marquee_captures, select_canvas_object};
 use super::tools::apply_tool_click;
 use crate::path_renderer::PathPainter;
-use crate::state::{ActiveTool, GuiState, PaneView, SimilaritySourceChoice};
+use crate::state::{
+    ActiveTool, GuiState, PaneView, SelectionRadius, SimilaritySourceChoice, UiPlatform,
+};
 use bevy::prelude::Vec2;
 use bevy::render::mesh::{Indices, Mesh, VertexAttributeValues};
 use bevy_egui::egui;
-use geodesic_core::{GeometricObject, Label, ProjectivePoint};
+use geodesic_core::{GeometricObject, Label, ProjectiveLine, ProjectivePoint};
 
 #[test]
 fn a_press_only_becomes_a_drag_after_movement() {
@@ -645,15 +649,17 @@ fn sector_interior_and_radial_edges_are_selectable() {
         Vec2::new(-0.02, 5.0),
     ] {
         assert_eq!(
-            select_canvas_object(&project, cursor, 0.01),
+            select_canvas_object(&project, cursor, 0.01, SelectionRadius::DESKTOP),
             Some(sector.clone()),
             "cursor {cursor:?}",
         );
-        assert!(canvas_candidates(&project, cursor, 0.01).contains(&sector));
+        assert!(
+            canvas_candidates(&project, cursor, 0.01, SelectionRadius::DESKTOP).contains(&sector),
+        );
     }
     for cursor in [Vec2::new(-3.0, 3.0), Vec2::new(8.0, 8.0)] {
         assert!(
-            !canvas_candidates(&project, cursor, 0.01).contains(&sector),
+            !canvas_candidates(&project, cursor, 0.01, SelectionRadius::DESKTOP).contains(&sector),
             "cursor {cursor:?}",
         );
     }
@@ -670,7 +676,7 @@ fn circle_and_arc_selection_respects_stroke_and_sweep() {
         (Vec2::new(3.0, 4.0), false, false),
         (Vec2::new(6.06, 8.08), false, false),
     ] {
-        let candidates = canvas_candidates(&project, cursor, 0.01);
+        let candidates = canvas_candidates(&project, cursor, 0.01, SelectionRadius::DESKTOP);
         assert_eq!(
             candidates.contains(&circle),
             circle_hit,
@@ -693,9 +699,62 @@ fn arc_hit_tolerance_uses_the_arc_radius() {
         (std::f32::consts::FRAC_PI_2 + 0.02).sin() * radius,
     );
     let before_start = Vec2::new(radius * 0.0_f32.cos(), -0.002_f32);
-    assert!(arc_is_hit(center, start, end, near_end, 0.01));
-    assert!(!arc_is_hit(center, start, end, outside_end, 0.01));
-    assert!(arc_is_hit(center, start, end, before_start, 0.01));
+    assert!(arc_is_hit(
+        center,
+        start,
+        end,
+        near_end,
+        0.01,
+        SelectionRadius::DESKTOP
+    ));
+    assert!(!arc_is_hit(
+        center,
+        start,
+        end,
+        outside_end,
+        0.01,
+        SelectionRadius::DESKTOP
+    ));
+    assert!(arc_is_hit(
+        center,
+        start,
+        end,
+        before_start,
+        0.01,
+        SelectionRadius::DESKTOP
+    ));
+}
+
+#[test]
+fn platform_picking_radii_keep_desktop_and_enlarge_touch() {
+    let desktop = UiPlatform { touch: false }.selection_radius();
+    let touch = UiPlatform { touch: true }.selection_radius();
+    assert_eq!(desktop, SelectionRadius::DESKTOP);
+    assert_eq!(touch, SelectionRadius::TOUCH);
+    assert!((desktop.point_pixels - 15.0).abs() < f32::EPSILON);
+    assert!((desktop.line_pixels - 3.0).abs() < f32::EPSILON);
+    assert!(touch.point_pixels > desktop.point_pixels);
+    assert!(touch.line_pixels > desktop.line_pixels);
+}
+
+#[test]
+fn touch_picking_hits_points_and_lines_outside_the_desktop_tolerance() {
+    let desktop = UiPlatform { touch: false }.selection_radius();
+    let touch = UiPlatform { touch: true }.selection_radius();
+    let scale = 0.01;
+    let point = Vec2::ZERO;
+    let diameter = geodesic_document::flandre::ORDINARY_POINT_DIAMETER_BP;
+    // 20 logical pixels from the marker: outside the 15 px desktop radius.
+    let cursor = Vec2::new(20.0 * scale, 0.0);
+    assert!(!point_is_hit(point, cursor, diameter, scale, desktop));
+    assert!(point_is_hit(point, cursor, diameter, scale, touch));
+    let Ok(line) = ProjectiveLine::new(0.0.into(), 1.0.into(), 0.0.into()) else {
+        panic!("horizontal line");
+    };
+    // 8 logical pixels off the line: outside the 3 px desktop tolerance.
+    let cursor = Vec2::new(0.0, 8.0 * scale);
+    assert!(!line_is_hit(line, cursor, scale, desktop));
+    assert!(line_is_hit(line, cursor, scale, touch));
 }
 
 #[test]
@@ -1057,6 +1116,7 @@ fn trimmed_continuation_stays_hittable_along_the_line() {
                 line,
                 Vec2::new(x, 0.0),
                 0.02,
+                SelectionRadius::DESKTOP,
             ),
             "hidden continuation at {x} must stay selectable",
         );
@@ -1068,6 +1128,7 @@ fn trimmed_continuation_stays_hittable_along_the_line() {
         line,
         Vec2::new(2.0, 0.5),
         0.02,
+        SelectionRadius::DESKTOP,
     ));
 }
 

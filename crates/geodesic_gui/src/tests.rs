@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod tests {
+    use crate::state::SelectionRadius;
     use crate::{
         GuiState, command_completions, command_hint, execute_command, execute_project_command,
         hex_color, history_next, history_previous, replace_completion, rgb,
@@ -558,15 +559,21 @@ mod tests {
                 bevy::prelude::Vec2::new(15.0 * scale, 0.0),
                 diameter,
                 scale,
+                SelectionRadius::DESKTOP,
             ));
             assert!(!crate::point_is_hit(
                 point,
                 bevy::prelude::Vec2::new(15.1 * scale, 0.0),
                 diameter,
                 scale,
+                SelectionRadius::DESKTOP,
             ));
             assert!(
-                (crate::point_selection_radius_world(diameter, scale) / scale - 15.0).abs() < 1e-5,
+                (crate::point_selection_radius_world(diameter, scale, SelectionRadius::DESKTOP)
+                    / scale
+                    - 15.0)
+                    .abs()
+                    < 1e-5,
             );
         }
     }
@@ -579,11 +586,13 @@ mod tests {
                 line,
                 bevy::prelude::Vec2::new(0.0, 3.0 * scale),
                 scale,
+                SelectionRadius::DESKTOP,
             ));
             assert!(!crate::line_is_hit(
                 line,
                 bevy::prelude::Vec2::new(0.0, 3.1 * scale),
                 scale,
+                SelectionRadius::DESKTOP,
             ));
         }
     }

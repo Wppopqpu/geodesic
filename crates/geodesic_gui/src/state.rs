@@ -124,11 +124,52 @@ pub(crate) struct UiPlatform {
     pub(crate) touch: bool,
 }
 
+/// Screen-space picking tolerances for canvas hit testing.
+///
+/// A finger needs a much larger target than a mouse, so the values are chosen
+/// per platform and then passed down to the pure hit helpers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SelectionRadius {
+    /// Minimum radius in logical pixels around a point marker.
+    pub(crate) point_pixels: f32,
+    /// Distance in logical pixels from a line, arc, or bounded track.
+    pub(crate) line_pixels: f32,
+}
+
+impl SelectionRadius {
+    /// Mouse-driven desktop picking.
+    pub(crate) const DESKTOP: Self = Self {
+        point_pixels: 15.0,
+        line_pixels: 3.0,
+    };
+
+    /// Finger-driven touch picking.
+    pub(crate) const TOUCH: Self = Self {
+        point_pixels: 24.0,
+        line_pixels: 12.0,
+    };
+}
+
+impl Default for SelectionRadius {
+    fn default() -> Self {
+        Self::DESKTOP
+    }
+}
+
 impl UiPlatform {
     /// Platform UI mode for the current build target.
     pub(crate) const fn from_target() -> Self {
         Self {
             touch: cfg!(target_os = "android"),
+        }
+    }
+
+    /// Picking tolerances for this platform's pointer.
+    pub(crate) const fn selection_radius(self) -> SelectionRadius {
+        if self.touch {
+            SelectionRadius::TOUCH
+        } else {
+            SelectionRadius::DESKTOP
         }
     }
 
@@ -229,6 +270,8 @@ pub(crate) struct GuiState {
     pub(crate) message: String,
     pub(crate) algebra_width: f32,
     pub(crate) style_width: f32,
+    /// Screen-space picking tolerances derived from [`UiPlatform`].
+    pub(crate) selection_radius: SelectionRadius,
     /// Whether the algebra panel is folded into its narrow rail.
     pub(crate) algebra_collapsed: bool,
     /// Whether the style panel is folded into its narrow rail.
@@ -280,6 +323,7 @@ impl Default for GuiState {
             message: String::new(),
             algebra_width: SIDE_PANEL_WIDTH,
             style_width: SIDE_PANEL_WIDTH,
+            selection_radius: SelectionRadius::default(),
             algebra_collapsed: false,
             style_collapsed: false,
             style_preset_name: String::new(),
@@ -367,7 +411,12 @@ impl GuiState {
     #[cfg(test)]
     pub(crate) fn scene(&self) -> CanvasScene<'_> {
         let pane = self.workspace.panes().active();
-        CanvasScene::new(self.workspace.active(), &pane.pointer, self.active_tool)
+        CanvasScene::new(
+            self.workspace.active(),
+            &pane.pointer,
+            self.active_tool,
+            self.selection_radius,
+        )
     }
 
     /// Makes one pane active.
@@ -449,6 +498,7 @@ pub(crate) struct CanvasScene<'a> {
     pub(crate) cursor_world: Option<Vec2>,
     pub(crate) marquee: Option<Marquee>,
     pub(crate) active_tool: ActiveTool,
+    pub(crate) selection_radius: SelectionRadius,
 }
 
 impl<'a> CanvasScene<'a> {
@@ -456,6 +506,7 @@ impl<'a> CanvasScene<'a> {
         document: &'a Document,
         pointer: &'a PanePointer,
         active_tool: ActiveTool,
+        selection_radius: SelectionRadius,
     ) -> Self {
         Self {
             document,
@@ -463,6 +514,7 @@ impl<'a> CanvasScene<'a> {
             cursor_world: pointer.cursor_world,
             marquee: pointer.marquee,
             active_tool,
+            selection_radius,
         }
     }
 

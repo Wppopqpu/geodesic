@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use geodesic_core::GeometricObject;
 
-use crate::state::GuiState;
+use crate::state::{GuiState, SelectionRadius};
 
 use super::CONTEXT_MENU_DRAG_THRESHOLD_PIXELS;
 use super::extent::{LineExtent, line_extension, line_extent};
@@ -218,8 +218,9 @@ pub(super) fn select_canvas_object(
     project: &geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
+    selection: SelectionRadius,
 ) -> Option<geodesic_core::Label> {
-    select_canvas_object_with(project, world, camera_scale, false)
+    select_canvas_object_with(project, world, camera_scale, selection, false)
 }
 
 /// Like [`select_canvas_object`] but also hits hidden objects, so the
@@ -228,14 +229,16 @@ pub(super) fn select_canvas_object_including_hidden(
     project: &geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
+    selection: SelectionRadius,
 ) -> Option<geodesic_core::Label> {
-    select_canvas_object_with(project, world, camera_scale, true)
+    select_canvas_object_with(project, world, camera_scale, selection, true)
 }
 
 fn select_canvas_object_with(
     project: &geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
+    selection: SelectionRadius,
     include_hidden: bool,
 ) -> Option<geodesic_core::Label> {
     let snapshot = project.construction.evaluate().ok()?;
@@ -243,13 +246,23 @@ fn select_canvas_object_with(
     snapshot
         .iter()
         .filter(|(label, _)| visible(label))
-        .find_map(|(label, object)| point_hit(project, label, object, world, camera_scale))
+        .find_map(|(label, object)| {
+            point_hit(project, label, object, world, camera_scale, selection)
+        })
         .or_else(|| {
             snapshot
                 .iter()
                 .filter(|(label, _)| visible(label))
                 .find_map(|(label, object)| {
-                    object_hit(project, &snapshot, label, object, world, camera_scale)
+                    object_hit(
+                        project,
+                        &snapshot,
+                        label,
+                        object,
+                        world,
+                        camera_scale,
+                        selection,
+                    )
                 })
         })
 }
@@ -265,6 +278,7 @@ fn point_hit(
     object: &GeometricObject,
     world: Vec2,
     camera_scale: f32,
+    selection: SelectionRadius,
 ) -> Option<geodesic_core::Label> {
     let GeometricObject::Point(point) = object else {
         return None;
@@ -277,6 +291,7 @@ fn point_hit(
         world,
         point_radius_pixels(project, label),
         camera_scale,
+        selection,
     )
     .then(|| label.clone())
 }
@@ -289,52 +304,46 @@ fn object_hit(
     object: &GeometricObject,
     world: Vec2,
     camera_scale: f32,
+    selection: SelectionRadius,
 ) -> Option<geodesic_core::Label> {
-    match object {
-        GeometricObject::Line(line)
-            if super::extent::marked_line_is_hit(
-                project,
-                snapshot,
-                label,
-                *line,
-                world,
-                camera_scale,
-            ) =>
-        {
-            Some(label.clone())
+    let hit = match object {
+        GeometricObject::Line(line) => super::extent::marked_line_is_hit(
+            project,
+            snapshot,
+            label,
+            *line,
+            world,
+            camera_scale,
+            selection,
+        ),
+        GeometricObject::Segment(segment) => {
+            bounded_is_hit(segment.start, segment.end, world, camera_scale, selection)
         }
-        GeometricObject::Segment(segment)
-            if bounded_is_hit(segment.start, segment.end, world, camera_scale) =>
-        {
-            Some(label.clone())
+        GeometricObject::Vector(vector) => {
+            bounded_is_hit(vector.start, vector.end, world, camera_scale, selection)
         }
-        GeometricObject::Vector(vector)
-            if bounded_is_hit(vector.start, vector.end, world, camera_scale) =>
-        {
-            Some(label.clone())
+        GeometricObject::Ray(ray) => ray_is_hit(ray, world, camera_scale, selection),
+        GeometricObject::Conic(conic) => conic_object_is_hit(conic, world, camera_scale, selection),
+        GeometricObject::CircularArc(arc) => arc_is_hit(
+            arc.center,
+            arc.start,
+            arc.end,
+            world,
+            camera_scale,
+            selection,
+        ),
+        GeometricObject::CircularSector(sector) => {
+            sector_is_hit(sector, world, camera_scale, selection)
         }
-        GeometricObject::Ray(ray) if ray_is_hit(ray, world, camera_scale) => Some(label.clone()),
-        GeometricObject::Conic(conic) if conic_object_is_hit(conic, world, camera_scale) => {
-            Some(label.clone())
-        }
-        GeometricObject::CircularArc(arc)
-            if arc_is_hit(arc.center, arc.start, arc.end, world, camera_scale) =>
-        {
-            Some(label.clone())
-        }
-        GeometricObject::CircularSector(sector) if sector_is_hit(sector, world, camera_scale) => {
-            Some(label.clone())
-        }
-        GeometricObject::FilledPolygon(polygon)
-            if polygon.contains(geodesic_core::RealAffinePoint {
+        GeometricObject::FilledPolygon(polygon) => {
+            polygon.contains(geodesic_core::RealAffinePoint {
                 x: f64::from(world.x),
                 y: f64::from(world.y),
-            }) =>
-        {
-            Some(label.clone())
+            })
         }
-        _ => None,
-    }
+        GeometricObject::Point(_) | GeometricObject::Measurement(_) => false,
+    };
+    hit.then(|| label.clone())
 }
 
 /// Whether the cursor is near a conic object's real affine locus.
@@ -342,11 +351,12 @@ fn conic_object_is_hit(
     conic: &geodesic_core::ComplexProjectiveConic,
     world: Vec2,
     camera_scale: f32,
+    selection: SelectionRadius,
 ) -> bool {
     matches!(
         conic.renderability(),
         geodesic_core::ConicRenderability::Renderable(shape)
-            if conic_is_hit(shape, world, camera_scale),
+            if conic_is_hit(shape, world, camera_scale, selection),
     )
 }
 
@@ -355,16 +365,21 @@ fn conic_object_is_hit(
     reason = "Canvas hit testing is performed in Bevy's f32 world coordinates."
 )]
 /// Whether the cursor is near a conic's real affine locus.
-fn conic_is_hit(shape: geodesic_core::AffineConic, world: Vec2, camera_scale: f32) -> bool {
+fn conic_is_hit(
+    shape: geodesic_core::AffineConic,
+    world: Vec2,
+    camera_scale: f32,
+    selection: SelectionRadius,
+) -> bool {
     use geodesic_core::AffineConic;
     let cursor = geodesic_core::RealAffinePoint {
         x: f64::from(world.x),
         y: f64::from(world.y),
     };
-    let tolerance = f64::from(super::LINE_SELECTION_RADIUS_PIXELS * camera_scale);
+    let tolerance = f64::from(selection.line_pixels * camera_scale);
     let anchor = match shape {
         AffineConic::Circle(circle) => {
-            if circle_is_hit(circle.center, circle.radius, world, camera_scale) {
+            if circle_is_hit(circle.center, circle.radius, world, camera_scale, selection) {
                 return true;
             }
             circle.center
@@ -420,6 +435,7 @@ pub(super) fn canvas_candidates(
     project: &geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
+    selection: SelectionRadius,
 ) -> Vec<geodesic_core::Label> {
     let Ok(snapshot) = project.construction.evaluate() else {
         return Vec::new();
@@ -427,12 +443,20 @@ pub(super) fn canvas_candidates(
     let mut candidates = Vec::new();
     for (label, object) in snapshot.iter() {
         if project.is_visible(label)
-            && object_is_hit(project, &snapshot, label, object, world, camera_scale)
+            && object_is_hit(
+                project,
+                &snapshot,
+                label,
+                object,
+                world,
+                camera_scale,
+                selection,
+            )
         {
             candidates.push(label.clone());
         }
     }
-    if let Some(primary) = select_canvas_object(project, world, camera_scale)
+    if let Some(primary) = select_canvas_object(project, world, camera_scale, selection)
         && let Some(position) = candidates
             .iter()
             .position(|candidate| candidate == &primary)
@@ -454,45 +478,31 @@ fn object_is_hit(
     object: &GeometricObject,
     world: Vec2,
     camera_scale: f32,
+    selection: SelectionRadius,
 ) -> bool {
-    match object {
-        GeometricObject::Measurement(_) => false,
-        GeometricObject::Point(point) => matches!(
-            point.renderability(),
-            geodesic_core::Renderability::Renderable(point)
-                if point_is_hit_radius(
-                    Vec2::new(point.x as f32, point.y as f32),
-                    world,
-                    point_radius_pixels(project, label),
-                    camera_scale,
-                ),
-        ),
-        GeometricObject::Line(line) => {
-            super::extent::marked_line_is_hit(project, snapshot, label, *line, world, camera_scale)
-        }
-        GeometricObject::Segment(segment) => {
-            bounded_is_hit(segment.start, segment.end, world, camera_scale)
-        }
-        GeometricObject::Ray(ray) => ray_is_hit(ray, world, camera_scale),
-        GeometricObject::Vector(vector) => {
-            bounded_is_hit(vector.start, vector.end, world, camera_scale)
-        }
-        GeometricObject::Conic(conic) => matches!(
-            conic.renderability(),
-            geodesic_core::ConicRenderability::Renderable(shape)
-                if conic_is_hit(shape, world, camera_scale),
-        ),
-        GeometricObject::CircularArc(arc) => {
-            arc_is_hit(arc.center, arc.start, arc.end, world, camera_scale)
-        }
-        GeometricObject::CircularSector(sector) => sector_is_hit(sector, world, camera_scale),
-        GeometricObject::FilledPolygon(polygon) => {
-            polygon.contains(geodesic_core::RealAffinePoint {
-                x: f64::from(world.x),
-                y: f64::from(world.y),
-            })
-        }
-    }
+    let GeometricObject::Point(point) = object else {
+        return object_hit(
+            project,
+            snapshot,
+            label,
+            object,
+            world,
+            camera_scale,
+            selection,
+        )
+        .is_some();
+    };
+    matches!(
+        point.renderability(),
+        geodesic_core::Renderability::Renderable(point)
+            if point_is_hit_radius(
+                Vec2::new(point.x as f32, point.y as f32),
+                world,
+                point_radius_pixels(project, label),
+                camera_scale,
+                selection,
+            ),
+    )
 }
 
 pub(crate) fn context_menu_is_click(origin: Vec2, cursor: Vec2) -> bool {
@@ -528,6 +538,7 @@ pub(super) fn select_canvas_point(
     project: &geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
+    selection: SelectionRadius,
 ) -> Option<geodesic_core::Label> {
     let snapshot = project.construction.evaluate().ok()?;
     snapshot.iter().find_map(|(label, object)| match object {
@@ -538,6 +549,7 @@ pub(super) fn select_canvas_point(
                     world,
                     point_radius_pixels(project, label),
                     camera_scale,
+                    selection,
                 ) =>
             {
                 Some(label.clone())

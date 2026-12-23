@@ -38,7 +38,8 @@ fn perpendicular_foot_preview(
     let Some(point_label) = state.tool_inputs.first() else {
         return Vec::new();
     };
-    let Some(line_label) = select_canvas_supporting_locus(&state.project, world, camera_scale)
+    let Some(line_label) =
+        select_canvas_supporting_locus(&state.project, world, camera_scale, state.selection_radius)
     else {
         return Vec::new();
     };
@@ -79,16 +80,17 @@ fn point_tool_preview(
     world: Vec2,
     camera_scale: f32,
 ) -> Vec<ProjectivePoint> {
-    if select_canvas_point(&state.project, world, camera_scale).is_some() {
+    if select_canvas_point(&state.project, world, camera_scale, state.selection_radius).is_some() {
         return Vec::new();
     }
     let Ok(snapshot) = state.project.construction.evaluate() else {
         return Vec::new();
     };
-    let candidates: Vec<_> = canvas_candidates(&state.project, world, camera_scale)
-        .into_iter()
-        .filter(|label| is_intersectable(&snapshot, label))
-        .collect();
+    let candidates: Vec<_> =
+        canvas_candidates(&state.project, world, camera_scale, state.selection_radius)
+            .into_iter()
+            .filter(|label| is_intersectable(&snapshot, label))
+            .collect();
     if let Some((first, second)) = best_intersection_pair(&snapshot, &candidates) {
         let Some(point) = closest_intersection_point(&state.project, &first, &second, world) else {
             return Vec::new();
@@ -98,7 +100,9 @@ fn point_tool_preview(
         }
         return vec![point];
     }
-    let Some(locus) = select_canvas_point_path(&state.project, world, camera_scale) else {
+    let Some(locus) =
+        select_canvas_point_path(&state.project, world, camera_scale, state.selection_radius)
+    else {
         return Vec::new();
     };
     let Some(parameter) = locus_parameter(&state.project.construction, &locus, world) else {
@@ -116,7 +120,9 @@ fn point_on_locus_preview(
     world: Vec2,
     camera_scale: f32,
 ) -> Vec<ProjectivePoint> {
-    let Some(locus) = select_canvas_point_path(&state.project, world, camera_scale) else {
+    let Some(locus) =
+        select_canvas_point_path(&state.project, world, camera_scale, state.selection_radius)
+    else {
         return Vec::new();
     };
     let Some(parameter) = locus_parameter(&state.project.construction, &locus, world) else {
@@ -142,10 +148,11 @@ fn intersection_tool_preview(
         return Vec::new();
     };
     let Some(first) = state.tool_inputs.first() else {
-        let candidates: Vec<_> = canvas_candidates(&state.project, world, camera_scale)
-            .into_iter()
-            .filter(|label| is_intersectable(&snapshot, label))
-            .collect();
+        let candidates: Vec<_> =
+            canvas_candidates(&state.project, world, camera_scale, state.selection_radius)
+                .into_iter()
+                .filter(|label| is_intersectable(&snapshot, label))
+                .collect();
         let Some((first, second)) = best_intersection_pair(&snapshot, &candidates) else {
             return Vec::new();
         };
@@ -157,10 +164,11 @@ fn intersection_tool_preview(
         }
         return vec![point];
     };
-    let Some(second) = canvas_candidates(&state.project, world, camera_scale)
-        .into_iter()
-        .filter(|label| label != first)
-        .find(|label| is_intersectable(&snapshot, label))
+    let Some(second) =
+        canvas_candidates(&state.project, world, camera_scale, state.selection_radius)
+            .into_iter()
+            .filter(|label| label != first)
+            .find(|label| is_intersectable(&snapshot, label))
     else {
         return Vec::new();
     };

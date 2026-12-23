@@ -178,7 +178,12 @@ fn paint_pane(
     paint.inputs = Some(inputs);
     paint.batch.painter.clear();
     paint.batch.painter.set_pixel_scale(pixel_scale);
-    let scene = CanvasScene::new(document, &pane.pointer, state.active_tool);
+    let scene = CanvasScene::new(
+        document,
+        &pane.pointer,
+        state.active_tool,
+        state.selection_radius,
+    );
     paint_scene(
         &mut paint.batch.painter,
         &scene,
@@ -188,6 +193,18 @@ fn paint_pane(
         palette,
         time,
     );
+    submit_pane_mesh(commands, meshes, materials, paint, pane, slot);
+}
+
+/// Reports painter errors and submits the finished mesh, or hides an empty one.
+fn submit_pane_mesh(
+    commands: &mut Commands<'_, '_>,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<ColorMaterial>,
+    paint: &mut PanePaint,
+    pane: &crate::state::Pane,
+    slot: PaneSlot,
+) {
     report_painter_error(&mut paint.batch);
     if paint.batch.painter.is_empty() {
         hide_mesh(commands, &paint.batch);

@@ -149,7 +149,7 @@ pub(super) fn select_transformable_object(
     camera_scale: f32,
 ) -> Option<Label> {
     let snapshot = state.project.construction.evaluate().ok()?;
-    canvas_candidates(&state.project, world, camera_scale)
+    canvas_candidates(&state.project, world, camera_scale, state.selection_radius)
         .into_iter()
         .find(|label| {
             snapshot
@@ -171,7 +171,7 @@ pub(in crate::canvas) fn tool_hover_target(
     let Ok(snapshot) = state.project.construction.evaluate() else {
         return Vec::new();
     };
-    let candidates = canvas_candidates(&state.project, world, camera_scale);
+    let candidates = canvas_candidates(&state.project, world, camera_scale, state.selection_radius);
     if state.tool_inputs.is_empty()
         && matches!(
             state.active_tool,

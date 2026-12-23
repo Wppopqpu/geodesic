@@ -225,6 +225,7 @@ fn apply_canvas_theme(
 fn setup_ui_resources(mut state: ResMut<GuiState>, platform: Res<UiPlatform>) {
     state.algebra_width = platform.side_panel_width();
     state.style_width = platform.side_panel_width();
+    state.selection_radius = platform.selection_radius();
 }
 
 #[cfg(test)]

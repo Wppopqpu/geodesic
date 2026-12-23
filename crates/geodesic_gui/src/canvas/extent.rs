@@ -7,6 +7,8 @@ use geodesic_core::{
 use geodesic_document::{Project, flandre, merged_marks};
 use geodesic_presentation::{LOGICAL_PIXELS_PER_BP, clip_segment};
 
+use crate::state::SelectionRadius;
+
 use super::hit::{bounded_is_hit, line_is_hit};
 use super::paint::affine_to_screen;
 use super::view::clipped_line;
@@ -250,12 +252,15 @@ pub(crate) fn marked_line_is_hit(
     line: ProjectiveLine,
     world: Vec2,
     camera_scale: f32,
+    selection: SelectionRadius,
 ) -> bool {
     match line_extent(project, snapshot, label, line, line_extension(camera_scale)) {
         LineExtent::Span(start, end) => {
-            bounded_is_hit(start, end, world, camera_scale)
-                || line_is_hit(line, world, camera_scale)
+            bounded_is_hit(start, end, world, camera_scale, selection)
+                || line_is_hit(line, world, camera_scale, selection)
         }
-        LineExtent::Hidden | LineExtent::Unmarked => line_is_hit(line, world, camera_scale),
+        LineExtent::Hidden | LineExtent::Unmarked => {
+            line_is_hit(line, world, camera_scale, selection)
+        }
     }
 }

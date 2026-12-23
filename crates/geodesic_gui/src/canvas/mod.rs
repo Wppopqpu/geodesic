@@ -3,8 +3,6 @@
 pub(crate) use geodesic_presentation::LOGICAL_PIXELS_PER_BP;
 const MIN_POINT_RADIUS_PIXELS: f32 = 1.0;
 const MAX_POINT_RADIUS_PIXELS: f32 = 9.0;
-const POINT_SELECTION_RADIUS_PIXELS: f32 = 15.0;
-const LINE_SELECTION_RADIUS_PIXELS: f32 = 3.0;
 /// Extra radius in logical pixels drawn around a selected, previewed, or
 /// tool-input point. The halo is additive, so it never scales with the style.
 const SELECTION_EXTRA_PIXELS: f32 = 3.0;

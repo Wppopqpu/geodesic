@@ -213,13 +213,14 @@ fn click_target(
     world: Vec2,
     scale: f32,
 ) -> Option<Label> {
-    canvas_candidates(&state.project, world, scale)
+    canvas_candidates(&state.project, world, scale, state.selection_radius)
         .into_iter()
         .find(|label| !is_polygon(snapshot, label))
         .or_else(|| {
             snapshot.iter().find_map(|(label, object)| match object {
                 GeometricObject::Line(line)
-                    if state.project.is_visible(label) && line_is_hit(*line, world, scale) =>
+                    if state.project.is_visible(label)
+                        && line_is_hit(*line, world, scale, state.selection_radius) =>
                 {
                     Some(label.clone())
                 }

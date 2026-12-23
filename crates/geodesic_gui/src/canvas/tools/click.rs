@@ -38,7 +38,8 @@ pub(in crate::canvas) fn apply_tool_click(
     }
     if state.active_tool == ActiveTool::Midpoint
         && state.tool_inputs.is_empty()
-        && select_canvas_point(&state.project, world, camera_scale).is_none()
+        && select_canvas_point(&state.project, world, camera_scale, state.selection_radius)
+            .is_none()
         && let Some(conic) = select_canvas_conic(state, world, camera_scale)
     {
         create_conic_center(state, conic);
@@ -59,9 +60,10 @@ pub(in crate::canvas) fn apply_tool_click(
 
 /// The Polygon area tool: measures the filled polygon under the cursor.
 fn apply_polygon_area_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
-    let Some(polygon) = canvas_candidates(&state.project, world, camera_scale)
-        .into_iter()
-        .find(|label| is_area_target(state, label))
+    let Some(polygon) =
+        canvas_candidates(&state.project, world, camera_scale, state.selection_radius)
+            .into_iter()
+            .find(|label| is_area_target(state, label))
     else {
         "select a filled polygon".clone_into(&mut state.message);
         return;
@@ -78,9 +80,9 @@ fn select_tool_input(
     parameter: NextParameter,
 ) -> Option<Label> {
     if state.active_tool == ActiveTool::PointOnLocus {
-        select_canvas_point_path(&state.project, world, camera_scale)
+        select_canvas_point_path(&state.project, world, camera_scale, state.selection_radius)
     } else if parameter == NextParameter::SupportingLocus {
-        select_canvas_supporting_locus(&state.project, world, camera_scale)
+        select_canvas_supporting_locus(&state.project, world, camera_scale, state.selection_radius)
     } else if parameter == NextParameter::Transformable {
         select_transformable_object(state, world, camera_scale)
     } else {
@@ -132,26 +134,31 @@ pub(super) fn finish_collected_inputs(state: &mut GuiState, world: Vec2) {
 /// The Point tool: free on empty canvas, constrained on a locus, or an
 /// intersection at a crossing.
 fn apply_point_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
-    if let Some(existing) = select_canvas_point(&state.project, world, camera_scale) {
+    if let Some(existing) =
+        select_canvas_point(&state.project, world, camera_scale, state.selection_radius)
+    {
         state.message = format!("point {existing} already exists");
         return;
     }
     let snapshot = state.project.construction.evaluate().ok();
-    let candidates: Vec<_> = canvas_candidates(&state.project, world, camera_scale)
-        .into_iter()
-        .filter(|label| {
-            snapshot
-                .as_ref()
-                .is_some_and(|snapshot| is_intersectable(snapshot, label))
-        })
-        .collect();
+    let candidates: Vec<_> =
+        canvas_candidates(&state.project, world, camera_scale, state.selection_radius)
+            .into_iter()
+            .filter(|label| {
+                snapshot
+                    .as_ref()
+                    .is_some_and(|snapshot| is_intersectable(snapshot, label))
+            })
+            .collect();
     if let Some(snapshot) = &snapshot
         && let Some((first, second)) = best_intersection_pair(snapshot, &candidates)
     {
         create_closest_intersection(state, first, second, world);
         return;
     }
-    if let Some(locus) = select_canvas_point_path(&state.project, world, camera_scale) {
+    if let Some(locus) =
+        select_canvas_point_path(&state.project, world, camera_scale, state.selection_radius)
+    {
         create_point_on_locus(state, locus, world);
         return;
     }

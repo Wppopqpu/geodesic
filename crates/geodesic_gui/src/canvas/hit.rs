@@ -1,8 +1,8 @@
 use super::{
-    LINE_SELECTION_RADIUS_PIXELS, LOGICAL_PIXELS_PER_BP, MAX_POINT_RADIUS_PIXELS,
-    MIN_POINT_RADIUS_PIXELS, POINT_SELECTION_RADIUS_PIXELS, SELECTION_EXTRA_PIXELS,
-    SELECTION_STROKE_EXTRA_PIXELS,
+    LOGICAL_PIXELS_PER_BP, MAX_POINT_RADIUS_PIXELS, MIN_POINT_RADIUS_PIXELS,
+    SELECTION_EXTRA_PIXELS, SELECTION_STROKE_EXTRA_PIXELS,
 };
+use crate::state::SelectionRadius;
 use bevy::prelude::*;
 use geodesic_core::ProjectiveLine;
 
@@ -16,17 +16,29 @@ pub(crate) fn point_radius_world(diameter_bp: f64, camera_scale: f32) -> f32 {
 }
 
 #[cfg(test)]
-pub(crate) fn point_selection_radius_world(diameter_bp: f64, camera_scale: f32) -> f32 {
-    point_selection_radius_pixels(point_radius_pixels_from_diameter(diameter_bp)) * camera_scale
+pub(crate) fn point_selection_radius_world(
+    diameter_bp: f64,
+    camera_scale: f32,
+    selection: SelectionRadius,
+) -> f32 {
+    point_selection_radius_pixels(point_radius_pixels_from_diameter(diameter_bp), selection)
+        * camera_scale
 }
 
 #[cfg(test)]
-pub(crate) fn point_is_hit(point: Vec2, cursor: Vec2, diameter_bp: f64, camera_scale: f32) -> bool {
+pub(crate) fn point_is_hit(
+    point: Vec2,
+    cursor: Vec2,
+    diameter_bp: f64,
+    camera_scale: f32,
+    selection: SelectionRadius,
+) -> bool {
     point_is_hit_radius(
         point,
         cursor,
         point_radius_pixels_from_diameter(diameter_bp),
         camera_scale,
+        selection,
     )
 }
 
@@ -35,12 +47,13 @@ pub(super) fn point_is_hit_radius(
     cursor: Vec2,
     radius_pixels: f32,
     camera_scale: f32,
+    selection: SelectionRadius,
 ) -> bool {
-    point.distance(cursor) <= point_selection_radius_pixels(radius_pixels) * camera_scale
+    point.distance(cursor) <= point_selection_radius_pixels(radius_pixels, selection) * camera_scale
 }
 
-pub(super) fn point_selection_radius_pixels(radius_pixels: f32) -> f32 {
-    radius_pixels.max(POINT_SELECTION_RADIUS_PIXELS)
+pub(super) fn point_selection_radius_pixels(radius_pixels: f32, selection: SelectionRadius) -> f32 {
+    radius_pixels.max(selection.point_pixels)
 }
 
 #[allow(
@@ -83,12 +96,17 @@ pub(crate) fn point_radius_pixels(
     )
 }
 
-pub(crate) fn line_is_hit(line: ProjectiveLine, cursor: Vec2, camera_scale: f32) -> bool {
+pub(crate) fn line_is_hit(
+    line: ProjectiveLine,
+    cursor: Vec2,
+    camera_scale: f32,
+    selection: SelectionRadius,
+) -> bool {
     let geodesic_core::Renderability::Renderable(line) = line.renderability() else {
         return false;
     };
     (line.a * f64::from(cursor.x) + line.b * f64::from(cursor.y) + line.c).abs()
-        <= f64::from(LINE_SELECTION_RADIUS_PIXELS * camera_scale)
+        <= f64::from(selection.line_pixels * camera_scale)
 }
 
 #[allow(
@@ -100,26 +118,32 @@ pub(super) fn bounded_is_hit(
     end: geodesic_core::RealAffinePoint,
     cursor: Vec2,
     camera_scale: f32,
+    selection: SelectionRadius,
 ) -> bool {
     let start = Vec2::new(start.x as f32, start.y as f32);
     let end = Vec2::new(end.x as f32, end.y as f32);
     let direction = end - start;
     let parameter = (cursor - start).dot(direction) / direction.length_squared();
     let nearest = start + direction * parameter.clamp(0.0, 1.0);
-    cursor.distance(nearest) <= LINE_SELECTION_RADIUS_PIXELS * camera_scale
+    cursor.distance(nearest) <= selection.line_pixels * camera_scale
 }
 
 #[allow(
     clippy::cast_possible_truncation,
     reason = "Canvas hit testing is performed in Bevy's f32 world coordinates."
 )]
-pub(super) fn ray_is_hit(ray: &geodesic_core::AffineRay, cursor: Vec2, camera_scale: f32) -> bool {
+pub(super) fn ray_is_hit(
+    ray: &geodesic_core::AffineRay,
+    cursor: Vec2,
+    camera_scale: f32,
+    selection: SelectionRadius,
+) -> bool {
     let origin = Vec2::new(ray.origin.x as f32, ray.origin.y as f32);
     let through = Vec2::new(ray.through.x as f32, ray.through.y as f32);
     let direction = through - origin;
     let parameter = (cursor - origin).dot(direction) / direction.length_squared();
     let nearest = origin + direction * parameter.max(0.0);
-    cursor.distance(nearest) <= LINE_SELECTION_RADIUS_PIXELS * camera_scale
+    cursor.distance(nearest) <= selection.line_pixels * camera_scale
 }
 
 #[allow(
@@ -131,10 +155,11 @@ pub(super) fn circle_is_hit(
     radius: f64,
     cursor: Vec2,
     camera_scale: f32,
+    selection: SelectionRadius,
 ) -> bool {
     let center = Vec2::new(center.x as f32, center.y as f32);
     let distance = center.distance(cursor);
-    (distance - radius as f32).abs() <= LINE_SELECTION_RADIUS_PIXELS * camera_scale
+    (distance - radius as f32).abs() <= selection.line_pixels * camera_scale
 }
 
 #[allow(
@@ -147,6 +172,7 @@ pub(super) fn arc_is_hit(
     end: geodesic_core::RealAffinePoint,
     cursor: Vec2,
     camera_scale: f32,
+    selection: SelectionRadius,
 ) -> bool {
     let center_vec = Vec2::new(center.x as f32, center.y as f32);
     let start_vec = Vec2::new(start.x as f32, start.y as f32);
@@ -159,15 +185,13 @@ pub(super) fn arc_is_hit(
     let sweep = (end_angle - start_angle).rem_euclid(tau);
     let cursor_sweep = (cursor_angle - start_angle).rem_euclid(tau);
     let angular_tolerance = if radius > f32::EPSILON {
-        (LINE_SELECTION_RADIUS_PIXELS * camera_scale / radius).min(1.0)
+        (selection.line_pixels * camera_scale / radius).min(1.0)
     } else {
         0.0
     };
     let on_arc = cursor_sweep <= sweep + angular_tolerance
         || (sweep < tau && cursor_sweep >= tau - angular_tolerance);
-    on_arc
-        && (center_vec.distance(cursor) - radius).abs()
-            <= LINE_SELECTION_RADIUS_PIXELS * camera_scale
+    on_arc && (center_vec.distance(cursor) - radius).abs() <= selection.line_pixels * camera_scale
 }
 
 #[allow(
@@ -178,6 +202,7 @@ pub(super) fn sector_is_hit(
     sector: &geodesic_core::AffineCircularSector,
     cursor: Vec2,
     camera_scale: f32,
+    selection: SelectionRadius,
 ) -> bool {
     if arc_is_hit(
         sector.center,
@@ -185,8 +210,9 @@ pub(super) fn sector_is_hit(
         sector.end,
         cursor,
         camera_scale,
-    ) || bounded_is_hit(sector.center, sector.start, cursor, camera_scale)
-        || bounded_is_hit(sector.center, sector.end, cursor, camera_scale)
+        selection,
+    ) || bounded_is_hit(sector.center, sector.start, cursor, camera_scale, selection)
+        || bounded_is_hit(sector.center, sector.end, cursor, camera_scale, selection)
     {
         return true;
     }
