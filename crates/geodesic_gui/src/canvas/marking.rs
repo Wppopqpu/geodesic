@@ -205,6 +205,31 @@ fn click_target(
     })
 }
 
+/// Keeps the candidates the pulsing overlay should emphasize.
+///
+/// With no pending object every candidate is kept. Once the first object of a
+/// mark is pending, only unmarked incidences with it remain: tracks through a
+/// pending point, or points on a pending trajectory.
+fn overlay_candidates(
+    candidates: Vec<IncidenceCandidate>,
+    pending: Option<&MarkPending>,
+) -> Vec<IncidenceCandidate> {
+    let Some(pending) = pending else {
+        return candidates;
+    };
+    candidates
+        .into_iter()
+        .filter(|candidate| {
+            candidate.origin.is_none()
+                && if pending.is_point {
+                    candidate.key.point == pending.label
+                } else {
+                    candidate.key.track == pending.label
+                }
+        })
+        .collect()
+}
+
 /// Draws a pulsing color hint around points and trajectories that still have
 /// an unmarked incidence.
 pub(crate) fn paint_overlay(
@@ -217,7 +242,10 @@ pub(crate) fn paint_overlay(
     time: f32,
 ) {
     let pulse = pulse_at(time);
-    let candidates = incidence_candidates(&state.project, snapshot);
+    let candidates = overlay_candidates(
+        incidence_candidates(&state.project, snapshot),
+        state.mark_pending.as_ref(),
+    );
     let mut tracks: BTreeMap<Label, TrackHint> = BTreeMap::new();
     let mut unmarked_points: BTreeSet<Label> = BTreeSet::new();
     for candidate in &candidates {
@@ -427,5 +455,94 @@ fn hint_sector(painter: &mut PathPainter, center: Vec2, start: Vec2, end: Vec2, 
 fn hint_polygon(painter: &mut PathPainter, vertices: &[Vec2], color: Color) {
     if vertices.len() >= 2 {
         painter.polygon_outline(vertices, 1.5, color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{IncidenceCandidate, overlay_candidates};
+    use crate::state::MarkPending;
+    use geodesic_core::Label;
+    use geodesic_document::{MarkKey, MarkKind, MarkOrigin};
+
+    fn label(value: &str) -> Label {
+        Label::parse(value).expect("valid label")
+    }
+
+    fn candidate(track: &str, point: &str, marked: bool) -> IncidenceCandidate {
+        IncidenceCandidate {
+            key: MarkKey {
+                track: label(track),
+                point: label(point),
+            },
+            origin: marked.then_some(MarkOrigin::Explicit(MarkKind::Ordinary)),
+        }
+    }
+
+    fn keys(candidates: &[IncidenceCandidate]) -> Vec<(&str, &str)> {
+        candidates
+            .iter()
+            .map(|candidate| (candidate.key.track.as_str(), candidate.key.point.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn pending_point_keeps_only_incident_tracks() {
+        let candidates = vec![
+            candidate("t1", "A", false),
+            candidate("t2", "A", false),
+            candidate("t1", "B", false),
+        ];
+        let pending = MarkPending {
+            label: label("A"),
+            is_point: true,
+        };
+
+        let kept = overlay_candidates(candidates, Some(&pending));
+
+        assert_eq!(keys(&kept), vec![("t1", "A"), ("t2", "A")]);
+    }
+
+    #[test]
+    fn pending_track_keeps_only_incident_points() {
+        let candidates = vec![
+            candidate("t1", "A", false),
+            candidate("t1", "B", false),
+            candidate("t2", "A", false),
+        ];
+        let pending = MarkPending {
+            label: label("t1"),
+            is_point: false,
+        };
+
+        let kept = overlay_candidates(candidates, Some(&pending));
+
+        assert_eq!(keys(&kept), vec![("t1", "A"), ("t1", "B")]);
+    }
+
+    #[test]
+    fn pending_object_excludes_marks_that_already_exist() {
+        let candidates = vec![candidate("t1", "A", true), candidate("t2", "A", false)];
+        let pending = MarkPending {
+            label: label("A"),
+            is_point: true,
+        };
+
+        let kept = overlay_candidates(candidates, Some(&pending));
+
+        assert_eq!(keys(&kept), vec![("t2", "A")]);
+    }
+
+    #[test]
+    fn no_pending_object_keeps_every_candidate() {
+        let candidates = vec![
+            candidate("t1", "A", false),
+            candidate("t1", "B", true),
+            candidate("t2", "A", false),
+        ];
+
+        let kept = overlay_candidates(candidates, None);
+
+        assert_eq!(keys(&kept), vec![("t1", "A"), ("t1", "B"), ("t2", "A")]);
     }
 }
