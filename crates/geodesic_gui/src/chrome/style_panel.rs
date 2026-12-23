@@ -3,6 +3,7 @@ use crate::state::{GuiState, TOUCH_TARGET, UiPlatform};
 use bevy_egui::egui;
 use geodesic_core::Label;
 
+use super::glass::GlassSurface;
 use super::touch;
 
 fn palette_swatch(ui: &mut egui::Ui, color: &str, platform: UiPlatform) -> egui::Response {
@@ -100,13 +101,18 @@ pub(super) fn show_style_panel(ui: &mut egui::Ui, state: &mut GuiState, platform
         return;
     }
     let min_width = if platform.touch { 220.0 } else { 160.0 };
-    let frame = super::card_frame(ui).outer_margin(super::card_margin());
-    let panel = egui::Panel::right("style_editor")
-        .default_size(state.style_width)
-        .min_size(min_width)
-        .resizable(true)
-        .frame(frame)
-        .show(ui, |ui| show_style_contents(ui, state, platform));
+    let frame = super::glass_card_frame(ui).outer_margin(super::card_margin());
+    let panel = super::glass_panel(
+        ui,
+        GlassSurface::Sidebar,
+        frame,
+        egui::Panel::right("style_editor")
+            .show_separator_line(false)
+            .default_size(state.style_width)
+            .min_size(min_width)
+            .resizable(true),
+        |ui| show_style_contents(ui, state, platform),
+    );
     // The response covers the panel's outer card rect, margins included, so
     // the persisted width stays the width the canvas layout subtracts.
     super::sync_panel_width(&mut state.style_width, panel.response.rect.width());
@@ -123,9 +129,11 @@ fn show_style_contents(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlat
         });
     });
     ui.separator();
-    egui::Panel::bottom("style_actions").show(ui, |ui| {
-        show_delete_action(ui, state, platform);
-    });
+    egui::Panel::bottom("style_actions")
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 2)))
+        .show(ui, |ui| {
+            show_delete_action(ui, state, platform);
+        });
     let content_height = ui.available_height();
     egui::ScrollArea::vertical()
         .id_salt("style_scroll")
@@ -158,14 +166,18 @@ fn show_style_editor(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatfo
 
 /// Narrow rail left by a collapsed Style panel, with its expand affordance.
 fn show_style_rail(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
-    let frame = super::card_frame(ui)
+    let frame = super::glass_card_frame(ui)
         .inner_margin(egui::Margin::ZERO)
         .outer_margin(super::card_margin());
-    egui::Panel::right("style_rail")
-        .exact_size(platform.side_panel_rail_width())
-        .resizable(false)
-        .frame(frame)
-        .show(ui, |ui| {
+    super::glass_panel(
+        ui,
+        GlassSurface::Sidebar,
+        frame,
+        egui::Panel::right("style_rail")
+            .show_separator_line(false)
+            .exact_size(platform.side_panel_rail_width())
+            .resizable(false),
+        |ui| {
             let size = egui::vec2(ui.available_width(), platform.tab_strip_height());
             if ui
                 .add_sized(size, egui::Button::new("◀"))
@@ -174,7 +186,8 @@ fn show_style_rail(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform
             {
                 state.style_collapsed = false;
             }
-        });
+        },
+    );
 }
 
 /// Footer action which deletes the selected objects.

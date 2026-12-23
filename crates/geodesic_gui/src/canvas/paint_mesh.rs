@@ -26,9 +26,9 @@ struct PaintInputs {
     document_revision: u64,
     preview_revision: u64,
     scene_hash: u64,
-    view_translation: Vec2,
+    origin: Vec2,
     view_scale: f32,
-    pane_size: Vec2,
+    render_size: Vec2,
     palette: crate::presentation::CanvasPalette,
 }
 
@@ -38,7 +38,8 @@ impl PaintInputs {
         pointer: &PanePointer,
         tool: ActiveTool,
         view: PaneView,
-        pane_size: Vec2,
+        origin: Vec2,
+        render_size: Vec2,
         palette: crate::presentation::CanvasPalette,
     ) -> Self {
         Self {
@@ -46,9 +47,9 @@ impl PaintInputs {
             document_revision: document.edit_revision,
             preview_revision: document.preview_revision,
             scene_hash: scene_hash(document, pointer, tool),
-            view_translation: view.translation,
+            origin,
             view_scale: view.scale,
-            pane_size,
+            render_size,
             palette,
         }
     }
@@ -116,12 +117,16 @@ pub(crate) fn draw_canvas(
         return;
     };
     let palette = crate::presentation::canvas_palette(crate::presentation::system_theme(&windows));
+    let render_rects = crate::canvas::render_rects(window, &state);
     for slot in state.workspace.panes().visible_slots() {
         let pane = state.pane(slot);
         let Some(document) = state.workspace.document(pane.document) else {
             continue;
         };
-        if pane.rect.size().min_element() <= 0.0 {
+        let Some(render_rect) = render_rects[slot.index()] else {
+            continue;
+        };
+        if render_rect.size().min_element() <= 0.0 {
             continue;
         }
         paint_pane(
@@ -133,6 +138,7 @@ pub(crate) fn draw_canvas(
             document,
             pane,
             slot,
+            render_rect,
             palette,
             window.scale_factor(),
             time.elapsed_secs(),
@@ -154,17 +160,20 @@ fn paint_pane(
     document: &Document,
     pane: &crate::state::Pane,
     slot: PaneSlot,
+    render_rect: Rect,
     palette: crate::presentation::CanvasPalette,
     pixel_scale: f32,
     time: f32,
 ) {
-    let pane_size = pane.rect.size();
+    let origin = crate::canvas::render_origin(pane.rect, render_rect, pane.view);
+    let render_size = render_rect.size();
     let inputs = PaintInputs::new(
         document,
         &pane.pointer,
         state.active_tool,
         pane.view,
-        pane_size,
+        origin,
+        render_size,
         palette,
     );
     if can_reuse_mesh(
@@ -187,13 +196,13 @@ fn paint_pane(
     paint_scene(
         &mut paint.batch.painter,
         &scene,
-        pane_size,
-        pane.view.translation,
+        render_size,
+        origin,
         pane.view.scale,
         palette,
         time,
     );
-    submit_pane_mesh(commands, meshes, materials, paint, pane, slot);
+    submit_pane_mesh(commands, meshes, materials, paint, pane, slot, origin);
 }
 
 /// Reports painter errors and submits the finished mesh, or hides an empty one.
@@ -204,6 +213,7 @@ fn submit_pane_mesh(
     paint: &mut PanePaint,
     pane: &crate::state::Pane,
     slot: PaneSlot,
+    origin: Vec2,
 ) {
     report_painter_error(&mut paint.batch);
     if paint.batch.painter.is_empty() {
@@ -211,8 +221,11 @@ fn submit_pane_mesh(
         return;
     }
     let mesh = paint.batch.painter.mesh();
-    let mesh_transform = Transform::from_xyz(pane.view.translation.x, pane.view.translation.y, 0.0)
-        .with_scale(Vec3::new(pane.view.scale, pane.view.scale, 1.0));
+    let mesh_transform = Transform::from_xyz(origin.x, origin.y, 0.0).with_scale(Vec3::new(
+        pane.view.scale,
+        pane.view.scale,
+        1.0,
+    ));
     submit_mesh(
         commands,
         meshes,
@@ -314,6 +327,7 @@ mod tests {
             &pane.pointer,
             state.active_tool,
             view,
+            view.translation,
             size,
             canvas_palette(Some(WindowTheme::Light)),
         )
@@ -350,6 +364,7 @@ mod tests {
                 scale: view.scale * 2.0,
                 ..view
             },
+            view.translation,
             size,
             canvas_palette(Some(WindowTheme::Light)),
         );
@@ -363,6 +378,7 @@ mod tests {
             &state.pane(crate::state::PaneSlot::Left).pointer,
             state.active_tool,
             view,
+            view.translation,
             size,
             canvas_palette(Some(WindowTheme::Dark)),
         );

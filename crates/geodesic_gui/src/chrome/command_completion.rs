@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 
 use bevy_egui::egui;
 
+use super::glass::{self, GlassSurface};
 use crate::command::{CompletionItem, CompletionKind, CompletionState};
 use crate::state::{GuiState, TOUCH_TARGET, UiPlatform};
 
@@ -76,14 +77,22 @@ pub(super) fn show_completion_popup(
     let (position, available) =
         popup_placement(input_rect, desired, ui.ctx().viewport_rect(), row_height)?;
     let mut accepted = None;
-    egui::Area::new("command_completions".into())
-        .order(egui::Order::Foreground)
+    let area = egui::Area::new("command_completions".into());
+    let style = ui.ctx().style_of(ui.ctx().theme());
+    glass::area_backdrop(
+        ui.ctx(),
+        egui::Id::new("command_completions"),
+        egui::Order::Foreground,
+        GlassSurface::Popup,
+        style.visuals.menu_corner_radius,
+    );
+    area.order(egui::Order::Foreground)
         // Anchor the bottom edge: content taller than expected grows upward
         // instead of over the input.
         .pivot(egui::Align2::LEFT_BOTTOM)
         .fixed_pos(position)
         .show(ui.ctx(), |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| {
+            super::glass_popup_frame(ui).show(ui, |ui| {
                 accepted =
                     completion_popup_content(ui, state, completions, available, math, platform);
             });

@@ -1,6 +1,7 @@
 use bevy_egui::egui;
 use geodesic_core::{Label, natural_label_cmp};
 
+use super::glass::GlassSurface;
 use super::touch;
 use crate::state::{GuiState, InputModifiers, TOUCH_TARGET, UiPlatform};
 
@@ -42,7 +43,9 @@ fn renderability_hint<T: Copy>(
 fn show_lisp_editor(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
     ui.label("Project data (Lisp)");
     show_lisp_status(ui, state);
-    egui::CentralPanel::default().show(ui, |ui| show_lisp_text_editor(ui, state, platform));
+    egui::CentralPanel::default()
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::same(8)))
+        .show(ui, |ui| show_lisp_text_editor(ui, state, platform));
 }
 
 /// Scrolling source editor above the pinned status bar.
@@ -69,20 +72,22 @@ fn show_lisp_text_editor(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPl
 /// Validation status pinned below the Lisp editor.
 fn show_lisp_status(ui: &mut egui::Ui, state: &mut GuiState) {
     use crate::state::LispDraftState;
-    egui::Panel::bottom("lisp_status").show(ui, |ui| match &state.lisp_draft.state {
-        LispDraftState::Clean => {
-            ui.small("Validated and synchronized with the canvas.");
-        }
-        LispDraftState::Pending { .. } => {
-            ui.small("Validating Lisp draft…");
-        }
-        LispDraftState::Invalid(error) => {
-            ui.colored_label(egui::Color32::RED, error);
-            if ui.button("Discard draft changes").clicked() {
-                state.discard_lisp_draft();
+    egui::Panel::bottom("lisp_status")
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 2)))
+        .show(ui, |ui| match &state.lisp_draft.state {
+            LispDraftState::Clean => {
+                ui.small("Validated and synchronized with the canvas.");
             }
-        }
-    });
+            LispDraftState::Pending { .. } => {
+                ui.small("Validating Lisp draft…");
+            }
+            LispDraftState::Invalid(error) => {
+                ui.colored_label(egui::Color32::RED, error);
+                if ui.button("Discard draft changes").clicked() {
+                    state.discard_lisp_draft();
+                }
+            }
+        });
 }
 
 pub(super) fn show_algebra_panel(
@@ -96,13 +101,18 @@ pub(super) fn show_algebra_panel(
         return;
     }
     let min_width = if platform.touch { 220.0 } else { 160.0 };
-    let frame = super::card_frame(ui).outer_margin(super::card_margin());
-    let panel = egui::Panel::left("algebra")
-        .default_size(state.algebra_width)
-        .min_size(min_width)
-        .resizable(true)
-        .frame(frame)
-        .show(ui, |ui| show_algebra_contents(ui, state, math, platform));
+    let frame = super::glass_card_frame(ui).outer_margin(super::card_margin());
+    let panel = super::glass_panel(
+        ui,
+        GlassSurface::Sidebar,
+        frame,
+        egui::Panel::left("algebra")
+            .show_separator_line(false)
+            .default_size(state.algebra_width)
+            .min_size(min_width)
+            .resizable(true),
+        |ui| show_algebra_contents(ui, state, math, platform),
+    );
     // The response covers the panel's outer card rect, margins included, so
     // the persisted width stays the width the canvas layout subtracts.
     super::sync_panel_width(&mut state.algebra_width, panel.response.rect.width());
@@ -117,6 +127,7 @@ fn show_algebra_contents(
 ) {
     let lisp_height = if platform.touch { 260.0 } else { 240.0 };
     egui::Panel::top("lisp_section")
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 2)))
         .resizable(true)
         .default_size(lisp_height)
         .min_size(90.0)
@@ -157,14 +168,18 @@ fn show_algebra_list(
 
 /// Narrow rail left by a collapsed Algebra panel, with its expand affordance.
 fn show_algebra_rail(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
-    let frame = super::card_frame(ui)
+    let frame = super::glass_card_frame(ui)
         .inner_margin(egui::Margin::ZERO)
         .outer_margin(super::card_margin());
-    egui::Panel::left("algebra_rail")
-        .exact_size(platform.side_panel_rail_width())
-        .resizable(false)
-        .frame(frame)
-        .show(ui, |ui| {
+    super::glass_panel(
+        ui,
+        GlassSurface::Sidebar,
+        frame,
+        egui::Panel::left("algebra_rail")
+            .show_separator_line(false)
+            .exact_size(platform.side_panel_rail_width())
+            .resizable(false),
+        |ui| {
             let size = egui::vec2(ui.available_width(), platform.tab_strip_height());
             if ui
                 .add_sized(size, egui::Button::new("▶"))
@@ -173,7 +188,8 @@ fn show_algebra_rail(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatfo
             {
                 state.algebra_collapsed = false;
             }
-        });
+        },
+    );
 }
 
 /// LaTeX for an object's definition, falling back to its label.

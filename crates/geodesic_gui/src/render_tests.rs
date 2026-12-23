@@ -305,3 +305,243 @@ fn verify_pixels(image: &Image) {
         }
     }
 }
+
+#[test]
+#[ignore = "requires a display/GPU; saves a reviewable frosted-chrome screenshot"]
+fn capture_frosted_chrome() {
+    use crate::glass::{
+        glass_plugin, resize_glass_backdrop, setup_glass_backdrop, update_glass_backdrop,
+    };
+    use bevy_egui::{EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass};
+
+    let mut app = App::new();
+    app.add_plugins(
+        DefaultPlugins
+            .set(AssetPlugin {
+                file_path: "../../assets".into(),
+                ..default()
+            })
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "Geodesic frosted chrome regression".to_owned(),
+                    resolution: WindowResolution::new(800, 500).with_scale_factor_override(1.0),
+                    ..default()
+                }),
+                ..default()
+            })
+            .set(WinitPlugin {
+                run_on_any_thread: true,
+            }),
+    )
+    .add_plugins(EguiPlugin::default());
+    glass_plugin(&mut app);
+    app.insert_resource(EguiGlobalSettings {
+        auto_create_primary_context: false,
+        ..default()
+    })
+    .insert_resource(ClearColor(Color::srgb(0.97, 0.97, 0.98)))
+    .insert_resource(GuiState::default())
+    .add_systems(Startup, spawn_frosted_test_scene)
+    .add_systems(PostStartup, setup_glass_backdrop)
+    .add_systems(
+        Update,
+        (
+            resize_glass_backdrop,
+            update_glass_backdrop,
+            capture_frosted_after_warmup,
+        )
+            .chain(),
+    )
+    .add_systems(EguiPrimaryContextPass, paint_frosted_test_chrome);
+    assert_eq!(app.run(), AppExit::Success);
+}
+
+fn spawn_frosted_test_scene(mut commands: Commands) {
+    use crate::canvas::CanvasCamera;
+    use crate::state::PaneSlot;
+    use bevy::camera::visibility::RenderLayers;
+    use bevy_egui::PrimaryEguiContext;
+
+    commands.spawn((
+        Camera2d,
+        Camera {
+            order: 0,
+            clear_color: ClearColorConfig::Default,
+            ..default()
+        },
+        Msaa::Sample4,
+        Projection::Orthographic(OrthographicProjection::default_2d()),
+        RenderLayers::layer(0),
+        CanvasCamera(PaneSlot::Left),
+    ));
+    commands.spawn((
+        Camera2d,
+        Camera {
+            order: isize::try_from(crate::glass::EGUI_LAYER).unwrap_or(0),
+            clear_color: ClearColorConfig::Default,
+            ..default()
+        },
+        RenderLayers::layer(crate::glass::EGUI_LAYER),
+        PrimaryEguiContext,
+    ));
+    for (index, color) in [
+        Color::srgb(0.85, 0.2, 0.2),
+        Color::srgb(0.2, 0.6, 0.3),
+        Color::srgb(0.2, 0.35, 0.85),
+        Color::srgb(0.9, 0.7, 0.15),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "Four test bands are exact in f32."
+        )]
+        let x = -300.0 + index as f32 * 100.0;
+        commands.spawn((
+            Sprite {
+                color,
+                custom_size: Some(Vec2::new(70.0, 400.0)),
+                ..default()
+            },
+            Transform::from_xyz(x, 0.0, 0.0),
+            RenderLayers::layer(0),
+        ));
+    }
+}
+
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Bevy systems receive resources by value."
+)]
+fn paint_frosted_test_chrome(
+    mut contexts: bevy_egui::EguiContexts,
+    backdrop: Res<crate::glass::GlassBackdrop>,
+) -> bevy::ecs::error::Result {
+    use crate::chrome::glass::{GlassSurface, GlassTextures};
+    use bevy_egui::egui;
+
+    let context = contexts.ctx_mut()?;
+    crate::presentation::apply_theme(context, Some(bevy::window::WindowTheme::Light));
+    let style = context.style_of(context.theme());
+    crate::chrome::glass::publish(
+        context,
+        GlassTextures {
+            canvas: Some(backdrop.canvas_texture()),
+            backdrop: Some(backdrop.blurred_texture()),
+        },
+    );
+    let painter = context.layer_painter(egui::LayerId::background());
+    crate::chrome::glass::paint_canvas(&painter, context.viewport_rect());
+    for (index, surface) in [
+        GlassSurface::Window,
+        GlassSurface::Menu,
+        GlassSurface::Sidebar,
+        GlassSurface::Bar,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "Four test cards are exact in f32."
+        )]
+        let left = 560.0 + index as f32 * 180.0;
+        let rect = egui::Rect::from_min_size(egui::pos2(left, 800.0), egui::vec2(150.0, 110.0));
+        crate::chrome::glass::paint(
+            &painter,
+            &style.visuals,
+            rect,
+            egui::CornerRadius::same(8),
+            surface,
+        );
+        painter.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            format!("{surface:?}"),
+            egui::FontId::proportional(14.0),
+            egui::Color32::BLACK,
+        );
+    }
+    Ok(())
+}
+
+fn capture_frosted_after_warmup(
+    mut commands: Commands,
+    mut frames: Local<u32>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    *frames += 1;
+    if *frames == 30 {
+        let path = std::env::var("GEODESIC_TEST_SCREENSHOT")
+            .unwrap_or_else(|_| "/tmp/opencode/geodesic-frosted.png".to_owned());
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path))
+            .observe(
+                |capture: On<ScreenshotCaptured>, mut exit: MessageWriter<AppExit>| {
+                    assert!(capture.event().width() >= 800);
+                    assert!(capture.event().height() >= 500);
+                    exit.write(AppExit::Success);
+                },
+            );
+    }
+    if *frames == 600 {
+        exit.write(AppExit::error());
+    }
+}
+
+/// Backend for captures: no file interaction ever completes.
+struct NoopFileBackend;
+
+impl crate::file_service::FileBackend for NoopFileBackend {
+    fn start(&self, _request: crate::file_service::FileRequest) {}
+
+    fn poll(&self) -> Option<crate::file_service::FileOutcome> {
+        None
+    }
+}
+
+#[test]
+#[ignore = "requires a display/GPU; saves a reviewable application screenshot"]
+fn capture_application_chrome() {
+    let mut app = crate::app::build_app_with_winit(Box::new(NoopFileBackend), true);
+    {
+        let mut state = app.world_mut().resource_mut::<GuiState>();
+        // Large markers behind the chrome: the frosted surfaces must show
+        // them blurred, not sharp and not missing.
+        for (name, x, y, color) in [
+            ("glass_red", -5.36, 8.02, "#d32f2f"),
+            ("glass_green", -5.36, 4.02, "#388e3c"),
+            ("glass_blue", 4.64, 4.02, "#1976d2"),
+            ("glass_center", 0.0, 0.0, "#8e24aa"),
+        ] {
+            let label = Label::parse(name).expect("label");
+            state
+                .project
+                .construction
+                .apply(GeoCommand::AddPoint {
+                    label: label.clone(),
+                    point: ProjectivePoint::real_affine(x, y),
+                })
+                .expect("point");
+            state.project.object_styles.insert(
+                label,
+                geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle {
+                    point_diameter: 200.0,
+                    color: color.to_owned(),
+                    opacity: 1.0,
+                    ..geodesic_document::ObjectStyle::default()
+                }),
+            );
+        }
+        state.sync_lisp_draft();
+        state.command_bar_visible = true;
+        state.command_bar_focus_requested = true;
+        state.command = ":po".to_owned();
+        state.message = "A message bar above the command bar.".to_owned();
+        state.about_dialog = Some(crate::state::AboutDialog);
+    }
+    app.add_systems(Update, capture_frosted_after_warmup);
+    assert_eq!(app.run(), AppExit::Success);
+}

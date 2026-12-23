@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 
-use crate::state::{GuiState, PaneSlot, UiPlatform};
+use crate::state::{GuiState, PaneSlot, PaneView, UiPlatform};
 
 use super::CANVAS_CHROME_GUTTER;
 
@@ -37,6 +37,38 @@ pub(crate) fn pane_rects(
         Vec2::new(area.max.x.max(left.max.x + PANE_GAP), area.max.y),
     );
     [Some(left), Some(right)]
+}
+
+/// Full-window rectangles each pane camera renders into.
+///
+/// The canvas runs under the chrome, so a pane renders its half of the whole
+/// window instead of only its visible rectangle. Interaction, active-pane
+/// indication, and SVG export keep using [`pane_rects`] and [`canvas_area`].
+pub(crate) fn render_rects(window: &Window, state: &GuiState) -> [Option<Rect>; 2] {
+    let full = Rect::from_corners(Vec2::ZERO, Vec2::new(window.width(), window.height()));
+    if !state.right_pane_visible() {
+        return [Some(full), None];
+    }
+    let left = state.pane(PaneSlot::Left).rect;
+    let right = state.pane(PaneSlot::Right).rect;
+    let split = f32::midpoint(left.max.x, right.min.x).clamp(full.min.x, full.max.x);
+    [
+        Some(Rect::from_corners(full.min, Vec2::new(split, full.max.y))),
+        Some(Rect::from_corners(Vec2::new(split, full.min.y), full.max)),
+    ]
+}
+
+/// Camera translation that keeps the visible pane centre fixed while the
+/// camera renders a larger, full-window rectangle.
+///
+/// The projection maps the render rectangle's centre to the translation, so
+/// the offset to the pane centre is compensated in world units.
+pub(crate) fn render_origin(pane: Rect, render: Rect, view: PaneView) -> Vec2 {
+    let delta = pane.center() - render.center();
+    Vec2::new(
+        view.translation.x - delta.x * view.scale,
+        view.translation.y + delta.y * view.scale,
+    )
 }
 
 /// The visible pane containing a window position.

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use bevy_egui::egui;
 
+use super::glass::{self, GlassSurface};
 use super::touch;
 use crate::file_service::{CloseChoice, FileService, apply_close_choice, request_close};
 use crate::state::{DocumentId, GuiState, TOUCH_TARGET, UiPlatform};
@@ -75,14 +76,25 @@ pub(super) fn show_tab_strip(ui: &mut egui::Ui, state: &mut GuiState, platform: 
         })
         .collect();
     let height = platform.tab_strip_height();
-    let frame = egui::Frame::NONE.fill(tab_strip_fill(ui.visuals()));
-    let output = egui::Panel::top("document_tabs")
-        .exact_size(height)
-        .frame(frame)
-        .show(ui, |ui| {
-            tab_strip_contents(ui, &tabs, state, platform, height)
-        })
-        .inner;
+    let frame = super::card_frame(ui)
+        .fill(egui::Color32::TRANSPARENT)
+        .inner_margin(egui::Margin::symmetric(8, 0))
+        .outer_margin(egui::Margin {
+            left: super::card_margin().left,
+            right: super::card_margin().right,
+            top: 0,
+            bottom: 0,
+        });
+    let output = super::glass_panel(
+        ui,
+        GlassSurface::Tabs,
+        frame,
+        egui::Panel::top("document_tabs")
+            .show_separator_line(false)
+            .exact_size(height),
+        |ui| tab_strip_contents(ui, &tabs, state, platform, height),
+    )
+    .inner;
     if let Some(id) = output.activate {
         state.workspace.activate(id);
     }
@@ -332,7 +344,17 @@ fn paint_tab(ui: &egui::Ui, slot: &TabSlot) {
         sw: 0,
         se: 0,
     };
-    painter.rect_filled(slot.paint_rect, radius, tab_fill(visuals, slot.active));
+    glass::paint(
+        painter,
+        visuals,
+        slot.paint_rect,
+        radius,
+        if slot.active {
+            GlassSurface::ActiveTab
+        } else {
+            GlassSurface::InactiveTab
+        },
+    );
     let text_color = if slot.active {
         visuals.strong_text_color()
     } else {
@@ -360,12 +382,12 @@ fn paint_tab(ui: &egui::Ui, slot: &TabSlot) {
 }
 
 /// Background behind the tabs, a shade below the panel surface.
-fn tab_strip_fill(visuals: &egui::Visuals) -> egui::Color32 {
+pub(super) fn tab_strip_fill(visuals: &egui::Visuals) -> egui::Color32 {
     shade(visuals.panel_fill, 0.80)
 }
 
 /// Tab fill: the active tab matches the content region, inactive ones are darker.
-fn tab_fill(visuals: &egui::Visuals, active: bool) -> egui::Color32 {
+pub(super) fn tab_fill(visuals: &egui::Visuals, active: bool) -> egui::Color32 {
     if active {
         visuals.panel_fill
     } else {
@@ -450,23 +472,27 @@ pub(super) fn show_close_prompt(
     let mut choice = None;
     let id = egui::Id::new("close_document_prompt");
     let area = egui::Modal::default_area(id).constrain_to(touch::available_rect(context, platform));
-    egui::Modal::new(id).area(area).show(context, |ui| {
-        ui.set_max_width(420.0);
-        ui.heading("Close document");
-        ui.label(format!("Save changes to {title} before closing?"));
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if close_button(ui, "Save", platform).clicked() {
-                choice = Some(CloseChoice::Save);
-            }
-            if close_button(ui, "Discard", platform).clicked() {
-                choice = Some(CloseChoice::Discard);
-            }
-            if close_button(ui, "Cancel", platform).clicked() {
-                choice = Some(CloseChoice::Cancel);
-            }
+    glass::modal_backdrop(context, id);
+    egui::Modal::new(id)
+        .area(area)
+        .backdrop_color(egui::Color32::TRANSPARENT)
+        .show(context, |ui| {
+            ui.set_max_width(420.0);
+            ui.heading("Close document");
+            ui.label(format!("Save changes to {title} before closing?"));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if close_button(ui, "Save", platform).clicked() {
+                    choice = Some(CloseChoice::Save);
+                }
+                if close_button(ui, "Discard", platform).clicked() {
+                    choice = Some(CloseChoice::Discard);
+                }
+                if close_button(ui, "Cancel", platform).clicked() {
+                    choice = Some(CloseChoice::Cancel);
+                }
+            });
         });
-    });
     if let Some(choice) = choice {
         apply_close_choice(state, files, document, choice);
     }

@@ -11,6 +11,7 @@ mod document;
 mod file_desktop;
 mod file_service;
 mod fonts;
+mod glass;
 mod history;
 mod lifecycle;
 mod math;

@@ -1,6 +1,7 @@
 use bevy_egui::egui;
 use geodesic_core::Label;
 
+use super::glass::{self, GlassSurface};
 use super::touch;
 use crate::state::{CanvasContextMenu, GuiState, UiPlatform};
 
@@ -71,8 +72,16 @@ fn show_menu_area(
         // behind the soft keyboard.
         area = area.constrain_to(touch::available_rect(context, platform));
     }
+    let style = context.style_of(context.theme());
+    glass::area_backdrop(
+        context,
+        egui::Id::new("canvas_context_menu"),
+        egui::Order::Foreground,
+        GlassSurface::Menu,
+        style.visuals.menu_corner_radius,
+    );
     let response = area.show(context, |ui| {
-        egui::Frame::popup(ui.style()).show(ui, |ui| {
+        super::glass_popup_frame(ui).show(ui, |ui| {
             touch::scrollable_menu(ui, platform, |ui| {
                 close = show_menu_entries(ui, state, menu, platform);
             });
@@ -108,7 +117,7 @@ fn show_alternatives(
     platform: UiPlatform,
 ) -> bool {
     let mut close = false;
-    ui.menu_button("Select Another", |ui| {
+    glass::menu_button(ui, "Select Another", |ui| {
         close = show_alternative_entries(ui, state, menu, platform);
     });
     close

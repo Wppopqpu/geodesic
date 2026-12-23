@@ -2172,3 +2172,60 @@ fn hints_describe_the_actual_input_kind() {
         "select a line, segment, ray, or circle",
     );
 }
+
+#[test]
+fn the_canvas_renders_under_the_chrome_while_panes_stay_visible() {
+    use super::view::{render_origin, render_rects};
+    use crate::state::PaneSlot;
+    use bevy::math::Rect;
+    use bevy::window::{Window, WindowResolution};
+
+    let window = Window {
+        resolution: WindowResolution::new(1000, 600).with_scale_factor_override(1.0),
+        ..Window::default()
+    };
+    let mut state = GuiState::default();
+
+    let full = Rect::from_corners(Vec2::ZERO, Vec2::new(1000.0, 600.0));
+    assert_eq!(render_rects(&window, &state), [Some(full), None]);
+
+    state.workspace.panes_mut().set_right_visible(true);
+    state.workspace.panes_mut().set_rect(
+        PaneSlot::Left,
+        Rect::from_corners(Vec2::new(100.0, 80.0), Vec2::new(900.0, 520.0)),
+    );
+    state.workspace.panes_mut().set_rect(
+        PaneSlot::Right,
+        Rect::from_corners(Vec2::new(902.0, 80.0), Vec2::new(1000.0, 520.0)),
+    );
+    let rects = render_rects(&window, &state);
+    // The split sits in the middle of the gap between the visible panes.
+    assert_eq!(
+        rects[0],
+        Some(Rect::from_corners(Vec2::ZERO, Vec2::new(901.0, 600.0))),
+    );
+    assert_eq!(
+        rects[1],
+        Some(Rect::from_corners(
+            Vec2::new(901.0, 0.0),
+            Vec2::new(1000.0, 600.0),
+        )),
+    );
+
+    // A larger render rectangle keeps the visible pane centre fixed.
+    let pane = state.pane(PaneSlot::Left).rect;
+    let view = PaneView {
+        translation: Vec2::new(5.0, -3.0),
+        scale: 2.0,
+    };
+    let origin = render_origin(pane, rects[0].expect("left render"), view);
+    let world_at = |point: Vec2| {
+        Vec2::new(
+            origin.x + (point.x - rects[0].expect("left render").center().x) * view.scale,
+            origin.y - (point.y - rects[0].expect("left render").center().y) * view.scale,
+        )
+    };
+    assert!((world_at(pane.center()) - view.translation).length() < 1e-4);
+    // Without an expanded rectangle the origin is the view itself.
+    assert_eq!(render_origin(pane, pane, view), view.translation);
+}

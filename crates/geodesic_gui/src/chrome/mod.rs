@@ -8,6 +8,7 @@ mod command_bar;
 mod command_completion;
 mod context_menu;
 mod dialogs;
+pub(crate) mod glass;
 mod mark_tool;
 mod recovery_prompt;
 mod similarity_tool;
@@ -27,12 +28,16 @@ mod tests;
 
 use crate::autosave::RecoveryPrompt;
 use crate::file_service::FileService;
+use crate::glass::GlassBackdrop;
 use crate::presentation::apply_theme;
 use crate::state::{GuiState, PaneSlot, UiPlatform};
 use bevy::ecs::error::Result;
 use bevy::prelude::{Query, Res, ResMut, Window, With};
 use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiContexts, egui};
+
+/// Corner radius shared by every chrome card.
+pub(super) const CARD_RADIUS: egui::CornerRadius = egui::CornerRadius::same(8);
 
 /// Floating card surface shared by the toolbar and the side panels.
 ///
@@ -52,6 +57,58 @@ pub(super) fn card_frame(ui: &egui::Ui) -> egui::Frame {
             spread: 0,
             color: egui::Color32::from_black_alpha(24),
         })
+}
+
+/// Card frame whose fill is left to the frosted glass painted behind it.
+pub(super) fn glass_card_frame(ui: &egui::Ui) -> egui::Frame {
+    card_frame(ui).fill(egui::Color32::TRANSPARENT)
+}
+
+/// Window frame whose fill is left to the frosted glass painted behind it.
+pub(super) fn glass_window_frame(context: &egui::Context) -> egui::Frame {
+    egui::Frame::window(context.style_of(context.theme()).as_ref()).fill(egui::Color32::TRANSPARENT)
+}
+
+/// Menu or popup frame whose fill is left to the frosted glass behind it.
+pub(super) fn glass_popup_frame(ui: &egui::Ui) -> egui::Frame {
+    egui::Frame::popup(ui.style()).fill(egui::Color32::TRANSPARENT)
+}
+
+/// Shows one docked panel as a frosted card and returns its inner output.
+///
+/// The panel's frame owns the visible border; the glass is painted at the very
+/// rectangle that frame will paint, so fill and stroke cannot drift apart.
+pub(super) fn glass_panel<R>(
+    ui: &mut egui::Ui,
+    surface: glass::GlassSurface,
+    frame: egui::Frame,
+    panel: egui::Panel,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let inner_margin = frame.inner_margin;
+    let stroke = frame.stroke.width;
+    panel.frame(frame).show(ui, |ui| {
+        // Fill the panel so the frame's rectangle is the whole card, not just
+        // the space its widgets happened to use.
+        ui.set_min_size(ui.available_size());
+        // Reserve the backdrop slot before the widgets: the card must sit
+        // behind its text, not tint it.
+        let index = ui.painter().add(egui::Shape::Noop);
+        let value = contents(ui);
+        let rect = framed_rect(ui, inner_margin, stroke);
+        let shapes = glass::surface_shapes(ui.ctx(), ui.visuals(), rect, CARD_RADIUS, surface);
+        ui.painter().set(index, egui::Shape::Vec(shapes));
+        value
+    })
+}
+
+/// Rectangle an enclosing [`egui::Frame`] paints around the content it holds.
+pub(super) fn framed_rect(
+    ui: &egui::Ui,
+    inner_margin: egui::Margin,
+    stroke_width: f32,
+) -> egui::Rect {
+    ui.min_rect() + inner_margin + egui::epaint::MarginF32::from(stroke_width)
 }
 
 /// Keeps a side panel's persisted width in step with its measured outer rect.
@@ -83,8 +140,10 @@ fn viewport_ui(context: &egui::Context) -> egui::Ui {
 
 /// Mirrors the active pane's view and canvas palette into an SVG export view.
 ///
-/// Falls back to the default view while the window is unavailable, for example
-/// during the first frames of startup.
+/// The export stays clipped to the visible pane rectangle: the canvas renders
+/// under the chrome on screen, but geometry hidden behind sidebars or toolbars
+/// must never appear in an exported SVG. Falls back to the default view while
+/// the window is unavailable, for example during the first frames of startup.
 fn current_view(
     windows: &Query<&Window, With<PrimaryWindow>>,
     system_theme: Option<bevy::window::WindowTheme>,
@@ -113,6 +172,7 @@ pub(crate) fn application_chrome(
     windows: Query<&Window, With<PrimaryWindow>>,
     math: Res<crate::math::MathTypesetting>,
     platform: Res<UiPlatform>,
+    glass: Res<GlassBackdrop>,
     mut files: ResMut<FileService>,
     mut recovery: ResMut<RecoveryPrompt>,
     mut state: ResMut<GuiState>,
@@ -129,6 +189,7 @@ pub(crate) fn application_chrome(
     similarity_tool::show_similarity_window(context, &mut state, *platform);
     tool_hud::show_tool_hud(context, &mut state, *platform);
     let mut viewport_ui = viewport_ui(context);
+    paint_canvas_backdrop(context, &viewport_ui, &glass);
     let command_bar_tab_pressed = command_bar::handle_command_bar_shortcuts(context, &mut state);
     state.reconcile_lisp_draft(context.input(|input| input.time));
     show_document_chrome(
@@ -163,6 +224,18 @@ pub(crate) fn application_chrome(
     // Every panel has been drawn: hide the IME if no text input kept focus.
     crate::soft_keyboard::finish_text_input_pass(context, *platform);
     Ok(())
+}
+
+/// Publishes the backdrop textures and paints the sharp canvas under the chrome.
+fn paint_canvas_backdrop(context: &egui::Context, ui: &egui::Ui, backdrop: &GlassBackdrop) {
+    glass::publish(
+        context,
+        glass::GlassTextures {
+            canvas: Some(backdrop.canvas_texture()),
+            backdrop: Some(backdrop.blurred_texture()),
+        },
+    );
+    glass::paint_canvas(ui.painter(), context.viewport_rect());
 }
 
 /// Draws the document tab strip and the toolbar above the canvas.

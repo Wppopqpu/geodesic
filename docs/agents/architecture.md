@@ -67,3 +67,32 @@ carry document bytes plus a display name instead of filesystem paths.
 8. Add MCP/JSON-RPC over the already-tested command API.
 9. Add later geometry families only after their domain model, file-schema impact,
    import behavior, rendering behavior, CLI behavior, and tests are specified.
+
+## Frosted chrome
+
+The canvas renders under the whole chrome, and every chrome surface is
+frosted glass over it:
+
+- The two canvas pane cameras render into an offscreen window-sized `Image`
+  instead of the window. Each pane's camera viewport covers its half of the
+  whole window, while its origin is compensated so the visible pane rectangle
+  keeps exactly the same world-to-screen mapping as before. Interaction,
+  captions, axis labels, and picking keep using the visible pane rectangles.
+- The egui camera owns the window clear and draws the sharp canvas image as
+  the bottom egui layer. Glass surfaces sample a quarter-resolution blurred
+  copy of the same image, produced by two separable Gaussian passes
+  (`GlassBlurMaterial` on full-window quads).
+- The blur pass is gated by a dirty stamp over pane views, document and
+  preview revisions, window size, palette, and transient canvas state, so an
+  idle scene never re-blurs. A short warm-up keeps the pass enabled until a
+  late-compiled pipeline has drawn at least once.
+- Every surface paints the blurred backdrop opaquely and its tint over it;
+  a merely translucent tint would let the sharp canvas show through and read
+  as transparency instead of frost. Floating windows are the clearest,
+  text-heavy sidebars and the toolbar the most opaque.
+- Panels are borderless, transparent containers. Each chrome card owns its
+  rounded border and glass, and the gaps between cards show the canvas.
+  The modal backdrop keeps the interface visible under a translucent veil.
+- SVG export stays clipped to the active pane's visible rectangle
+  (`canvas_view` from `pane_rect`), so geometry hidden behind the chrome never
+  reaches an exported file.

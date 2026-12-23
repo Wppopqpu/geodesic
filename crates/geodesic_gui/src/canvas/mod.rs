@@ -53,7 +53,7 @@ pub(crate) use snapshot::refresh_preview_snapshots;
 pub(crate) use tools::{add_regular_polygon, apply_tool_label, next_tool_label, next_tool_labels};
 #[cfg(test)]
 pub(crate) use view::{canvas_contains, clipped_line, grid_step, next_zoom_scale};
-pub(crate) use view::{layout_panes, pane_rects};
+pub(crate) use view::{layout_panes, pane_rects, render_origin, render_rects};
 pub(crate) use view_controls::{apply_view_requests, view_shortcuts};
 
 use crate::state::PaneSlot;

@@ -1,3 +1,4 @@
+use super::glass::{self, GlassSurface};
 use super::tool_icons::IconPainter;
 use super::touch;
 use crate::document;
@@ -240,7 +241,7 @@ fn tool_stack_menu(
     platform: UiPlatform,
 ) {
     let menu = toolbar_symbol_button(ui, ToolbarSymbol::ChevronDown, platform);
-    egui::Popup::menu(&menu).show(|ui| {
+    glass::popup_menu(ui, egui::Popup::menu(&menu), GlassSurface::Menu, |ui| {
         show_tool_stack_entries(ui, state, icons, tools, platform);
     });
 }
@@ -295,7 +296,7 @@ fn file_menu(
     math: &crate::math::MathTypesetting,
     platform: UiPlatform,
 ) {
-    ui.menu_button("File", |ui| {
+    glass::menu_button(ui, "File", |ui| {
         touch::scrollable_menu(ui, platform, |ui| {
             let idle = !files.is_busy();
             if new_entry(ui).clicked() {
@@ -403,7 +404,7 @@ fn export_preview_visible(platform: UiPlatform, hovered: bool, pointer_down: boo
 
 /// Undo and redo, kept in the menu row above the tools.
 fn edit_menu(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
-    ui.menu_button("Edit", |ui| {
+    glass::menu_button(ui, "Edit", |ui| {
         touch::scrollable_menu(ui, platform, |ui| {
             if ui
                 .add_enabled(state.can_undo(), egui::Button::new("Undo"))
@@ -425,7 +426,7 @@ fn edit_menu(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
 
 /// Canvas display toggles, kept in the menu row above the tools.
 fn view_menu(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
-    ui.menu_button("View", |ui| {
+    glass::menu_button(ui, "View", |ui| {
         touch::scrollable_menu(ui, platform, |ui| {
             let split = state.right_pane_visible();
             if pane_toggle(ui, platform, split, "Show second pane") {
@@ -465,11 +466,19 @@ fn show_svg_preview(
     anchor: egui::Rect,
     math: &crate::math::MathTypesetting,
 ) {
+    let style = ui.ctx().style_of(ui.ctx().theme());
+    glass::area_backdrop(
+        ui.ctx(),
+        egui::Id::new("svg_export_preview"),
+        egui::Order::Tooltip,
+        GlassSurface::Popup,
+        style.visuals.menu_corner_radius,
+    );
     egui::Area::new("svg_export_preview".into())
         .order(egui::Order::Tooltip)
         .fixed_pos(anchor.right_top() + egui::vec2(8.0, 0.0))
         .show(ui.ctx(), |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| {
+            super::glass_popup_frame(ui).show(ui, |ui| {
                 ui.label("SVG viewport");
                 crate::canvas::paint_svg_preview(ui, state, view, egui::vec2(220.0, 220.0), math);
             });
@@ -496,7 +505,7 @@ pub(super) fn show_toolbar(
     math: &crate::math::MathTypesetting,
     platform: UiPlatform,
 ) {
-    let frame = super::card_frame(ui)
+    let frame = super::glass_card_frame(ui)
         .inner_margin(egui::Margin::symmetric(8, 0))
         .outer_margin(egui::Margin {
             left: super::card_margin().left,
@@ -504,10 +513,14 @@ pub(super) fn show_toolbar(
             top: 4,
             bottom: 0,
         });
-    egui::Panel::top("toolbar")
-        .exact_size(platform.toolbar_height())
-        .frame(frame)
-        .show(ui, |ui| {
+    super::glass_panel(
+        ui,
+        GlassSurface::Toolbar,
+        frame,
+        egui::Panel::top("toolbar")
+            .show_separator_line(false)
+            .exact_size(platform.toolbar_height()),
+        |ui| {
             // The menu row owns the full width so File and View read as one
             // group, while the construction tools scroll on their own row.
             ui.horizontal(|ui| {
@@ -516,7 +529,8 @@ pub(super) fn show_toolbar(
                 view_menu(ui, state, platform);
             });
             tool_row(ui, state, platform);
-        });
+        },
+    );
 }
 
 /// One tool-row scroll pass: viewport, scroll limit, and full content width.

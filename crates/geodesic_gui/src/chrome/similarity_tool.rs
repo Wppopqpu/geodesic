@@ -2,7 +2,7 @@
 
 use bevy_egui::egui;
 
-use super::touch;
+use super::{glass, touch};
 use crate::state::{ActiveTool, GuiState, SimilaritySourceChoice, UiPlatform};
 
 /// Shows the point-sequence selector while a rotation tool is active.
@@ -14,7 +14,11 @@ pub(super) fn show_similarity_window(
     if state.active_tool != ActiveTool::Rotate {
         return;
     }
+    let id = egui::Id::new("similarity_window");
+    glass::window_backdrop(context, id);
     let mut window = egui::Window::new("Rotation input")
+        .id(id)
+        .frame(super::glass_window_frame(context))
         .resizable(false)
         .collapsible(true)
         .default_pos(touch::window_default_pos(platform));

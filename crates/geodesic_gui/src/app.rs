@@ -14,10 +14,27 @@ use crate::canvas::{
 use crate::chrome::application_chrome;
 use crate::file_service::{FileBackend, FileService, apply_outcome};
 use crate::fonts::install_system_fonts;
+use crate::glass::{
+    EGUI_LAYER, glass_plugin, resize_glass_backdrop, setup_glass_backdrop, update_glass_backdrop,
+};
 use crate::lifecycle::handle_platform_requests;
 use crate::state::{GuiState, PaneSlot, UiPlatform};
 
 pub(crate) fn run(backend: Box<dyn FileBackend>) {
+    build_app(backend).run();
+}
+
+/// Builds the desktop application without running its event loop.
+///
+/// Tests drive the same systems the binary runs, so a capture sees the real
+/// chrome instead of a hand-built imitation.
+pub(crate) fn build_app(backend: Box<dyn FileBackend>) -> App {
+    build_app_with_winit(backend, false)
+}
+
+/// Builds the application, optionally allowing the winit event loop off the
+/// main thread, which headless capture tests need.
+pub(crate) fn build_app_with_winit(backend: Box<dyn FileBackend>, run_on_any_thread: bool) -> App {
     let mut app = App::new();
     app.insert_resource(ClearColor(Color::srgb(0.97, 0.97, 0.98)))
         .insert_resource(EguiGlobalSettings {
@@ -31,26 +48,33 @@ pub(crate) fn run(backend: Box<dyn FileBackend>) {
         .init_resource::<RecoveryPrompt>()
         .init_resource::<CanvasPointer>()
         .init_resource::<TouchPointer>()
-        .add_plugins(DefaultPlugins.set(AssetPlugin {
-            file_path: "../../assets".into(),
-            ..default()
-        }))
-        .add_plugins(EguiPlugin::default())
-        .add_systems(
-            PreStartup,
-            setup_camera.before(EguiStartupSet::InitContexts),
+        .add_plugins(
+            DefaultPlugins
+                .set(AssetPlugin {
+                    file_path: "../../assets".into(),
+                    ..default()
+                })
+                .set(bevy::winit::WinitPlugin { run_on_any_thread }),
         )
-        .add_systems(
-            Startup,
-            (
-                setup_ui_resources,
-                install_system_fonts,
-                setup_math_typesetting,
-                load_recovery,
-            ),
-        );
+        .add_plugins(EguiPlugin::default());
+    glass_plugin(&mut app);
+    app.add_systems(
+        PreStartup,
+        (setup_camera, setup_glass_backdrop)
+            .chain()
+            .before(EguiStartupSet::InitContexts),
+    )
+    .add_systems(
+        Startup,
+        (
+            setup_ui_resources,
+            install_system_fonts,
+            setup_math_typesetting,
+            load_recovery,
+        ),
+    );
     add_runtime_systems(&mut app);
-    app.run();
+    app
 }
 
 /// Registers the per-frame systems once the application resources exist.
@@ -85,6 +109,8 @@ fn add_runtime_systems(app: &mut App) {
             sync_canvas_cameras,
             refresh_preview_snapshots,
             draw_canvas,
+            resize_glass_backdrop,
+            update_glass_backdrop,
         )
             .chain(),
     )
@@ -137,15 +163,16 @@ fn setup_camera(mut commands: Commands) {
         ));
     }
     // The egui overlay is drawn by this camera over the whole window, not
-    // inside one pane's viewport.
+    // inside one pane's viewport. It owns the window clear now that the canvas
+    // cameras render offscreen.
     commands.spawn((
         Camera2d,
         Camera {
-            order: isize::try_from(PaneSlot::ALL.len()).unwrap_or(0),
-            clear_color: ClearColorConfig::None,
+            order: isize::try_from(EGUI_LAYER).unwrap_or(0),
+            clear_color: ClearColorConfig::Default,
             ..default()
         },
-        RenderLayers::layer(PaneSlot::ALL.len()),
+        RenderLayers::layer(EGUI_LAYER),
         PrimaryEguiContext,
     ));
 }
@@ -182,13 +209,14 @@ fn sync_canvas_cameras(
         return;
     };
     let scale_factor = window.scale_factor();
+    let render_rects = crate::canvas::render_rects(window, &state);
     for (marker, mut camera, mut transform, mut projection) in &mut cameras {
         let slot = marker.0;
-        if slot == PaneSlot::Right && !state.right_pane_visible() {
+        let Some(rect) = render_rects[slot.index()] else {
             camera.is_active = false;
             continue;
-        }
-        let rect = state.pane(slot).rect;
+        };
+        let pane_rect = state.pane(slot).rect;
         let view = state.pane(slot).view;
         camera.is_active = true;
         let position = (rect.min * scale_factor).round().max(Vec2::ZERO);
@@ -198,8 +226,9 @@ fn sync_canvas_cameras(
             physical_size: UVec2::new(size.x as u32, size.y as u32),
             depth: 0.0..1.0,
         });
-        transform.translation.x = view.translation.x;
-        transform.translation.y = view.translation.y;
+        let origin = crate::canvas::render_origin(pane_rect, rect, view);
+        transform.translation.x = origin.x;
+        transform.translation.y = origin.y;
         if let Projection::Orthographic(orthographic) = &mut *projection {
             orthographic.scale = view.scale;
         }
@@ -300,15 +329,19 @@ mod tests {
         let left_camera = world.get::<Camera>(left).expect("left camera");
         let viewport = left_camera.viewport.as_ref().expect("left viewport");
         assert!(left_camera.is_active);
-        assert_eq!(viewport.physical_position, UVec2::new(208, 188));
-        assert_eq!(viewport.physical_size, UVec2::new(1584, 904));
+        // The canvas spans the whole window under the chrome, so the camera
+        // renders the full window instead of only the visible pane.
+        assert_eq!(viewport.physical_position, UVec2::new(0, 0));
+        assert_eq!(viewport.physical_size, UVec2::new(2000, 1200));
         assert!(
             !world.get::<Camera>(right).expect("right camera").is_active,
             "the right pane is hidden by default",
         );
+        // The origin compensates for the render rectangle's centre being
+        // 20 logical pixels above the visible pane's centre.
         assert_eq!(
             world.get::<Transform>(left).expect("transform").translation,
-            Vec3::new(3.0, -4.0, 0.0),
+            Vec3::new(3.0, 6.0, 0.0),
         );
         let Projection::Orthographic(projection) =
             world.get::<Projection>(left).expect("projection")
@@ -330,8 +363,9 @@ mod tests {
         let right_camera = world.get::<Camera>(right).expect("right camera");
         let viewport = right_camera.viewport.as_ref().expect("right viewport");
         assert!(right_camera.is_active);
-        // The split starts after the left half and the two-pixel gap.
-        assert_eq!(viewport.physical_position, UVec2::new(1002, 188));
-        assert_eq!(viewport.physical_size, UVec2::new(790, 904));
+        // Each pane renders its half of the whole window, split in the middle
+        // of the two-pixel gap between the visible panes.
+        assert_eq!(viewport.physical_position, UVec2::new(1000, 0));
+        assert_eq!(viewport.physical_size, UVec2::new(1000, 1200));
     }
 }

@@ -2,7 +2,7 @@
 
 use bevy_egui::egui;
 
-use super::touch;
+use super::{glass, touch};
 use crate::state::{ActiveTool, GuiState, TOUCH_TARGET, UiPlatform};
 
 /// Shows the mark-type selector while the marking tool is active.
@@ -14,7 +14,11 @@ pub(super) fn show_mark_window(
     if state.active_tool != ActiveTool::Mark {
         return;
     }
+    let id = egui::Id::new("mark_window");
+    glass::window_backdrop(context, id);
     let mut window = egui::Window::new("Mark incidences")
+        .id(id)
+        .frame(super::glass_window_frame(context))
         .resizable(false)
         .collapsible(true)
         .default_pos(touch::window_default_pos(platform));

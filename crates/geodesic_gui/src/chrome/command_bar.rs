@@ -7,6 +7,7 @@ use crate::soft_keyboard::{keyboard_inset, keyboard_padding, request_soft_keyboa
 use crate::state::{GuiState, MESSAGE_BAR_VERTICAL_PADDING, TOUCH_TARGET, UiPlatform};
 use bevy_egui::egui;
 
+use super::glass::GlassSurface;
 use super::touch;
 
 /// Height reserved under the input for signature help.
@@ -52,22 +53,21 @@ pub(super) fn show_command_bar(
         return;
     }
     let completions = command_completions(&state.project, &state.command);
-    if state.completion.query != state.command {
-        state.completion.query.clone_from(&state.command);
-        state.completion.index = 0;
-        state.completion.dismissed = false;
-    }
-    if !completions.items.is_empty() {
-        state.completion.index %= completions.items.len();
-    }
+    sync_completion(state, &completions);
     let signature = signature_text(&completions);
     let command_height = command_panel_height(platform, inset);
-    if (state.bottom_ui_height - command_height).abs() > f32::EPSILON {
-        state.bottom_ui_height = command_height;
+    let panel_height = bar_panel_height(command_height);
+    if (state.bottom_ui_height - panel_height).abs() > f32::EPSILON {
+        state.bottom_ui_height = panel_height;
     }
-    egui::Panel::bottom("command_bar")
-        .exact_size(command_height)
-        .show(ui, |ui| {
+    super::glass_panel(
+        ui,
+        GlassSurface::Bar,
+        bar_frame(ui),
+        egui::Panel::bottom("command_bar")
+            .show_separator_line(false)
+            .exact_size(panel_height),
+        |ui| {
             ui.horizontal(|ui| {
                 ui.label(":");
                 show_command_input(
@@ -88,9 +88,39 @@ pub(super) fn show_command_bar(
             if inset > f32::EPSILON {
                 ui.add_space(inset);
             }
-        });
+        },
+    );
     if platform.shows_command_touch_ui() && !state.command_bar_visible {
         request_soft_keyboard(false);
+    }
+}
+
+/// Outer inset of a docked bar card from the window edge.
+fn bar_margin() -> egui::Margin {
+    egui::Margin::same(super::card_margin().left)
+}
+
+/// Height of one bar panel: its contents plus the card margins around them.
+fn bar_panel_height(content: f32) -> f32 {
+    content + 2.0 * f32::from(bar_margin().top)
+}
+
+/// Rounded card frame of a docked bar, matching the toolbar and side panels.
+fn bar_frame(ui: &egui::Ui) -> egui::Frame {
+    super::glass_card_frame(ui)
+        .inner_margin(egui::Margin::symmetric(8, 2))
+        .outer_margin(bar_margin())
+}
+
+/// Keeps the completion highlight in step with the command text.
+fn sync_completion(state: &mut GuiState, completions: &CompletionState) {
+    if state.completion.query != state.command {
+        state.completion.query.clone_from(&state.command);
+        state.completion.index = 0;
+        state.completion.dismissed = false;
+    }
+    if !completions.items.is_empty() {
+        state.completion.index %= completions.items.len();
     }
 }
 
@@ -127,15 +157,21 @@ fn show_command_launcher(
     inset: f32,
 ) {
     let height = launcher_panel_height(platform, inset);
-    if (state.bottom_ui_height - height).abs() > f32::EPSILON {
-        state.bottom_ui_height = height;
+    let panel_height = bar_panel_height(height);
+    if (state.bottom_ui_height - panel_height).abs() > f32::EPSILON {
+        state.bottom_ui_height = panel_height;
     }
     if !platform.shows_command_touch_ui() {
         return;
     }
-    egui::Panel::bottom("command_launcher")
-        .exact_size(height)
-        .show(ui, |ui| {
+    super::glass_panel(
+        ui,
+        GlassSurface::Bar,
+        bar_frame(ui),
+        egui::Panel::bottom("command_launcher")
+            .show_separator_line(false)
+            .exact_size(panel_height),
+        |ui| {
             let response = ui.add_sized(
                 [ui.available_width(), TOUCH_LAUNCHER_HEIGHT],
                 egui::Button::new(":  Command"),
@@ -147,7 +183,8 @@ fn show_command_launcher(
             if inset > f32::EPSILON {
                 ui.add_space(inset);
             }
-        });
+        },
+    );
 }
 
 /// One-line signature help for the command under the caret.
@@ -479,20 +516,27 @@ pub(super) fn show_message_bar(ui: &mut egui::Ui, state: &mut GuiState) {
         context.viewport_rect().width(),
         &egui::TextStyle::Body,
     ) + MESSAGE_BAR_VERTICAL_PADDING;
-    let next_height = state.bottom_ui_height + message_height;
+    let panel_height = bar_panel_height(message_height);
+    let next_height = state.bottom_ui_height + panel_height;
     if (state.bottom_ui_height - next_height).abs() > f32::EPSILON {
         state.bottom_ui_height = next_height;
     }
-    egui::Panel::bottom("message_bar")
-        .exact_size(message_height)
-        .show(ui, |ui| {
+    super::glass_panel(
+        ui,
+        GlassSurface::Bar,
+        bar_frame(ui),
+        egui::Panel::bottom("message_bar")
+            .show_separator_line(false)
+            .exact_size(panel_height),
+        |ui| {
             let text = if state.message.starts_with("error:") {
                 egui::RichText::new(&state.message).color(egui::Color32::from_rgb(190, 55, 55))
             } else {
                 egui::RichText::new(&state.message)
             };
             ui.label(text);
-        });
+        },
+    );
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 use bevy_egui::egui;
 
-use super::touch;
+use super::{glass, touch};
 use crate::state::{AboutDialog, ActiveTool, GuiState, UiPlatform};
 
 pub(super) fn show_attribution_window(
@@ -13,7 +13,12 @@ pub(super) fn show_attribution_window(
     }
     let mut open = true;
     let mut close_requested = false;
-    let mut window = egui::Window::new("About Geodesic").resizable(false);
+    let id = egui::Id::new("about_window");
+    glass::window_backdrop(context, id);
+    let mut window = egui::Window::new("About Geodesic")
+        .id(id)
+        .frame(super::glass_window_frame(context))
+        .resizable(false);
     if platform.touch {
         // The title-bar close glyph stays text-sized in egui, so touch drops
         // it and gets a full-size Close button inside the window instead.
@@ -44,7 +49,11 @@ pub(super) fn show_regular_polygon_dialog(
         return;
     };
     let (mut submit, mut cancel) = (false, false);
+    let id = egui::Id::new("regular_polygon_window");
+    glass::window_backdrop(context, id);
     let mut window = egui::Window::new("Regular polygon")
+        .id(id)
+        .frame(super::glass_window_frame(context))
         .collapsible(false)
         .resizable(false);
     if platform.touch {
