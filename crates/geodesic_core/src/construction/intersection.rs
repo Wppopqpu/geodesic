@@ -85,22 +85,64 @@ pub(super) fn conic_conic(
     let second_matrix = symmetric_matrix(second.coefficients());
     let anchor = point_on_conic(first)?;
     let (line_zero, line_one) = two_lines_through(anchor)?;
+    let (direction, line_coefficients) = pencil_polynomials(line_zero, line_one);
+    let quartic = intersection_quartic(first_matrix, second_matrix, anchor, &direction);
+    if quartic.is_empty() {
+        return Err(ProjectiveError::NonUniqueIntersection);
+    }
+    let roots = polynomial_roots(&quartic);
+    let mut points = Vec::new();
+    collect_parameter_intersections(
+        &roots,
+        &line_coefficients,
+        first,
+        second,
+        anchor,
+        &mut points,
+    )?;
+    collect_second_intersections(line_one, first, second, anchor, &mut points)?;
+    if first.is_incident_with(anchor) && second.is_incident_with(anchor) {
+        push_unique(&mut points, anchor);
+    }
+    points.sort_by(compare_points);
+    Ok(points)
+}
+
+/// Returns the degree-one polynomials along a line pencil and the lines
+/// themselves, both parameterized by the pencil coordinate.
+fn pencil_polynomials(
+    line_zero: ProjectiveLine,
+    line_one: ProjectiveLine,
+) -> ([Polynomial; 3], [Polynomial; 3]) {
+    let zero = line_zero.coefficients();
+    let one = line_one.coefficients();
     let direction = [
-        poly_linear(line_zero.coefficients()[1], line_one.coefficients()[1]),
-        poly_linear(-line_zero.coefficients()[0], -line_one.coefficients()[0]),
+        poly_linear(zero[1], one[1]),
+        poly_linear(-zero[0], -one[0]),
         poly_zero(),
     ];
-    let line_coefficients = [
-        poly_linear(line_zero.coefficients()[0], line_one.coefficients()[0]),
-        poly_linear(line_zero.coefficients()[1], line_one.coefficients()[1]),
-        poly_linear(line_zero.coefficients()[2], line_one.coefficients()[2]),
+    let line = [
+        poly_linear(zero[0], one[0]),
+        poly_linear(zero[1], one[1]),
+        poly_linear(zero[2], one[2]),
     ];
-    let first_linear = conic_pair_poly(first_matrix, anchor.coordinates(), &direction);
-    let first_quadratic = conic_direction_poly(first_matrix, &direction);
-    let second_linear = conic_pair_poly(second_matrix, anchor.coordinates(), &direction);
-    let second_quadratic = conic_direction_poly(second_matrix, &direction);
-    let second_value =
-        conic_matrix_value(second_matrix, anchor.coordinates(), anchor.coordinates());
+    (direction, line)
+}
+
+/// Substitutes the pencil parameterization into both conics and returns the
+/// quartic whose roots are the intersection parameters.
+fn intersection_quartic(
+    first_matrix: [[ComplexCoordinate; 3]; 3],
+    second_matrix: [[ComplexCoordinate; 3]; 3],
+    anchor: ProjectivePoint,
+    direction: &[Polynomial; 3],
+) -> Polynomial {
+    let anchor = anchor.coordinates();
+    let first_linear = conic_pair_poly(first_matrix, anchor, direction);
+    let first_quadratic = conic_direction_poly(first_matrix, direction);
+    let second_linear = conic_pair_poly(second_matrix, anchor, direction);
+    let second_quadratic = conic_direction_poly(second_matrix, direction);
+    let second_value = conic_matrix_value(second_matrix, anchor, anchor);
     let constant = poly_scale(&poly_mul(&first_quadratic, &first_quadratic), second_value);
     let linear = poly_scale(
         &poly_mul(&poly_mul(&first_linear, &second_linear), &first_quadratic),
@@ -110,30 +152,31 @@ pub(super) fn conic_conic(
         &poly_mul(&poly_mul(&first_linear, &first_linear), &second_quadratic),
         4.0.into(),
     );
-    let quartic = poly_add(&poly_add(&constant, &linear), &quadratic);
-    if quartic.is_empty() {
-        return Err(ProjectiveError::NonUniqueIntersection);
-    }
-    let roots = polynomial_roots(&quartic);
-    let mut points = Vec::new();
+    poly_add(&poly_add(&constant, &linear), &quadratic)
+}
+
+/// Adds the second intersections found at each pencil parameter.
+fn collect_parameter_intersections(
+    roots: &[ComplexCoordinate],
+    line_coefficients: &[Polynomial; 3],
+    first: ComplexProjectiveConic,
+    second: ComplexProjectiveConic,
+    anchor: ProjectivePoint,
+    points: &mut Vec<ProjectivePoint>,
+) -> Result<(), ProjectiveError> {
     for root in roots {
         let coefficients = [
-            poly_eval(&line_coefficients[0], root),
-            poly_eval(&line_coefficients[1], root),
-            poly_eval(&line_coefficients[2], root),
+            poly_eval(&line_coefficients[0], *root),
+            poly_eval(&line_coefficients[1], *root),
+            poly_eval(&line_coefficients[2], *root),
         ];
         let Ok(line) = ProjectiveLine::new(coefficients[0], coefficients[1], coefficients[2])
         else {
             continue;
         };
-        collect_second_intersections(line, first, second, anchor, &mut points)?;
+        collect_second_intersections(line, first, second, anchor, points)?;
     }
-    collect_second_intersections(line_one, first, second, anchor, &mut points)?;
-    if first.is_incident_with(anchor) && second.is_incident_with(anchor) {
-        push_unique(&mut points, anchor);
-    }
-    points.sort_by(compare_points);
-    Ok(points)
+    Ok(())
 }
 
 /// Intersects each line component with a conic, deduplicating the result.
@@ -154,6 +197,29 @@ fn intersect_lines_with_conic(
 /// Factors a singular conic into its one or two projective line components.
 fn factor_degenerate(conic: ComplexProjectiveConic) -> Option<Vec<ProjectiveLine>> {
     let matrix = symmetric_matrix(conic.coefficients());
+    let normalized = normalized_singular_matrix(matrix)?;
+    let crosses = [
+        cross(normalized[0], normalized[1]),
+        cross(normalized[0], normalized[2]),
+        cross(normalized[1], normalized[2]),
+    ];
+    if crosses
+        .iter()
+        .flatten()
+        .all(|value| value.norm() <= STANDARD_PRECISION)
+    {
+        return repeated_line(&normalized).map(|line| vec![line]);
+    }
+    let first = tangent_line(&normalized, conic)?;
+    let second = conjugate_line(normalized, first)?;
+    Some(vec![first, second])
+}
+
+/// Normalizes a singular conic matrix, or returns `None` when it has no scale
+/// or is not singular.
+fn normalized_singular_matrix(
+    matrix: [[ComplexCoordinate; 3]; 3],
+) -> Option<[[ComplexCoordinate; 3]; 3]> {
     let scale = matrix
         .iter()
         .flatten()
@@ -166,76 +232,87 @@ fn factor_degenerate(conic: ComplexProjectiveConic) -> Option<Vec<ProjectiveLine
     if determinant3(normalized).norm() > STANDARD_PRECISION {
         return None;
     }
-    let crosses = [
-        cross(normalized[0], normalized[1]),
-        cross(normalized[0], normalized[2]),
-        cross(normalized[1], normalized[2]),
-    ];
-    if crosses
-        .iter()
-        .flatten()
-        .all(|value| value.norm() <= STANDARD_PRECISION)
-    {
-        let row = normalized.iter().max_by(|left, right| {
-            left.iter()
-                .map(|value| value.norm())
-                .fold(0.0_f64, f64::max)
-                .total_cmp(
-                    &right
-                        .iter()
-                        .map(|value| value.norm())
-                        .fold(0.0_f64, f64::max),
-                )
-        })?;
-        let line = ProjectiveLine::new(row[0], row[1], row[2]).ok()?;
-        return Some(vec![line]);
-    }
-    let smooth = point_on_conic(conic).ok()?;
-    let tangent = normal_times_point(&normalized, smooth.coordinates());
-    let first = ProjectiveLine::new(tangent[0], tangent[1], tangent[2]).ok()?;
-    let first_coefficients = first.coefficients();
+    Some(normalized)
+}
 
+/// Picks the dominant row of a rank-one matrix as its repeated line.
+fn repeated_line(matrix: &[[ComplexCoordinate; 3]; 3]) -> Option<ProjectiveLine> {
+    let row = matrix.iter().max_by(|left, right| {
+        left.iter()
+            .map(|value| value.norm())
+            .fold(0.0_f64, f64::max)
+            .total_cmp(
+                &right
+                    .iter()
+                    .map(|value| value.norm())
+                    .fold(0.0_f64, f64::max),
+            )
+    })?;
+    ProjectiveLine::new(row[0], row[1], row[2]).ok()
+}
+
+/// Returns the tangent line at a smooth point of the conic.
+fn tangent_line(
+    matrix: &[[ComplexCoordinate; 3]; 3],
+    conic: ComplexProjectiveConic,
+) -> Option<ProjectiveLine> {
+    let smooth = point_on_conic(conic).ok()?;
+    let tangent = normal_times_point(matrix, smooth.coordinates());
+    ProjectiveLine::new(tangent[0], tangent[1], tangent[2]).ok()
+}
+
+/// Returns the other line component through the first one's tangent system.
+fn conjugate_line(
+    matrix: [[ComplexCoordinate; 3]; 3],
+    first: ProjectiveLine,
+) -> Option<ProjectiveLine> {
+    let first_coefficients = first.coefficients();
     let mut system = [[ComplexCoordinate::new(0.0, 0.0); 3]; 3];
     let mut right = [ComplexCoordinate::new(0.0, 0.0); 3];
     for index in 0..3 {
-        let mut sample = [ComplexCoordinate::new(0.0, 0.0); 3];
-        sample[index] = ComplexCoordinate::new(1.0, 0.0);
-        let mut dot = first_coefficients
-            .iter()
-            .zip(sample)
-            .map(|(coefficient, value)| coefficient * value)
-            .sum::<ComplexCoordinate>();
-        if dot.norm() <= STANDARD_PRECISION {
-            let self_dot = first_coefficients
-                .iter()
-                .map(|value| value * value)
-                .sum::<ComplexCoordinate>();
-            if self_dot.norm() > STANDARD_PRECISION {
-                for (value, coefficient) in sample.iter_mut().zip(first_coefficients) {
-                    *value += coefficient;
-                }
-                dot = self_dot;
-            } else {
-                for alternative in 0..3 {
-                    if alternative != index
-                        && first_coefficients[alternative].norm() > STANDARD_PRECISION
-                    {
-                        sample[alternative] += ComplexCoordinate::new(1.0, 0.0);
-                        dot = first_coefficients[alternative];
-                        break;
-                    }
-                }
-            }
-        }
-        if dot.norm() <= STANDARD_PRECISION {
-            return None;
-        }
+        let (sample, dot) = non_orthogonal_sample(first_coefficients, index)?;
         system[index] = sample;
-        right[index] = conic_matrix_value(normalized, sample, sample) / dot;
+        right[index] = conic_matrix_value(matrix, sample, sample) / dot;
     }
     let second = solve3(system, right)?;
-    let second = ProjectiveLine::new(second[0], second[1], second[2]).ok()?;
-    Some(vec![first, second])
+    ProjectiveLine::new(second[0], second[1], second[2]).ok()
+}
+
+/// Returns a sample vector not orthogonal to `coefficients` and its dot
+/// product with them.
+fn non_orthogonal_sample(
+    coefficients: [ComplexCoordinate; 3],
+    index: usize,
+) -> Option<([ComplexCoordinate; 3], ComplexCoordinate)> {
+    let mut sample = [ComplexCoordinate::new(0.0, 0.0); 3];
+    sample[index] = ComplexCoordinate::new(1.0, 0.0);
+    let mut dot = coefficients
+        .iter()
+        .zip(sample)
+        .map(|(coefficient, value)| coefficient * value)
+        .sum::<ComplexCoordinate>();
+    if dot.norm() <= STANDARD_PRECISION {
+        let self_dot = coefficients
+            .iter()
+            .map(|value| value * value)
+            .sum::<ComplexCoordinate>();
+        if self_dot.norm() > STANDARD_PRECISION {
+            for (value, coefficient) in sample.iter_mut().zip(coefficients) {
+                *value += coefficient;
+            }
+            dot = self_dot;
+        } else {
+            let alternative = (0..3).find(|alternative| {
+                *alternative != index && coefficients[*alternative].norm() > STANDARD_PRECISION
+            })?;
+            sample[alternative] += ComplexCoordinate::new(1.0, 0.0);
+            dot = coefficients[alternative];
+        }
+    }
+    if dot.norm() <= STANDARD_PRECISION {
+        return None;
+    }
+    Some((sample, dot))
 }
 
 fn cross(left: [ComplexCoordinate; 3], right: [ComplexCoordinate; 3]) -> [ComplexCoordinate; 3] {
@@ -729,6 +806,18 @@ fn durand_kerner(coefficients: &Polynomial) -> Vec<ComplexCoordinate> {
             .iter()
             .map(|value| value.norm())
             .fold(0.0_f64, f64::max);
+    let mut roots = initial_roots(degree, radius);
+    for _ in 0..200 {
+        let max_delta = durand_kerner_step(&monic, &mut roots);
+        if max_delta <= 1e-14 * radius.max(1.0) {
+            break;
+        }
+    }
+    roots
+}
+
+/// Seeds the roots on a spiral inside the Cauchy radius.
+fn initial_roots(degree: usize, radius: f64) -> Vec<ComplexCoordinate> {
     let seed = ComplexCoordinate::new(0.4, 0.9);
     let mut roots = Vec::with_capacity(degree);
     let mut power = ComplexCoordinate::new(1.0, 0.0);
@@ -736,28 +825,28 @@ fn durand_kerner(coefficients: &Polynomial) -> Vec<ComplexCoordinate> {
         roots.push(power * radius);
         power *= seed;
     }
-    for _ in 0..200 {
-        let mut max_delta = 0.0_f64;
-        for index in 0..degree {
-            let value = poly_eval(&monic, roots[index]);
-            let mut denominator = ComplexCoordinate::new(1.0, 0.0);
-            for other in 0..degree {
-                if other != index {
-                    denominator *= roots[index] - roots[other];
-                }
-            }
-            if denominator.norm() == 0.0 {
-                continue;
-            }
-            let delta = value / denominator;
-            roots[index] -= delta;
-            max_delta = max_delta.max(delta.norm());
-        }
-        if max_delta <= 1e-14 * radius.max(1.0) {
-            break;
-        }
-    }
     roots
+}
+
+/// Performs one Durand-Kerner update and returns the largest step.
+fn durand_kerner_step(monic: &Polynomial, roots: &mut [ComplexCoordinate]) -> f64 {
+    let mut max_delta = 0.0_f64;
+    for index in 0..roots.len() {
+        let value = poly_eval(monic, roots[index]);
+        let mut denominator = ComplexCoordinate::new(1.0, 0.0);
+        for other in 0..roots.len() {
+            if other != index {
+                denominator *= roots[index] - roots[other];
+            }
+        }
+        if denominator.norm() == 0.0 {
+            continue;
+        }
+        let delta = value / denominator;
+        roots[index] -= delta;
+        max_delta = max_delta.max(delta.norm());
+    }
+    max_delta
 }
 
 /// Returns a finite point of the line and a direction vector along it.

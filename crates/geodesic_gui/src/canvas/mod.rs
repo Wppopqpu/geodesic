@@ -25,6 +25,7 @@ mod hit;
 mod input;
 mod marking;
 mod paint;
+mod paint_mesh;
 mod pointer;
 mod preview;
 mod selection;
@@ -43,7 +44,8 @@ pub(crate) use hit::{point_is_hit, point_radius_world, point_selection_radius_wo
 pub(crate) use input::{canvas_input, delete_selection};
 #[cfg(test)]
 pub(crate) use paint::preview_snapshot;
-pub(crate) use paint::{draw_canvas, refresh_preview_snapshot};
+pub(crate) use paint::refresh_preview_snapshot;
+pub(crate) use paint_mesh::draw_canvas;
 pub(crate) use pointer::{CanvasPointer, TouchPointer, track_canvas_pointer};
 pub(crate) use preview::paint_svg_preview;
 pub(crate) use selection::caption_anchor;

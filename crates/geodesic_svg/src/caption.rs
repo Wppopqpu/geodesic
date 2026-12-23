@@ -81,6 +81,15 @@ fn caption_metrics(caption: &str, font: &latex_rust::MathFont) -> Option<Caption
     })
 }
 
+/// One visible caption with its anchor and ink metrics before placement.
+struct CaptionEntry {
+    label: geodesic_core::Label,
+    caption: String,
+    /// Anchor in SVG coordinates (y down, world units).
+    anchor: (f64, f64),
+    metrics: CaptionMetrics,
+}
+
 /// Places every visible caption with the shared MRV algorithm.
 ///
 /// Coordinates are SVG-style: y down, world units. [`caption_anchor`] returns
@@ -92,7 +101,21 @@ pub(super) fn placed_captions(
     font: &latex_rust::MathFont,
 ) -> Vec<PlacedCaption> {
     let world_per_pixel = view.world_per_pixel;
-    let obstacles: Vec<(f64, f64)> = snapshot
+    let obstacles = point_obstacles(project, snapshot);
+    let entries = caption_entries(project, snapshot, view, font);
+    let candidates = label_candidates(&entries, world_per_pixel);
+    let gap = 4.0 * world_per_pixel;
+    let directions = geodesic_presentation::place_labels(&candidates, &obstacles, gap);
+    entries
+        .into_iter()
+        .zip(directions)
+        .map(|(entry, direction)| place_caption(entry, direction, world_per_pixel, gap))
+        .collect()
+}
+
+/// Visible point objects, which captions try not to overlap.
+fn point_obstacles(project: &Project, snapshot: &GeometrySnapshot) -> Vec<(f64, f64)> {
+    snapshot
         .iter()
         .filter_map(|(label, object)| {
             if !project.is_visible(label) {
@@ -106,7 +129,16 @@ pub(super) fn placed_captions(
             };
             Some((point.x, -point.y))
         })
-        .collect();
+        .collect()
+}
+
+/// Every visible caption that has an anchor and typeset metrics.
+fn caption_entries(
+    project: &Project,
+    snapshot: &GeometrySnapshot,
+    view: &ViewSpec,
+    font: &latex_rust::MathFont,
+) -> Vec<CaptionEntry> {
     let mut entries = Vec::new();
     for (label, caption) in &project.captions {
         if !project.is_visible(label) {
@@ -121,45 +153,51 @@ pub(super) fn placed_captions(
         let Some(metrics) = caption_metrics(caption, font) else {
             continue;
         };
-        entries.push((
-            label.clone(),
-            caption.clone(),
-            (anchor.0, -anchor.1),
+        entries.push(CaptionEntry {
+            label: label.clone(),
+            caption: caption.clone(),
+            anchor: (anchor.0, -anchor.1),
             metrics,
-        ));
+        });
     }
-    let candidates: Vec<geodesic_presentation::LabelCandidate> = entries
-        .iter()
-        .map(
-            |(_, _, anchor, metrics)| geodesic_presentation::LabelCandidate {
-                anchor: *anchor,
-                size: (
-                    metrics.width * world_per_pixel,
-                    metrics.height * world_per_pixel,
-                ),
-            },
-        )
-        .collect();
-    let gap = 4.0 * world_per_pixel;
-    let directions = geodesic_presentation::place_labels(&candidates, &obstacles, gap);
     entries
-        .into_iter()
-        .zip(directions)
-        .map(|((label, caption, anchor, metrics), direction)| {
-            let size = (
-                metrics.width * world_per_pixel,
-                metrics.height * world_per_pixel,
-            );
-            let (x, y) = direction.corner(size, gap);
-            let ink_min = (anchor.0 + x, anchor.1 + y);
-            PlacedCaption {
-                label,
-                caption,
-                origin: (ink_min.0, ink_min.1 - metrics.top * world_per_pixel),
-                ink: (ink_min.0, ink_min.1, ink_min.0 + size.0, ink_min.1 + size.1),
-            }
+}
+
+fn label_candidates(
+    entries: &[CaptionEntry],
+    world_per_pixel: f64,
+) -> Vec<geodesic_presentation::LabelCandidate> {
+    entries
+        .iter()
+        .map(|entry| geodesic_presentation::LabelCandidate {
+            anchor: entry.anchor,
+            size: entry_size(&entry.metrics, world_per_pixel),
         })
         .collect()
+}
+
+fn entry_size(metrics: &CaptionMetrics, world_per_pixel: f64) -> (f64, f64) {
+    (
+        metrics.width * world_per_pixel,
+        metrics.height * world_per_pixel,
+    )
+}
+
+fn place_caption(
+    entry: CaptionEntry,
+    direction: geodesic_presentation::LabelDirection,
+    world_per_pixel: f64,
+    gap: f64,
+) -> PlacedCaption {
+    let size = entry_size(&entry.metrics, world_per_pixel);
+    let (x, y) = direction.corner(size, gap);
+    let ink_min = (entry.anchor.0 + x, entry.anchor.1 + y);
+    PlacedCaption {
+        label: entry.label,
+        caption: entry.caption,
+        origin: (ink_min.0, ink_min.1 - entry.metrics.top * world_per_pixel),
+        ink: (ink_min.0, ink_min.1, ink_min.0 + size.0, ink_min.1 + size.1),
+    }
 }
 
 /// Converts a TeX dimension to an ordinary number through its decimal form.
@@ -277,49 +315,62 @@ fn caption_anchor(object: &GeometricObject, view: &ViewSpec) -> Option<(f64, f64
     ))
 }
 
-#[allow(
-    clippy::match_same_arms,
-    reason = "Arc and sector carry different types but sample the same three points."
-)]
 fn sample_points(object: &GeometricObject, view: &ViewSpec) -> Option<Vec<(f64, f64)>> {
-    let point = |point: geodesic_core::RealAffinePoint| (point.x, point.y);
-    let arc_samples = |center: geodesic_core::RealAffinePoint,
-                       start: geodesic_core::RealAffinePoint,
-                       end: geodesic_core::RealAffinePoint| {
-        Some(vec![point(center), point(start), point(end)])
-    };
     match object {
-        GeometricObject::Point(point_object) => {
-            let Renderability::Renderable(point_object) = point_object.renderability() else {
-                return None;
-            };
-            Some(vec![point(point_object)])
+        GeometricObject::Point(point) => point_samples(point),
+        GeometricObject::Line(line) => line_samples(line, view),
+        GeometricObject::Segment(segment) => {
+            Some(vec![coordinates(segment.start), coordinates(segment.end)])
         }
-        GeometricObject::Line(line) => {
-            let Renderability::Renderable(line) = line.renderability() else {
-                return None;
-            };
-            let ((x1, y1), (x2, y2)) = clipped_line(line.a, line.b, line.c, view)?;
-            Some(vec![(x1, y1), (x2, y2)])
+        GeometricObject::Ray(ray) => ray_samples(ray, view),
+        GeometricObject::Vector(vector) => {
+            Some(vec![coordinates(vector.start), coordinates(vector.end)])
         }
-        GeometricObject::Segment(segment) => Some(vec![point(segment.start), point(segment.end)]),
-        GeometricObject::Ray(ray) => {
-            let end = clipped_ray_endpoint(ray.origin, ray.through, view)?;
-            Some(vec![point(ray.origin), point(end)])
-        }
-        GeometricObject::Vector(vector) => Some(vec![point(vector.start), point(vector.end)]),
-        GeometricObject::Conic(_) => None,
-        GeometricObject::CircularArc(arc) => arc_samples(arc.center, arc.start, arc.end),
+        GeometricObject::Conic(_) | GeometricObject::Measurement(_) => None,
+        GeometricObject::CircularArc(arc) => Some(arc_samples(arc.center, arc.start, arc.end)),
         GeometricObject::CircularSector(sector) => {
-            arc_samples(sector.center, sector.start, sector.end)
+            Some(arc_samples(sector.center, sector.start, sector.end))
         }
-        GeometricObject::FilledPolygon(polygon) => Some(
-            polygon
-                .vertices()
-                .iter()
-                .map(|vertex| (vertex.x, vertex.y))
-                .collect(),
-        ),
-        GeometricObject::Measurement(_) => None,
+        GeometricObject::FilledPolygon(polygon) => Some(vertex_samples(polygon)),
     }
+}
+
+fn coordinates(point: geodesic_core::RealAffinePoint) -> (f64, f64) {
+    (point.x, point.y)
+}
+
+fn point_samples(point: &geodesic_core::ProjectivePoint) -> Option<Vec<(f64, f64)>> {
+    let Renderability::Renderable(point) = point.renderability() else {
+        return None;
+    };
+    Some(vec![coordinates(point)])
+}
+
+fn line_samples(line: &geodesic_core::ProjectiveLine, view: &ViewSpec) -> Option<Vec<(f64, f64)>> {
+    let Renderability::Renderable(line) = line.renderability() else {
+        return None;
+    };
+    let ((x1, y1), (x2, y2)) = clipped_line(line.a, line.b, line.c, view)?;
+    Some(vec![(x1, y1), (x2, y2)])
+}
+
+fn ray_samples(ray: &geodesic_core::AffineRay, view: &ViewSpec) -> Option<Vec<(f64, f64)>> {
+    let end = clipped_ray_endpoint(ray.origin, ray.through, view)?;
+    Some(vec![coordinates(ray.origin), coordinates(end)])
+}
+
+fn arc_samples(
+    center: geodesic_core::RealAffinePoint,
+    start: geodesic_core::RealAffinePoint,
+    end: geodesic_core::RealAffinePoint,
+) -> Vec<(f64, f64)> {
+    vec![coordinates(center), coordinates(start), coordinates(end)]
+}
+
+fn vertex_samples(polygon: &geodesic_core::FilledPolygon) -> Vec<(f64, f64)> {
+    polygon
+        .vertices()
+        .iter()
+        .map(|vertex| (vertex.x, vertex.y))
+        .collect()
 }

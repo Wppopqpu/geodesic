@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 use clap::{Parser, Subcommand};
+use geodesic_core::GeoCommand;
 use std::fs;
 use std::process::ExitCode;
 #[derive(Parser)]
@@ -232,51 +233,7 @@ enum Operation {
 }
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let result = match cli.command {
-        Command::Validate { project } => fs::read_to_string(project)
-            .map_err(|error| error.to_string())
-            .and_then(|source| {
-                geodesic_io::load(&source)
-                    .map(|_| "valid".to_owned())
-                    .map_err(|error| error.to_string())
-            }),
-        Command::RenderSvg { project, output } => fs::read_to_string(project)
-            .map_err(|error| error.to_string())
-            .and_then(|source| geodesic_io::load(&source).map_err(|error| error.to_string()))
-            .and_then(|project| geodesic_svg::render_project(&project).map_err(|error| error.to_string()))
-            .and_then(|svg| match output {
-                Some(path) => fs::write(&path, svg)
-                    .map(|()| format!("rendered {path}"))
-                    .map_err(|error| error.to_string()),
-                None => Ok(svg),
-            }),
-        Command::Import { archive } => fs::read(archive)
-            .map_err(|error| error.to_string())
-            .and_then(|bytes| geodesic_io::import_ggb(&bytes).map_err(|error| error.to_string()))
-            .map(|(project, report)| serde_json::json!({
-                "project": geodesic_io::save(&project),
-                "report": {"converted": report.converted, "ignored_ggb_script": report.ignored_ggb_script, "placeholders": report.placeholders.iter().map(|placeholder| serde_json::json!({"label": placeholder.label, "source_type": placeholder.source_type, "definition_summary": placeholder.definition_summary, "dependencies": placeholder.dependencies})).collect::<Vec<_>>()}
-            }).to_string()),
-        Command::Eval { project, json } => fs::read_to_string(project)
-            .map_err(|error| error.to_string())
-            .and_then(|source| geodesic_io::load(&source).map_err(|error| error.to_string()))
-            .and_then(|project| project.construction.evaluate().map_err(|error| error.to_string()))
-            .map(|snapshot| {
-                let labels: Vec<_> = snapshot.iter().map(|(label, _)| label.to_string()).collect();
-                let measurements: std::collections::BTreeMap<_, _> = snapshot.iter().filter_map(|(label, object)| match object { geodesic_core::GeometricObject::Measurement(value) => Some((label.to_string(), *value)), _ => None }).collect();
-                let undefined: Vec<_> = snapshot.undefined().map(|(label, error)| serde_json::json!({"label":label.to_string(), "error":error.to_string()})).collect();
-                if json { serde_json::json!({"objects": labels, "measurements": measurements, "undefined": undefined}).to_string() } else { snapshot.iter().map(|(label, object)| match object { geodesic_core::GeometricObject::Measurement(value) => format!("{label} = {value}"), _ => label.to_string() }).chain(snapshot.undefined().map(|(label,error)| format!("{label} = undefined ({error})"))).collect::<Vec<_>>().join("\n") }
-            }),
-        Command::Apply { project, json, operation } => fs::read_to_string(project)
-            .map_err(|error| error.to_string())
-            .and_then(|source| geodesic_io::load(&source).map_err(|error| error.to_string()))
-            .and_then(|mut project| {
-                apply_operation(&mut project, operation)?;
-                let source = geodesic_io::save(&project);
-                Ok(if json { serde_json::json!({"project": source}).to_string() } else { source })
-            }),
-    };
-    match result {
+    match run(cli.command) {
         Ok(output) => {
             println!("{output}");
             ExitCode::SUCCESS
@@ -288,23 +245,191 @@ fn main() -> ExitCode {
     }
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "Clap operations map directly to the shared command boundary."
-)]
+fn run(command: Command) -> Result<String, String> {
+    match command {
+        Command::Validate { project } => validate(&project),
+        Command::RenderSvg { project, output } => render_svg(&project, output.as_deref()),
+        Command::Import { archive } => import(&archive),
+        Command::Eval { project, json } => eval(&project, json),
+        Command::Apply {
+            project,
+            json,
+            operation,
+        } => apply(&project, json, operation),
+    }
+}
+
+fn validate(path: &str) -> Result<String, String> {
+    let source = read_source(path)?;
+    geodesic_io::load(&source)
+        .map(|_| "valid".to_owned())
+        .map_err(|error| error.to_string())
+}
+
+fn render_svg(path: &str, output: Option<&str>) -> Result<String, String> {
+    let project = load_project(path)?;
+    let svg = geodesic_svg::render_project(&project).map_err(|error| error.to_string())?;
+    match output {
+        Some(path) => fs::write(path, svg)
+            .map(|()| format!("rendered {path}"))
+            .map_err(|error| error.to_string()),
+        None => Ok(svg),
+    }
+}
+
+fn import(path: &str) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|error| error.to_string())?;
+    let (project, report) = geodesic_io::import_ggb(&bytes).map_err(|error| error.to_string())?;
+    let document = serde_json::json!({
+        "project": geodesic_io::save(&project),
+        "report": import_report(&report),
+    });
+    Ok(document.to_string())
+}
+
+fn import_report(report: &geodesic_document::CompatibilityReport) -> serde_json::Value {
+    serde_json::json!({
+        "converted": report.converted,
+        "ignored_ggb_script": report.ignored_ggb_script,
+        "placeholders": report.placeholders.iter().map(placeholder_json).collect::<Vec<_>>(),
+    })
+}
+
+fn placeholder_json(
+    placeholder: &geodesic_document::CompatibilityPlaceholder,
+) -> serde_json::Value {
+    serde_json::json!({
+        "label": placeholder.label,
+        "source_type": placeholder.source_type,
+        "definition_summary": placeholder.definition_summary,
+        "dependencies": placeholder.dependencies,
+    })
+}
+
+fn eval(path: &str, json: bool) -> Result<String, String> {
+    let project = load_project(path)?;
+    let snapshot = project
+        .construction
+        .evaluate()
+        .map_err(|error| error.to_string())?;
+    Ok(if json {
+        eval_json(&snapshot)
+    } else {
+        eval_text(&snapshot)
+    })
+}
+
+fn eval_json(snapshot: &geodesic_core::GeometrySnapshot) -> String {
+    let document = serde_json::json!({
+        "objects": object_labels(snapshot),
+        "measurements": measurements(snapshot),
+        "undefined": undefined_objects(snapshot),
+    });
+    document.to_string()
+}
+
+fn object_labels(snapshot: &geodesic_core::GeometrySnapshot) -> Vec<String> {
+    snapshot
+        .iter()
+        .map(|(label, _)| label.to_string())
+        .collect()
+}
+
+fn measurements(
+    snapshot: &geodesic_core::GeometrySnapshot,
+) -> std::collections::BTreeMap<String, f64> {
+    snapshot
+        .iter()
+        .filter_map(|(label, object)| match object {
+            geodesic_core::GeometricObject::Measurement(value) => Some((label.to_string(), *value)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn undefined_objects(snapshot: &geodesic_core::GeometrySnapshot) -> Vec<serde_json::Value> {
+    snapshot
+        .undefined()
+        .map(|(label, error)| {
+            serde_json::json!({"label": label.to_string(), "error": error.to_string()})
+        })
+        .collect()
+}
+
+fn eval_text(snapshot: &geodesic_core::GeometrySnapshot) -> String {
+    snapshot
+        .iter()
+        .map(|(label, object)| match object {
+            geodesic_core::GeometricObject::Measurement(value) => format!("{label} = {value}"),
+            _ => label.to_string(),
+        })
+        .chain(
+            snapshot
+                .undefined()
+                .map(|(label, error)| format!("{label} = undefined ({error})")),
+        )
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn apply(path: &str, json: bool, operation: Operation) -> Result<String, String> {
+    let mut project = load_project(path)?;
+    apply_operation(&mut project, operation)?;
+    let source = geodesic_io::save(&project);
+    Ok(if json {
+        serde_json::json!({"project": source}).to_string()
+    } else {
+        source
+    })
+}
+
+fn load_project(path: &str) -> Result<geodesic_document::Project, String> {
+    let source = read_source(path)?;
+    geodesic_io::load(&source).map_err(|error| error.to_string())
+}
+
+fn read_source(path: &str) -> Result<String, String> {
+    fs::read_to_string(path).map_err(|error| error.to_string())
+}
+
 fn apply_operation(
     project: &mut geodesic_document::Project,
     operation: Operation,
 ) -> Result<(), String> {
     match operation {
-        Operation::AddPoint { label, x, y } => geodesic_document::apply_command(
+        Operation::MoveLine { label, x, y } => move_free_line(project, &label, x, y),
+        Operation::Undo => project
+            .construction
+            .undo()
+            .map_err(|error| error.to_string()),
+        Operation::Redo => project
+            .construction
+            .redo()
+            .map_err(|error| error.to_string()),
+        operation => apply_point_operation(project, operation),
+    }
+}
+
+/// Applies a point construction or a point edit.
+fn apply_point_operation(
+    project: &mut geodesic_document::Project,
+    operation: Operation,
+) -> Result<(), String> {
+    match operation {
+        Operation::AddPoint { label, x, y } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddPoint {
+            GeoCommand::AddPoint {
                 label: parse_label(&label)?,
                 point: geodesic_core::ProjectivePoint::real_affine(x, y),
             },
-        )
-        .map_err(|error| error.to_string()),
+        ),
+        Operation::MovePoint { label, x, y } => apply_relation(
+            project,
+            GeoCommand::MovePoint {
+                label: parse_label(&label)?,
+                point: geodesic_core::ProjectivePoint::real_affine(x, y),
+            },
+        ),
         Operation::AddComplexPoint {
             label,
             x_re,
@@ -313,79 +438,166 @@ fn apply_operation(
             y_im,
             z_re,
             z_im,
-        } => geodesic_document::apply_command(
+        } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddPoint {
+            GeoCommand::AddPoint {
                 label: parse_label(&label)?,
-                point: geodesic_core::ProjectivePoint::new(
-                    num_complex::Complex64::new(x_re, x_im),
-                    num_complex::Complex64::new(y_re, y_im),
-                    num_complex::Complex64::new(z_re, z_im),
-                )
-                .map_err(|error| error.to_string())?,
+                point: complex_point(x_re, x_im, y_re, y_im, z_re, z_im)?,
             },
-        )
-        .map_err(|error| error.to_string()),
+        ),
+        operation => apply_line_operation(project, operation),
+    }
+}
+
+fn complex_point(
+    x_re: f64,
+    x_im: f64,
+    y_re: f64,
+    y_im: f64,
+    z_re: f64,
+    z_im: f64,
+) -> Result<geodesic_core::ProjectivePoint, String> {
+    geodesic_core::ProjectivePoint::new(
+        num_complex::Complex64::new(x_re, x_im),
+        num_complex::Complex64::new(y_re, y_im),
+        num_complex::Complex64::new(z_re, z_im),
+    )
+    .map_err(|error| error.to_string())
+}
+
+/// Applies a line construction through points or through another line.
+fn apply_line_operation(
+    project: &mut geodesic_document::Project,
+    operation: Operation,
+) -> Result<(), String> {
+    match operation {
         Operation::AddLineThrough {
             label,
             first,
             second,
-        } => geodesic_document::apply_command(
+        } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddLineThrough {
+            GeoCommand::AddLineThrough {
                 label: parse_label(&label)?,
                 first: parse_label(&first)?,
                 second: parse_label(&second)?,
             },
-        )
-        .map_err(|error| error.to_string()),
-        Operation::MovePoint { label, x, y } => geodesic_document::apply_command(
+        ),
+        Operation::AddParallelThrough { label, point, line } => apply_relation(
             project,
-            geodesic_core::GeoCommand::MovePoint {
+            GeoCommand::AddParallelThrough {
                 label: parse_label(&label)?,
-                point: geodesic_core::ProjectivePoint::real_affine(x, y),
+                point: parse_label(&point)?,
+                line: parse_label(&line)?,
             },
-        )
-        .map_err(|error| error.to_string()),
-        Operation::MoveLine { label, x, y } => move_free_line(project, &label, x, y),
+        ),
+        Operation::AddPerpendicularThrough { label, point, line } => apply_relation(
+            project,
+            GeoCommand::AddPerpendicularThrough {
+                label: parse_label(&label)?,
+                point: parse_label(&point)?,
+                line: parse_label(&line)?,
+            },
+        ),
+        operation => apply_intersection_operation(project, operation),
+    }
+}
+
+/// Applies an intersection or a point derived from other objects.
+fn apply_intersection_operation(
+    project: &mut geodesic_document::Project,
+    operation: Operation,
+) -> Result<(), String> {
+    match operation {
         Operation::AddIntersection {
             label,
             first,
             second,
             branch,
-        } => geodesic_document::apply_command(
+        } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddIntersection {
+            GeoCommand::AddIntersection {
                 label: parse_label(&label)?,
                 first: parse_label(&first)?,
                 second: parse_label(&second)?,
                 branch: branch.unwrap_or(1),
             },
-        )
-        .map_err(|error| error.to_string()),
-        Operation::AddParallelThrough { label, point, line } => geodesic_document::apply_command(
+        ),
+        Operation::AddMidpoint {
+            label,
+            first,
+            second,
+        } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddParallelThrough {
+            GeoCommand::AddMidpoint {
                 label: parse_label(&label)?,
-                point: parse_label(&point)?,
-                line: parse_label(&line)?,
+                first: parse_label(&first)?,
+                second: parse_label(&second)?,
             },
-        )
-        .map_err(|error| error.to_string()),
-        Operation::AddPerpendicularThrough { label, point, line } => {
-            geodesic_document::apply_command(
-                project,
-                geodesic_core::GeoCommand::AddPerpendicularThrough {
-                    label: parse_label(&label)?,
-                    point: parse_label(&point)?,
-                    line: parse_label(&line)?,
-                },
-            )
-            .map_err(|error| error.to_string())
-        }
+        ),
+        Operation::AddPerpendicularBisector {
+            label,
+            first,
+            second,
+        } => apply_relation(
+            project,
+            GeoCommand::AddPerpendicularBisector {
+                label: parse_label(&label)?,
+                first: parse_label(&first)?,
+                second: parse_label(&second)?,
+            },
+        ),
+        operation => apply_angle_operation(project, operation),
+    }
+}
+
+/// Applies an angle bisector construction.
+fn apply_angle_operation(
+    project: &mut geodesic_document::Project,
+    operation: Operation,
+) -> Result<(), String> {
+    match operation {
+        Operation::AddAngleBisector {
+            label,
+            first,
+            vertex,
+            second,
+        } => apply_relation(
+            project,
+            GeoCommand::AddAngleBisector {
+                label: parse_label(&label)?,
+                first: parse_label(&first)?,
+                vertex: parse_label(&vertex)?,
+                second: parse_label(&second)?,
+            },
+        ),
+        Operation::AddLineAngleBisectors {
+            first_label,
+            second_label,
+            first,
+            second,
+        } => apply_relation(
+            project,
+            GeoCommand::AddLineAngleBisectors {
+                first_label: parse_label(&first_label)?,
+                second_label: parse_label(&second_label)?,
+                first: parse_label(&first)?,
+                second: parse_label(&second)?,
+            },
+        ),
+        operation => apply_bounded_operation(project, operation),
+    }
+}
+
+/// Applies a segment, ray, or vector construction.
+fn apply_bounded_operation(
+    project: &mut geodesic_document::Project,
+    operation: Operation,
+) -> Result<(), String> {
+    match operation {
         Operation::AddSegment { label, start, end } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddSegment {
+            GeoCommand::AddSegment {
                 label: parse_label(&label)?,
                 start: parse_label(&start)?,
                 end: parse_label(&end)?,
@@ -397,7 +609,7 @@ fn apply_operation(
             through,
         } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddRay {
+            GeoCommand::AddRay {
                 label: parse_label(&label)?,
                 origin: parse_label(&origin)?,
                 through: parse_label(&through)?,
@@ -405,19 +617,29 @@ fn apply_operation(
         ),
         Operation::AddVector { label, start, end } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddVector {
+            GeoCommand::AddVector {
                 label: parse_label(&label)?,
                 start: parse_label(&start)?,
                 end: parse_label(&end)?,
             },
         ),
+        operation => apply_circle_operation(project, operation),
+    }
+}
+
+/// Applies a circle construction.
+fn apply_circle_operation(
+    project: &mut geodesic_document::Project,
+    operation: Operation,
+) -> Result<(), String> {
+    match operation {
         Operation::AddCircleCenterPoint {
             label,
             center,
             point,
         } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddCircleCenterPoint {
+            GeoCommand::AddCircleCenterPoint {
                 label: parse_label(&label)?,
                 center: parse_label(&center)?,
                 point: parse_label(&point)?,
@@ -429,7 +651,7 @@ fn apply_operation(
             radius,
         } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddCircleCenterRadius {
+            GeoCommand::AddCircleCenterRadius {
                 label: parse_label(&label)?,
                 center: parse_label(&center)?,
                 radius,
@@ -442,13 +664,23 @@ fn apply_operation(
             third,
         } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddCircleThreePoints {
+            GeoCommand::AddCircleThreePoints {
                 label: parse_label(&label)?,
                 first: parse_label(&first)?,
                 second: parse_label(&second)?,
                 third: parse_label(&third)?,
             },
         ),
+        operation => apply_arc_operation(project, operation),
+    }
+}
+
+/// Applies a circular arc, sector, or semicircle construction.
+fn apply_arc_operation(
+    project: &mut geodesic_document::Project,
+    operation: Operation,
+) -> Result<(), String> {
+    match operation {
         Operation::AddCircularArc {
             label,
             center,
@@ -456,7 +688,7 @@ fn apply_operation(
             end,
         } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddCircularArc {
+            GeoCommand::AddCircularArc {
                 label: parse_label(&label)?,
                 center: parse_label(&center)?,
                 start: parse_label(&start)?,
@@ -470,7 +702,7 @@ fn apply_operation(
             end,
         } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddCircularSector {
+            GeoCommand::AddCircularSector {
                 label: parse_label(&label)?,
                 center: parse_label(&center)?,
                 start: parse_label(&start)?,
@@ -479,15 +711,25 @@ fn apply_operation(
         ),
         Operation::AddSemicircle { label, start, end } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddSemicircle {
+            GeoCommand::AddSemicircle {
                 label: parse_label(&label)?,
                 start: parse_label(&start)?,
                 end: parse_label(&end)?,
             },
         ),
+        operation => apply_polygon_operation(project, operation),
+    }
+}
+
+/// Applies a polygon construction or a polygon measurement.
+fn apply_polygon_operation(
+    project: &mut geodesic_document::Project,
+    operation: Operation,
+) -> Result<(), String> {
+    match operation {
         Operation::AddFilledPolygon { label, vertices } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddFilledPolygon {
+            GeoCommand::AddFilledPolygon {
                 label: parse_label(&label)?,
                 vertices: vertices
                     .iter()
@@ -495,11 +737,43 @@ fn apply_operation(
                     .collect::<Result<_, _>>()?,
             },
         ),
+        Operation::AddRegularPolygon {
+            label,
+            first,
+            second,
+            sides,
+        } => apply_relation(
+            project,
+            GeoCommand::AddRegularPolygon {
+                label: parse_label(&label)?,
+                first: parse_label(&first)?,
+                second: parse_label(&second)?,
+                sides,
+            },
+        ),
         Operation::AddPolygonArea { label, polygon } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddPolygonArea {
+            GeoCommand::AddPolygonArea {
                 label: parse_label(&label)?,
                 polygon: parse_label(&polygon)?,
+            },
+        ),
+        operation => apply_polygon_transform_operation(project, operation),
+    }
+}
+
+/// Applies a translation of an existing polygon.
+fn apply_polygon_transform_operation(
+    project: &mut geodesic_document::Project,
+    operation: Operation,
+) -> Result<(), String> {
+    match operation {
+        Operation::TranslateFilledPolygon { label, dx, dy } => apply_relation(
+            project,
+            GeoCommand::TranslateFilledPolygon {
+                label: parse_label(&label)?,
+                dx,
+                dy,
             },
         ),
         Operation::AddTranslatedPolygon {
@@ -509,20 +783,30 @@ fn apply_operation(
             dy,
         } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddTranslatedPolygon {
+            GeoCommand::AddTranslatedPolygon {
                 label: parse_label(&label)?,
                 polygon: parse_label(&polygon)?,
                 dx,
                 dy,
             },
         ),
+        operation => apply_reflection_operation(project, operation),
+    }
+}
+
+/// Applies a reflection of an existing object.
+fn apply_reflection_operation(
+    project: &mut geodesic_document::Project,
+    operation: Operation,
+) -> Result<(), String> {
+    match operation {
         Operation::AddReflectedLine {
             label,
             object,
             axis,
         } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddTransformed {
+            GeoCommand::AddTransformed {
                 label: parse_label(&label)?,
                 object: parse_label(&object)?,
                 transform: geodesic_core::TransformDefinition::ReflectLine {
@@ -536,7 +820,7 @@ fn apply_operation(
             center,
         } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddTransformed {
+            GeoCommand::AddTransformed {
                 label: parse_label(&label)?,
                 object: parse_label(&object)?,
                 transform: geodesic_core::TransformDefinition::ReflectPoint {
@@ -544,6 +828,16 @@ fn apply_operation(
                 },
             },
         ),
+        operation => apply_translation_operation(project, operation),
+    }
+}
+
+/// Applies a translation or rotation of an existing object.
+fn apply_translation_operation(
+    project: &mut geodesic_document::Project,
+    operation: Operation,
+) -> Result<(), String> {
+    match operation {
         Operation::AddTranslatedObject {
             label,
             object,
@@ -551,7 +845,7 @@ fn apply_operation(
             to,
         } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddTransformed {
+            GeoCommand::AddTransformed {
                 label: parse_label(&label)?,
                 object: parse_label(&object)?,
                 transform: geodesic_core::TransformDefinition::Translate {
@@ -568,7 +862,7 @@ fn apply_operation(
             to,
         } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddTransformed {
+            GeoCommand::AddTransformed {
                 label: parse_label(&label)?,
                 object: parse_label(&object)?,
                 transform: geodesic_core::TransformDefinition::Rotate {
@@ -578,6 +872,16 @@ fn apply_operation(
                 },
             },
         ),
+        operation => apply_dilation_operation(project, operation),
+    }
+}
+
+/// Applies a dilation or a rotation defined by two point pairs.
+fn apply_dilation_operation(
+    project: &mut geodesic_document::Project,
+    operation: Operation,
+) -> Result<(), String> {
+    match operation {
         Operation::AddDilated {
             label,
             object,
@@ -586,7 +890,7 @@ fn apply_operation(
             to,
         } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddTransformed {
+            GeoCommand::AddTransformed {
                 label: parse_label(&label)?,
                 object: parse_label(&object)?,
                 transform: geodesic_core::TransformDefinition::Dilate {
@@ -605,7 +909,7 @@ fn apply_operation(
             second_image,
         } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddTransformed {
+            GeoCommand::AddTransformed {
                 label: parse_label(&label)?,
                 object: parse_label(&object)?,
                 transform: geodesic_core::TransformDefinition::RotatePairs {
@@ -616,108 +920,36 @@ fn apply_operation(
                 },
             },
         ),
-        Operation::TranslateFilledPolygon { label, dx, dy } => apply_relation(
-            project,
-            geodesic_core::GeoCommand::TranslateFilledPolygon {
-                label: parse_label(&label)?,
-                dx,
-                dy,
-            },
-        ),
-        Operation::AddRegularPolygon {
-            label,
-            first,
-            second,
-            sides,
-        } => apply_relation(
-            project,
-            geodesic_core::GeoCommand::AddRegularPolygon {
-                label: parse_label(&label)?,
-                first: parse_label(&first)?,
-                second: parse_label(&second)?,
-                sides,
-            },
-        ),
-        Operation::AddMidpoint {
-            label,
-            first,
-            second,
-        } => apply_relation(
-            project,
-            geodesic_core::GeoCommand::AddMidpoint {
-                label: parse_label(&label)?,
-                first: parse_label(&first)?,
-                second: parse_label(&second)?,
-            },
-        ),
-        Operation::AddPerpendicularBisector {
-            label,
-            first,
-            second,
-        } => apply_relation(
-            project,
-            geodesic_core::GeoCommand::AddPerpendicularBisector {
-                label: parse_label(&label)?,
-                first: parse_label(&first)?,
-                second: parse_label(&second)?,
-            },
-        ),
-        Operation::AddAngleBisector {
-            label,
-            first,
-            vertex,
-            second,
-        } => apply_relation(
-            project,
-            geodesic_core::GeoCommand::AddAngleBisector {
-                label: parse_label(&label)?,
-                first: parse_label(&first)?,
-                vertex: parse_label(&vertex)?,
-                second: parse_label(&second)?,
-            },
-        ),
-        Operation::AddLineAngleBisectors {
-            first_label,
-            second_label,
-            first,
-            second,
-        } => apply_relation(
-            project,
-            geodesic_core::GeoCommand::AddLineAngleBisectors {
-                first_label: parse_label(&first_label)?,
-                second_label: parse_label(&second_label)?,
-                first: parse_label(&first)?,
-                second: parse_label(&second)?,
-            },
-        ),
+        operation => apply_locus_operation(project, operation),
+    }
+}
+
+/// Applies a point-on-locus construction or parameter change.
+fn apply_locus_operation(
+    project: &mut geodesic_document::Project,
+    operation: Operation,
+) -> Result<(), String> {
+    match operation {
         Operation::AddPointOnLocus {
             label,
             locus,
             parameter,
         } => apply_relation(
             project,
-            geodesic_core::GeoCommand::AddPointOnLocus {
+            GeoCommand::AddPointOnLocus {
                 label: parse_label(&label)?,
                 locus: parse_label(&locus)?,
                 parameter: geodesic_core::LocusParameter::real(parameter),
             },
         ),
-        Operation::MovePointOnLocus { label, parameter } => geodesic_document::apply_command(
+        Operation::MovePointOnLocus { label, parameter } => apply_relation(
             project,
-            geodesic_core::GeoCommand::MovePointOnLocus {
+            GeoCommand::MovePointOnLocus {
                 label: parse_label(&label)?,
                 parameter: geodesic_core::LocusParameter::real(parameter),
             },
-        )
-        .map_err(|error| error.to_string()),
-        Operation::Undo => project
-            .construction
-            .undo()
-            .map_err(|error| error.to_string()),
-        Operation::Redo => project
-            .construction
-            .redo()
-            .map_err(|error| error.to_string()),
+        ),
+        _ => Err("unsupported operation".to_owned()),
     }
 }
 

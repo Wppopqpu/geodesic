@@ -276,53 +276,62 @@ impl TouchPointer {
         };
         for event in events {
             match event.phase {
-                TouchPhase::Started => {
-                    if self
-                        .fingers
-                        .iter()
-                        .flatten()
-                        .any(|finger| finger.id == event.id)
-                    {
-                        continue;
-                    }
-                    if let Some(slot) = self.fingers.iter_mut().find(|slot| slot.is_none()) {
-                        *slot = Some(Finger {
-                            id: event.id,
-                            position: event.position,
-                        });
-                        self.last_position = event.position;
-                        changes.fingers_changed = true;
-                        changes.started = true;
-                    }
-                    // A third finger is ignored while both slots are full.
-                }
-                TouchPhase::Moved => {
-                    if let Some(finger) = self
-                        .fingers
-                        .iter_mut()
-                        .flatten()
-                        .find(|finger| finger.id == event.id)
-                    {
-                        finger.position = event.position;
-                        self.last_position = event.position;
-                    }
-                }
-                TouchPhase::Ended | TouchPhase::Canceled => {
-                    if let Some(slot) = self
-                        .fingers
-                        .iter_mut()
-                        .find(|slot| matches!(slot, Some(finger) if finger.id == event.id))
-                    {
-                        *slot = None;
-                        self.last_position = event.position;
-                        changes.fingers_changed = true;
-                        changes.ended = true;
-                    }
-                }
+                TouchPhase::Started => self.apply_started(event, &mut changes),
+                TouchPhase::Moved => self.apply_moved(event),
+                TouchPhase::Ended | TouchPhase::Canceled => self.apply_ended(event, &mut changes),
             }
             changes.reached_two |= self.count() >= 2;
         }
         changes
+    }
+
+    /// Tracks a new finger in the first free slot; a third finger is ignored.
+    fn apply_started(&mut self, event: &TouchInput, changes: &mut TouchChanges) {
+        if self
+            .fingers
+            .iter()
+            .flatten()
+            .any(|finger| finger.id == event.id)
+        {
+            return;
+        }
+        let Some(slot) = self.fingers.iter_mut().find(|slot| slot.is_none()) else {
+            return;
+        };
+        *slot = Some(Finger {
+            id: event.id,
+            position: event.position,
+        });
+        self.last_position = event.position;
+        changes.fingers_changed = true;
+        changes.started = true;
+    }
+
+    /// Moves an already tracked finger.
+    fn apply_moved(&mut self, event: &TouchInput) {
+        if let Some(finger) = self
+            .fingers
+            .iter_mut()
+            .flatten()
+            .find(|finger| finger.id == event.id)
+        {
+            finger.position = event.position;
+            self.last_position = event.position;
+        }
+    }
+
+    /// Lifts a tracked finger.
+    fn apply_ended(&mut self, event: &TouchInput, changes: &mut TouchChanges) {
+        if let Some(slot) = self
+            .fingers
+            .iter_mut()
+            .find(|slot| matches!(slot, Some(finger) if finger.id == event.id))
+        {
+            *slot = None;
+            self.last_position = event.position;
+            changes.fingers_changed = true;
+            changes.ended = true;
+        }
     }
 
     /// Advances the two-finger baseline and returns this frame's pan and zoom.
@@ -422,6 +431,40 @@ mod tests {
     /// Advances the long-press timer without touch messages.
     fn advance(touch: &mut TouchPointer, delta: Duration) -> TouchFrame {
         touch.update(&[], delta)
+    }
+
+    /// Applies one touch message through the pointer abstraction.
+    fn one(touch: &mut TouchPointer, phase: TouchPhase, id: u64, position: Vec2) -> TouchFrame {
+        touch_frame(touch, &[touch_event(phase, id, position)])
+    }
+
+    /// Applies two touch messages through the pointer abstraction.
+    fn two(
+        touch: &mut TouchPointer,
+        first: (TouchPhase, u64, Vec2),
+        second: (TouchPhase, u64, Vec2),
+    ) -> TouchFrame {
+        touch_frame(
+            touch,
+            &[
+                touch_event(first.0, first.1, first.2),
+                touch_event(second.0, second.1, second.2),
+            ],
+        )
+    }
+
+    /// The two-finger gesture of a frame, which must have one.
+    fn two_finger(frame: TouchFrame) -> super::TwoFingerDelta {
+        frame
+            .two_finger
+            .expect("two fingers must produce a gesture")
+    }
+
+    /// Asserts the pan and zoom of a frame's two-finger gesture.
+    fn assert_two_finger(frame: TouchFrame, pan: Vec2, zoom_factor: f32) {
+        let gesture = two_finger(frame);
+        assert_eq!(gesture.pan, pan);
+        assert_eq!(gesture.zoom_factor, zoom_factor);
     }
 
     /// Maps one touch phase through the pointer abstraction.
@@ -613,44 +656,27 @@ mod tests {
         let first = Vec2::new(100.0, 100.0);
         let second = Vec2::new(200.0, 100.0);
 
-        let press = touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 1, first)]);
+        let press = one(&mut touch, TouchPhase::Started, 1, first);
         assert!(press.primary.just_pressed);
 
-        let pinch_start = touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 2, second)]);
-        assert_eq!(
-            pinch_start.two_finger.map(|gesture| gesture.pan),
-            Some(Vec2::ZERO),
-        );
-        assert_eq!(
-            pinch_start.two_finger.map(|gesture| gesture.zoom_factor),
-            Some(1.0),
-        );
+        let pinch_start = one(&mut touch, TouchPhase::Started, 2, second);
+        assert_two_finger(pinch_start, Vec2::ZERO, 1.0);
         assert_eq!(pinch_start.primary, ButtonState::default());
 
-        let moved = touch_frame(
+        let moved = two(
             &mut touch,
-            &[
-                touch_event(TouchPhase::Moved, 1, first + Vec2::new(10.0, 0.0)),
-                touch_event(TouchPhase::Moved, 2, second + Vec2::new(30.0, 0.0)),
-            ],
+            (TouchPhase::Moved, 1, first + Vec2::new(10.0, 0.0)),
+            (TouchPhase::Moved, 2, second + Vec2::new(30.0, 0.0)),
         );
-        assert_eq!(
-            moved.two_finger.map(|gesture| gesture.pan),
-            Some(Vec2::new(20.0, 0.0)),
-        );
-        assert!(
-            moved
-                .two_finger
-                .is_some_and(|gesture| gesture.zoom_factor < 1.0),
-        );
+        let gesture = two_finger(moved);
+        assert_eq!(gesture.pan, Vec2::new(20.0, 0.0));
+        assert!(gesture.zoom_factor < 1.0);
 
-        let lift = touch_frame(
+        let lift = one(
             &mut touch,
-            &[touch_event(
-                TouchPhase::Ended,
-                2,
-                second + Vec2::new(30.0, 0.0),
-            )],
+            TouchPhase::Ended,
+            2,
+            second + Vec2::new(30.0, 0.0),
         );
         assert_eq!(lift.two_finger, None);
         assert_eq!(
@@ -659,39 +685,28 @@ mod tests {
             "no click from the remaining finger",
         );
 
-        let remaining_move = touch_frame(
+        let remaining_move = one(
             &mut touch,
-            &[touch_event(
-                TouchPhase::Moved,
-                1,
-                first + Vec2::new(50.0, 0.0),
-            )],
+            TouchPhase::Moved,
+            1,
+            first + Vec2::new(50.0, 0.0),
         );
         assert_eq!(remaining_move.primary, ButtonState::default());
         assert_eq!(remaining_move.two_finger, None);
 
         // A new second finger starts a fresh baseline instead of jumping.
-        let restart = touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 3, second)]);
-        assert_eq!(
-            restart.two_finger.map(|gesture| gesture.pan),
-            Some(Vec2::ZERO),
-        );
-        assert_eq!(
-            restart.two_finger.map(|gesture| gesture.zoom_factor),
-            Some(1.0),
-        );
+        let restart = one(&mut touch, TouchPhase::Started, 3, second);
+        assert_two_finger(restart, Vec2::ZERO, 1.0);
 
-        let final_lift = touch_frame(
+        let final_lift = two(
             &mut touch,
-            &[
-                touch_event(TouchPhase::Ended, 3, second),
-                touch_event(TouchPhase::Ended, 1, first + Vec2::new(50.0, 0.0)),
-            ],
+            (TouchPhase::Ended, 3, second),
+            (TouchPhase::Ended, 1, first + Vec2::new(50.0, 0.0)),
         );
         assert_eq!(final_lift.primary, ButtonState::default());
         assert_eq!(final_lift.two_finger, None);
 
-        let fresh = touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 4, first)]);
+        let fresh = one(&mut touch, TouchPhase::Started, 4, first);
         assert!(
             fresh.primary.just_pressed,
             "a new touch starts single-finger input again",

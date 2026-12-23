@@ -97,10 +97,22 @@ fn signature_text(completions: &CompletionState) -> Option<String> {
     })
 }
 
+/// Keys consumed before the text edit runs.
+#[derive(Default)]
 #[allow(
-    clippy::too_many_lines,
-    reason = "Key handling, the text edit, and the popup stay in one frame order."
+    clippy::struct_excessive_bools,
+    reason = "A transient snapshot of independently consumed keys."
 )]
+struct CommandKeys {
+    next: bool,
+    previous: bool,
+    accept: bool,
+    enter: bool,
+    escape: bool,
+    arrow_down: bool,
+    arrow_up: bool,
+}
+
 fn show_command_input(
     ui: &mut egui::Ui,
     state: &mut GuiState,
@@ -108,55 +120,75 @@ fn show_command_input(
     command_bar_tab_pressed: bool,
     math: &crate::math::MathTypesetting,
 ) {
-    /// Keys consumed before the text edit runs.
-    #[derive(Default)]
-    #[allow(
-        clippy::struct_excessive_bools,
-        reason = "A transient snapshot of independently consumed keys."
-    )]
-    struct CommandKeys {
-        next: bool,
-        previous: bool,
-        accept: bool,
-        enter: bool,
-        escape: bool,
-        arrow_down: bool,
-        arrow_up: bool,
-    }
-
     let input_id = ui.make_persistent_id("command_input");
     let had_focus = ui.memory(|memory| memory.has_focus(input_id));
     let popup_expected = had_focus && !state.completion.dismissed && !completions.items.is_empty();
-    // Consume keys before the text edit sees them: Enter surrenders its focus,
-    // Ctrl+Y is also egui's redo shortcut, and Ctrl+J/K must never edit the
-    // command text.
-    let keys = ui.input_mut(|input| {
-        let mut keys = CommandKeys::default();
-        if had_focus {
-            keys.arrow_down = input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
-            keys.arrow_up = input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
-            keys.enter = input.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
-            keys.escape = input.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
-            if popup_expected {
-                keys.next = input.consume_key(egui::Modifiers::CTRL, egui::Key::J);
-                keys.previous = input.consume_key(egui::Modifiers::CTRL, egui::Key::K);
-                keys.accept = input.consume_key(egui::Modifiers::CTRL, egui::Key::Y);
-            }
-        }
-        keys
-    });
+    let keys = consume_command_keys(ui, had_focus, popup_expected);
     let mut text_edit = egui::TextEdit::singleline(&mut state.command)
         .id(input_id)
         .font(egui::TextStyle::Monospace)
         .lock_focus(true)
         .show(ui);
-    let response = &text_edit.response;
     if state.command_bar_focus_requested {
-        response.request_focus();
+        text_edit.response.request_focus();
         state.command_bar_focus_requested = false;
     }
-    let focused = response.has_focus();
-    let popup_open = focused && !state.completion.dismissed && !completions.items.is_empty();
+    let popup_open = text_edit.response.has_focus()
+        && !state.completion.dismissed
+        && !completions.items.is_empty();
+    navigate_command_history(state, completions, popup_open, &keys);
+    let accepted = resolve_command_action(state, completions, popup_open, popup_expected, &keys)
+        .or_else(|| {
+            popup_open
+                .then(|| {
+                    show_completion_popup(ui, state, completions, text_edit.response.rect, math)
+                })
+                .flatten()
+        });
+    if command_bar_tab_pressed {
+        text_edit.response.request_focus();
+    }
+    if let Some(cursor) = accept_completion(state, accepted) {
+        text_edit
+            .state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::one(
+                egui::text::CCursor::new(cursor),
+            )));
+        text_edit.state.store(ui.ctx(), text_edit.response.id);
+    }
+}
+
+/// Consumes the keys the command bar owns before the text edit sees them.
+///
+/// Enter surrenders its focus, Ctrl+Y is also egui's redo shortcut, and
+/// Ctrl+J/K must never edit the command text.
+fn consume_command_keys(ui: &egui::Ui, had_focus: bool, popup_expected: bool) -> CommandKeys {
+    ui.input_mut(|input| {
+        let mut keys = CommandKeys::default();
+        if !had_focus {
+            return keys;
+        }
+        keys.arrow_down = input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
+        keys.arrow_up = input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
+        keys.enter = input.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
+        keys.escape = input.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+        if popup_expected {
+            keys.next = input.consume_key(egui::Modifiers::CTRL, egui::Key::J);
+            keys.previous = input.consume_key(egui::Modifiers::CTRL, egui::Key::K);
+            keys.accept = input.consume_key(egui::Modifiers::CTRL, egui::Key::Y);
+        }
+        keys
+    })
+}
+
+/// Moves the completion highlight, or walks the history when the popup is shut.
+fn navigate_command_history(
+    state: &mut GuiState,
+    completions: &CompletionState,
+    popup_open: bool,
+    keys: &CommandKeys,
+) {
     if popup_open {
         if keys.next {
             state.completion.index = (state.completion.index + 1) % completions.items.len();
@@ -167,8 +199,10 @@ fn show_command_input(
                 .checked_sub(1)
                 .unwrap_or(completions.items.len() - 1);
         }
-    } else if keys.arrow_down {
-        // Disjoint field borrows avoid cloning the history every frame.
+        return;
+    }
+    // Disjoint field borrows avoid cloning the history every frame.
+    if keys.arrow_down {
         history_next(
             &mut state.command,
             &mut state.history_cursor,
@@ -181,10 +215,22 @@ fn show_command_input(
             &state.command_history,
         );
     }
-    let mut accepted = None;
+}
+
+/// Applies the keys that act on the whole command bar.
+///
+/// Returns the completion accepted with Ctrl+Y, if any.
+fn resolve_command_action(
+    state: &mut GuiState,
+    completions: &CompletionState,
+    popup_open: bool,
+    popup_expected: bool,
+    keys: &CommandKeys,
+) -> Option<String> {
     if popup_open && keys.accept {
-        accepted = Some(completions.items[state.completion.index].insert.clone());
-    } else if keys.enter {
+        return Some(completions.items[state.completion.index].insert.clone());
+    }
+    if keys.enter {
         submit_command(state);
     } else if keys.escape {
         if popup_open || popup_expected {
@@ -193,32 +239,18 @@ fn show_command_input(
             state.command_bar_visible = false;
         }
     }
-    if popup_open {
-        accepted = accepted.or_else(|| {
-            show_completion_popup(ui, state, completions, text_edit.response.rect, math)
-        });
-    }
-    let mut completion_cursor = None;
-    if let Some(insert) = accepted {
-        state.command = replace_completion(&state.command, &insert);
-        state.completion.index = 0;
-        // Stay closed after accepting; typing the next character reopens it.
-        state.completion.query.clone_from(&state.command);
-        state.completion.dismissed = true;
-        completion_cursor = Some(state.command.chars().count());
-    }
-    if command_bar_tab_pressed {
-        text_edit.response.request_focus();
-    }
-    if let Some(cursor) = completion_cursor {
-        text_edit
-            .state
-            .cursor
-            .set_char_range(Some(egui::text::CCursorRange::one(
-                egui::text::CCursor::new(cursor),
-            )));
-        text_edit.state.store(ui.ctx(), text_edit.response.id);
-    }
+    None
+}
+
+/// Inserts an accepted completion and returns the caret position to restore.
+fn accept_completion(state: &mut GuiState, accepted: Option<String>) -> Option<usize> {
+    let insert = accepted?;
+    state.command = replace_completion(&state.command, &insert);
+    state.completion.index = 0;
+    // Stay closed after accepting; typing the next character reopens it.
+    state.completion.query.clone_from(&state.command);
+    state.completion.dismissed = true;
+    Some(state.command.chars().count())
 }
 
 /// Bottom-left anchor and usable size of the completion popup.
@@ -258,16 +290,7 @@ fn show_completion_popup(
     input_rect: egui::Rect,
     math: &crate::math::MathTypesetting,
 ) -> Option<String> {
-    let rows = completions.items.len().min(MAX_COMPLETION_ROWS);
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "Row counts are tiny compared with f32's exact integer range."
-    )]
-    let list_height = rows as f32 * COMPLETION_ROW_HEIGHT + 8.0;
-    let desired = egui::vec2(
-        LIST_WIDTH + DOCUMENTATION_WIDTH + 24.0,
-        list_height.max(DOCUMENTATION_MIN_HEIGHT),
-    );
+    let desired = popup_desired_size(completions);
     let (position, available) = popup_placement(input_rect, desired, ui.ctx().viewport_rect())?;
     let mut accepted = None;
     egui::Area::new("command_completions".into())
@@ -278,66 +301,137 @@ fn show_completion_popup(
         .fixed_pos(position)
         .show(ui.ctx(), |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
-                ui.vertical(|ui| {
-                    let content_height =
-                        (available.y - SHORTCUT_HINT_HEIGHT).max(COMPLETION_ROW_HEIGHT);
-                    ui.horizontal_top(|ui| {
-                        ui.set_min_height(content_height);
-                        egui::ScrollArea::vertical()
-                            .id_salt("command_completions_scroll")
-                            .max_height(content_height)
-                            .max_width(LIST_WIDTH)
-                            .show(ui, |ui| {
-                                // One monospace row per candidate, stacked top-down.
-                                ui.vertical(|ui| {
-                                    ui.set_min_width(LIST_WIDTH);
-                                    ui.set_max_width(LIST_WIDTH);
-                                    for (index, item) in completions.items.iter().enumerate() {
-                                        let selected = index == state.completion.index;
-                                        let response = completion_row(ui, item, selected);
-                                        if response.hovered() {
-                                            state.completion.index = index;
-                                        }
-                                        if response.clicked() {
-                                            accepted = Some(item.insert.clone());
-                                        }
-                                    }
-                                });
-                            });
-                        // `ui.separator()` fills the available height in a
-                        // horizontal layout, which feeds the Area's remembered
-                        // size and makes the popup grow every frame. A fixed
-                        // divider breaks that loop.
-                        let (divider, _) = ui.allocate_exact_size(
-                            egui::vec2(1.0, content_height),
-                            egui::Sense::hover(),
-                        );
-                        ui.painter().vline(
-                            divider.center().x,
-                            divider.y_range(),
-                            ui.visuals().widgets.noninteractive.bg_stroke,
-                        );
-                        egui::ScrollArea::vertical()
-                            .id_salt("command_docs_scroll")
-                            .max_height(content_height)
-                            .show(ui, |ui| {
-                                ui.vertical(|ui| {
-                                    ui.set_min_width(DOCUMENTATION_WIDTH);
-                                    ui.set_max_width(DOCUMENTATION_WIDTH);
-                                    if let Some(item) =
-                                        completions.items.get(state.completion.index)
-                                    {
-                                        show_completion_docs(ui, item, math);
-                                    }
-                                });
-                            });
-                    });
-                    ui.add_space(4.0);
-                    ui.small(COMPLETION_SHORTCUTS);
-                });
+                accepted = completion_popup_content(ui, state, completions, available, math);
             });
         });
     accepted
+}
+
+/// Size the popup asks for before the viewport clamps it.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "Row counts are tiny compared with f32's exact integer range."
+)]
+fn popup_desired_size(completions: &CompletionState) -> egui::Vec2 {
+    let rows = completions.items.len().min(MAX_COMPLETION_ROWS);
+    let list_height = rows as f32 * COMPLETION_ROW_HEIGHT + 8.0;
+    egui::vec2(
+        LIST_WIDTH + DOCUMENTATION_WIDTH + 24.0,
+        list_height.max(DOCUMENTATION_MIN_HEIGHT),
+    )
+}
+
+/// Lays out the popup body and returns the completion accepted by a click.
+fn completion_popup_content(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    completions: &CompletionState,
+    available: egui::Vec2,
+    math: &crate::math::MathTypesetting,
+) -> Option<String> {
+    ui.vertical(|ui| {
+        let content_height = (available.y - SHORTCUT_HINT_HEIGHT).max(COMPLETION_ROW_HEIGHT);
+        let accepted = ui
+            .horizontal_top(|ui| {
+                ui.set_min_height(content_height);
+                completion_columns(ui, state, completions, content_height, math)
+            })
+            .inner;
+        ui.add_space(4.0);
+        ui.small(COMPLETION_SHORTCUTS);
+        accepted
+    })
+    .inner
+}
+
+/// Candidate list, divider, and documentation pane side by side.
+fn completion_columns(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    completions: &CompletionState,
+    height: f32,
+    math: &crate::math::MathTypesetting,
+) -> Option<String> {
+    let accepted = completion_candidate_list(ui, state, completions, height);
+    column_divider(ui, height);
+    completion_documentation(ui, state, completions, height, math);
+    accepted
+}
+
+/// One monospace row per candidate, stacked top-down.
+fn completion_candidate_list(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    completions: &CompletionState,
+    height: f32,
+) -> Option<String> {
+    let mut accepted = None;
+    egui::ScrollArea::vertical()
+        .id_salt("command_completions_scroll")
+        .max_height(height)
+        .max_width(LIST_WIDTH)
+        .show(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.set_min_width(LIST_WIDTH);
+                ui.set_max_width(LIST_WIDTH);
+                for (index, item) in completions.items.iter().enumerate() {
+                    accepted =
+                        completion_row_interaction(ui, state, item, index).or(accepted.take());
+                }
+            });
+        });
+    accepted
+}
+
+/// Handles hover and click on one candidate row, returning a clicked insert.
+fn completion_row_interaction(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    item: &CompletionItem,
+    index: usize,
+) -> Option<String> {
+    let selected = index == state.completion.index;
+    let response = completion_row(ui, item, selected);
+    if response.hovered() {
+        state.completion.index = index;
+    }
+    response.clicked().then(|| item.insert.clone())
+}
+
+/// Vertical rule between the candidate list and the documentation pane.
+///
+/// `ui.separator()` fills the available height in a horizontal layout, which
+/// feeds the Area's remembered size and makes the popup grow every frame. A
+/// fixed divider breaks that loop.
+fn column_divider(ui: &mut egui::Ui, height: f32) {
+    let (divider, _) = ui.allocate_exact_size(egui::vec2(1.0, height), egui::Sense::hover());
+    ui.painter().vline(
+        divider.center().x,
+        divider.y_range(),
+        ui.visuals().widgets.noninteractive.bg_stroke,
+    );
+}
+
+/// Scrollable help for the highlighted candidate.
+fn completion_documentation(
+    ui: &mut egui::Ui,
+    state: &GuiState,
+    completions: &CompletionState,
+    height: f32,
+    math: &crate::math::MathTypesetting,
+) {
+    egui::ScrollArea::vertical()
+        .id_salt("command_docs_scroll")
+        .max_height(height)
+        .show(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.set_min_width(DOCUMENTATION_WIDTH);
+                ui.set_max_width(DOCUMENTATION_WIDTH);
+                if let Some(item) = completions.items.get(state.completion.index) {
+                    show_completion_docs(ui, item, math);
+                }
+            });
+        });
 }
 
 fn completion_row(ui: &mut egui::Ui, item: &CompletionItem, selected: bool) -> egui::Response {

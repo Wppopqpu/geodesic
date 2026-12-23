@@ -123,46 +123,8 @@ impl AffineConic {
                 ellipse.rotation,
                 view,
             )],
-            Self::Hyperbola(hyperbola) => {
-                // The branch parameters are local to the center, so bound them
-                // by the view disk around that center, not around the origin.
-                let local = radius
-                    + (view.center.x - hyperbola.center.x)
-                        .hypot(view.center.y - hyperbola.center.y);
-                let t_max_x = (local / hyperbola.semi_transverse).max(1.0).acosh();
-                let t_max_y = (local / hyperbola.semi_conjugate).max(0.0).asinh();
-                let t_max = t_max_x.min(t_max_y);
-                [-1.0, 1.0]
-                    .into_iter()
-                    .map(|sign| {
-                        sample_open(
-                            t_max,
-                            |t| {
-                                let local_x = sign * hyperbola.semi_transverse * t.cosh();
-                                let local_y = hyperbola.semi_conjugate * t.sinh();
-                                offset(hyperbola.center, hyperbola.rotation, local_x, local_y)
-                            },
-                            tolerance,
-                        )
-                    })
-                    .collect()
-            }
-            Self::Parabola(parabola) => {
-                let local = radius
-                    + (view.center.x - parabola.vertex.x).hypot(view.center.y - parabola.vertex.y);
-                let t_max = (local / parabola.focal_length)
-                    .sqrt()
-                    .min(local / (2.0 * parabola.focal_length));
-                vec![sample_open(
-                    t_max,
-                    |t| {
-                        let local_x = parabola.focal_length * t * t;
-                        let local_y = 2.0 * parabola.focal_length * t;
-                        offset(parabola.vertex, parabola.rotation, local_x, local_y)
-                    },
-                    tolerance,
-                )]
-            }
+            Self::Hyperbola(hyperbola) => sample_hyperbola(hyperbola, view, radius, tolerance),
+            Self::Parabola(parabola) => vec![sample_parabola(parabola, view, radius, tolerance)],
             Self::LinePair(pair) => vec![
                 sample_line(pair.first, view),
                 sample_line(pair.second, view),
@@ -211,6 +173,59 @@ fn sample_closed(
             offset(center, rotation, semi_x * angle.cos(), semi_y * angle.sin())
         })
         .collect()
+}
+
+/// Samples both branches of a hyperbola inside a view.
+fn sample_hyperbola(
+    hyperbola: AffineHyperbola,
+    view: AffineView,
+    radius: f64,
+    tolerance: f64,
+) -> Vec<Vec<RealAffinePoint>> {
+    // The branch parameters are local to the center, so bound them
+    // by the view disk around that center, not around the origin.
+    let local =
+        radius + (view.center.x - hyperbola.center.x).hypot(view.center.y - hyperbola.center.y);
+    let t_max_x = (local / hyperbola.semi_transverse).max(1.0).acosh();
+    let t_max_y = (local / hyperbola.semi_conjugate).max(0.0).asinh();
+    let t_max = t_max_x.min(t_max_y);
+    [-1.0, 1.0]
+        .into_iter()
+        .map(|sign| {
+            sample_open(
+                t_max,
+                |t| {
+                    let local_x = sign * hyperbola.semi_transverse * t.cosh();
+                    let local_y = hyperbola.semi_conjugate * t.sinh();
+                    offset(hyperbola.center, hyperbola.rotation, local_x, local_y)
+                },
+                tolerance,
+            )
+        })
+        .collect()
+}
+
+/// Samples a parabola inside a view.
+fn sample_parabola(
+    parabola: AffineParabola,
+    view: AffineView,
+    radius: f64,
+    tolerance: f64,
+) -> Vec<RealAffinePoint> {
+    let local =
+        radius + (view.center.x - parabola.vertex.x).hypot(view.center.y - parabola.vertex.y);
+    let t_max = (local / parabola.focal_length)
+        .sqrt()
+        .min(local / (2.0 * parabola.focal_length));
+    sample_open(
+        t_max,
+        |t| {
+            let local_x = parabola.focal_length * t * t;
+            let local_y = 2.0 * parabola.focal_length * t;
+            offset(parabola.vertex, parabola.rotation, local_x, local_y)
+        },
+        tolerance,
+    )
 }
 
 /// Samples one open branch, refining until each chord is within `tolerance`.
@@ -589,99 +604,218 @@ impl ComplexProjectiveConic {
     )]
     #[must_use]
     pub fn renderability(&self) -> ConicRenderability {
+        let [a, b, c, d, e, f] = match self.real_coefficients() {
+            Ok(values) => values,
+            Err(classification) => return classification,
+        };
+        let (determinant_quadratic, determinant_full) = conic_determinants([a, b, c, d, e, f]);
+        if determinant_quadratic.abs() <= STANDARD_PRECISION {
+            return degenerate_renderability([a, b, c, d, e, f], determinant_full);
+        }
+        central_renderability([a, b, c, d, e, f], determinant_quadratic)
+    }
+
+    /// Returns the conic coefficients when they are real within tolerance, or
+    /// the classification that explains why they are not.
+    #[allow(
+        clippy::many_single_char_names,
+        reason = "The names mirror the homogeneous conic equation."
+    )]
+    fn real_coefficients(&self) -> Result<[f64; 6], ConicRenderability> {
         let Some(values) = normalized_real_coefficients(self.coefficients) else {
-            return ConicRenderability::NumericallyUncertain;
+            return Err(ConicRenderability::NumericallyUncertain);
         };
         let residual = values
             .iter()
             .map(|value| value.im.abs())
             .fold(0.0_f64, f64::max);
         if residual > crate::projective::REALITY_AMBIGUITY_LIMIT {
-            return ConicRenderability::NonReal;
+            return Err(ConicRenderability::NonReal);
         }
         if residual > STANDARD_PRECISION {
-            return ConicRenderability::NumericallyUncertain;
+            return Err(ConicRenderability::NumericallyUncertain);
         }
         let [a, b, c, d, e, f] = values.map(|value| value.re);
-        if ![a, b, c, d, e, f].iter().all(|value| value.is_finite()) {
-            return ConicRenderability::NumericallyUncertain;
+        if [a, b, c, d, e, f].iter().all(|value| value.is_finite()) {
+            Ok([a, b, c, d, e, f])
+        } else {
+            Err(ConicRenderability::NumericallyUncertain)
         }
-        let half_b = b / 2.0;
-        let determinant_quadratic = a * c - half_b * half_b;
-        let determinant_full = determinant_real([
+    }
+}
+
+/// Returns the quadratic and full determinant of a conic.
+#[allow(
+    clippy::many_single_char_names,
+    reason = "The names mirror the homogeneous conic equation."
+)]
+fn conic_determinants([a, b, c, d, e, f]: [f64; 6]) -> (f64, f64) {
+    let half_b = b / 2.0;
+    (
+        a * c - half_b * half_b,
+        determinant_real([
             [a, half_b, d / 2.0],
             [half_b, c, e / 2.0],
             [d / 2.0, e / 2.0, f],
-        ]);
-        let epsilon = STANDARD_PRECISION;
-        if determinant_quadratic.abs() <= epsilon {
-            if determinant_full.abs() <= epsilon {
-                return parallel_line_renderability(a, b, c, d, e, f);
-            }
-            return parabola_renderability(a, b, c, d, e, f);
-        }
-        let center_x = (-(d / 2.0) * c + half_b * (e / 2.0)) / determinant_quadratic;
-        let center_y = (-a * (e / 2.0) + half_b * (d / 2.0)) / determinant_quadratic;
-        let center = RealAffinePoint {
-            x: center_x,
-            y: center_y,
-        };
-        let constant = -((d / 2.0) * center_x + (e / 2.0) * center_y) - f;
-        let (theta, first, second) = eigen(a, b, c);
-        if determinant_quadratic > 0.0 {
-            if constant.abs() <= epsilon {
-                return ConicRenderability::Renderable(AffineConic::Point(center));
-            }
-            // The conic equation is defined up to scale: orient it so that the
-            // translated constant is positive.
-            let orientation = if constant < 0.0 { -1.0 } else { 1.0 };
-            let constant = constant * orientation;
-            let first = first * orientation;
-            let second = second * orientation;
-            if first <= epsilon || second <= epsilon {
-                return ConicRenderability::NoRealPoints;
-            }
-            let first_axis = (constant / first).sqrt();
-            let second_axis = (constant / second).sqrt();
-            let relative = (first - second).abs() / first.abs().max(second.abs()).max(1.0);
-            if relative <= STANDARD_PRECISION {
-                return ConicRenderability::Renderable(AffineConic::Circle(AffineCircle {
-                    center,
-                    radius: first_axis,
-                }));
-            }
-            let (semi_major, semi_minor, rotation) = if first <= second {
-                (first_axis, second_axis, theta)
-            } else {
-                (second_axis, first_axis, theta + FRAC_PI_2)
-            };
-            return ConicRenderability::Renderable(AffineConic::Ellipse(AffineEllipse {
-                center,
-                semi_major,
-                semi_minor,
-                rotation: axis_angle(rotation),
-            }));
-        }
-        if constant.abs() <= epsilon {
-            return intersecting_line_renderability(center, theta, first, second);
-        }
-        let first_is_transverse = first * constant > 0.0;
-        let transverse = if first_is_transverse { first } else { second };
-        let other = if first_is_transverse { second } else { first };
-        let rotation = if first_is_transverse {
-            theta
-        } else {
-            theta + FRAC_PI_2
-        };
-        if transverse.abs() <= epsilon || other.abs() <= epsilon {
-            return ConicRenderability::Degenerate;
-        }
-        ConicRenderability::Renderable(AffineConic::Hyperbola(AffineHyperbola {
+        ]),
+    )
+}
+
+/// Classifies a conic with a singular quadratic part.
+#[allow(
+    clippy::many_single_char_names,
+    reason = "The names mirror the homogeneous conic equation."
+)]
+fn degenerate_renderability(
+    [a, b, c, d, e, f]: [f64; 6],
+    determinant_full: f64,
+) -> ConicRenderability {
+    if determinant_full.abs() <= STANDARD_PRECISION {
+        parallel_line_renderability(a, b, c, d, e, f)
+    } else {
+        parabola_renderability(a, b, c, d, e, f)
+    }
+}
+
+/// Classifies a conic with a nonsingular quadratic part.
+#[allow(
+    clippy::many_single_char_names,
+    reason = "The names mirror the homogeneous conic equation."
+)]
+fn central_renderability(
+    [a, b, c, d, e, f]: [f64; 6],
+    determinant_quadratic: f64,
+) -> ConicRenderability {
+    let (center, constant) = quadratic_center([a, b, c, d, e, f], determinant_quadratic);
+    let (theta, first, second) = eigen(a, b, c);
+    if determinant_quadratic > 0.0 {
+        return ellipse_renderability(center, constant, theta, first, second);
+    }
+    if constant.abs() <= STANDARD_PRECISION {
+        return intersecting_line_renderability(center, theta, first, second);
+    }
+    hyperbola_renderability(center, constant, theta, first, second)
+}
+
+/// Center of a conic and its translated constant term.
+#[allow(
+    clippy::many_single_char_names,
+    reason = "The names mirror the homogeneous conic equation."
+)]
+fn quadratic_center([a, b, c, d, e, f]: [f64; 6], determinant: f64) -> (RealAffinePoint, f64) {
+    let half_b = b / 2.0;
+    let center_x = (-(d / 2.0) * c + half_b * (e / 2.0)) / determinant;
+    let center_y = (-a * (e / 2.0) + half_b * (d / 2.0)) / determinant;
+    let center = RealAffinePoint {
+        x: center_x,
+        y: center_y,
+    };
+    let constant = -((d / 2.0) * center_x + (e / 2.0) * center_y) - f;
+    (center, constant)
+}
+
+/// Classifies an ellipse, a circle, or an imaginary ellipse.
+fn ellipse_renderability(
+    center: RealAffinePoint,
+    constant: f64,
+    theta: f64,
+    first: f64,
+    second: f64,
+) -> ConicRenderability {
+    if constant.abs() <= STANDARD_PRECISION {
+        return ConicRenderability::Renderable(AffineConic::Point(center));
+    }
+    // The conic equation is defined up to scale: orient it so that the
+    // translated constant is positive.
+    let orientation = if constant < 0.0 { -1.0 } else { 1.0 };
+    let constant = constant * orientation;
+    let first = first * orientation;
+    let second = second * orientation;
+    if first <= STANDARD_PRECISION || second <= STANDARD_PRECISION {
+        return ConicRenderability::NoRealPoints;
+    }
+    let first_axis = (constant / first).sqrt();
+    let second_axis = (constant / second).sqrt();
+    let relative = (first - second).abs() / first.abs().max(second.abs()).max(1.0);
+    if relative <= STANDARD_PRECISION {
+        return ConicRenderability::Renderable(AffineConic::Circle(AffineCircle {
             center,
-            semi_transverse: (constant.abs() / transverse.abs()).sqrt(),
-            semi_conjugate: (constant.abs() / other.abs()).sqrt(),
-            rotation: axis_angle(rotation),
-        }))
+            radius: first_axis,
+        }));
+    }
+    let (semi_major, semi_minor, rotation) = if first <= second {
+        (first_axis, second_axis, theta)
+    } else {
+        (second_axis, first_axis, theta + FRAC_PI_2)
+    };
+    ConicRenderability::Renderable(AffineConic::Ellipse(AffineEllipse {
+        center,
+        semi_major,
+        semi_minor,
+        rotation: axis_angle(rotation),
+    }))
+}
+
+/// Classifies a hyperbola.
+fn hyperbola_renderability(
+    center: RealAffinePoint,
+    constant: f64,
+    theta: f64,
+    first: f64,
+    second: f64,
+) -> ConicRenderability {
+    let first_is_transverse = first * constant > 0.0;
+    let transverse = if first_is_transverse { first } else { second };
+    let other = if first_is_transverse { second } else { first };
+    let rotation = if first_is_transverse {
+        theta
+    } else {
+        theta + FRAC_PI_2
+    };
+    if transverse.abs() <= STANDARD_PRECISION || other.abs() <= STANDARD_PRECISION {
+        return ConicRenderability::Degenerate;
+    }
+    ConicRenderability::Renderable(AffineConic::Hyperbola(AffineHyperbola {
+        center,
+        semi_transverse: (constant.abs() / transverse.abs()).sqrt(),
+        semi_conjugate: (constant.abs() / other.abs()).sqrt(),
+        rotation: axis_angle(rotation),
+    }))
+}
+
+/// Principal-axis frame of a conic's quadratic part.
+struct AxisFrame {
+    /// Orientation of the principal axis.
+    axis: f64,
+    /// Orientation perpendicular to `axis`.
+    perpendicular: f64,
+    /// Eigenvalue along `axis`.
+    lambda: f64,
+    /// Linear coefficient along `axis`.
+    linear_axis: f64,
+    /// Linear coefficient along `perpendicular`.
+    linear_perpendicular: f64,
+}
+
+#[allow(
+    clippy::many_single_char_names,
+    reason = "The names mirror the homogeneous conic equation."
+)]
+fn axis_frame(a: f64, b: f64, c: f64, d: f64, e: f64) -> AxisFrame {
+    let (theta, first, second) = eigen(a, b, c);
+    let (axis, lambda, perpendicular) = if first.abs() <= second.abs() {
+        (theta, second, theta + FRAC_PI_2)
+    } else {
+        (theta + FRAC_PI_2, first, theta)
+    };
+    let (axis_sin, axis_cos) = axis.sin_cos();
+    let (perpendicular_sin, perpendicular_cos) = perpendicular.sin_cos();
+    AxisFrame {
+        axis,
+        perpendicular,
+        lambda,
+        linear_axis: d * axis_cos + e * axis_sin,
+        linear_perpendicular: d * perpendicular_cos + e * perpendicular_sin,
     }
 }
 
@@ -690,22 +824,18 @@ impl ComplexProjectiveConic {
     reason = "The names mirror the homogeneous conic equation."
 )]
 fn parabola_renderability(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) -> ConicRenderability {
-    let (theta, first, second) = eigen(a, b, c);
-    let (axis, lambda, perpendicular) = if first.abs() <= second.abs() {
-        (theta, second, theta + FRAC_PI_2)
-    } else {
-        (theta + FRAC_PI_2, first, theta)
-    };
-    if lambda.abs() <= STANDARD_PRECISION {
+    let AxisFrame {
+        axis,
+        perpendicular,
+        lambda,
+        linear_axis,
+        linear_perpendicular,
+    } = axis_frame(a, b, c, d, e);
+    if lambda.abs() <= STANDARD_PRECISION || linear_axis.abs() <= STANDARD_PRECISION {
         return ConicRenderability::Degenerate;
     }
     let (axis_sin, axis_cos) = axis.sin_cos();
     let (perpendicular_sin, perpendicular_cos) = perpendicular.sin_cos();
-    let linear_axis = d * axis_cos + e * axis_sin;
-    let linear_perpendicular = d * perpendicular_cos + e * perpendicular_sin;
-    if linear_axis.abs() <= STANDARD_PRECISION {
-        return ConicRenderability::Degenerate;
-    }
     let vertex_x = -linear_perpendicular / (2.0 * lambda);
     let vertex_y =
         -(f - linear_perpendicular * linear_perpendicular / (4.0 * lambda)) / linear_axis;
@@ -749,19 +879,17 @@ fn parallel_line_renderability(
     e: f64,
     f: f64,
 ) -> ConicRenderability {
-    let (theta, first, second) = eigen(a, b, c);
-    let (axis, lambda, perpendicular) = if first.abs() <= second.abs() {
-        (theta, second, theta + FRAC_PI_2)
-    } else {
-        (theta + FRAC_PI_2, first, theta)
-    };
+    let AxisFrame {
+        lambda,
+        linear_axis,
+        linear_perpendicular,
+        perpendicular,
+        ..
+    } = axis_frame(a, b, c, d, e);
     if lambda.abs() <= STANDARD_PRECISION {
         return ConicRenderability::Degenerate;
     }
-    let (axis_sin, axis_cos) = axis.sin_cos();
     let (perpendicular_sin, perpendicular_cos) = perpendicular.sin_cos();
-    let linear_axis = d * axis_cos + e * axis_sin;
-    let linear_perpendicular = d * perpendicular_cos + e * perpendicular_sin;
     let scale = linear_perpendicular
         .abs()
         .max(lambda.abs())
@@ -896,30 +1024,9 @@ fn null_vector(mut rows: [[ComplexCoordinate; 6]; 5]) -> Option<[ComplexCoordina
     let mut pivots = Vec::new();
     let mut pivot_row = 0;
     for column in 0..6 {
-        let (best, norm) = (pivot_row..5)
-            .map(|row| (row, rows[row][column].norm()))
-            .max_by(|left, right| left.1.total_cmp(&right.1))?;
-        if norm <= STANDARD_PRECISION {
+        let Some(column) = eliminate_column(&mut rows, column, pivot_row) else {
             continue;
-        }
-        rows.swap(pivot_row, best);
-        let pivot = rows[pivot_row][column];
-        for value in &mut rows[pivot_row] {
-            *value /= pivot;
-        }
-        for row in 0..5 {
-            if row == pivot_row {
-                continue;
-            }
-            let factor = rows[row][column];
-            if factor.norm() == 0.0 {
-                continue;
-            }
-            let pivot_values = rows[pivot_row];
-            for (value, pivot) in rows[row].iter_mut().zip(pivot_values) {
-                *value -= factor * pivot;
-            }
-        }
+        };
         pivots.push(column);
         pivot_row += 1;
         if pivot_row == 5 {
@@ -940,6 +1047,49 @@ fn null_vector(mut rows: [[ComplexCoordinate; 6]; 5]) -> Option<[ComplexCoordina
         .copied()
         .max_by(|left, right| left.norm().total_cmp(&right.norm()))?;
     (pivot.norm() > 0.0).then(|| solution.map(|value| value / pivot))
+}
+
+/// Normalizes one pivot column and eliminates it from the other rows,
+/// returning the column index when it held a pivot.
+fn eliminate_column(
+    rows: &mut [[ComplexCoordinate; 6]; 5],
+    column: usize,
+    pivot_row: usize,
+) -> Option<usize> {
+    let (best, norm) = (pivot_row..5)
+        .map(|row| (row, rows[row][column].norm()))
+        .max_by(|left, right| left.1.total_cmp(&right.1))?;
+    if norm <= STANDARD_PRECISION {
+        return None;
+    }
+    rows.swap(pivot_row, best);
+    let pivot = rows[pivot_row][column];
+    for value in &mut rows[pivot_row] {
+        *value /= pivot;
+    }
+    eliminate_from_other_rows(rows, column, pivot_row);
+    Some(column)
+}
+
+/// Subtracts the normalized pivot row from every other row.
+fn eliminate_from_other_rows(
+    rows: &mut [[ComplexCoordinate; 6]; 5],
+    column: usize,
+    pivot_row: usize,
+) {
+    for row in 0..5 {
+        if row == pivot_row {
+            continue;
+        }
+        let factor = rows[row][column];
+        if factor.norm() == 0.0 {
+            continue;
+        }
+        let pivot_values = rows[pivot_row];
+        for (value, pivot) in rows[row].iter_mut().zip(pivot_values) {
+            *value -= factor * pivot;
+        }
+    }
 }
 
 /// A conic's locus parameterization, prepared for repeated evaluation.

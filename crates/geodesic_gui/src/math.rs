@@ -171,10 +171,6 @@ pub(crate) fn paint_latex(
 }
 
 /// Builds the algebra-panel formula for one object definition.
-#[allow(
-    clippy::too_many_lines,
-    reason = "Every construction form maps to one formula in a single exhaustive dispatch."
-)]
 pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> String {
     let name = label_latex(label);
     let relation = match definition {
@@ -185,33 +181,13 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
             first,
             second,
             branch,
-        } => format!(
-            r"= \mathrm{{Intersect}}\left({},\ {},\ {branch}\right)",
-            label_latex(first),
-            label_latex(second),
-        ),
+        } => intersection_latex(first, second, *branch),
         ObjectDefinition::RemainingIntersection {
             first,
             second,
             excluded,
             index,
-        } => {
-            let excluded = excluded
-                .iter()
-                .map(label_latex)
-                .collect::<Vec<_>>()
-                .join(r",\ ");
-            let excluded = if excluded.is_empty() {
-                String::new()
-            } else {
-                format!(r"\setminus\left\{{{excluded}\right\}}")
-            };
-            format!(
-                r"= \mathrm{{Intersect}}_{{\mathrm{{remaining}}}}\left({},\ {},\ {index}\right){excluded}",
-                label_latex(first),
-                label_latex(second),
-            )
-        }
+        } => remaining_intersection_latex(first, second, excluded, *index),
         ObjectDefinition::ParallelThrough { point, line } => call("Parallel", &[line, point]),
         ObjectDefinition::PerpendicularThrough { point, line } => {
             call("Perpendicular", &[line, point])
@@ -237,11 +213,9 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
         }
         ObjectDefinition::PointOnLocus { locus, .. } => call("Point", &[locus]),
         ObjectDefinition::CircleCenterPoint { center, point } => call("Circle", &[center, point]),
-        ObjectDefinition::CircleCenterRadius { center, radius } => format!(
-            r"= \mathrm{{Circle}}\left({},\ {}\right)",
-            label_latex(center),
-            number(*radius),
-        ),
+        ObjectDefinition::CircleCenterRadius { center, radius } => {
+            circle_radius_latex(center, *radius)
+        }
         ObjectDefinition::CircleThreePoints {
             first,
             second,
@@ -278,30 +252,88 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
             first,
             second,
             sides,
-        } => format!(
-            r"= \mathrm{{RegularPolygon}}\left({},\ {},\ {}\right)",
-            label_latex(first),
-            label_latex(second),
-            sides,
-        ),
-        ObjectDefinition::RegularPolygonVertex { polygon, index } => format!(
-            r"= \mathrm{{Vertex}}\left({},\ {index}\right)",
-            label_latex(polygon),
-        ),
+        } => regular_polygon_latex(first, second, *sides),
+        ObjectDefinition::RegularPolygonVertex { polygon, index } => {
+            regular_polygon_vertex_latex(polygon, *index)
+        }
         ObjectDefinition::PolygonArea { polygon } => call("Area", &[polygon]),
-        ObjectDefinition::Transformed { object, transform } => format!(
-            r"= \mathrm{{Transform}}\left({};\ {}\right)",
-            label_latex(object),
-            transform_latex(transform),
-        ),
-        ObjectDefinition::TranslatedPolygon { polygon, dx, dy } => format!(
-            r"= \mathrm{{Translate}}\left({};\ {},\ {}\right)",
-            label_latex(polygon),
-            number(*dx),
-            number(*dy),
-        ),
+        ObjectDefinition::Transformed { object, transform } => transformed_latex(object, transform),
+        ObjectDefinition::TranslatedPolygon { polygon, dx, dy } => {
+            translated_polygon_latex(polygon, *dx, *dy)
+        }
     };
     format!("{name} {relation}")
+}
+
+fn intersection_latex(first: &Label, second: &Label, branch: u32) -> String {
+    format!(
+        r"= \mathrm{{Intersect}}\left({},\ {},\ {branch}\right)",
+        label_latex(first),
+        label_latex(second),
+    )
+}
+
+fn remaining_intersection_latex(
+    first: &Label,
+    second: &Label,
+    excluded: &[Label],
+    index: u32,
+) -> String {
+    let excluded = excluded
+        .iter()
+        .map(label_latex)
+        .collect::<Vec<_>>()
+        .join(r",\ ");
+    let excluded = if excluded.is_empty() {
+        String::new()
+    } else {
+        format!(r"\setminus\left\{{{excluded}\right\}}")
+    };
+    format!(
+        r"= \mathrm{{Intersect}}_{{\mathrm{{remaining}}}}\left({},\ {},\ {index}\right){excluded}",
+        label_latex(first),
+        label_latex(second),
+    )
+}
+
+fn circle_radius_latex(center: &Label, radius: f64) -> String {
+    format!(
+        r"= \mathrm{{Circle}}\left({},\ {}\right)",
+        label_latex(center),
+        number(radius),
+    )
+}
+
+fn regular_polygon_latex(first: &Label, second: &Label, sides: u32) -> String {
+    format!(
+        r"= \mathrm{{RegularPolygon}}\left({},\ {},\ {sides}\right)",
+        label_latex(first),
+        label_latex(second),
+    )
+}
+
+fn regular_polygon_vertex_latex(polygon: &Label, index: u32) -> String {
+    format!(
+        r"= \mathrm{{Vertex}}\left({},\ {index}\right)",
+        label_latex(polygon),
+    )
+}
+
+fn transformed_latex(object: &Label, transform: &geodesic_core::TransformDefinition) -> String {
+    format!(
+        r"= \mathrm{{Transform}}\left({};\ {}\right)",
+        label_latex(object),
+        transform_latex(transform),
+    )
+}
+
+fn translated_polygon_latex(polygon: &Label, dx: f64, dy: f64) -> String {
+    format!(
+        r"= \mathrm{{Translate}}\left({};\ {},\ {}\right)",
+        label_latex(polygon),
+        number(dx),
+        number(dy),
+    )
 }
 
 fn transform_latex(transform: &geodesic_core::TransformDefinition) -> String {

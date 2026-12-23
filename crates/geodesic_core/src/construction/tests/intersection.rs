@@ -52,37 +52,7 @@ fn evaluates_a_line_and_intersection_from_dependencies() {
 
 #[test]
 fn temporarily_degenerate_objects_are_undefined_and_recover() {
-    let mut construction = Construction::new();
-    for (name, x, y) in [("point_a", 0.0, 0.0), ("point_b", 1.0, 0.0)] {
-        construction
-            .apply(GeoCommand::AddPoint {
-                label: label(name),
-                point: ProjectivePoint::real_affine(x, y),
-            })
-            .expect("point");
-    }
-    construction
-        .apply(GeoCommand::AddLineThrough {
-            label: label("moving_line"),
-            first: label("point_a"),
-            second: label("point_b"),
-        })
-        .expect("line");
-    construction
-        .apply(GeoCommand::AddLine {
-            label: label("vertical"),
-            line: ProjectiveLine::new(1.0.into(), 0.0.into(), (-0.5).into()).expect("line"),
-        })
-        .expect("line");
-    construction
-        .apply(GeoCommand::AddIntersection {
-            label: label("crossing"),
-            first: label("moving_line"),
-            second: label("vertical"),
-            branch: 1,
-        })
-        .expect("intersection");
-
+    let mut construction = construction_with_movable_intersection();
     construction
         .apply(GeoCommand::MovePoint {
             label: label("point_b"),
@@ -114,9 +84,48 @@ fn temporarily_degenerate_objects_are_undefined_and_recover() {
     assert_eq!(snapshot.undefined().count(), 0);
 }
 
+fn construction_with_movable_intersection() -> Construction {
+    let mut construction = Construction::new();
+    for (name, x, y) in [("point_a", 0.0, 0.0), ("point_b", 1.0, 0.0)] {
+        construction
+            .apply(GeoCommand::AddPoint {
+                label: label(name),
+                point: ProjectivePoint::real_affine(x, y),
+            })
+            .expect("point");
+    }
+    construction
+        .apply(GeoCommand::AddLineThrough {
+            label: label("moving_line"),
+            first: label("point_a"),
+            second: label("point_b"),
+        })
+        .expect("line");
+    construction
+        .apply(GeoCommand::AddLine {
+            label: label("vertical"),
+            line: ProjectiveLine::new(1.0.into(), 0.0.into(), (-0.5).into()).expect("line"),
+        })
+        .expect("line");
+    construction
+        .apply(GeoCommand::AddIntersection {
+            label: label("crossing"),
+            first: label("moving_line"),
+            second: label("vertical"),
+            branch: 1,
+        })
+        .expect("intersection");
+    construction
+}
+
 #[test]
 fn supporting_lines_accept_segments_and_rays_but_intersections_respect_bounds() {
     let mut construction = Construction::new();
+    add_bounded_loci(&mut construction);
+    assert_bounded_locus_intersections(&construction);
+}
+
+fn add_bounded_loci(construction: &mut Construction) {
     for (name, x, y) in [
         ("origin", 0.0, 0.0),
         ("right", 2.0, 0.0),
@@ -165,6 +174,9 @@ fn supporting_lines_accept_segments_and_rays_but_intersections_respect_bounds() 
     ] {
         construction.apply(command).expect("construction");
     }
+}
+
+fn assert_bounded_locus_intersections(construction: &Construction) {
     let snapshot = construction.evaluate().expect("evaluation");
     assert!(snapshot.object(&label("parallel")).is_some());
     assert!(snapshot.object(&label("perpendicular")).is_some());

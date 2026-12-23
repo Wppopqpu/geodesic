@@ -4,24 +4,21 @@ use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
 
 pub(super) fn validate_with_steel(source: String) -> Result<(), ScriptError> {
-    fn geo_point(_: String, _: f64, _: f64) {}
-    fn geo_point_complex(_: String, _: f64, _: f64, _: f64, _: f64, _: f64, _: f64) {}
-    fn geo_relation(_: String, _: String, _: String) {}
-    fn geo_relation_indexed(_: String, _: String, _: String, _: isize) {}
-    fn geo_polygon_area(_: String, _: String) {}
-    fn geo_translated_polygon(_: String, _: String, _: f64, _: f64) {}
-    fn geo_angle_bisector(_: String, _: String, _: String, _: String) {}
-    fn geo_circle_radius(_: String, _: String, _: f64) {}
-    fn geo_line_angle_bisectors(_: String, _: String, _: String, _: String) {}
-    fn geo_move_line(_: String, _: f64, _: f64) {}
-    fn geo_point_on_locus(_: String, _: String, _: f64) {}
-    fn geo_move_point_on_locus(_: String, _: f64) {}
-    fn geo_point_on_locus_complex(_: String, _: String, _: f64, _: f64) {}
-    fn geo_move_point_on_locus_complex(_: String, _: f64, _: f64) {}
-    fn geo_regular_polygon(_: String, _: String, _: String, _: isize) {}
-    fn geo_five_labels(_: String, _: String, _: String, _: String, _: String) {}
-    fn geo_six_labels(_: String, _: String, _: String, _: String, _: String, _: String) {}
+    validation_engine()
+        .compile_and_run_raw_program(source)
+        .map(|_| ())
+        .map_err(|error| steel_error(&error))
+}
+
+/// Builds a throwaway engine whose registered stubs type-check one script.
+fn validation_engine() -> Engine {
     let mut engine = Engine::new();
+    register_primitive_commands(&mut engine);
+    register_derived_commands(&mut engine);
+    engine
+}
+
+fn register_primitive_commands(engine: &mut Engine) {
     engine.register_fn("geo::point", geo_point);
     engine.register_fn("geo::point_complex", geo_point_complex);
     engine.register_fn("geo::line_through", geo_relation);
@@ -38,6 +35,9 @@ pub(super) fn validate_with_steel(source: String) -> Result<(), ScriptError> {
         geo_move_point_on_locus_complex,
     );
     engine.register_fn("geo::translate_filled_polygon", geo_move_line);
+}
+
+fn register_derived_commands(engine: &mut Engine) {
     for name in [
         "geo::segment",
         "geo::ray",
@@ -71,12 +71,26 @@ pub(super) fn validate_with_steel(source: String) -> Result<(), ScriptError> {
         engine.register_fn(name, geo_five_labels);
     }
     engine.register_fn("geo::rotate_pairs", geo_six_labels);
-    engine
-        .compile_and_run_raw_program(source)
-        .map(|_| ())
-        .map_err(|error| steel_error(&error))
 }
 
 fn steel_error(error: &SteelErr) -> ScriptError {
     ScriptError::Steel(error.to_string())
 }
+
+fn geo_point(_: String, _: f64, _: f64) {}
+fn geo_point_complex(_: String, _: f64, _: f64, _: f64, _: f64, _: f64, _: f64) {}
+fn geo_relation(_: String, _: String, _: String) {}
+fn geo_relation_indexed(_: String, _: String, _: String, _: isize) {}
+fn geo_polygon_area(_: String, _: String) {}
+fn geo_translated_polygon(_: String, _: String, _: f64, _: f64) {}
+fn geo_angle_bisector(_: String, _: String, _: String, _: String) {}
+fn geo_circle_radius(_: String, _: String, _: f64) {}
+fn geo_line_angle_bisectors(_: String, _: String, _: String, _: String) {}
+fn geo_move_line(_: String, _: f64, _: f64) {}
+fn geo_point_on_locus(_: String, _: String, _: f64) {}
+fn geo_move_point_on_locus(_: String, _: f64) {}
+fn geo_point_on_locus_complex(_: String, _: String, _: f64, _: f64) {}
+fn geo_move_point_on_locus_complex(_: String, _: f64, _: f64) {}
+fn geo_regular_polygon(_: String, _: String, _: String, _: isize) {}
+fn geo_five_labels(_: String, _: String, _: String, _: String, _: String) {}
+fn geo_six_labels(_: String, _: String, _: String, _: String, _: String, _: String) {}

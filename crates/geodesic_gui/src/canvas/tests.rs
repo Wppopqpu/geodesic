@@ -388,42 +388,7 @@ fn circular_canvas_strokes_apply_patterns_and_sector_opacity() {
     for object_name in ["circle", "arc", "sector"] {
         let mut areas = Vec::new();
         for pattern in ["solid", "dashed", "dotted"] {
-            let source = format!(
-                r##"(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10) (circle_center_point circle O A) (circular_arc arc O A B) (circular_sector sector O A B) (style {object_name} "#ff0000" 0.15 0.8 circle {pattern}))"##,
-            );
-            let mut state = GuiState::default();
-            state.replace_project(geodesic_io::load(&source).expect("project"));
-            let label = Label::parse(object_name).expect("label");
-            let object = state
-                .project
-                .construction
-                .evaluate()
-                .expect("snapshot")
-                .object(&label)
-                .expect("object");
-            let mut painter = PathPainter::default();
-            match object {
-                GeometricObject::Conic(conic) => {
-                    paint_conic(
-                        &mut painter,
-                        &state,
-                        &label,
-                        conic,
-                        Vec2::splat(10.0),
-                        Vec2::ZERO,
-                        0.1,
-                    );
-                }
-                GeometricObject::CircularArc(arc) => {
-                    paint_arc(&mut painter, &state, &label, arc, Vec2::ZERO, 0.1);
-                }
-                GeometricObject::CircularSector(sector) => {
-                    paint_sector(&mut painter, &state, &label, sector, Vec2::ZERO, 0.1);
-                }
-                _ => panic!("unexpected object"),
-            }
-            assert!(painter.error().is_none(), "{object_name} {pattern}");
-            let mesh = painter.mesh();
+            let mesh = paint_circular_object(object_name, pattern);
             areas.push(stroke_area(&mesh, 0.8));
             if object_name == "sector" {
                 assert!(
@@ -439,6 +404,46 @@ fn circular_canvas_strokes_apply_patterns_and_sector_opacity() {
     }
 }
 
+/// Paints one styled circular object and returns its mesh.
+fn paint_circular_object(object_name: &str, pattern: &str) -> Mesh {
+    let source = format!(
+        r##"(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10) (circle_center_point circle O A) (circular_arc arc O A B) (circular_sector sector O A B) (style {object_name} "#ff0000" 0.15 0.8 circle {pattern}))"##,
+    );
+    let mut state = GuiState::default();
+    state.replace_project(geodesic_io::load(&source).expect("project"));
+    let label = Label::parse(object_name).expect("label");
+    let object = state
+        .project
+        .construction
+        .evaluate()
+        .expect("snapshot")
+        .object(&label)
+        .expect("object");
+    let mut painter = PathPainter::default();
+    match object {
+        GeometricObject::Conic(conic) => {
+            paint_conic(
+                &mut painter,
+                &state,
+                &label,
+                conic,
+                Vec2::splat(10.0),
+                Vec2::ZERO,
+                0.1,
+            );
+        }
+        GeometricObject::CircularArc(arc) => {
+            paint_arc(&mut painter, &state, &label, arc, Vec2::ZERO, 0.1);
+        }
+        GeometricObject::CircularSector(sector) => {
+            paint_sector(&mut painter, &state, &label, sector, Vec2::ZERO, 0.1);
+        }
+        _ => panic!("unexpected object"),
+    }
+    assert!(painter.error().is_none(), "{object_name} {pattern}");
+    painter.mesh()
+}
+
 #[test]
 fn circular_toolbar_tools_create_single_undoable_constructions() {
     let cases = [
@@ -449,67 +454,92 @@ fn circular_toolbar_tools_create_single_undoable_constructions() {
         (ActiveTool::Semicircle, "semicircle_1", 2),
     ];
     for (tool, name, count) in cases {
-        let project = geodesic_io::load("(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10))")
-            .expect("project");
-        let mut state = GuiState::default();
-        state.replace_project(project);
-        state.active_tool = tool;
-        let label = Label::parse(name).expect("label");
-        let points = [Vec2::ZERO, Vec2::new(10.0, 0.0), Vec2::new(0.0, 10.0)];
-        for (index, point) in points[..count].iter().enumerate() {
-            apply_tool_click(&mut state, *point, 0.01, false);
-            if index + 1 < count {
-                assert_eq!(state.tool_inputs.len(), index + 1, "{tool:?}");
-                assert!(
-                    state
-                        .project
-                        .construction
-                        .evaluate()
-                        .expect("snapshot")
-                        .object(&label)
-                        .is_none(),
-                    "{tool:?} created an object too early",
-                );
-            }
-        }
-        assert!(state.tool_inputs.is_empty(), "{tool:?}");
-        assert_eq!(
-            state.selected.as_ref(),
-            Some(&label),
-            "{tool:?}: {}",
-            state.message,
-        );
-        let snapshot = state.project.construction.evaluate().expect("snapshot");
-        let object = snapshot.object(&label).expect("created object");
-        assert!(
-            match tool {
-                ActiveTool::CircleCenterPoint | ActiveTool::CircleThreePoints =>
-                    matches!(object, GeometricObject::Conic(_)),
-                ActiveTool::CircularArc | ActiveTool::Semicircle =>
-                    matches!(object, GeometricObject::CircularArc(_)),
-                ActiveTool::CircularSector => matches!(object, GeometricObject::CircularSector(_)),
-                _ => false,
-            },
-            "unexpected object for {tool:?}: {object:?}",
-        );
-        crate::command::execute_command(&mut state.project.construction, ":undo").expect("undo");
-        let undone = state.project.construction.evaluate().expect("snapshot");
-        assert!(
-            undone.object(&label).is_none(),
-            "{tool:?} must be removed by one undo",
-        );
-        for point in ["O", "A", "B"] {
+        check_circular_tool(tool, name, count);
+    }
+}
+
+/// Builds one circular object with `count` clicks and checks its undo unit.
+fn check_circular_tool(tool: ActiveTool, name: &str, count: usize) {
+    let project = geodesic_io::load("(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10))")
+        .expect("project");
+    let mut state = GuiState::default();
+    state.replace_project(project);
+    state.active_tool = tool;
+    let label = Label::parse(name).expect("label");
+    let points = [Vec2::ZERO, Vec2::new(10.0, 0.0), Vec2::new(0.0, 10.0)];
+    for (index, point) in points[..count].iter().enumerate() {
+        apply_tool_click(&mut state, *point, 0.01, false);
+        if index + 1 < count {
+            assert_eq!(state.tool_inputs.len(), index + 1, "{tool:?}");
             assert!(
-                undone
-                    .object(&Label::parse(point).expect("point label"))
-                    .is_some(),
-                "{tool:?} removed input {point}",
+                evaluated_object(&state, &label).is_none(),
+                "{tool:?} created an object too early",
             );
         }
-        crate::command::execute_command(&mut state.project.construction, ":redo").expect("redo");
-        let redone = state.project.construction.evaluate().expect("snapshot");
-        assert_eq!(redone.object(&label), Some(object), "{tool:?}");
     }
+    assert!(state.tool_inputs.is_empty(), "{tool:?}");
+    assert_eq!(
+        state.selected.as_ref(),
+        Some(&label),
+        "{tool:?}: {}",
+        state.message,
+    );
+    let object = evaluated_object(&state, &label).expect("created object");
+    assert!(
+        tool_object_kind_matches(tool, &object),
+        "unexpected object for {tool:?}: {object:?}",
+    );
+    assert_single_undo(&mut state, tool, &label, object);
+}
+
+/// The evaluated object with this label, if the construction defines it.
+fn evaluated_object(state: &GuiState, label: &Label) -> Option<GeometricObject> {
+    state
+        .project
+        .construction
+        .evaluate()
+        .expect("snapshot")
+        .object(label)
+}
+
+/// Whether the created object has the kind a circular tool produces.
+fn tool_object_kind_matches(tool: ActiveTool, object: &GeometricObject) -> bool {
+    match tool {
+        ActiveTool::CircleCenterPoint | ActiveTool::CircleThreePoints => {
+            matches!(object, GeometricObject::Conic(_))
+        }
+        ActiveTool::CircularArc | ActiveTool::Semicircle => {
+            matches!(object, GeometricObject::CircularArc(_))
+        }
+        ActiveTool::CircularSector => matches!(object, GeometricObject::CircularSector(_)),
+        _ => false,
+    }
+}
+
+/// Checks that one undo removes the object and its dependents, and redo restores it.
+fn assert_single_undo(
+    state: &mut GuiState,
+    tool: ActiveTool,
+    label: &Label,
+    object: GeometricObject,
+) {
+    crate::command::execute_command(&mut state.project.construction, ":undo").expect("undo");
+    let undone = state.project.construction.evaluate().expect("snapshot");
+    assert!(
+        undone.object(label).is_none(),
+        "{tool:?} must be removed by one undo",
+    );
+    for point in ["O", "A", "B"] {
+        assert!(
+            undone
+                .object(&Label::parse(point).expect("point label"))
+                .is_some(),
+            "{tool:?} removed input {point}",
+        );
+    }
+    crate::command::execute_command(&mut state.project.construction, ":redo").expect("redo");
+    let redone = state.project.construction.evaluate().expect("snapshot");
+    assert_eq!(redone.object(label), Some(object), "{tool:?}");
 }
 
 #[test]
@@ -1056,61 +1086,28 @@ fn hidden_objects_ghost_only_inside_the_canvas() {
     );
     state.preview_snapshot = state.project.construction.evaluate().ok();
     let palette = crate::presentation::canvas_palette(Some(bevy::window::WindowTheme::Light));
-    let alphas = |state: &GuiState| {
-        let mut painter = PathPainter::default();
-        super::paint::paint_scene(
-            &mut painter,
-            state,
-            Vec2::splat(200.0),
-            Vec2::ZERO,
-            20.0,
-            palette,
-            0.0,
-        );
-        let mesh = painter.mesh();
-        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
-        else {
-            panic!("color attribute");
-        };
-        colors.iter().map(|color| color[3]).collect::<Vec<_>>()
-    };
-    let has_alpha = |alphas: &[f32], expected: f64| {
-        alphas
-            .iter()
-            .any(|alpha| (f64::from(*alpha) - expected).abs() < 0.0001)
-    };
     let label = Label::parse("P").expect("label");
     let base = geodesic_document::effective_style(&state.project, &label).opacity;
+    let hidden = base * f64::from(crate::state::HIDDEN_OBJECT_OPACITY);
+    let hidden_tool = base * f64::from(crate::state::HIDDEN_OBJECT_TOOL_OPACITY);
 
     state.cursor_world = Some(Vec2::ZERO);
-    let in_canvas = alphas(&state);
-    assert!(has_alpha(
-        &in_canvas,
-        base * f64::from(crate::state::HIDDEN_OBJECT_OPACITY)
-    ));
-    assert!(!has_alpha(
-        &in_canvas,
-        base * f64::from(crate::state::HIDDEN_OBJECT_TOOL_OPACITY)
-    ));
+    let in_canvas = painted_alphas(&state, palette);
+    assert_alpha(&in_canvas, hidden, true);
+    assert_alpha(&in_canvas, hidden_tool, false);
 
     state.active_tool = ActiveTool::Visibility;
-    let tool = alphas(&state);
-    assert!(has_alpha(
-        &tool,
-        base * f64::from(crate::state::HIDDEN_OBJECT_TOOL_OPACITY)
-    ));
+    let tool = painted_alphas(&state, palette);
+    assert_alpha(&tool, hidden_tool, true);
 
     // A construction tool keeps the 10% ghost even without a pointer.
     state.active_tool = ActiveTool::Point;
     state.cursor_world = None;
-    let tool_outside = alphas(&state);
-    assert!(has_alpha(
-        &tool_outside,
-        base * f64::from(crate::state::HIDDEN_OBJECT_OPACITY)
-    ));
+    let tool_outside = painted_alphas(&state, palette);
+    assert_alpha(&tool_outside, hidden, true);
 
     state.active_tool = ActiveTool::Move;
-    let outside = alphas(&state);
+    let outside = painted_alphas(&state, palette);
     assert!(
         outside.iter().all(|alpha| *alpha > 0.5),
         "hidden objects must vanish outside the canvas with the Move tool: {outside:?}",
@@ -1121,11 +1118,39 @@ fn hidden_objects_ghost_only_inside_the_canvas() {
         ..GuiState::default()
     };
     preview.preview_snapshot = state.preview_snapshot.clone();
-    let preview_alphas = alphas(&preview);
+    let preview_alphas = painted_alphas(&preview, palette);
     assert!(
         preview_alphas.iter().all(|alpha| *alpha > 0.5),
         "the SVG preview must not paint hidden objects",
     );
+}
+
+/// Alpha channel of every vertex one painted scene produces.
+fn painted_alphas(state: &GuiState, palette: crate::presentation::CanvasPalette) -> Vec<f32> {
+    let mut painter = PathPainter::default();
+    super::paint::paint_scene(
+        &mut painter,
+        state,
+        Vec2::splat(200.0),
+        Vec2::ZERO,
+        20.0,
+        palette,
+        0.0,
+    );
+    let mesh = painter.mesh();
+    let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+    else {
+        panic!("color attribute");
+    };
+    colors.iter().map(|color| color[3]).collect()
+}
+
+/// Whether any vertex has the expected alpha, or none does.
+fn assert_alpha(alphas: &[f32], expected: f64, present: bool) {
+    let found = alphas
+        .iter()
+        .any(|alpha| (f64::from(*alpha) - expected).abs() < 0.0001);
+    assert_eq!(found, present, "alpha {expected} in {alphas:?}");
 }
 
 #[test]

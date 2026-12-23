@@ -63,10 +63,6 @@ impl Construction {
         })
     }
 
-    #[allow(
-        clippy::too_many_lines,
-        reason = "The construction-definition match is deliberately exhaustive."
-    )]
     fn evaluate_label(
         &self,
         label: &Label,
@@ -84,16 +80,470 @@ impl Construction {
                     label: label.clone(),
                     dependency: label.clone(),
                 })?;
-        let object = match definition {
-            ObjectDefinition::FreePoint(point) => GeometricObject::Point(*point),
-            ObjectDefinition::FreeLine(line) => GeometricObject::Line(*line),
-            ObjectDefinition::LineThrough { first, second } => GeometricObject::Line(
+        let object = self.evaluate_definition(label, definition, context)?;
+        context.objects.insert(label.clone(), object.clone());
+        Ok(object)
+    }
+
+    /// Evaluates one definition by routing it to its family.
+    fn evaluate_definition(
+        &self,
+        label: &Label,
+        definition: &ObjectDefinition,
+        context: &mut EvaluationContext,
+    ) -> Result<GeometricObject, EvaluationError> {
+        match definition {
+            ObjectDefinition::FreePoint(point) => Ok(GeometricObject::Point(*point)),
+            ObjectDefinition::FreeLine(line) => Ok(GeometricObject::Line(*line)),
+            ObjectDefinition::LineThrough { .. }
+            | ObjectDefinition::ParallelThrough { .. }
+            | ObjectDefinition::PerpendicularThrough { .. } => {
+                self.evaluate_straight_lines(label, definition, context)
+            }
+            ObjectDefinition::AngleBisector { .. } | ObjectDefinition::LineAngleBisector { .. } => {
+                self.evaluate_angle_bisectors(label, definition, context)
+            }
+            ObjectDefinition::Segment { .. }
+            | ObjectDefinition::Ray { .. }
+            | ObjectDefinition::Vector { .. }
+            | ObjectDefinition::Midpoint { .. }
+            | ObjectDefinition::PerpendicularBisector { .. }
+            | ObjectDefinition::PointOnLocus { .. } => {
+                self.evaluate_bounded(label, definition, context)
+            }
+            ObjectDefinition::CircleCenterPoint { .. }
+            | ObjectDefinition::CircleCenterRadius { .. }
+            | ObjectDefinition::CircleThreePoints { .. } => {
+                self.evaluate_circles(label, definition, context)
+            }
+            ObjectDefinition::ConicFivePoints { .. }
+            | ObjectDefinition::EllipseFociPoint { .. }
+            | ObjectDefinition::HyperbolaFociPoint { .. }
+            | ObjectDefinition::ParabolaFocusDirectrix { .. }
+            | ObjectDefinition::ConicCenter { .. } => {
+                self.evaluate_conic_points(label, definition, context)
+            }
+            ObjectDefinition::CircularArc { .. }
+            | ObjectDefinition::CircularSector { .. }
+            | ObjectDefinition::Semicircle { .. } => self.evaluate_arcs(label, definition, context),
+            ObjectDefinition::FilledPolygon { .. }
+            | ObjectDefinition::TranslatedPolygon { .. }
+            | ObjectDefinition::PolygonArea { .. }
+            | ObjectDefinition::RegularPolygon { .. }
+            | ObjectDefinition::RegularPolygonVertex { .. } => {
+                self.evaluate_polygon(label, definition, context)
+            }
+            ObjectDefinition::Intersection { .. }
+            | ObjectDefinition::RemainingIntersection { .. } => {
+                self.evaluate_intersection(label, definition, context)
+            }
+            ObjectDefinition::Transformed { .. } => {
+                self.evaluate_transformed(label, definition, context)
+            }
+        }
+    }
+
+    /// Evaluates lines defined by points or other loci.
+    fn evaluate_straight_lines(
+        &self,
+        label: &Label,
+        definition: &ObjectDefinition,
+        context: &mut EvaluationContext,
+    ) -> Result<GeometricObject, EvaluationError> {
+        match definition {
+            ObjectDefinition::LineThrough { first, second } => Ok(GeometricObject::Line(
                 line_through(
                     self.point_dependency(label, first, context)?,
                     self.point_dependency(label, second, context)?,
                 )
                 .map_err(|source| projective_error(label, source))?,
+            )),
+            ObjectDefinition::ParallelThrough { point, line } => Ok(GeometricObject::Line(
+                parallel_through(
+                    self.point_dependency(label, point, context)?,
+                    self.supporting_locus_dependency(label, line, context)?
+                        .line()
+                        .map_err(|source| projective_error(label, source))?,
+                )
+                .map_err(|source| projective_error(label, source))?,
+            )),
+            ObjectDefinition::PerpendicularThrough { point, line } => Ok(GeometricObject::Line(
+                perpendicular_through(
+                    self.point_dependency(label, point, context)?,
+                    self.supporting_locus_dependency(label, line, context)?
+                        .line()
+                        .map_err(|source| projective_error(label, source))?,
+                )
+                .map_err(|source| projective_error(label, source))?,
+            )),
+            _ => unreachable!("evaluate_straight_lines routes only straight lines here"),
+        }
+    }
+
+    /// Evaluates the angle bisectors of points or supporting lines.
+    fn evaluate_angle_bisectors(
+        &self,
+        label: &Label,
+        definition: &ObjectDefinition,
+        context: &mut EvaluationContext,
+    ) -> Result<GeometricObject, EvaluationError> {
+        match definition {
+            ObjectDefinition::AngleBisector {
+                first,
+                vertex,
+                second,
+            } => Ok(GeometricObject::Line(
+                angle_bisector(
+                    self.point_dependency(label, first, context)?,
+                    self.point_dependency(label, vertex, context)?,
+                    self.point_dependency(label, second, context)?,
+                )
+                .map_err(|source| projective_error(label, source))?,
+            )),
+            ObjectDefinition::LineAngleBisector {
+                first,
+                second,
+                branch,
+                ..
+            } => Ok(GeometricObject::Line(
+                line_angle_bisector(
+                    self.supporting_locus_dependency(label, first, context)?
+                        .line()
+                        .map_err(|source| projective_error(label, source))?,
+                    self.supporting_locus_dependency(label, second, context)?
+                        .line()
+                        .map_err(|source| projective_error(label, source))?,
+                    matches!(branch, super::LineAngleBisectorBranch::Difference),
+                )
+                .map_err(|source| projective_error(label, source))?,
+            )),
+            _ => unreachable!("evaluate_angle_bisectors routes only angle bisectors here"),
+        }
+    }
+
+    /// Evaluates bounded or directional loci.
+    fn evaluate_bounded(
+        &self,
+        label: &Label,
+        definition: &ObjectDefinition,
+        context: &mut EvaluationContext,
+    ) -> Result<GeometricObject, EvaluationError> {
+        match definition {
+            ObjectDefinition::Segment { start, end } => {
+                let (start, end) = self.affine_pair(label, start, end, context)?;
+                Ok(GeometricObject::Segment(AffineSegment { start, end }))
+            }
+            ObjectDefinition::Ray { origin, through } => {
+                let (origin, through) = self.affine_pair(label, origin, through, context)?;
+                Ok(GeometricObject::Ray(AffineRay { origin, through }))
+            }
+            ObjectDefinition::Vector { start, end } => {
+                let (start, end) = self.affine_pair(label, start, end, context)?;
+                Ok(GeometricObject::Vector(AffineVector { start, end }))
+            }
+            ObjectDefinition::Midpoint { first, second } => Ok(GeometricObject::Point(
+                midpoint(
+                    self.point_dependency(label, first, context)?,
+                    self.point_dependency(label, second, context)?,
+                )
+                .map_err(|source| projective_error(label, source))?,
+            )),
+            ObjectDefinition::PerpendicularBisector { first, second } => Ok(GeometricObject::Line(
+                perpendicular_bisector(
+                    self.point_dependency(label, first, context)?,
+                    self.point_dependency(label, second, context)?,
+                )
+                .map_err(|source| projective_error(label, source))?,
+            )),
+            ObjectDefinition::PointOnLocus { locus, parameter } => Ok(GeometricObject::Point(
+                self.supporting_locus_dependency(label, locus, context)?
+                    .point_at(*parameter)
+                    .map_err(|source| projective_error(label, source))?,
+            )),
+            _ => unreachable!("evaluate_bounded routes only bounded loci here"),
+        }
+    }
+
+    /// Evaluates circles defined by a center and a point, radius, or three
+    /// points.
+    fn evaluate_circles(
+        &self,
+        label: &Label,
+        definition: &ObjectDefinition,
+        context: &mut EvaluationContext,
+    ) -> Result<GeometricObject, EvaluationError> {
+        match definition {
+            ObjectDefinition::CircleCenterPoint { center, point } => Ok(GeometricObject::Conic(
+                ComplexProjectiveConic::circle_center_point(
+                    self.point_dependency(label, center, context)?,
+                    self.point_dependency(label, point, context)?,
+                )
+                .map_err(|source| projective_error(label, source))?,
+            )),
+            ObjectDefinition::CircleCenterRadius { center, radius } => Ok(GeometricObject::Conic(
+                ComplexProjectiveConic::circle_center_radius(
+                    self.point_dependency(label, center, context)?,
+                    *radius,
+                )
+                .map_err(|source| projective_error(label, source))?,
+            )),
+            ObjectDefinition::CircleThreePoints {
+                first,
+                second,
+                third,
+            } => Ok(GeometricObject::Conic(
+                ComplexProjectiveConic::circle_three_points(
+                    self.point_dependency(label, first, context)?,
+                    self.point_dependency(label, second, context)?,
+                    self.point_dependency(label, third, context)?,
+                )
+                .map_err(|source| projective_error(label, source))?,
+            )),
+            _ => unreachable!("evaluate_circles routes only circles here"),
+        }
+    }
+
+    /// Evaluates conics defined by points, foci, or a focus and directrix.
+    fn evaluate_conic_points(
+        &self,
+        label: &Label,
+        definition: &ObjectDefinition,
+        context: &mut EvaluationContext,
+    ) -> Result<GeometricObject, EvaluationError> {
+        match definition {
+            ObjectDefinition::ConicFivePoints {
+                first,
+                second,
+                third,
+                fourth,
+                fifth,
+            } => Ok(GeometricObject::Conic(
+                ComplexProjectiveConic::through_five_points([
+                    self.point_dependency(label, first, context)?,
+                    self.point_dependency(label, second, context)?,
+                    self.point_dependency(label, third, context)?,
+                    self.point_dependency(label, fourth, context)?,
+                    self.point_dependency(label, fifth, context)?,
+                ])
+                .map_err(|source| projective_error(label, source))?,
+            )),
+            ObjectDefinition::EllipseFociPoint {
+                first_focus,
+                second_focus,
+                point,
+            } => {
+                self.foci_conic_dependency(label, first_focus, second_focus, point, context, false)
+            }
+            ObjectDefinition::HyperbolaFociPoint {
+                first_focus,
+                second_focus,
+                point,
+            } => self.foci_conic_dependency(label, first_focus, second_focus, point, context, true),
+            ObjectDefinition::ParabolaFocusDirectrix { focus, directrix } => {
+                Ok(GeometricObject::Conic(
+                    ComplexProjectiveConic::parabola_focus_directrix(
+                        self.point_dependency(label, focus, context)?,
+                        self.supporting_locus_dependency(label, directrix, context)?
+                            .line()
+                            .map_err(|source| projective_error(label, source))?,
+                    )
+                    .map_err(|source| projective_error(label, source))?,
+                ))
+            }
+            ObjectDefinition::ConicCenter { .. } => {
+                self.evaluate_conic_center(label, definition, context)
+            }
+            _ => unreachable!("evaluate_conic_points routes only point-defined conics here"),
+        }
+    }
+
+    /// Evaluates the conic through two foci and a point.
+    fn foci_conic_dependency(
+        &self,
+        label: &Label,
+        first_focus: &Label,
+        second_focus: &Label,
+        point: &Label,
+        context: &mut EvaluationContext,
+        hyperbolic: bool,
+    ) -> Result<GeometricObject, EvaluationError> {
+        let first_focus = self.point_dependency(label, first_focus, context)?;
+        let second_focus = self.point_dependency(label, second_focus, context)?;
+        let point = self.point_dependency(label, point, context)?;
+        let conic = if hyperbolic {
+            ComplexProjectiveConic::hyperbola_foci_point(first_focus, second_focus, point)
+        } else {
+            ComplexProjectiveConic::ellipse_foci_point(first_focus, second_focus, point)
+        }
+        .map_err(|source| projective_error(label, source))?;
+        Ok(GeometricObject::Conic(conic))
+    }
+
+    /// Evaluates the center of a conic.
+    fn evaluate_conic_center(
+        &self,
+        label: &Label,
+        definition: &ObjectDefinition,
+        context: &mut EvaluationContext,
+    ) -> Result<GeometricObject, EvaluationError> {
+        let ObjectDefinition::ConicCenter { conic } = definition else {
+            unreachable!("evaluate_conic_center receives only conic centers");
+        };
+        match self
+            .evaluate_label(conic, context)
+            .map_err(|error| dependency_error(label, conic, error))?
+        {
+            GeometricObject::Conic(conic) => Ok(GeometricObject::Point(
+                conic
+                    .center()
+                    .map_err(|source| projective_error(label, source))?,
+            )),
+            _ => Err(EvaluationError::WrongDependencyKind {
+                label: label.clone(),
+                dependency: conic.clone(),
+                expected: "conic",
+            }),
+        }
+    }
+
+    /// Evaluates circular arcs, sectors, and semicircles.
+    fn evaluate_arcs(
+        &self,
+        label: &Label,
+        definition: &ObjectDefinition,
+        context: &mut EvaluationContext,
+    ) -> Result<GeometricObject, EvaluationError> {
+        match definition {
+            ObjectDefinition::CircularArc { center, start, end } => {
+                let (center, start, end) =
+                    self.affine_triple(label, center, start, end, context)?;
+                Ok(GeometricObject::CircularArc(AffineCircularArc {
+                    center,
+                    start,
+                    end,
+                }))
+            }
+            ObjectDefinition::CircularSector { center, start, end } => {
+                let (center, start, end) =
+                    self.affine_triple(label, center, start, end, context)?;
+                Ok(GeometricObject::CircularSector(AffineCircularSector {
+                    center,
+                    start,
+                    end,
+                }))
+            }
+            ObjectDefinition::Semicircle { start, end } => {
+                let (start, end) = self.affine_pair(label, start, end, context)?;
+                Ok(GeometricObject::CircularArc(AffineCircularArc {
+                    center: crate::RealAffinePoint {
+                        x: start.x.midpoint(end.x),
+                        y: start.y.midpoint(end.y),
+                    },
+                    start,
+                    end,
+                }))
+            }
+            _ => unreachable!("evaluate_arcs routes only arcs here"),
+        }
+    }
+
+    /// Evaluates polygons, polygon areas, and polygon vertices.
+    fn evaluate_polygon(
+        &self,
+        label: &Label,
+        definition: &ObjectDefinition,
+        context: &mut EvaluationContext,
+    ) -> Result<GeometricObject, EvaluationError> {
+        match definition {
+            ObjectDefinition::FilledPolygon { vertices } => Ok(GeometricObject::FilledPolygon(
+                self.filled_polygon_from_vertices(label, vertices, context)?,
+            )),
+            ObjectDefinition::TranslatedPolygon { polygon, dx, dy } => {
+                let source = self.filled_polygon_dependency(label, polygon, context)?;
+                Ok(GeometricObject::FilledPolygon(
+                    source
+                        .translated(*dx, *dy)
+                        .map_err(|source| EvaluationError::Polygon {
+                            label: label.clone(),
+                            source,
+                        })?,
+                ))
+            }
+            ObjectDefinition::PolygonArea { polygon } => {
+                let polygon = self.filled_polygon_dependency(label, polygon, context)?;
+                Ok(GeometricObject::Measurement(polygon.area().map_err(
+                    |source| EvaluationError::Polygon {
+                        label: label.clone(),
+                        source,
+                    },
+                )?))
+            }
+            ObjectDefinition::RegularPolygon {
+                first,
+                second,
+                sides,
+            } => {
+                let first = self.point_dependency(label, first, context)?;
+                let second = self.point_dependency(label, second, context)?;
+                Ok(GeometricObject::FilledPolygon(
+                    crate::FilledPolygon::regular(first, second, *sides).map_err(|source| {
+                        EvaluationError::Polygon {
+                            label: label.clone(),
+                            source,
+                        }
+                    })?,
+                ))
+            }
+            ObjectDefinition::RegularPolygonVertex { polygon, index } => Ok(
+                GeometricObject::Point(self.polygon_vertex(label, polygon, *index, context)?),
             ),
+            _ => unreachable!("evaluate_polygon routes only polygons here"),
+        }
+    }
+
+    fn filled_polygon_from_vertices(
+        &self,
+        label: &Label,
+        vertices: &[Label],
+        context: &mut EvaluationContext,
+    ) -> Result<crate::FilledPolygon, EvaluationError> {
+        let points = vertices
+            .iter()
+            .map(|vertex| self.point_dependency(label, vertex, context))
+            .collect::<Result<Vec<_>, _>>()?;
+        crate::FilledPolygon::new(&points).map_err(|source| EvaluationError::Polygon {
+            label: label.clone(),
+            source,
+        })
+    }
+
+    fn filled_polygon_dependency(
+        &self,
+        label: &Label,
+        polygon: &Label,
+        context: &mut EvaluationContext,
+    ) -> Result<crate::FilledPolygon, EvaluationError> {
+        match self
+            .evaluate_label(polygon, context)
+            .map_err(|error| dependency_error(label, polygon, error))?
+        {
+            GeometricObject::FilledPolygon(polygon) => Ok(polygon),
+            _ => Err(EvaluationError::WrongDependencyKind {
+                label: label.clone(),
+                dependency: polygon.clone(),
+                expected: "filled polygon",
+            }),
+        }
+    }
+
+    /// Evaluates an intersection definition.
+    fn evaluate_intersection(
+        &self,
+        label: &Label,
+        definition: &ObjectDefinition,
+        context: &mut EvaluationContext,
+    ) -> Result<GeometricObject, EvaluationError> {
+        match definition {
             ObjectDefinition::Intersection {
                 first,
                 second,
@@ -119,330 +569,83 @@ impl Construction {
                         ProjectiveError::IntersectionOutsideLocus,
                     ));
                 }
-                GeometricObject::Point(point)
+                Ok(GeometricObject::Point(point))
             }
-            ObjectDefinition::RemainingIntersection {
-                first,
-                second,
-                excluded,
-                index,
-            } => {
-                let points = self.intersection_branches(label, first, second, context)?;
-                if points.is_empty() {
-                    return Err(projective_error(label, ProjectiveError::NoIntersection));
-                }
-                let excluded = self.excluded_point_values(excluded, context);
-                let remaining: Vec<_> = points
-                    .into_iter()
-                    .map(|(_, point)| point)
-                    .filter(|point| {
-                        !excluded
-                            .iter()
-                            .any(|excluded| point.is_equivalent_to(*excluded))
-                    })
-                    .collect();
-                let index = usize::try_from(*index)
-                    .ok()
-                    .and_then(|index| index.checked_sub(1));
-                let Some(point) = index.and_then(|index| remaining.get(index)).copied() else {
-                    return Err(projective_error(
-                        label,
-                        ProjectiveError::IntersectionBranchMissing,
-                    ));
-                };
-                GeometricObject::Point(point)
+            ObjectDefinition::RemainingIntersection { .. } => {
+                self.evaluate_remaining_intersection(label, definition, context)
             }
-            ObjectDefinition::ParallelThrough { point, line } => GeometricObject::Line(
-                parallel_through(
-                    self.point_dependency(label, point, context)?,
-                    self.supporting_locus_dependency(label, line, context)?
-                        .line()
-                        .map_err(|source| projective_error(label, source))?,
-                )
-                .map_err(|source| projective_error(label, source))?,
-            ),
-            ObjectDefinition::PerpendicularThrough { point, line } => GeometricObject::Line(
-                perpendicular_through(
-                    self.point_dependency(label, point, context)?,
-                    self.supporting_locus_dependency(label, line, context)?
-                        .line()
-                        .map_err(|source| projective_error(label, source))?,
-                )
-                .map_err(|source| projective_error(label, source))?,
-            ),
-            ObjectDefinition::Segment { start, end } => {
-                let (start, end) = self.affine_pair(label, start, end, context)?;
-                GeometricObject::Segment(AffineSegment { start, end })
-            }
-            ObjectDefinition::Ray { origin, through } => {
-                let (origin, through) = self.affine_pair(label, origin, through, context)?;
-                GeometricObject::Ray(AffineRay { origin, through })
-            }
-            ObjectDefinition::Vector { start, end } => {
-                let (start, end) = self.affine_pair(label, start, end, context)?;
-                GeometricObject::Vector(AffineVector { start, end })
-            }
-            ObjectDefinition::CircleCenterPoint { center, point } => GeometricObject::Conic(
-                ComplexProjectiveConic::circle_center_point(
-                    self.point_dependency(label, center, context)?,
-                    self.point_dependency(label, point, context)?,
-                )
-                .map_err(|source| projective_error(label, source))?,
-            ),
-            ObjectDefinition::CircleCenterRadius { center, radius } => GeometricObject::Conic(
-                ComplexProjectiveConic::circle_center_radius(
-                    self.point_dependency(label, center, context)?,
-                    *radius,
-                )
-                .map_err(|source| projective_error(label, source))?,
-            ),
-            ObjectDefinition::CircleThreePoints {
-                first,
-                second,
-                third,
-            } => GeometricObject::Conic(
-                ComplexProjectiveConic::circle_three_points(
-                    self.point_dependency(label, first, context)?,
-                    self.point_dependency(label, second, context)?,
-                    self.point_dependency(label, third, context)?,
-                )
-                .map_err(|source| projective_error(label, source))?,
-            ),
-            ObjectDefinition::ConicFivePoints {
-                first,
-                second,
-                third,
-                fourth,
-                fifth,
-            } => GeometricObject::Conic(
-                ComplexProjectiveConic::through_five_points([
-                    self.point_dependency(label, first, context)?,
-                    self.point_dependency(label, second, context)?,
-                    self.point_dependency(label, third, context)?,
-                    self.point_dependency(label, fourth, context)?,
-                    self.point_dependency(label, fifth, context)?,
-                ])
-                .map_err(|source| projective_error(label, source))?,
-            ),
-            ObjectDefinition::EllipseFociPoint {
-                first_focus,
-                second_focus,
-                point,
-            } => GeometricObject::Conic(
-                ComplexProjectiveConic::ellipse_foci_point(
-                    self.point_dependency(label, first_focus, context)?,
-                    self.point_dependency(label, second_focus, context)?,
-                    self.point_dependency(label, point, context)?,
-                )
-                .map_err(|source| projective_error(label, source))?,
-            ),
-            ObjectDefinition::HyperbolaFociPoint {
-                first_focus,
-                second_focus,
-                point,
-            } => GeometricObject::Conic(
-                ComplexProjectiveConic::hyperbola_foci_point(
-                    self.point_dependency(label, first_focus, context)?,
-                    self.point_dependency(label, second_focus, context)?,
-                    self.point_dependency(label, point, context)?,
-                )
-                .map_err(|source| projective_error(label, source))?,
-            ),
-            ObjectDefinition::ParabolaFocusDirectrix { focus, directrix } => {
-                GeometricObject::Conic(
-                    ComplexProjectiveConic::parabola_focus_directrix(
-                        self.point_dependency(label, focus, context)?,
-                        self.supporting_locus_dependency(label, directrix, context)?
-                            .line()
-                            .map_err(|source| projective_error(label, source))?,
-                    )
-                    .map_err(|source| projective_error(label, source))?,
-                )
-            }
-            ObjectDefinition::ConicCenter { conic } => {
-                match self
-                    .evaluate_label(conic, context)
-                    .map_err(|error| dependency_error(label, conic, error))?
-                {
-                    GeometricObject::Conic(conic) => GeometricObject::Point(
-                        conic
-                            .center()
-                            .map_err(|source| projective_error(label, source))?,
-                    ),
-                    _ => {
-                        return Err(EvaluationError::WrongDependencyKind {
-                            label: label.clone(),
-                            dependency: conic.clone(),
-                            expected: "conic",
-                        });
-                    }
-                }
-            }
-            ObjectDefinition::CircularArc { center, start, end } => {
-                let (center, start, end) =
-                    self.affine_triple(label, center, start, end, context)?;
-                GeometricObject::CircularArc(AffineCircularArc { center, start, end })
-            }
-            ObjectDefinition::CircularSector { center, start, end } => {
-                let (center, start, end) =
-                    self.affine_triple(label, center, start, end, context)?;
-                GeometricObject::CircularSector(AffineCircularSector { center, start, end })
-            }
-            ObjectDefinition::Semicircle { start, end } => {
-                let (start, end) = self.affine_pair(label, start, end, context)?;
-                GeometricObject::CircularArc(AffineCircularArc {
-                    center: crate::RealAffinePoint {
-                        x: start.x.midpoint(end.x),
-                        y: start.y.midpoint(end.y),
-                    },
-                    start,
-                    end,
-                })
-            }
-            ObjectDefinition::FilledPolygon { vertices } => {
-                let points = vertices
-                    .iter()
-                    .map(|vertex| self.point_dependency(label, vertex, context))
-                    .collect::<Result<Vec<_>, _>>()?;
-                GeometricObject::FilledPolygon(crate::FilledPolygon::new(&points).map_err(
-                    |source| EvaluationError::Polygon {
-                        label: label.clone(),
-                        source,
-                    },
-                )?)
-            }
-            ObjectDefinition::TranslatedPolygon { polygon, dx, dy } => {
-                match self
-                    .evaluate_label(polygon, context)
-                    .map_err(|error| dependency_error(label, polygon, error))?
-                {
-                    GeometricObject::FilledPolygon(source) => {
-                        GeometricObject::FilledPolygon(source.translated(*dx, *dy).map_err(
-                            |source| EvaluationError::Polygon {
-                                label: label.clone(),
-                                source,
-                            },
-                        )?)
-                    }
-                    _ => {
-                        return Err(EvaluationError::WrongDependencyKind {
-                            label: label.clone(),
-                            dependency: polygon.clone(),
-                            expected: "filled polygon",
-                        });
-                    }
-                }
-            }
-            ObjectDefinition::PolygonArea { polygon } => {
-                match self
-                    .evaluate_label(polygon, context)
-                    .map_err(|error| dependency_error(label, polygon, error))?
-                {
-                    GeometricObject::FilledPolygon(polygon) => {
-                        GeometricObject::Measurement(polygon.area().map_err(|source| {
-                            EvaluationError::Polygon {
-                                label: label.clone(),
-                                source,
-                            }
-                        })?)
-                    }
-                    _ => {
-                        return Err(EvaluationError::WrongDependencyKind {
-                            label: label.clone(),
-                            dependency: polygon.clone(),
-                            expected: "filled polygon",
-                        });
-                    }
-                }
-            }
-            ObjectDefinition::RegularPolygon {
-                first,
-                second,
-                sides,
-            } => {
-                let first = self.point_dependency(label, first, context)?;
-                let second = self.point_dependency(label, second, context)?;
-                GeometricObject::FilledPolygon(
-                    crate::FilledPolygon::regular(first, second, *sides).map_err(|source| {
-                        EvaluationError::Polygon {
-                            label: label.clone(),
-                            source,
-                        }
-                    })?,
-                )
-            }
-            ObjectDefinition::RegularPolygonVertex { polygon, index } => {
-                GeometricObject::Point(self.polygon_vertex(label, polygon, *index, context)?)
-            }
-            ObjectDefinition::Transformed { object, transform } => {
-                let source = self
-                    .evaluate_label(object, context)
-                    .map_err(|error| dependency_error(label, object, error))?;
-                let matrix = self.transform_matrix(label, transform, context)?;
-                matrix.apply(&source).map_err(|error| match error {
-                    TransformError::UnsupportedObject => EvaluationError::WrongDependencyKind {
-                        label: label.clone(),
-                        dependency: object.clone(),
-                        expected: "point, line, segment, ray, vector, conic, or filled polygon",
-                    },
-                    TransformError::Projective(source) => projective_error(label, source),
-                    TransformError::Polygon(source) => EvaluationError::Polygon {
-                        label: label.clone(),
-                        source,
-                    },
-                })?
-            }
-            ObjectDefinition::Midpoint { first, second } => GeometricObject::Point(
-                midpoint(
-                    self.point_dependency(label, first, context)?,
-                    self.point_dependency(label, second, context)?,
-                )
-                .map_err(|source| projective_error(label, source))?,
-            ),
-            ObjectDefinition::PerpendicularBisector { first, second } => GeometricObject::Line(
-                perpendicular_bisector(
-                    self.point_dependency(label, first, context)?,
-                    self.point_dependency(label, second, context)?,
-                )
-                .map_err(|source| projective_error(label, source))?,
-            ),
-            ObjectDefinition::AngleBisector {
-                first,
-                vertex,
-                second,
-            } => GeometricObject::Line(
-                angle_bisector(
-                    self.point_dependency(label, first, context)?,
-                    self.point_dependency(label, vertex, context)?,
-                    self.point_dependency(label, second, context)?,
-                )
-                .map_err(|source| projective_error(label, source))?,
-            ),
-            ObjectDefinition::LineAngleBisector {
-                first,
-                second,
-                branch,
-                ..
-            } => GeometricObject::Line(
-                line_angle_bisector(
-                    self.supporting_locus_dependency(label, first, context)?
-                        .line()
-                        .map_err(|source| projective_error(label, source))?,
-                    self.supporting_locus_dependency(label, second, context)?
-                        .line()
-                        .map_err(|source| projective_error(label, source))?,
-                    matches!(branch, super::LineAngleBisectorBranch::Difference),
-                )
-                .map_err(|source| projective_error(label, source))?,
-            ),
-            ObjectDefinition::PointOnLocus { locus, parameter } => GeometricObject::Point(
-                self.supporting_locus_dependency(label, locus, context)?
-                    .point_at(*parameter)
-                    .map_err(|source| projective_error(label, source))?,
-            ),
+            _ => unreachable!("evaluate_intersection routes only intersections here"),
+        }
+    }
+
+    /// Evaluates one intersection branch after excluding points.
+    fn evaluate_remaining_intersection(
+        &self,
+        label: &Label,
+        definition: &ObjectDefinition,
+        context: &mut EvaluationContext,
+    ) -> Result<GeometricObject, EvaluationError> {
+        let ObjectDefinition::RemainingIntersection {
+            first,
+            second,
+            excluded,
+            index,
+        } = definition
+        else {
+            unreachable!("evaluate_remaining_intersection receives only remaining intersections");
         };
-        context.objects.insert(label.clone(), object.clone());
-        Ok(object)
+        let points = self.intersection_branches(label, first, second, context)?;
+        if points.is_empty() {
+            return Err(projective_error(label, ProjectiveError::NoIntersection));
+        }
+        let excluded = self.excluded_point_values(excluded, context);
+        let remaining: Vec<_> = points
+            .into_iter()
+            .map(|(_, point)| point)
+            .filter(|point| {
+                !excluded
+                    .iter()
+                    .any(|excluded| point.is_equivalent_to(*excluded))
+            })
+            .collect();
+        let index = usize::try_from(*index)
+            .ok()
+            .and_then(|index| index.checked_sub(1));
+        let Some(point) = index.and_then(|index| remaining.get(index)).copied() else {
+            return Err(projective_error(
+                label,
+                ProjectiveError::IntersectionBranchMissing,
+            ));
+        };
+        Ok(GeometricObject::Point(point))
+    }
+
+    /// Evaluates a transformed image of another object.
+    fn evaluate_transformed(
+        &self,
+        label: &Label,
+        definition: &ObjectDefinition,
+        context: &mut EvaluationContext,
+    ) -> Result<GeometricObject, EvaluationError> {
+        let ObjectDefinition::Transformed { object, transform } = definition else {
+            unreachable!("evaluate_transformed receives only transformed objects");
+        };
+        let source = self
+            .evaluate_label(object, context)
+            .map_err(|error| dependency_error(label, object, error))?;
+        let matrix = self.transform_matrix(label, transform, context)?;
+        matrix.apply(&source).map_err(|error| match error {
+            TransformError::UnsupportedObject => EvaluationError::WrongDependencyKind {
+                label: label.clone(),
+                dependency: object.clone(),
+                expected: "point, line, segment, ray, vector, conic, or filled polygon",
+            },
+            TransformError::Projective(source) => projective_error(label, source),
+            TransformError::Polygon(source) => EvaluationError::Polygon {
+                label: label.clone(),
+                source,
+            },
+        })
     }
 
     /// Returns the currently defined intersection branches of two objects.

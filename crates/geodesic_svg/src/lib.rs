@@ -95,67 +95,7 @@ fn content_bounds(
     snapshot: &GeometrySnapshot,
     base: &ViewSpec,
 ) -> Option<(f64, f64, f64, f64)> {
-    let mut geometry = geodesic_presentation::Bounds2::default();
-    for (label, object) in snapshot.iter() {
-        if !project.is_visible(label) {
-            continue;
-        }
-        match object {
-            GeometricObject::Point(point) => {
-                if let Renderability::Renderable(point) = point.renderability() {
-                    geometry.include(point.x, point.y);
-                }
-            }
-            GeometricObject::Segment(segment) => {
-                geometry.include(segment.start.x, segment.start.y);
-                geometry.include(segment.end.x, segment.end.y);
-            }
-            GeometricObject::Vector(vector) => {
-                geometry.include(vector.start.x, vector.start.y);
-                geometry.include(vector.end.x, vector.end.y);
-            }
-            GeometricObject::FilledPolygon(polygon) => {
-                for vertex in polygon.vertices() {
-                    geometry.include(vertex.x, vertex.y);
-                }
-            }
-            GeometricObject::Conic(conic) => {
-                let ConicRenderability::Renderable(shape) = conic.renderability() else {
-                    continue;
-                };
-                match shape {
-                    AffineConic::Circle(circle) => {
-                        geometry.include(
-                            circle.center.x - circle.radius,
-                            circle.center.y - circle.radius,
-                        );
-                        geometry.include(
-                            circle.center.x + circle.radius,
-                            circle.center.y + circle.radius,
-                        );
-                    }
-                    AffineConic::Ellipse(ellipse) => {
-                        let (sin, cos) = ellipse.rotation.sin_cos();
-                        let half_x = (ellipse.semi_major * cos).hypot(ellipse.semi_minor * sin);
-                        let half_y = (ellipse.semi_major * sin).hypot(ellipse.semi_minor * cos);
-                        geometry.include(ellipse.center.x - half_x, ellipse.center.y - half_y);
-                        geometry.include(ellipse.center.x + half_x, ellipse.center.y + half_y);
-                    }
-                    AffineConic::Hyperbola(_)
-                    | AffineConic::Parabola(_)
-                    | AffineConic::LinePair(_)
-                    | AffineConic::DoubleLine(_) => {}
-                    AffineConic::Point(point) => geometry.include(point.x, point.y),
-                }
-            }
-            GeometricObject::Line(_)
-            | GeometricObject::Ray(_)
-            | GeometricObject::CircularArc(_)
-            | GeometricObject::CircularSector(_)
-            | GeometricObject::Measurement(_) => {}
-        }
-    }
-    let geometry = geometry.tuple();
+    let geometry = geometry_bounds(project, snapshot);
     if project.captions.is_empty() {
         return geometry;
     }
@@ -163,31 +103,137 @@ fn content_bounds(
     else {
         return geometry;
     };
+    caption_bounds(project, snapshot, base, geometry, &font)
+}
+
+/// World bounds of visible drawable objects, without caption text.
+fn geometry_bounds(project: &Project, snapshot: &GeometrySnapshot) -> Option<(f64, f64, f64, f64)> {
+    let mut bounds = geodesic_presentation::Bounds2::default();
+    for (label, object) in snapshot.iter() {
+        if project.is_visible(label) {
+            include_object(&mut bounds, object);
+        }
+    }
+    bounds.tuple()
+}
+
+/// Adds one drawable object to `bounds`; unbounded and hidden shapes add nothing.
+fn include_object(bounds: &mut geodesic_presentation::Bounds2, object: &GeometricObject) {
+    match object {
+        GeometricObject::Point(point) => {
+            if let Renderability::Renderable(point) = point.renderability() {
+                bounds.include(point.x, point.y);
+            }
+        }
+        GeometricObject::Segment(segment) => include_endpoints(bounds, segment.start, segment.end),
+        GeometricObject::Vector(vector) => include_endpoints(bounds, vector.start, vector.end),
+        GeometricObject::FilledPolygon(polygon) => {
+            for vertex in polygon.vertices() {
+                bounds.include(vertex.x, vertex.y);
+            }
+        }
+        GeometricObject::Conic(conic) => include_conic(bounds, conic),
+        GeometricObject::Line(_)
+        | GeometricObject::Ray(_)
+        | GeometricObject::CircularArc(_)
+        | GeometricObject::CircularSector(_)
+        | GeometricObject::Measurement(_) => {}
+    }
+}
+
+fn include_endpoints(
+    bounds: &mut geodesic_presentation::Bounds2,
+    start: geodesic_core::RealAffinePoint,
+    end: geodesic_core::RealAffinePoint,
+) {
+    bounds.include(start.x, start.y);
+    bounds.include(end.x, end.y);
+}
+
+/// Adds a conic's real affine extent when it is a bounded curve or a point.
+fn include_conic(
+    bounds: &mut geodesic_presentation::Bounds2,
+    conic: &geodesic_core::ComplexProjectiveConic,
+) {
+    let ConicRenderability::Renderable(shape) = conic.renderability() else {
+        return;
+    };
+    match shape {
+        AffineConic::Circle(circle) => {
+            bounds.include(
+                circle.center.x - circle.radius,
+                circle.center.y - circle.radius,
+            );
+            bounds.include(
+                circle.center.x + circle.radius,
+                circle.center.y + circle.radius,
+            );
+        }
+        AffineConic::Ellipse(ellipse) => {
+            let (sin, cos) = ellipse.rotation.sin_cos();
+            let half_x = (ellipse.semi_major * cos).hypot(ellipse.semi_minor * sin);
+            let half_y = (ellipse.semi_major * sin).hypot(ellipse.semi_minor * cos);
+            bounds.include(ellipse.center.x - half_x, ellipse.center.y - half_y);
+            bounds.include(ellipse.center.x + half_x, ellipse.center.y + half_y);
+        }
+        AffineConic::Hyperbola(_)
+        | AffineConic::Parabola(_)
+        | AffineConic::LinePair(_)
+        | AffineConic::DoubleLine(_) => {}
+        AffineConic::Point(point) => bounds.include(point.x, point.y),
+    }
+}
+
+/// Bounds of the drawable objects unioned with every caption ink box.
+///
+/// Caption anchors of unmarked lines depend on the viewport, so the union is
+/// refit until it stops moving.
+fn caption_bounds(
+    project: &Project,
+    snapshot: &GeometrySnapshot,
+    base: &ViewSpec,
+    geometry: Option<(f64, f64, f64, f64)>,
+    font: &latex_rust::MathFont,
+) -> Option<(f64, f64, f64, f64)> {
     let mut view = base.clone();
     let mut extent = geometry;
-    // Caption anchors of unmarked lines depend on the viewport, so refit until
-    // the union stops moving.
     for _ in 0..2 {
-        let mut pass = geodesic_presentation::Bounds2::default();
-        if let Some(geometry) = geometry {
-            pass.include_box(geometry);
-        }
-        for placed in caption::placed_captions(project, snapshot, &view, &font) {
-            pass.include_box((placed.ink.0, placed.ink.2, -placed.ink.3, -placed.ink.1));
-        }
-        let Some(next) = pass.tuple() else {
+        let Some(next) = caption_fit(project, snapshot, &view, geometry, font) else {
             break;
         };
         if extent == Some(next) {
             break;
         }
         extent = Some(next);
-        view.center_x = f64::midpoint(next.0, next.1);
-        view.center_y = f64::midpoint(next.2, next.3);
-        view.half_width = ((next.1 - next.0) / 2.0).max(view.world_per_pixel);
-        view.half_height = ((next.3 - next.2) / 2.0).max(view.world_per_pixel);
+        fit_view(&mut view, next);
     }
     extent
+}
+
+/// One placement pass over the captions of the current viewport.
+fn caption_fit(
+    project: &Project,
+    snapshot: &GeometrySnapshot,
+    view: &ViewSpec,
+    geometry: Option<(f64, f64, f64, f64)>,
+    font: &latex_rust::MathFont,
+) -> Option<(f64, f64, f64, f64)> {
+    let mut pass = geodesic_presentation::Bounds2::default();
+    if let Some(geometry) = geometry {
+        pass.include_box(geometry);
+    }
+    for placed in caption::placed_captions(project, snapshot, view, font) {
+        pass.include_box((placed.ink.0, placed.ink.2, -placed.ink.3, -placed.ink.1));
+    }
+    pass.tuple()
+}
+
+/// Centers `view` on `extent` and sizes it to cover the extent at least once.
+fn fit_view(view: &mut ViewSpec, (left, right, bottom, top): (f64, f64, f64, f64)) {
+    view.center_x = f64::midpoint(left, right);
+    view.center_y = f64::midpoint(bottom, top);
+    view.half_width = ((right - left) / 2.0).max(view.world_per_pixel);
+    view.half_height = ((top - bottom) / 2.0).max(view.world_per_pixel);
 }
 
 /// Whether a document hides an object from the export.
@@ -195,103 +241,157 @@ fn is_hidden(project: Option<&Project>, label: &geodesic_core::Label) -> bool {
     project.is_some_and(|project| !project.is_visible(label))
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "One painter order keeps fills, strokes, markers, and captions explicit."
-)]
 fn render_with_styles(
     snapshot: &GeometrySnapshot,
     project: Option<&Project>,
     view: &ViewSpec,
 ) -> String {
+    let mut svg = svg_header(view);
+    if view.chrome.is_some() {
+        write_chrome(&mut svg, view);
+    }
+    // Painter order matches the canvas: polygon fills, then strokes, then points.
+    write_polygon_fills(&mut svg, snapshot, project);
+    write_object_strokes(&mut svg, snapshot, project, view);
+    write_points(&mut svg, snapshot, project, view);
+    if let Some(project) = project {
+        caption::write_captions(&mut svg, project, view);
+    }
+    svg.push_str("</svg>");
+    svg
+}
+
+fn svg_header(view: &ViewSpec) -> String {
     let (left, right, bottom, top) = view.bounds();
     let width_px = (right - left) / view.world_per_pixel;
     let height_px = (top - bottom) / view.world_per_pixel;
-    let mut svg = format!(
+    format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width_px}" height="{height_px}" viewBox="{} {} {} {}">"#,
         left,
         -top,
         right - left,
         top - bottom,
+    )
+}
+
+/// Draws the optional background, grid, and axes chrome.
+fn write_chrome(svg: &mut String, view: &ViewSpec) {
+    let Some(chrome) = &view.chrome else {
+        return;
+    };
+    let (left, right, bottom, top) = view.bounds();
+    let _ = write!(
+        svg,
+        r#"<rect x="{left}" y="{}" width="{}" height="{}" fill="{}" />"#,
+        -top,
+        right - left,
+        top - bottom,
+        chrome.background,
     );
-    if let Some(chrome) = &view.chrome {
-        let _ = write!(
-            svg,
-            r#"<rect x="{left}" y="{}" width="{}" height="{}" fill="{}" />"#,
-            -top,
-            right - left,
-            top - bottom,
-            chrome.background,
-        );
-        write_grid_and_axes(&mut svg, view);
-        write_axis_labels(&mut svg, view);
-    }
-    // Painter order matches the canvas: polygon fills, then strokes, then points.
+    write_grid_and_axes(svg, view);
+    write_axis_labels(svg, view);
+}
+
+fn write_polygon_fills(svg: &mut String, snapshot: &GeometrySnapshot, project: Option<&Project>) {
     for (label, object) in snapshot.iter() {
         if is_hidden(project, label) {
             continue;
         }
         if let GeometricObject::FilledPolygon(polygon) = object {
-            let style = style_for(project, label);
-            let points = polygon
-                .vertices()
-                .iter()
-                .map(|point| format!("{},{}", point.x, -point.y))
-                .collect::<Vec<_>>()
-                .join(" ");
-            let _ = write!(
-                svg,
-                r#"<polygon id="{label}" points="{points}" fill="{}" fill-opacity="{}" fill-rule="evenodd" stroke="none" />"#,
-                style.color,
-                style.opacity * 0.25,
+            write_polygon_fill(svg, label, polygon, &style_for(project, label));
+        }
+    }
+}
+
+fn write_polygon_fill(
+    svg: &mut String,
+    label: &geodesic_core::Label,
+    polygon: &geodesic_core::FilledPolygon,
+    style: &ObjectStyle,
+) {
+    let points = polygon
+        .vertices()
+        .iter()
+        .map(|point| format!("{},{}", point.x, -point.y))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let _ = write!(
+        svg,
+        r#"<polygon id="{label}" points="{points}" fill="{}" fill-opacity="{}" fill-rule="evenodd" stroke="none" />"#,
+        style.color,
+        style.opacity * 0.25,
+    );
+}
+
+fn write_object_strokes(
+    svg: &mut String,
+    snapshot: &GeometrySnapshot,
+    project: Option<&Project>,
+    view: &ViewSpec,
+) {
+    for (label, object) in snapshot.iter() {
+        if !is_hidden(project, label) {
+            write_object_stroke(svg, snapshot, label, object, project, view);
+        }
+    }
+}
+
+fn write_object_stroke(
+    svg: &mut String,
+    snapshot: &GeometrySnapshot,
+    label: &geodesic_core::Label,
+    object: &GeometricObject,
+    project: Option<&Project>,
+    view: &ViewSpec,
+) {
+    match object {
+        GeometricObject::Line(line) => {
+            write_line(svg, snapshot, label, *line, project, view);
+        }
+        GeometricObject::Segment(segment) => {
+            write_bounded_line(svg, label, segment.start, segment.end, project, view);
+        }
+        GeometricObject::Ray(ray) => {
+            if let Some(end) = clipped_ray_endpoint(ray.origin, ray.through, view) {
+                write_bounded_line(svg, label, ray.origin, end, project, view);
+            }
+        }
+        GeometricObject::Vector(vector) => {
+            write_bounded_line(svg, label, vector.start, vector.end, project, view);
+            write_vector_head(svg, label, vector.start, vector.end, project, view);
+        }
+        GeometricObject::Conic(conic) => {
+            write_conic(svg, label, conic, project, view);
+        }
+        GeometricObject::CircularArc(arc) => {
+            write_arc(
+                svg, label, arc.center, arc.start, arc.end, false, project, view,
             );
         }
-    }
-    for (label, object) in snapshot.iter() {
-        if is_hidden(project, label) {
-            continue;
+        GeometricObject::CircularSector(sector) => {
+            write_arc(
+                svg,
+                label,
+                sector.center,
+                sector.start,
+                sector.end,
+                true,
+                project,
+                view,
+            );
         }
-        match object {
-            GeometricObject::Line(line) => {
-                write_line(&mut svg, snapshot, label, *line, project, view);
-            }
-            GeometricObject::Segment(segment) => {
-                write_bounded_line(&mut svg, label, segment.start, segment.end, project, view);
-            }
-            GeometricObject::Ray(ray) => {
-                if let Some(end) = clipped_ray_endpoint(ray.origin, ray.through, view) {
-                    write_bounded_line(&mut svg, label, ray.origin, end, project, view);
-                }
-            }
-            GeometricObject::Vector(vector) => {
-                write_bounded_line(&mut svg, label, vector.start, vector.end, project, view);
-                write_vector_head(&mut svg, label, vector.start, vector.end, project, view);
-            }
-            GeometricObject::Conic(conic) => {
-                write_conic(&mut svg, label, conic, project, view);
-            }
-            GeometricObject::CircularArc(arc) => {
-                write_arc(
-                    &mut svg, label, arc.center, arc.start, arc.end, false, project, view,
-                );
-            }
-            GeometricObject::CircularSector(sector) => {
-                write_arc(
-                    &mut svg,
-                    label,
-                    sector.center,
-                    sector.start,
-                    sector.end,
-                    true,
-                    project,
-                    view,
-                );
-            }
-            GeometricObject::Point(_)
-            | GeometricObject::FilledPolygon(_)
-            | GeometricObject::Measurement(_) => {}
-        }
+        GeometricObject::Point(_)
+        | GeometricObject::FilledPolygon(_)
+        | GeometricObject::Measurement(_) => {}
     }
+}
+
+fn write_points(
+    svg: &mut String,
+    snapshot: &GeometrySnapshot,
+    project: Option<&Project>,
+    view: &ViewSpec,
+) {
     for (label, object) in snapshot.iter() {
         if is_hidden(project, label) {
             continue;
@@ -300,14 +400,9 @@ fn render_with_styles(
             && let Renderability::Renderable(point) = point.renderability()
         {
             let style = style_for(project, label);
-            write_point(&mut svg, label, point.x, -point.y, &style, view);
+            write_point(svg, label, point.x, -point.y, &style, view);
         }
     }
-    if let Some(project) = project {
-        caption::write_captions(&mut svg, project, view);
-    }
-    svg.push_str("</svg>");
-    svg
 }
 
 /// Draws the background grid and axes at the on-screen spacing.
@@ -406,55 +501,103 @@ fn write_conic(
     };
     let style = style_for(project, label);
     if let AffineConic::Circle(circle) = shape {
-        let _ = write!(
-            svg,
-            r#"<circle id="{label}" cx="{}" cy="{}" r="{}" fill="none" stroke="{}" stroke-width="{}" stroke-opacity="{}"{} />"#,
-            circle.center.x,
-            -circle.center.y,
-            circle.radius,
-            style.color,
-            line_width(&style, view),
-            style.opacity,
-            dash_attributes(&style, view),
-        );
+        write_conic_circle(svg, label, circle, &style, view);
         return;
     }
+    let (path, dots) = conic_path(shape, view);
+    if path.is_empty() {
+        write_conic_dots(svg, label, &dots, &style);
+    } else {
+        write_conic_path(svg, label, &path, &style, view);
+    }
+}
+
+fn write_conic_circle(
+    svg: &mut String,
+    label: &geodesic_core::Label,
+    circle: geodesic_core::AffineCircle,
+    style: &ObjectStyle,
+    view: &ViewSpec,
+) {
+    let _ = write!(
+        svg,
+        r#"<circle id="{label}" cx="{}" cy="{}" r="{}" fill="none" stroke="{}" stroke-width="{}" stroke-opacity="{}"{} />"#,
+        circle.center.x,
+        -circle.center.y,
+        circle.radius,
+        style.color,
+        line_width(style, view),
+        style.opacity,
+        dash_attributes(style, view),
+    );
+}
+
+/// Samples a non-circular conic into one SVG path and the lone points that
+/// could not form a polyline.
+fn conic_path(
+    shape: AffineConic,
+    view: &ViewSpec,
+) -> (String, Vec<geodesic_core::RealAffinePoint>) {
     let closed = matches!(shape, AffineConic::Ellipse(_));
     let mut path = String::new();
     let mut dots = Vec::new();
     for polyline in shape.polylines(affine_view(view)) {
-        if polyline.len() == 1 {
-            dots.push(polyline[0]);
-            continue;
-        }
-        let Some(first) = polyline.first() else {
-            continue;
-        };
-        let _ = write!(path, "M {} {}", first.x, -first.y);
-        for point in &polyline[1..] {
-            let _ = write!(path, " L {} {}", point.x, -point.y);
-        }
-        if closed {
-            path.push('Z');
-        }
+        append_polyline(&mut path, &mut dots, &polyline, closed);
     }
-    if path.is_empty() {
-        for dot in dots {
-            let _ = write!(
-                svg,
-                r#"<circle id="{label}" cx="{}" cy="{}" r="1.5" fill="{}" fill-opacity="{}" />"#,
-                dot.x, -dot.y, style.color, style.opacity,
-            );
-        }
+    (path, dots)
+}
+
+fn append_polyline(
+    path: &mut String,
+    dots: &mut Vec<geodesic_core::RealAffinePoint>,
+    polyline: &[geodesic_core::RealAffinePoint],
+    closed: bool,
+) {
+    if polyline.len() == 1 {
+        dots.push(polyline[0]);
         return;
     }
+    let Some(first) = polyline.first() else {
+        return;
+    };
+    let _ = write!(path, "M {} {}", first.x, -first.y);
+    for point in &polyline[1..] {
+        let _ = write!(path, " L {} {}", point.x, -point.y);
+    }
+    if closed {
+        path.push('Z');
+    }
+}
+
+fn write_conic_dots(
+    svg: &mut String,
+    label: &geodesic_core::Label,
+    dots: &[geodesic_core::RealAffinePoint],
+    style: &ObjectStyle,
+) {
+    for dot in dots {
+        let _ = write!(
+            svg,
+            r#"<circle id="{label}" cx="{}" cy="{}" r="1.5" fill="{}" fill-opacity="{}" />"#,
+            dot.x, -dot.y, style.color, style.opacity,
+        );
+    }
+}
+
+fn write_conic_path(
+    svg: &mut String,
+    label: &geodesic_core::Label,
+    path: &str,
+    style: &ObjectStyle,
+    view: &ViewSpec,
+) {
     let _ = write!(
         svg,
         r#"<path id="{label}" d="{path}" fill="none" stroke="{}" stroke-width="{}" stroke-opacity="{}"{} />"#,
         style.color,
-        line_width(&style, view),
+        line_width(style, view),
         style.opacity,
-        dash_attributes(&style, view),
+        dash_attributes(style, view),
     );
 }
 

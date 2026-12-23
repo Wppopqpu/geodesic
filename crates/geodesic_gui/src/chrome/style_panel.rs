@@ -112,13 +112,7 @@ pub(super) fn show_style_panel(ui: &mut egui::Ui, state: &mut GuiState) {
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                 .show(ui, |ui| {
                     if !state.project_is_editable() {
-                        ui.colored_label(
-                            egui::Color32::RED,
-                            "Style changes are disabled while the Lisp draft is unvalidated.",
-                        );
-                        if ui.button("Discard draft changes").clicked() {
-                            state.discard_lisp_draft();
-                        }
+                        show_draft_warning(ui, state);
                     } else if let Some(target) = StyleEditTarget::new(state) {
                         show_selection_header(ui, &target);
                         show_visibility_toggle(ui, state, &target);
@@ -136,6 +130,17 @@ pub(super) fn show_style_panel(ui: &mut egui::Ui, state: &mut GuiState) {
                     }
                 });
         });
+}
+
+/// Explains why style edits are blocked and offers to discard the draft.
+fn show_draft_warning(ui: &mut egui::Ui, state: &mut GuiState) {
+    ui.colored_label(
+        egui::Color32::RED,
+        "Style changes are disabled while the Lisp draft is unvalidated.",
+    );
+    if ui.button("Discard draft changes").clicked() {
+        state.discard_lisp_draft();
+    }
 }
 
 fn show_selection_header(ui: &mut egui::Ui, target: &StyleEditTarget) {
@@ -167,50 +172,70 @@ fn show_preset_controls(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleE
 fn show_preset_picker(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
     ui.horizontal(|ui| {
         ui.label("Preset");
-        let selected_text = target
-            .bound_preset
-            .as_ref()
-            .map_or_else(|| "None".to_owned(), ToString::to_string);
-        let mut chosen: Option<Option<Label>> = None;
-        egui::ComboBox::from_id_salt("style_preset_picker")
-            .selected_text(selected_text)
-            .show_ui(ui, |ui| {
-                if ui
-                    .selectable_label(target.bound_preset.is_none(), "None")
-                    .clicked()
-                {
-                    chosen = Some(None);
-                }
-                for preset in state.project.style_presets.keys() {
-                    if ui
-                        .selectable_label(
-                            target.bound_preset.as_ref() == Some(preset),
-                            preset.to_string(),
-                        )
-                        .clicked()
-                    {
-                        chosen = Some(Some(preset.clone()));
-                    }
-                }
-            });
-        if chosen.is_some() {
+        if let Some(chosen) = preset_choices(ui, state, target) {
             state.record_style_edit(false);
-        }
-        match chosen {
-            Some(Some(preset)) => {
-                state.project.object_styles.insert(
-                    target.label.clone(),
-                    geodesic_document::StyleBinding::Fallback(preset),
-                );
-                state.sync_lisp_draft();
-            }
-            Some(None) => {
-                state.project.object_styles.remove(&target.label);
-                state.sync_lisp_draft();
-            }
-            None => {}
+            apply_preset_choice(state, target, chosen);
         }
     });
+}
+
+/// What the preset picker selected.
+enum PresetChoice {
+    /// The object stops following a preset.
+    Unbind,
+    /// The object follows this preset.
+    Bind(Label),
+}
+
+/// The preset picked from the combo box, if the user chose one.
+fn preset_choices(
+    ui: &mut egui::Ui,
+    state: &GuiState,
+    target: &StyleEditTarget,
+) -> Option<PresetChoice> {
+    let selected_text = target
+        .bound_preset
+        .as_ref()
+        .map_or_else(|| "None".to_owned(), ToString::to_string);
+    let mut chosen = None;
+    egui::ComboBox::from_id_salt("style_preset_picker")
+        .selected_text(selected_text)
+        .show_ui(ui, |ui| {
+            if ui
+                .selectable_label(target.bound_preset.is_none(), "None")
+                .clicked()
+            {
+                chosen = Some(PresetChoice::Unbind);
+            }
+            for preset in state.project.style_presets.keys() {
+                if ui
+                    .selectable_label(
+                        target.bound_preset.as_ref() == Some(preset),
+                        preset.to_string(),
+                    )
+                    .clicked()
+                {
+                    chosen = Some(PresetChoice::Bind(preset.clone()));
+                }
+            }
+        });
+    chosen
+}
+
+/// Binds or unbinds the picked preset.
+fn apply_preset_choice(state: &mut GuiState, target: &StyleEditTarget, chosen: PresetChoice) {
+    match chosen {
+        PresetChoice::Bind(preset) => {
+            state.project.object_styles.insert(
+                target.label.clone(),
+                geodesic_document::StyleBinding::Fallback(preset),
+            );
+        }
+        PresetChoice::Unbind => {
+            state.project.object_styles.remove(&target.label);
+        }
+    }
+    state.sync_lisp_draft();
 }
 
 fn show_edited_preset(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
@@ -371,59 +396,47 @@ fn show_shape_controls(
     category: geodesic_document::StyleCategory,
 ) -> bool {
     match category {
-        geodesic_document::StyleCategory::Point => {
-            let previous = style.point_shape;
-            egui::ComboBox::from_label("Point shape")
-                .selected_text(format!("{:?}", style.point_shape))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut style.point_shape,
-                        geodesic_document::PointShape::Circle,
-                        "Circle",
-                    );
-                    ui.selectable_value(
-                        &mut style.point_shape,
-                        geodesic_document::PointShape::Square,
-                        "Square",
-                    );
-                    ui.selectable_value(
-                        &mut style.point_shape,
-                        geodesic_document::PointShape::Diamond,
-                        "Diamond",
-                    );
-                    ui.selectable_value(
-                        &mut style.point_shape,
-                        geodesic_document::PointShape::Triangle,
-                        "Triangle",
-                    );
-                });
-            style.point_shape != previous
-        }
+        geodesic_document::StyleCategory::Point => show_point_shape(ui, style),
         geodesic_document::StyleCategory::Line | geodesic_document::StyleCategory::Conic => {
-            let previous = style.line_pattern;
-            egui::ComboBox::from_label("Line pattern")
-                .selected_text(format!("{:?}", style.line_pattern))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut style.line_pattern,
-                        geodesic_document::LinePattern::Solid,
-                        "Solid",
-                    );
-                    ui.selectable_value(
-                        &mut style.line_pattern,
-                        geodesic_document::LinePattern::Dashed,
-                        "Dashed",
-                    );
-                    ui.selectable_value(
-                        &mut style.line_pattern,
-                        geodesic_document::LinePattern::Dotted,
-                        "Dotted",
-                    );
-                });
-            style.line_pattern != previous
+            show_line_pattern(ui, style)
         }
         geodesic_document::StyleCategory::Polygon => false,
     }
+}
+
+fn show_point_shape(ui: &mut egui::Ui, style: &mut geodesic_document::ObjectStyle) -> bool {
+    use geodesic_document::PointShape;
+    let previous = style.point_shape;
+    egui::ComboBox::from_label("Point shape")
+        .selected_text(format!("{:?}", style.point_shape))
+        .show_ui(ui, |ui| {
+            for (shape, name) in [
+                (PointShape::Circle, "Circle"),
+                (PointShape::Square, "Square"),
+                (PointShape::Diamond, "Diamond"),
+                (PointShape::Triangle, "Triangle"),
+            ] {
+                ui.selectable_value(&mut style.point_shape, shape, name);
+            }
+        });
+    style.point_shape != previous
+}
+
+fn show_line_pattern(ui: &mut egui::Ui, style: &mut geodesic_document::ObjectStyle) -> bool {
+    use geodesic_document::LinePattern;
+    let previous = style.line_pattern;
+    egui::ComboBox::from_label("Line pattern")
+        .selected_text(format!("{:?}", style.line_pattern))
+        .show_ui(ui, |ui| {
+            for (pattern, name) in [
+                (LinePattern::Solid, "Solid"),
+                (LinePattern::Dashed, "Dashed"),
+                (LinePattern::Dotted, "Dotted"),
+            ] {
+                ui.selectable_value(&mut style.line_pattern, pattern, name);
+            }
+        });
+    style.line_pattern != previous
 }
 
 fn show_reset_button(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
@@ -502,50 +515,9 @@ fn show_marks_section(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEdi
     }
     let mut pending = None;
     for row in rows {
-        let counterpart = if row.key.track == target.label {
-            &row.key.point
-        } else {
-            &row.key.track
-        };
-        ui.horizontal(|ui| {
-            ui.label(counterpart.to_string());
-            match row.origin {
-                geodesic_document::MarkOrigin::Automatic => {
-                    ui.weak("construction");
-                }
-                geodesic_document::MarkOrigin::Explicit(kind) => {
-                    let mut chosen = kind;
-                    egui::ComboBox::from_id_salt(("mark_kind", &row.key.track, &row.key.point))
-                        .selected_text(mark_kind_name(chosen))
-                        .show_ui(ui, |ui| {
-                            for candidate in [
-                                geodesic_document::MarkKind::Ordinary,
-                                geodesic_document::MarkKind::Trivial,
-                                geodesic_document::MarkKind::Ignored,
-                            ] {
-                                ui.selectable_value(
-                                    &mut chosen,
-                                    candidate,
-                                    mark_kind_name(candidate),
-                                );
-                            }
-                        });
-                    if chosen != kind {
-                        pending = Some(geodesic_document::MarkCommand::SetKind {
-                            track: row.key.track.clone(),
-                            point: row.key.point.clone(),
-                            kind: chosen,
-                        });
-                    }
-                    if ui.small_button("Remove").clicked() {
-                        pending = Some(geodesic_document::MarkCommand::Remove {
-                            track: row.key.track.clone(),
-                            point: row.key.point.clone(),
-                        });
-                    }
-                }
-            }
-        });
+        if let Some(command) = show_mark_row(ui, target, &row) {
+            pending = Some(command);
+        }
     }
     if let Some(command) = pending {
         state.message = match state.edit_mark(command) {
@@ -553,6 +525,61 @@ fn show_marks_section(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEdi
             Err(error) => format!("error: {error}"),
         };
     }
+}
+
+/// One mark row: the counterpart label and its origin controls.
+fn show_mark_row(
+    ui: &mut egui::Ui,
+    target: &StyleEditTarget,
+    row: &geodesic_document::MarkRow,
+) -> Option<geodesic_document::MarkCommand> {
+    let counterpart = if row.key.track == target.label {
+        &row.key.point
+    } else {
+        &row.key.track
+    };
+    ui.horizontal(|ui| {
+        ui.label(counterpart.to_string());
+        match row.origin {
+            geodesic_document::MarkOrigin::Automatic => {
+                ui.weak("construction");
+                None
+            }
+            geodesic_document::MarkOrigin::Explicit(kind) => {
+                show_explicit_mark_controls(ui, row, kind)
+            }
+        }
+    })
+    .inner
+}
+
+/// Kind picker and remove button for a user-authored mark.
+fn show_explicit_mark_controls(
+    ui: &mut egui::Ui,
+    row: &geodesic_document::MarkRow,
+    kind: geodesic_document::MarkKind,
+) -> Option<geodesic_document::MarkCommand> {
+    use geodesic_document::{MarkCommand, MarkKind};
+    let mut chosen = kind;
+    egui::ComboBox::from_id_salt(("mark_kind", &row.key.track, &row.key.point))
+        .selected_text(mark_kind_name(chosen))
+        .show_ui(ui, |ui| {
+            for candidate in [MarkKind::Ordinary, MarkKind::Trivial, MarkKind::Ignored] {
+                ui.selectable_value(&mut chosen, candidate, mark_kind_name(candidate));
+            }
+        });
+    let mut pending = (chosen != kind).then(|| MarkCommand::SetKind {
+        track: row.key.track.clone(),
+        point: row.key.point.clone(),
+        kind: chosen,
+    });
+    if ui.small_button("Remove").clicked() {
+        pending = Some(MarkCommand::Remove {
+            track: row.key.track.clone(),
+            point: row.key.point.clone(),
+        });
+    }
+    pending
 }
 
 fn commit_style_changes(

@@ -74,20 +74,8 @@ fn directed_objects_stand_for_their_point_at_infinity() {
     add_point(&mut construction, "origin", 0.0, 0.0);
     add_point(&mut construction, "through", 2.0, 0.0);
     add_point(&mut construction, "other", 0.0, 3.0);
-    construction
-        .apply(GeoCommand::AddLineThrough {
-            label: label("horizontal"),
-            first: label("origin"),
-            second: label("through"),
-        })
-        .expect("line");
-    construction
-        .apply(GeoCommand::AddLineThrough {
-            label: label("parallel"),
-            first: label("other"),
-            second: label("horizontal"),
-        })
-        .expect("line through a line's infinity point");
+    add_line_through(&mut construction, "horizontal", "origin", "through");
+    add_line_through(&mut construction, "parallel", "other", "horizontal");
     assert!(
         line_at(&construction, "parallel").is_incident_with(ProjectivePoint::real_affine(5.0, 3.0)),
     );
@@ -99,18 +87,27 @@ fn directed_objects_stand_for_their_point_at_infinity() {
             end: label("through"),
         })
         .expect("segment");
-    construction
-        .apply(GeoCommand::AddLineThrough {
-            label: label("parallel_segment"),
-            first: label("other"),
-            second: label("segment"),
-        })
-        .expect("segment direction");
+    add_line_through(&mut construction, "parallel_segment", "other", "segment");
     assert!(
         line_at(&construction, "parallel_segment")
             .is_incident_with(ProjectivePoint::real_affine(-4.0, 3.0)),
     );
 
+    assert_rejected_segment(&mut construction);
+    assert_undefined_line(&mut construction);
+}
+
+fn add_line_through(construction: &mut Construction, name: &str, first: &str, second: &str) {
+    construction
+        .apply(GeoCommand::AddLineThrough {
+            label: label(name),
+            first: label(first),
+            second: label(second),
+        })
+        .expect("line");
+}
+
+fn assert_rejected_segment(construction: &mut Construction) {
     assert!(matches!(
         construction.apply(GeoCommand::AddSegment {
             label: label("rejected"),
@@ -119,6 +116,9 @@ fn directed_objects_stand_for_their_point_at_infinity() {
         }),
         Err(CommandError::NotRealAffinePoint { .. })
     ));
+}
+
+fn assert_undefined_line(construction: &mut Construction) {
     construction
         .apply(GeoCommand::AddLineThrough {
             label: label("undefined"),

@@ -127,45 +127,85 @@ pub(crate) fn view_shortcuts(
     {
         return;
     }
-    let control = keyboard.pressed(KeyCode::ControlLeft) || keyboard.pressed(KeyCode::ControlRight);
-    let alt = keyboard.pressed(KeyCode::AltLeft) || keyboard.pressed(KeyCode::AltRight);
-    let meta = keyboard.pressed(KeyCode::SuperLeft) || keyboard.pressed(KeyCode::SuperRight);
+    let control = held(&keyboard, [KeyCode::ControlLeft, KeyCode::ControlRight]);
+    let alt = held(&keyboard, [KeyCode::AltLeft, KeyCode::AltRight]);
+    let meta = held(&keyboard, [KeyCode::SuperLeft, KeyCode::SuperRight]);
     let Ok((mut transform, mut projection)) = camera.single_mut() else {
         return;
     };
     let Projection::Orthographic(orthographic) = projection.as_mut() else {
         return;
     };
+    apply_shortcuts(
+        &keyboard,
+        Modifiers { control, alt, meta },
+        &mut state,
+        &mut transform,
+        orthographic,
+    );
+    if !control && !alt && !meta {
+        // Escape falls back to the move tool when no text input owns the
+        // keyboard; the guard above already skips focused text boxes.
+        if keyboard.just_pressed(KeyCode::Escape) {
+            state.select_tool(ActiveTool::Move);
+        }
+        pan_by_held_keys(
+            &keyboard,
+            time.delta_secs(),
+            &mut transform,
+            orthographic.scale,
+        );
+    }
+}
+
+/// Modifier keys held during one frame.
+#[derive(Clone, Copy)]
+struct Modifiers {
+    control: bool,
+    alt: bool,
+    meta: bool,
+}
+
+/// Whether either key of a modifier pair is held.
+fn held(keyboard: &ButtonInput<KeyCode>, keys: [KeyCode; 2]) -> bool {
+    keys.into_iter().any(|key| keyboard.pressed(key))
+}
+
+/// Applies every just-pressed key that maps to a one-shot shortcut.
+fn apply_shortcuts(
+    keyboard: &ButtonInput<KeyCode>,
+    modifiers: Modifiers,
+    state: &mut GuiState,
+    transform: &mut Transform,
+    orthographic: &mut OrthographicProjection,
+) {
     for key in keyboard.get_just_pressed() {
-        let Some(shortcut) = shortcut_for(*key, control, alt, meta) else {
+        let Some(shortcut) = shortcut_for(*key, modifiers.control, modifiers.alt, modifiers.meta)
+        else {
             continue;
         };
         match shortcut {
-            Shortcut::Undo => apply_history_shortcut(&mut state, false),
-            Shortcut::Redo => apply_history_shortcut(&mut state, true),
-            Shortcut::ZoomIn => {
-                apply_view_request(ViewRequest::ZoomIn, &mut transform, orthographic);
-            }
-            Shortcut::ZoomOut => {
-                apply_view_request(ViewRequest::ZoomOut, &mut transform, orthographic);
-            }
-            Shortcut::Reset => {
-                apply_view_request(ViewRequest::Reset, &mut transform, orthographic);
-            }
+            Shortcut::Undo => apply_history_shortcut(state, false),
+            Shortcut::Redo => apply_history_shortcut(state, true),
+            Shortcut::ZoomIn => apply_view_request(ViewRequest::ZoomIn, transform, orthographic),
+            Shortcut::ZoomOut => apply_view_request(ViewRequest::ZoomOut, transform, orthographic),
+            Shortcut::Reset => apply_view_request(ViewRequest::Reset, transform, orthographic),
         }
     }
-    if !control && !alt && !meta && keyboard.just_pressed(KeyCode::Escape) {
-        // Escape falls back to the move tool when no text input owns the
-        // keyboard; the guard above already skips focused text boxes.
-        state.select_tool(ActiveTool::Move);
-    }
-    if !control && !alt && !meta {
-        let direction = pan_direction(&keyboard);
-        if direction != Vec2::ZERO {
-            let delta = direction * PAN_PIXELS_PER_SECOND * time.delta_secs() * orthographic.scale;
-            transform.translation.x += delta.x;
-            transform.translation.y += delta.y;
-        }
+}
+
+/// Pans the camera from the held h/j/k/l keys.
+fn pan_by_held_keys(
+    keyboard: &ButtonInput<KeyCode>,
+    delta_seconds: f32,
+    transform: &mut Transform,
+    scale: f32,
+) {
+    let direction = pan_direction(keyboard);
+    if direction != Vec2::ZERO {
+        let delta = direction * PAN_PIXELS_PER_SECOND * delta_seconds * scale;
+        transform.translation.x += delta.x;
+        transform.translation.y += delta.y;
     }
 }
 

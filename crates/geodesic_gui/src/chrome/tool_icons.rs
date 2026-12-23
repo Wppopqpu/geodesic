@@ -184,10 +184,39 @@ pub(crate) fn tool_icon(tool: ActiveTool) -> &'static [IconPrimitive] {
         .map_or(&[], |(_, primitives)| primitives)
 }
 
+/// Maps world points into an icon's normalized `[-1, 1]` frame, y down.
+struct IconFrame {
+    center: Vec2,
+    half: f32,
+}
+
 #[allow(
     clippy::cast_possible_truncation,
     reason = "Icon primitives are normalized into egui's f32 space."
 )]
+impl IconFrame {
+    fn new(left: f64, right: f64, bottom: f64, top: f64) -> Self {
+        Self {
+            center: Vec2::new(
+                f64::midpoint(left, right) as f32,
+                f64::midpoint(bottom, top) as f32,
+            ),
+            half: (((right - left).max(top - bottom)) / 2.0).max(0.5) as f32,
+        }
+    }
+
+    fn point(&self, point: geodesic_core::RealAffinePoint) -> Vec2 {
+        Vec2::new(
+            (point.x as f32 - self.center.x) / self.half,
+            -(point.y as f32 - self.center.y) / self.half,
+        )
+    }
+
+    fn radius(&self, radius: f64) -> f32 {
+        (radius / f64::from(self.half)) as f32
+    }
+}
+
 fn icon_from_source(source: &str) -> Result<Vec<IconPrimitive>, String> {
     let project = geodesic_io::load(source).map_err(|error| error.to_string())?;
     let snapshot = project
@@ -196,87 +225,101 @@ fn icon_from_source(source: &str) -> Result<Vec<IconPrimitive>, String> {
         .map_err(|error| error.to_string())?;
     let (left, right, bottom, top) =
         icon_bounds(&project, &snapshot).ok_or("icon has no drawable content")?;
-    let center = Vec2::new(
-        f64::midpoint(left, right) as f32,
-        f64::midpoint(bottom, top) as f32,
-    );
-    let half = (((right - left).max(top - bottom)) / 2.0).max(0.5) as f32;
-    let normalize = |point: geodesic_core::RealAffinePoint| {
-        Vec2::new(
-            (point.x as f32 - center.x) / half,
-            -(point.y as f32 - center.y) / half,
-        )
-    };
+    let frame = IconFrame::new(left, right, bottom, top);
     let mut primitives = Vec::new();
     for (label, object) in snapshot.iter() {
-        if !project.is_visible(label) {
-            continue;
-        }
-        match object {
-            GeometricObject::Point(point) => {
-                if let Renderability::Renderable(point) = point.renderability() {
-                    primitives.push(IconPrimitive::Dot(normalize(point)));
-                }
-            }
-            GeometricObject::Segment(segment) => primitives.push(IconPrimitive::Line {
-                start: normalize(segment.start),
-                end: normalize(segment.end),
-            }),
-            GeometricObject::Vector(vector) => primitives.push(IconPrimitive::Arrow {
-                start: normalize(vector.start),
-                end: normalize(vector.end),
-            }),
-            GeometricObject::Conic(conic) => {
-                let ConicRenderability::Renderable(shape) = conic.renderability() else {
-                    continue;
-                };
-                if let geodesic_core::AffineConic::Circle(circle) = shape {
-                    primitives.push(IconPrimitive::Circle {
-                        center: normalize(circle.center),
-                        radius: (circle.radius / f64::from(half)) as f32,
-                    });
-                } else {
-                    for polyline in shape.polylines(conic_view(shape)) {
-                        if polyline.len() == 1 {
-                            primitives.push(IconPrimitive::Dot(normalize(polyline[0])));
-                        } else {
-                            primitives.push(IconPrimitive::Polyline(
-                                polyline.into_iter().map(&normalize).collect(),
-                            ));
-                        }
-                    }
-                }
-            }
-            GeometricObject::CircularArc(arc) => primitives.push(IconPrimitive::Polyline(
-                arc_samples(arc.center, arc.start, arc.end)
-                    .into_iter()
-                    .map(&normalize)
-                    .collect(),
-            )),
-            GeometricObject::CircularSector(sector) => {
-                let mut points = vec![normalize(sector.center)];
-                points.extend(
-                    arc_samples(sector.center, sector.start, sector.end)
-                        .into_iter()
-                        .map(&normalize),
-                );
-                primitives.push(IconPrimitive::FilledPolygon(points));
-            }
-            GeometricObject::FilledPolygon(polygon) => {
-                primitives.push(IconPrimitive::FilledPolygon(
-                    polygon
-                        .vertices()
-                        .iter()
-                        .map(|vertex| normalize(*vertex))
-                        .collect(),
-                ));
-            }
-            GeometricObject::Line(_)
-            | GeometricObject::Ray(_)
-            | GeometricObject::Measurement(_) => {}
+        if project.is_visible(label) {
+            primitives.extend(object_primitives(object, &frame));
         }
     }
     Ok(primitives)
+}
+
+/// Drawable primitives of one evaluated object.
+fn object_primitives(object: &GeometricObject, frame: &IconFrame) -> Vec<IconPrimitive> {
+    match object {
+        GeometricObject::Point(point) => point_primitives(point, frame),
+        GeometricObject::Segment(segment) => vec![IconPrimitive::Line {
+            start: frame.point(segment.start),
+            end: frame.point(segment.end),
+        }],
+        GeometricObject::Vector(vector) => vec![IconPrimitive::Arrow {
+            start: frame.point(vector.start),
+            end: frame.point(vector.end),
+        }],
+        GeometricObject::Conic(conic) => conic_primitives(conic, frame),
+        GeometricObject::CircularArc(arc) => vec![IconPrimitive::Polyline(
+            arc_samples(arc.center, arc.start, arc.end)
+                .into_iter()
+                .map(|point| frame.point(point))
+                .collect(),
+        )],
+        GeometricObject::CircularSector(sector) => sector_primitives(sector, frame),
+        GeometricObject::FilledPolygon(polygon) => vec![IconPrimitive::FilledPolygon(
+            polygon
+                .vertices()
+                .iter()
+                .map(|vertex| frame.point(*vertex))
+                .collect(),
+        )],
+        GeometricObject::Line(_) | GeometricObject::Ray(_) | GeometricObject::Measurement(_) => {
+            Vec::new()
+        }
+    }
+}
+
+fn point_primitives(
+    point: &geodesic_core::ProjectivePoint,
+    frame: &IconFrame,
+) -> Vec<IconPrimitive> {
+    let Renderability::Renderable(point) = point.renderability() else {
+        return Vec::new();
+    };
+    vec![IconPrimitive::Dot(frame.point(point))]
+}
+
+fn conic_primitives(
+    conic: &geodesic_core::ComplexProjectiveConic,
+    frame: &IconFrame,
+) -> Vec<IconPrimitive> {
+    let ConicRenderability::Renderable(shape) = conic.renderability() else {
+        return Vec::new();
+    };
+    if let AffineConic::Circle(circle) = shape {
+        return vec![IconPrimitive::Circle {
+            center: frame.point(circle.center),
+            radius: frame.radius(circle.radius),
+        }];
+    }
+    shape
+        .polylines(conic_view(shape))
+        .into_iter()
+        .map(|polyline| {
+            if polyline.len() == 1 {
+                IconPrimitive::Dot(frame.point(polyline[0]))
+            } else {
+                IconPrimitive::Polyline(
+                    polyline
+                        .into_iter()
+                        .map(|point| frame.point(point))
+                        .collect(),
+                )
+            }
+        })
+        .collect()
+}
+
+fn sector_primitives(
+    sector: &geodesic_core::AffineCircularSector,
+    frame: &IconFrame,
+) -> Vec<IconPrimitive> {
+    let mut points = vec![frame.point(sector.center)];
+    points.extend(
+        arc_samples(sector.center, sector.start, sector.end)
+            .into_iter()
+            .map(|point| frame.point(point)),
+    );
+    vec![IconPrimitive::FilledPolygon(points)]
 }
 
 /// Samples a counterclockwise world arc, endpoints included.
@@ -316,66 +359,72 @@ fn icon_bounds(
 ) -> Option<(f64, f64, f64, f64)> {
     let mut bounds = Bounds2::default();
     for (label, object) in snapshot.iter() {
-        if !project.is_visible(label) {
-            continue;
-        }
-        match object {
-            GeometricObject::Point(point) => {
-                if let Renderability::Renderable(point) = point.renderability() {
-                    bounds.include(point.x, point.y);
-                }
-            }
-            GeometricObject::Segment(segment) => {
-                bounds.include(segment.start.x, segment.start.y);
-                bounds.include(segment.end.x, segment.end.y);
-            }
-            GeometricObject::Vector(vector) => {
-                bounds.include(vector.start.x, vector.start.y);
-                bounds.include(vector.end.x, vector.end.y);
-            }
-            GeometricObject::Conic(conic) => {
-                let ConicRenderability::Renderable(shape) = conic.renderability() else {
-                    continue;
-                };
-                if let geodesic_core::AffineConic::Circle(circle) = shape {
-                    bounds.include(
-                        circle.center.x - circle.radius,
-                        circle.center.y - circle.radius,
-                    );
-                    bounds.include(
-                        circle.center.x + circle.radius,
-                        circle.center.y + circle.radius,
-                    );
-                } else {
-                    for point in shape.sample_points(conic_view(shape)) {
-                        bounds.include(point.x, point.y);
-                    }
-                }
-            }
-            GeometricObject::CircularArc(arc) => bounds.include_arc(
-                (arc.center.x, arc.center.y),
-                (arc.start.x, arc.start.y),
-                (arc.end.x, arc.end.y),
-            ),
-            GeometricObject::CircularSector(sector) => {
-                bounds.include(sector.center.x, sector.center.y);
-                bounds.include_arc(
-                    (sector.center.x, sector.center.y),
-                    (sector.start.x, sector.start.y),
-                    (sector.end.x, sector.end.y),
-                );
-            }
-            GeometricObject::FilledPolygon(polygon) => {
-                for vertex in polygon.vertices() {
-                    bounds.include(vertex.x, vertex.y);
-                }
-            }
-            GeometricObject::Line(_)
-            | GeometricObject::Ray(_)
-            | GeometricObject::Measurement(_) => {}
+        if project.is_visible(label) {
+            include_object_bounds(&mut bounds, object);
         }
     }
     bounds.tuple()
+}
+
+/// Extends `bounds` by every drawable point of one object.
+fn include_object_bounds(bounds: &mut Bounds2, object: &GeometricObject) {
+    match object {
+        GeometricObject::Point(point) => include_point_bounds(bounds, point),
+        GeometricObject::Segment(segment) => {
+            bounds.include(segment.start.x, segment.start.y);
+            bounds.include(segment.end.x, segment.end.y);
+        }
+        GeometricObject::Vector(vector) => {
+            bounds.include(vector.start.x, vector.start.y);
+            bounds.include(vector.end.x, vector.end.y);
+        }
+        GeometricObject::Conic(conic) => include_conic_bounds(bounds, conic),
+        GeometricObject::CircularArc(arc) => bounds.include_arc(
+            (arc.center.x, arc.center.y),
+            (arc.start.x, arc.start.y),
+            (arc.end.x, arc.end.y),
+        ),
+        GeometricObject::CircularSector(sector) => {
+            bounds.include(sector.center.x, sector.center.y);
+            bounds.include_arc(
+                (sector.center.x, sector.center.y),
+                (sector.start.x, sector.start.y),
+                (sector.end.x, sector.end.y),
+            );
+        }
+        GeometricObject::FilledPolygon(polygon) => {
+            for vertex in polygon.vertices() {
+                bounds.include(vertex.x, vertex.y);
+            }
+        }
+        GeometricObject::Line(_) | GeometricObject::Ray(_) | GeometricObject::Measurement(_) => {}
+    }
+}
+
+fn include_point_bounds(bounds: &mut Bounds2, point: &geodesic_core::ProjectivePoint) {
+    if let Renderability::Renderable(point) = point.renderability() {
+        bounds.include(point.x, point.y);
+    }
+}
+
+fn include_conic_bounds(bounds: &mut Bounds2, conic: &geodesic_core::ComplexProjectiveConic) {
+    let ConicRenderability::Renderable(shape) = conic.renderability() else {
+        return;
+    };
+    if let AffineConic::Circle(circle) = shape {
+        bounds.include(
+            circle.center.x - circle.radius,
+            circle.center.y - circle.radius,
+        );
+        bounds.include(
+            circle.center.x + circle.radius,
+            circle.center.y + circle.radius,
+        );
+        return;
+    }
+    for point in shape.sample_points(conic_view(shape)) {
+        bounds.include(point.x, point.y);
+    }
 }
 
 /// A sampling window sized to a conic's own parameters for small icons.
@@ -426,6 +475,40 @@ pub(crate) struct IconPainter {
     path: PathPainter,
 }
 
+/// Maps normalized icon coordinates into one painted rectangle.
+struct IconPaintFrame {
+    center: egui::Pos2,
+    radius: f32,
+    width: f32,
+    color: Color,
+    fill: Color,
+}
+
+impl IconPaintFrame {
+    fn new(rect: egui::Rect, color: egui::Color32) -> Self {
+        let radius = rect.width().min(rect.height()) / 2.0;
+        let color = to_bevy_color(color);
+        Self {
+            center: rect.center(),
+            radius,
+            width: (radius * 0.14).max(1.0),
+            fill: color.with_alpha(color.alpha() * 0.25),
+            color,
+        }
+    }
+
+    fn at(&self, value: Vec2) -> Vec2 {
+        Vec2::new(
+            self.center.x + value.x * self.radius,
+            self.center.y + value.y * self.radius,
+        )
+    }
+
+    fn points(&self, points: &[Vec2]) -> Vec<Vec2> {
+        points.iter().map(|point| self.at(*point)).collect()
+    }
+}
+
 impl IconPainter {
     /// Draws one tool icon inside `rect`.
     pub(crate) fn draw(
@@ -437,58 +520,63 @@ impl IconPainter {
     ) {
         self.path.clear();
         self.path.set_pixel_scale(1.0);
-        let center = rect.center();
-        let radius = rect.width().min(rect.height()) / 2.0;
-        let at = |value: Vec2| Vec2::new(center.x + value.x * radius, center.y + value.y * radius);
-        let width = (radius * 0.14).max(1.0);
-        let color = to_bevy_color(color);
-        let fill = color.with_alpha(color.alpha() * 0.25);
+        let frame = IconPaintFrame::new(rect, color);
         for primitive in tool_icon(tool) {
-            match primitive {
-                IconPrimitive::Line { start, end } => {
-                    self.path.line(at(*start), at(*end), width, color);
-                }
-                IconPrimitive::Polyline(points) => {
-                    let points: Vec<Vec2> = points.iter().map(|point| at(*point)).collect();
-                    self.path.lines(
-                        points.windows(2).map(|pair| (pair[0], pair[1])),
-                        width,
-                        color,
-                    );
-                }
-                IconPrimitive::FilledPolygon(points) => {
-                    let points: Vec<Vec2> = points.iter().map(|point| at(*point)).collect();
-                    self.path.polygon(&points, fill);
-                    self.path.polygon_outline(&points, width, color);
-                }
-                IconPrimitive::Dot(point) => {
-                    self.path.disk(at(*point), width * 1.15, color);
-                }
-                IconPrimitive::Circle {
-                    center: circle,
-                    radius: circle_radius,
-                } => self
-                    .path
-                    .circle(at(*circle), circle_radius * radius, width, color),
-                IconPrimitive::Arrow { start, end } => {
-                    let start = at(*start);
-                    let end = at(*end);
-                    self.path.line(start, end, width, color);
-                    let direction = (end - start).normalize_or_zero();
-                    let normal = Vec2::new(-direction.y, direction.x);
-                    let head = end - direction * (width * 3.5);
-                    self.path.lines(
-                        [
-                            (end, head + normal * (width * 2.0)),
-                            (end, head - normal * (width * 2.0)),
-                        ],
-                        width,
-                        color,
-                    );
-                }
-            }
+            self.draw_primitive(primitive, &frame);
         }
         painter.add(egui::Shape::mesh(self.path.egui_mesh()));
+    }
+
+    fn draw_primitive(&mut self, primitive: &IconPrimitive, frame: &IconPaintFrame) {
+        match primitive {
+            IconPrimitive::Line { start, end } => {
+                self.path
+                    .line(frame.at(*start), frame.at(*end), frame.width, frame.color);
+            }
+            IconPrimitive::Polyline(points) => {
+                let points = frame.points(points);
+                self.path.lines(
+                    points.windows(2).map(|pair| (pair[0], pair[1])),
+                    frame.width,
+                    frame.color,
+                );
+            }
+            IconPrimitive::FilledPolygon(points) => {
+                let points = frame.points(points);
+                self.path.polygon(&points, frame.fill);
+                self.path.polygon_outline(&points, frame.width, frame.color);
+            }
+            IconPrimitive::Dot(point) => {
+                self.path
+                    .disk(frame.at(*point), frame.width * 1.15, frame.color);
+            }
+            IconPrimitive::Circle { center, radius } => {
+                self.path.circle(
+                    frame.at(*center),
+                    radius * frame.radius,
+                    frame.width,
+                    frame.color,
+                );
+            }
+            IconPrimitive::Arrow { start, end } => {
+                self.draw_arrow(frame.at(*start), frame.at(*end), frame);
+            }
+        }
+    }
+
+    fn draw_arrow(&mut self, start: Vec2, end: Vec2, frame: &IconPaintFrame) {
+        self.path.line(start, end, frame.width, frame.color);
+        let direction = (end - start).normalize_or_zero();
+        let normal = Vec2::new(-direction.y, direction.x);
+        let head = end - direction * (frame.width * 3.5);
+        self.path.lines(
+            [
+                (end, head + normal * (frame.width * 2.0)),
+                (end, head - normal * (frame.width * 2.0)),
+            ],
+            frame.width,
+            frame.color,
+        );
     }
 }
 

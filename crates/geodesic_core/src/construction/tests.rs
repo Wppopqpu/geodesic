@@ -25,6 +25,36 @@ fn add_point(construction: &mut Construction, name: &str, x: f64, y: f64) {
         .expect("point");
 }
 
+/// A triangle `A`, `B`, `C` with filled polygon `P`.
+fn triangle_polygon() -> Construction {
+    let mut construction = Construction::new();
+    for (name, x, y) in [("A", 0.0, 0.0), ("B", 4.0, 0.0), ("C", 0.0, 3.0)] {
+        add_point(&mut construction, name, x, y);
+    }
+    construction
+        .apply(GeoCommand::AddFilledPolygon {
+            label: label("P"),
+            vertices: vec![label("A"), label("B"), label("C")],
+        })
+        .expect("polygon");
+    construction
+}
+
+fn filled_polygon_vertex(
+    construction: &Construction,
+    name: &str,
+    index: usize,
+) -> crate::RealAffinePoint {
+    let Some(GeometricObject::FilledPolygon(polygon)) = construction
+        .evaluate()
+        .expect("snapshot")
+        .object(&label(name))
+    else {
+        panic!("polygon");
+    };
+    polygon.vertices()[index]
+}
+
 fn add_circle(construction: &mut Construction, name: &str, center: &str, through: &str) {
     construction
         .apply(GeoCommand::AddCircleCenterPoint {

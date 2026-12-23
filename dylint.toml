@@ -35,13 +35,6 @@ disable = [
     # Module trees declare `mod` items first and re-export below; forcing
     # re-exports above private modules would invert the established layout.
     "arbitrary_source_item_ordering",
-    # GUI systems, painters, and command dispatchers are inherently long and
-    # stateful; the project budgets size at file granularity instead, with
-    # `overly_long_file` below.
-    "overly_long_function",
-    "excessive_cognitive_complexity",
-    "too_many_local_bindings",
-    "excessive_nesting",
     # GuiState is the single aggregate of application state held as a Bevy
     # resource; splitting it would scatter state the UI reads together.
     "too_many_struct_fields",

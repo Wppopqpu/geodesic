@@ -104,73 +104,46 @@ pub(super) fn drag_target(
     label: &geodesic_core::Label,
     world: Vec2,
 ) -> Option<DragTarget> {
-    construction
+    let definition = construction
         .definitions()
-        .find_map(|(candidate, definition)| (candidate == label).then_some(definition))
-        .and_then(|definition| match definition {
-            ObjectDefinition::FreePoint(_) => Some(DragTarget::Point(label.clone())),
-            ObjectDefinition::PointOnLocus { locus, .. } => Some(DragTarget::ConstrainedPoint {
+        .find_map(|(candidate, definition)| (candidate == label).then_some(definition))?;
+    let origin = world;
+    match definition {
+        ObjectDefinition::FreePoint(_) => Some(DragTarget::Point(label.clone())),
+        ObjectDefinition::PointOnLocus { locus, .. } => Some(DragTarget::ConstrainedPoint {
+            label: label.clone(),
+            locus: locus.clone(),
+        }),
+        ObjectDefinition::FreeLine(line) => Some(DragTarget::Line {
+            label: label.clone(),
+            line: *line,
+        }),
+        ObjectDefinition::FilledPolygon { vertices } if all_free_points(construction, vertices) => {
+            Some(DragTarget::Polygon {
                 label: label.clone(),
-                locus: locus.clone(),
-            }),
-            ObjectDefinition::FreeLine(line) => Some(DragTarget::Line {
+                origin,
+            })
+        }
+        ObjectDefinition::RegularPolygon { first, second, .. }
+            if first != second && all_free_points(construction, [first, second]) =>
+        {
+            Some(DragTarget::Polygon {
                 label: label.clone(),
-                line: *line,
-            }),
-            ObjectDefinition::FilledPolygon { vertices }
-                if vertices.iter().all(|vertex| {
-                    construction.definitions().any(|(candidate, definition)| {
-                        candidate == vertex && matches!(definition, ObjectDefinition::FreePoint(_))
-                    })
-                }) =>
-            {
-                Some(DragTarget::Polygon {
-                    label: label.clone(),
-                    origin: world,
-                })
-            }
-            ObjectDefinition::RegularPolygon { first, second, .. }
-                if first != second
-                    && [first, second].iter().all(|vertex| {
-                        construction.definitions().any(|(candidate, definition)| {
-                            candidate == *vertex
-                                && matches!(definition, ObjectDefinition::FreePoint(_))
-                        })
-                    }) =>
-            {
-                Some(DragTarget::Polygon {
-                    label: label.clone(),
-                    origin: world,
-                })
-            }
-            ObjectDefinition::LineThrough { .. }
-            | ObjectDefinition::Intersection { .. }
-            | ObjectDefinition::RemainingIntersection { .. }
-            | ObjectDefinition::ConicFivePoints { .. }
-            | ObjectDefinition::EllipseFociPoint { .. }
-            | ObjectDefinition::HyperbolaFociPoint { .. }
-            | ObjectDefinition::ParabolaFocusDirectrix { .. }
-            | ObjectDefinition::ConicCenter { .. }
-            | ObjectDefinition::RegularPolygonVertex { .. }
-            | ObjectDefinition::ParallelThrough { .. }
-            | ObjectDefinition::PerpendicularThrough { .. }
-            | ObjectDefinition::Segment { .. }
-            | ObjectDefinition::Ray { .. }
-            | ObjectDefinition::Vector { .. }
-            | ObjectDefinition::Midpoint { .. }
-            | ObjectDefinition::PerpendicularBisector { .. }
-            | ObjectDefinition::AngleBisector { .. }
-            | ObjectDefinition::LineAngleBisector { .. }
-            | ObjectDefinition::CircleCenterPoint { .. }
-            | ObjectDefinition::CircleCenterRadius { .. }
-            | ObjectDefinition::CircleThreePoints { .. }
-            | ObjectDefinition::CircularArc { .. }
-            | ObjectDefinition::CircularSector { .. }
-            | ObjectDefinition::Semicircle { .. }
-            | ObjectDefinition::FilledPolygon { .. }
-            | ObjectDefinition::RegularPolygon { .. }
-            | ObjectDefinition::PolygonArea { .. }
-            | ObjectDefinition::Transformed { .. }
-            | ObjectDefinition::TranslatedPolygon { .. } => None,
+                origin,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Whether every label names a free point, so the whole polygon can be dragged.
+fn all_free_points<'a>(
+    construction: &geodesic_core::Construction,
+    labels: impl IntoIterator<Item = &'a geodesic_core::Label>,
+) -> bool {
+    labels.into_iter().all(|label| {
+        construction.definitions().any(|(candidate, definition)| {
+            candidate == label && matches!(definition, ObjectDefinition::FreePoint(_))
         })
+    })
 }

@@ -238,72 +238,119 @@ fn scientific_coordinate(value: f32) -> String {
 ///
 /// `area` is the pixel rectangle the labels are kept inside; the SVG export
 /// uses the whole viewport and the desktop canvas uses its central panel.
+/// Horizontal inset kept between axis labels and the edge of the label area.
+const AXIS_LABEL_MARGIN: f64 = 16.0;
+
+#[must_use]
+pub fn axis_labels(view: &ViewSpec, area: LabelArea) -> Vec<AxisLabel> {
+    let geometry = AxisGeometry::new(view, area);
+    let mut labels = Vec::new();
+    geometry.extend_x_labels(&mut labels);
+    geometry.extend_y_labels(&mut labels);
+    labels
+}
+
+/// Pixel-space values shared by the two axis passes.
+struct AxisGeometry<'a> {
+    view: &'a ViewSpec,
+    area: LabelArea,
+    scale: f32,
+    window_width: f32,
+    window_height: f32,
+    grid: f32,
+    step: f32,
+    first_x: f32,
+    first_y: f32,
+    right: f32,
+    top: f32,
+}
+
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,
     reason = "Tick indices are small counters and the view is a canvas-scale f32."
 )]
-#[must_use]
-pub fn axis_labels(view: &ViewSpec, area: LabelArea) -> Vec<AxisLabel> {
-    let scale = view.world_per_pixel as f32;
-    let window_width = (view.half_width * 2.0 / view.world_per_pixel) as f32;
-    let window_height = (view.half_height * 2.0 / view.world_per_pixel) as f32;
-    let (left, right, bottom, top) = view.bounds();
-    let (left, right, bottom, top) = (left as f32, right as f32, bottom as f32, top as f32);
-    let grid = grid_step(scale);
-    let step = nice_step((70.0 * scale).max(grid));
-    let first_x = (left / step).ceil() * step;
-    let first_y = (bottom / step).ceil() * step;
-    let x_axis_y = window_height / 2.0 + view.center_y as f32 / scale;
-    let y_axis_x = window_width / 2.0 - view.center_x as f32 / scale;
-    let margin = 16.0;
-    let mut labels = Vec::new();
-    let x_label_y = if f64::from(x_axis_y) < area.top {
-        area.top + 2.0
-    } else if f64::from(x_axis_y) > area.bottom {
-        area.bottom - 16.0
-    } else {
-        f64::from(x_axis_y) + 3.0
-    };
-    for index in 0..=((right - first_x) / step).floor().max(0.0) as usize {
-        let value = first_x + index as f32 * step;
-        if value.abs() < grid * 0.5 {
-            continue;
+impl AxisGeometry<'_> {
+    fn new(view: &ViewSpec, area: LabelArea) -> AxisGeometry<'_> {
+        let (left, right, bottom, top) = view.bounds();
+        let scale = view.world_per_pixel as f32;
+        let grid = grid_step(scale);
+        let step = nice_step((70.0 * scale).max(grid));
+        AxisGeometry {
+            view,
+            area,
+            scale,
+            grid,
+            step,
+            window_width: (view.half_width * 2.0 / view.world_per_pixel) as f32,
+            window_height: (view.half_height * 2.0 / view.world_per_pixel) as f32,
+            first_x: (left as f32 / step).ceil() * step,
+            first_y: (bottom as f32 / step).ceil() * step,
+            right: right as f32,
+            top: top as f32,
         }
-        let screen_x = window_width / 2.0 + (value - view.center_x as f32) / scale;
-        if !(area.left + margin..=area.right - margin).contains(&f64::from(screen_x)) {
-            continue;
-        }
-        labels.push(AxisLabel {
-            text: format_coordinate(value, step),
-            x: f64::from(screen_x + 3.0),
-            y: x_label_y,
-        });
     }
-    let y_label_x = if f64::from(y_axis_x) < area.left {
-        area.left + 2.0
-    } else if f64::from(y_axis_x) > area.right {
-        area.right - 50.0
-    } else {
-        f64::from(y_axis_x) + 3.0
-    };
-    for index in 0..=((top - first_y) / step).floor().max(0.0) as usize {
-        let value = first_y + index as f32 * step;
-        if value.abs() < grid * 0.5 {
-            continue;
+
+    fn extend_x_labels(&self, labels: &mut Vec<AxisLabel>) {
+        let x_axis_y = self.window_height / 2.0 + self.view.center_y as f32 / self.scale;
+        let label_y = if f64::from(x_axis_y) < self.area.top {
+            self.area.top + 2.0
+        } else if f64::from(x_axis_y) > self.area.bottom {
+            self.area.bottom - 16.0
+        } else {
+            f64::from(x_axis_y) + 3.0
+        };
+        for index in 0..=((self.right - self.first_x) / self.step).floor().max(0.0) as usize {
+            let value = self.first_x + index as f32 * self.step;
+            if value.abs() < self.grid * 0.5 {
+                continue;
+            }
+            let screen_x =
+                self.window_width / 2.0 + (value - self.view.center_x as f32) / self.scale;
+            let visible = (self.area.left + AXIS_LABEL_MARGIN
+                ..=self.area.right - AXIS_LABEL_MARGIN)
+                .contains(&f64::from(screen_x));
+            if !visible {
+                continue;
+            }
+            labels.push(AxisLabel {
+                text: format_coordinate(value, self.step),
+                x: f64::from(screen_x + 3.0),
+                y: label_y,
+            });
         }
-        let screen_y = window_height / 2.0 - (value - view.center_y as f32) / scale;
-        if !(area.top + margin..=area.bottom - margin).contains(&f64::from(screen_y)) {
-            continue;
-        }
-        labels.push(AxisLabel {
-            text: format_coordinate(value, step),
-            x: y_label_x,
-            y: f64::from(screen_y - 8.0),
-        });
     }
-    labels
+
+    fn extend_y_labels(&self, labels: &mut Vec<AxisLabel>) {
+        let y_axis_x = self.window_width / 2.0 - self.view.center_x as f32 / self.scale;
+        let label_x = if f64::from(y_axis_x) < self.area.left {
+            self.area.left + 2.0
+        } else if f64::from(y_axis_x) > self.area.right {
+            self.area.right - 50.0
+        } else {
+            f64::from(y_axis_x) + 3.0
+        };
+        for index in 0..=((self.top - self.first_y) / self.step).floor().max(0.0) as usize {
+            let value = self.first_y + index as f32 * self.step;
+            if value.abs() < self.grid * 0.5 {
+                continue;
+            }
+            let screen_y =
+                self.window_height / 2.0 - (value - self.view.center_y as f32) / self.scale;
+            let visible = (self.area.top + AXIS_LABEL_MARGIN
+                ..=self.area.bottom - AXIS_LABEL_MARGIN)
+                .contains(&f64::from(screen_y));
+            if !visible {
+                continue;
+            }
+            labels.push(AxisLabel {
+                text: format_coordinate(value, self.step),
+                x: label_x,
+                y: f64::from(screen_y - 8.0),
+            });
+        }
+    }
 }
 
 /// Accumulates an axis-aligned bounding box in world coordinates.

@@ -161,6 +161,17 @@ impl FilledPolygon {
     /// Returns [`PolygonError::SelfIntersecting`] for crossings or touching
     /// nonadjacent sides and [`PolygonError::NonFiniteArea`] on overflow.
     pub fn area(&self) -> Result<f64, PolygonError> {
+        self.ensure_simple()?;
+        let area = self.signed_double_area().abs() * 0.5;
+        if area.is_finite() {
+            Ok(area)
+        } else {
+            Err(PolygonError::NonFiniteArea)
+        }
+    }
+
+    /// Rejects crossings or touching nonadjacent sides of the boundary.
+    fn ensure_simple(&self) -> Result<(), PolygonError> {
         let vertices = &self.vertices;
         let count = vertices.len();
         for first in 0..count {
@@ -180,19 +191,20 @@ impl FilledPolygon {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Twice the signed area around the first vertex.
+    fn signed_double_area(&self) -> f64 {
+        let vertices = &self.vertices;
         let origin = vertices[0];
         let mut sum = 0.0;
-        for index in 1..count - 1 {
+        for index in 1..vertices.len() - 1 {
             let a = vertices[index];
             let b = vertices[index + 1];
             sum += (a.x - origin.x) * (b.y - origin.y) - (a.y - origin.y) * (b.x - origin.x);
         }
-        let area = sum.abs() * 0.5;
-        if area.is_finite() {
-            Ok(area)
-        } else {
-            Err(PolygonError::NonFiniteArea)
-        }
+        sum
     }
 
     /// Returns whether a finite real-affine point belongs to the filled region.

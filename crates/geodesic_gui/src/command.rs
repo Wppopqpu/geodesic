@@ -8,10 +8,6 @@ use geodesic_document::Project;
 
 use crate::state::{ActiveTool, GuiState};
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "The command bar keeps its small public grammar in one exhaustive dispatch."
-)]
 pub(crate) fn execute_command(
     construction: &mut Construction,
     source: &str,
@@ -21,8 +17,142 @@ pub(crate) fn execute_command(
         .trim_start_matches(':')
         .split_whitespace()
         .collect();
-    let command = fields.first().ok_or("empty command")?;
-    match *command {
+    let Some(command) = fields.first().copied() else {
+        return Err("empty command".to_owned());
+    };
+    if let Some(result) = dispatch_transformed(construction, command, &fields)? {
+        return Ok(result);
+    }
+    if let Some(result) = dispatch_similarity(construction, command, &fields)? {
+        return Ok(result);
+    }
+    if let Some(result) = dispatch_base_objects(construction, command, &fields)? {
+        return Ok(result);
+    }
+    if let Some(result) = dispatch_circles(construction, command, &fields)? {
+        return Ok(result);
+    }
+    if let Some(result) = dispatch_polygons(construction, command, &fields)? {
+        return Ok(result);
+    }
+    if let Some(result) = dispatch_conics(construction, command, &fields)? {
+        return Ok(result);
+    }
+    if let Some(result) = dispatch_arcs(construction, command, &fields)? {
+        return Ok(result);
+    }
+    if let Some(result) = dispatch_straight_loci(construction, command, &fields)? {
+        return Ok(result);
+    }
+    if let Some(result) = dispatch_loci(construction, command, &fields)? {
+        return Ok(result);
+    }
+    if let Some(result) = dispatch_history(construction, command, &fields)? {
+        return Ok(result);
+    }
+    Err(command_hint(source).to_owned())
+}
+
+/// A transform command shared by every reflected, translated, or rotated image.
+fn transformed(
+    construction: &mut Construction,
+    label: &str,
+    object: &str,
+    transform: TransformDefinition,
+    description: &str,
+) -> Result<String, String> {
+    apply_relation(
+        construction,
+        GeoCommand::AddTransformed {
+            label: parse_label(label)?,
+            object: parse_label(object)?,
+            transform,
+        },
+        description,
+    )
+}
+
+/// Object transforms about lines and points.
+fn dispatch_transformed(
+    construction: &mut Construction,
+    command: &str,
+    fields: &[&str],
+) -> Result<Option<String>, String> {
+    let result = match command {
+        "reflect_line" if fields.len() == 4 => transformed(
+            construction,
+            fields[1],
+            fields[2],
+            TransformDefinition::ReflectLine {
+                axis: parse_label(fields[3])?,
+            },
+            "reflected object",
+        ),
+        "reflect_point" if fields.len() == 4 => transformed(
+            construction,
+            fields[1],
+            fields[2],
+            TransformDefinition::ReflectPoint {
+                center: parse_label(fields[3])?,
+            },
+            "reflected object",
+        ),
+        "translate" if fields.len() == 5 => transformed(
+            construction,
+            fields[1],
+            fields[2],
+            TransformDefinition::Translate {
+                from: parse_label(fields[3])?,
+                to: parse_label(fields[4])?,
+            },
+            "translated object",
+        ),
+        "rotate" if fields.len() == 6 => transformed(
+            construction,
+            fields[1],
+            fields[2],
+            TransformDefinition::Rotate {
+                center: parse_label(fields[3])?,
+                from: parse_label(fields[4])?,
+                to: parse_label(fields[5])?,
+            },
+            "rotated object",
+        ),
+        _ => return Ok(None),
+    };
+    Ok(Some(result?))
+}
+
+/// Similarity transforms and polygon translations.
+fn dispatch_similarity(
+    construction: &mut Construction,
+    command: &str,
+    fields: &[&str],
+) -> Result<Option<String>, String> {
+    let result = match command {
+        "rotate_pairs" if fields.len() == 7 => transformed(
+            construction,
+            fields[1],
+            fields[2],
+            TransformDefinition::RotatePairs {
+                first: parse_label(fields[3])?,
+                first_image: parse_label(fields[4])?,
+                second: parse_label(fields[5])?,
+                second_image: parse_label(fields[6])?,
+            },
+            "rotated object",
+        ),
+        "dilate" if fields.len() == 6 => transformed(
+            construction,
+            fields[1],
+            fields[2],
+            TransformDefinition::Dilate {
+                center: parse_label(fields[3])?,
+                from: parse_label(fields[4])?,
+                to: parse_label(fields[5])?,
+            },
+            "dilated object",
+        ),
         "translated_polygon" if fields.len() == 5 => apply_relation(
             construction,
             GeoCommand::AddTranslatedPolygon {
@@ -34,113 +164,40 @@ pub(crate) fn execute_command(
             "translated polygon",
         ),
         "translate_filled_polygon" if fields.len() == 4 => {
-            let label = parse_label(fields[1])?;
-            construction
-                .apply(GeoCommand::TranslateFilledPolygon {
-                    label: label.clone(),
-                    dx: parse_coordinate(fields[2])?,
-                    dy: parse_coordinate(fields[3])?,
-                })
-                .map_err(|error| error.to_string())?;
-            Ok(format!("translated polygon {label}"))
+            translate_filled_polygon(construction, fields[1], fields[2], fields[3])
         }
-        "reflect_line" if fields.len() == 4 => apply_relation(
-            construction,
-            GeoCommand::AddTransformed {
-                label: parse_label(fields[1])?,
-                object: parse_label(fields[2])?,
-                transform: TransformDefinition::ReflectLine {
-                    axis: parse_label(fields[3])?,
-                },
-            },
-            "reflected object",
-        ),
-        "reflect_point" if fields.len() == 4 => apply_relation(
-            construction,
-            GeoCommand::AddTransformed {
-                label: parse_label(fields[1])?,
-                object: parse_label(fields[2])?,
-                transform: TransformDefinition::ReflectPoint {
-                    center: parse_label(fields[3])?,
-                },
-            },
-            "reflected object",
-        ),
-        "translate" if fields.len() == 5 => apply_relation(
-            construction,
-            GeoCommand::AddTransformed {
-                label: parse_label(fields[1])?,
-                object: parse_label(fields[2])?,
-                transform: TransformDefinition::Translate {
-                    from: parse_label(fields[3])?,
-                    to: parse_label(fields[4])?,
-                },
-            },
-            "translated object",
-        ),
-        "rotate" if fields.len() == 6 => apply_relation(
-            construction,
-            GeoCommand::AddTransformed {
-                label: parse_label(fields[1])?,
-                object: parse_label(fields[2])?,
-                transform: TransformDefinition::Rotate {
-                    center: parse_label(fields[3])?,
-                    from: parse_label(fields[4])?,
-                    to: parse_label(fields[5])?,
-                },
-            },
-            "rotated object",
-        ),
-        "rotate_pairs" if fields.len() == 7 => apply_relation(
-            construction,
-            GeoCommand::AddTransformed {
-                label: parse_label(fields[1])?,
-                object: parse_label(fields[2])?,
-                transform: TransformDefinition::RotatePairs {
-                    first: parse_label(fields[3])?,
-                    first_image: parse_label(fields[4])?,
-                    second: parse_label(fields[5])?,
-                    second_image: parse_label(fields[6])?,
-                },
-            },
-            "rotated object",
-        ),
-        "dilate" if fields.len() == 6 => apply_relation(
-            construction,
-            GeoCommand::AddTransformed {
-                label: parse_label(fields[1])?,
-                object: parse_label(fields[2])?,
-                transform: TransformDefinition::Dilate {
-                    center: parse_label(fields[3])?,
-                    from: parse_label(fields[4])?,
-                    to: parse_label(fields[5])?,
-                },
-            },
-            "dilated object",
-        ),
-        "point" if fields.len() == 4 => {
-            let label = parse_label(fields[1])?;
-            let x = parse_coordinate(fields[2])?;
-            let y = parse_coordinate(fields[3])?;
-            construction
-                .apply(GeoCommand::AddPoint {
-                    label: label.clone(),
-                    point: ProjectivePoint::real_affine(x, y),
-                })
-                .map_err(|error| error.to_string())?;
-            Ok(format!("created point {label}"))
-        }
-        "line" if fields.len() == 4 => {
-            let label = parse_label(fields[1])?;
-            construction
-                .apply(GeoCommand::AddLineThrough {
-                    label: label.clone(),
-                    first: parse_label(fields[2])?,
-                    second: parse_label(fields[3])?,
-                })
-                .map_err(|error| error.to_string())?;
-            Ok(format!("created line {label}"))
-        }
+        _ => return Ok(None),
+    };
+    Ok(Some(result?))
+}
+
+/// Moves a filled polygon by a coordinate offset.
+fn translate_filled_polygon(
+    construction: &mut Construction,
+    label: &str,
+    dx: &str,
+    dy: &str,
+) -> Result<String, String> {
+    let label = parse_label(label)?;
+    construction
+        .apply(GeoCommand::TranslateFilledPolygon {
+            label: label.clone(),
+            dx: parse_coordinate(dx)?,
+            dy: parse_coordinate(dy)?,
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(format!("translated polygon {label}"))
+}
+
+/// Independent points, lines, and bounded objects.
+fn dispatch_base_objects(
+    construction: &mut Construction,
+    command: &str,
+    fields: &[&str],
+) -> Result<Option<String>, String> {
+    let result = match command {
+        "point" if fields.len() == 4 => add_point(construction, fields[1], fields[2], fields[3]),
+        "line" if fields.len() == 4 => add_line(construction, fields[1], fields[2], fields[3]),
         "segment" if fields.len() == 4 => apply_relation(
             construction,
             GeoCommand::AddSegment {
@@ -168,43 +225,51 @@ pub(crate) fn execute_command(
             },
             "vector",
         ),
-        "filled_polygon" if fields.len() >= 5 => apply_relation(
-            construction,
-            GeoCommand::AddFilledPolygon {
-                label: parse_label(fields[1])?,
-                vertices: fields[2..]
-                    .iter()
-                    .map(|field| parse_label(field))
-                    .collect::<Result<_, _>>()?,
-            },
-            "filled polygon",
-        ),
-        "polygon_area" if fields.len() == 3 => apply_relation(
-            construction,
-            GeoCommand::AddPolygonArea {
-                label: parse_label(fields[1])?,
-                polygon: parse_label(fields[2])?,
-            },
-            "polygon area",
-        ),
-        "regular_polygon" if fields.len() == 5 => {
-            let sides: u32 = fields[4]
-                .parse()
-                .map_err(|_| "invalid polygon side count".to_owned())?;
-            crate::canvas::add_regular_polygon(
-                construction,
-                &parse_label(fields[1])?,
-                &parse_label(fields[2])?,
-                &parse_label(fields[3])?,
-                sides,
-            )
-            .map(|vertices| {
-                format!(
-                    "created regular polygon with {} vertex points",
-                    vertices.len(),
-                )
-            })
-        }
+        _ => return Ok(None),
+    };
+    Ok(Some(result?))
+}
+
+fn add_point(
+    construction: &mut Construction,
+    label: &str,
+    x: &str,
+    y: &str,
+) -> Result<String, String> {
+    let label = parse_label(label)?;
+    construction
+        .apply(GeoCommand::AddPoint {
+            label: label.clone(),
+            point: ProjectivePoint::real_affine(parse_coordinate(x)?, parse_coordinate(y)?),
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(format!("created point {label}"))
+}
+
+fn add_line(
+    construction: &mut Construction,
+    label: &str,
+    first: &str,
+    second: &str,
+) -> Result<String, String> {
+    let label = parse_label(label)?;
+    construction
+        .apply(GeoCommand::AddLineThrough {
+            label: label.clone(),
+            first: parse_label(first)?,
+            second: parse_label(second)?,
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(format!("created line {label}"))
+}
+
+/// Circles and the conic through five points.
+fn dispatch_circles(
+    construction: &mut Construction,
+    command: &str,
+    fields: &[&str],
+) -> Result<Option<String>, String> {
+    let result = match command {
         "circle_center_point" if fields.len() == 4 => apply_relation(
             construction,
             GeoCommand::AddCircleCenterPoint {
@@ -248,6 +313,77 @@ pub(crate) fn execute_command(
             },
             "conic",
         ),
+        _ => return Ok(None),
+    };
+    Ok(Some(result?))
+}
+
+/// Polygons and their measurements.
+fn dispatch_polygons(
+    construction: &mut Construction,
+    command: &str,
+    fields: &[&str],
+) -> Result<Option<String>, String> {
+    let result = match command {
+        "filled_polygon" if fields.len() >= 5 => apply_relation(
+            construction,
+            GeoCommand::AddFilledPolygon {
+                label: parse_label(fields[1])?,
+                vertices: fields[2..]
+                    .iter()
+                    .map(|field| parse_label(field))
+                    .collect::<Result<_, _>>()?,
+            },
+            "filled polygon",
+        ),
+        "polygon_area" if fields.len() == 3 => apply_relation(
+            construction,
+            GeoCommand::AddPolygonArea {
+                label: parse_label(fields[1])?,
+                polygon: parse_label(fields[2])?,
+            },
+            "polygon area",
+        ),
+        "regular_polygon" if fields.len() == 5 => {
+            add_regular_polygon(construction, fields[1], fields[2], fields[3], fields[4])
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(result?))
+}
+
+fn add_regular_polygon(
+    construction: &mut Construction,
+    label: &str,
+    first: &str,
+    second: &str,
+    sides: &str,
+) -> Result<String, String> {
+    let sides: u32 = sides
+        .parse()
+        .map_err(|_| "invalid polygon side count".to_owned())?;
+    crate::canvas::add_regular_polygon(
+        construction,
+        &parse_label(label)?,
+        &parse_label(first)?,
+        &parse_label(second)?,
+        sides,
+    )
+    .map(|vertices| {
+        format!(
+            "created regular polygon with {} vertex points",
+            vertices.len(),
+        )
+    })
+}
+
+/// Conics from foci, points, and a directrix.
+fn dispatch_conics(
+    construction: &mut Construction,
+    command: &str,
+    fields: &[&str],
+) -> Result<Option<String>, String> {
+    let result = match command {
         "ellipse" if fields.len() == 5 => apply_relation(
             construction,
             GeoCommand::AddEllipseFociPoint {
@@ -285,6 +421,18 @@ pub(crate) fn execute_command(
             },
             "center",
         ),
+        _ => return Ok(None),
+    };
+    Ok(Some(result?))
+}
+
+/// Circular arcs, sectors, and the midpoint of two points.
+fn dispatch_arcs(
+    construction: &mut Construction,
+    command: &str,
+    fields: &[&str],
+) -> Result<Option<String>, String> {
+    let result = match command {
         "circular_arc" if fields.len() == 5 => apply_relation(
             construction,
             GeoCommand::AddCircularArc {
@@ -323,6 +471,18 @@ pub(crate) fn execute_command(
             },
             "midpoint",
         ),
+        _ => return Ok(None),
+    };
+    Ok(Some(result?))
+}
+
+/// Lines through points and their intersections.
+fn dispatch_straight_loci(
+    construction: &mut Construction,
+    command: &str,
+    fields: &[&str],
+) -> Result<Option<String>, String> {
+    let result = match command {
         "perpendicular_bisector" if fields.len() == 4 => apply_relation(
             construction,
             GeoCommand::AddPerpendicularBisector {
@@ -332,25 +492,7 @@ pub(crate) fn execute_command(
             },
             "perpendicular bisector",
         ),
-        "intersection" if matches!(fields.len(), 4 | 5) => {
-            let branch = if fields.len() == 5 {
-                fields[4]
-                    .parse()
-                    .map_err(|_| "invalid intersection branch".to_owned())?
-            } else {
-                1
-            };
-            apply_relation(
-                construction,
-                GeoCommand::AddIntersection {
-                    label: parse_label(fields[1])?,
-                    first: parse_label(fields[2])?,
-                    second: parse_label(fields[3])?,
-                    branch,
-                },
-                "intersection",
-            )
-        }
+        "intersection" if matches!(fields.len(), 4 | 5) => add_intersection(construction, fields),
         "parallel" if fields.len() == 4 => apply_relation(
             construction,
             GeoCommand::AddParallelThrough {
@@ -369,6 +511,38 @@ pub(crate) fn execute_command(
             },
             "perpendicular line",
         ),
+        _ => return Ok(None),
+    };
+    Ok(Some(result?))
+}
+
+fn add_intersection(construction: &mut Construction, fields: &[&str]) -> Result<String, String> {
+    let branch = if fields.len() == 5 {
+        fields[4]
+            .parse()
+            .map_err(|_| "invalid intersection branch".to_owned())?
+    } else {
+        1
+    };
+    apply_relation(
+        construction,
+        GeoCommand::AddIntersection {
+            label: parse_label(fields[1])?,
+            first: parse_label(fields[2])?,
+            second: parse_label(fields[3])?,
+            branch,
+        },
+        "intersection",
+    )
+}
+
+/// Angle bisectors and points constrained to a locus.
+fn dispatch_loci(
+    construction: &mut Construction,
+    command: &str,
+    fields: &[&str],
+) -> Result<Option<String>, String> {
+    let result = match command {
         "angle_bisector" if fields.len() == 5 => apply_relation(
             construction,
             GeoCommand::AddAngleBisector {
@@ -399,48 +573,34 @@ pub(crate) fn execute_command(
             "point on object",
         ),
         "move_point_on_locus" if fields.len() == 3 => {
-            let label = parse_label(fields[1])?;
-            let parameter = LocusParameter::real(parse_coordinate(fields[2])?);
-            construction
-                .apply(GeoCommand::MovePointOnLocus { label, parameter })
-                .map_err(|error| error.to_string())?;
-            Ok("moved point on object".to_owned())
+            move_point_on_locus(construction, fields[1], fields[2])
         }
-        "move" if fields.len() == 4 => {
-            let label = parse_label(fields[1])?;
-            let x = parse_coordinate(fields[2])?;
-            let y = parse_coordinate(fields[3])?;
-            let object = construction
-                .evaluate()
-                .map_err(|error| error.to_string())?
-                .object(&label)
-                .ok_or_else(|| format!("object label `{label}` does not exist"))?;
-            let command = match object {
-                GeometricObject::Point(_) => GeoCommand::MovePoint {
-                    label: label.clone(),
-                    point: ProjectivePoint::real_affine(x, y),
-                },
-                GeometricObject::Line(line) => GeoCommand::MoveLine {
-                    label: label.clone(),
-                    line: parallel_through(ProjectivePoint::real_affine(x, y), line)
-                        .map_err(|error| error.to_string())?,
-                },
-                GeometricObject::Segment(_)
-                | GeometricObject::Ray(_)
-                | GeometricObject::Vector(_)
-                | GeometricObject::Conic(_)
-                | GeometricObject::CircularArc(_)
-                | GeometricObject::CircularSector(_)
-                | GeometricObject::FilledPolygon(_)
-                | GeometricObject::Measurement(_) => {
-                    return Err("only free points and lines can be moved".to_owned());
-                }
-            };
-            construction
-                .apply(command)
-                .map_err(|error| error.to_string())?;
-            Ok(format!("moved object {label}"))
-        }
+        _ => return Ok(None),
+    };
+    Ok(Some(result?))
+}
+
+fn move_point_on_locus(
+    construction: &mut Construction,
+    label: &str,
+    parameter: &str,
+) -> Result<String, String> {
+    let label = parse_label(label)?;
+    let parameter = LocusParameter::real(parse_coordinate(parameter)?);
+    construction
+        .apply(GeoCommand::MovePointOnLocus { label, parameter })
+        .map_err(|error| error.to_string())?;
+    Ok("moved point on object".to_owned())
+}
+
+/// Moving a free object and the construction history.
+fn dispatch_history(
+    construction: &mut Construction,
+    command: &str,
+    fields: &[&str],
+) -> Result<Option<String>, String> {
+    let result = match command {
+        "move" if fields.len() == 4 => move_object(construction, fields[1], fields[2], fields[3]),
         "undo" if fields.len() == 1 => construction
             .undo()
             .map(|()| "undid command".to_owned())
@@ -449,8 +609,60 @@ pub(crate) fn execute_command(
             .redo()
             .map(|()| "redid command".to_owned())
             .map_err(|error| error.to_string()),
-        _ => Err(command_hint(source).to_owned()),
-    }
+        _ => return Ok(None),
+    };
+    Ok(Some(result?))
+}
+
+/// Moves a free point or line to a real affine position.
+fn move_object(
+    construction: &mut Construction,
+    label: &str,
+    x: &str,
+    y: &str,
+) -> Result<String, String> {
+    let label = parse_label(label)?;
+    let x = parse_coordinate(x)?;
+    let y = parse_coordinate(y)?;
+    let object = construction
+        .evaluate()
+        .map_err(|error| error.to_string())?
+        .object(&label)
+        .ok_or_else(|| format!("object label `{label}` does not exist"))?;
+    let command = match object {
+        GeometricObject::Point(_) => GeoCommand::MovePoint {
+            label: label.clone(),
+            point: ProjectivePoint::real_affine(x, y),
+        },
+        GeometricObject::Line(line) => GeoCommand::MoveLine {
+            label: label.clone(),
+            line: parallel_through(ProjectivePoint::real_affine(x, y), line)
+                .map_err(|error| error.to_string())?,
+        },
+        GeometricObject::Segment(_)
+        | GeometricObject::Ray(_)
+        | GeometricObject::Vector(_)
+        | GeometricObject::Conic(_)
+        | GeometricObject::CircularArc(_)
+        | GeometricObject::CircularSector(_)
+        | GeometricObject::FilledPolygon(_)
+        | GeometricObject::Measurement(_) => {
+            return Err("only free points and lines can be moved".to_owned());
+        }
+    };
+    construction
+        .apply(command)
+        .map_err(|error| error.to_string())?;
+    Ok(format!("moved object {label}"))
+}
+
+/// Parsed arguments of `:intersection_remaining`.
+struct RemainingRequest {
+    label: Label,
+    first: Label,
+    second: Label,
+    index: Option<u32>,
+    excluded: Vec<Label>,
 }
 
 /// Executes `:intersection_remaining label first second [n] [excluded...]`.
@@ -459,6 +671,22 @@ pub(crate) fn execute_command(
 /// excluded. An omitted index creates every remaining branch; the first uses
 /// the supplied label and the others receive generated labels.
 fn execute_remaining_intersection(state: &mut GuiState, remainder: &str) -> Result<String, String> {
+    let request = parse_remaining_request(state, remainder)?;
+    let remaining = state
+        .project
+        .construction
+        .remaining_intersection_candidates(&request.first, &request.second, &request.excluded)
+        .map_err(|error| error.to_string())?;
+    if remaining.is_empty() {
+        return Ok("all intersections already exist".to_owned());
+    }
+    match request.index {
+        Some(index) => create_remaining_intersection(state, request, index, remaining.len()),
+        None => create_all_remaining_intersections(state, request, remaining.len()),
+    }
+}
+
+fn parse_remaining_request(state: &GuiState, remainder: &str) -> Result<RemainingRequest, String> {
     let mut fields = remainder.split_whitespace();
     let (Some(label), Some(first), Some(second)) = (fields.next(), fields.next(), fields.next())
     else {
@@ -470,85 +698,103 @@ fn execute_remaining_intersection(state: &mut GuiState, remainder: &str) -> Resu
     let first = parse_label(first)?;
     let second = parse_label(second)?;
     let mut rest = fields.peekable();
-    let index = match rest
-        .peek()
-        .map(|token| token.parse::<u32>())
-        .and_then(Result::ok)
-    {
-        Some(index) => {
-            rest.next();
-            Some(index)
-        }
-        None => None,
-    };
+    let index = take_optional_index(&mut rest);
     let explicit = rest.map(parse_label).collect::<Result<Vec<_>, _>>()?;
     let excluded = if explicit.is_empty() {
         geodesic_document::marked_intersections(&state.project, &first, &second)
     } else {
         explicit
     };
-    let remaining = state
-        .project
-        .construction
-        .remaining_intersection_candidates(&first, &second, &excluded)
-        .map_err(|error| error.to_string())?;
-    if remaining.is_empty() {
-        return Ok("all intersections already exist".to_owned());
-    }
-    let Some(index) = index else {
-        let count = u32::try_from(remaining.len()).unwrap_or(u32::MAX);
-        let generated = crate::canvas::next_tool_labels(
-            &state.project.construction,
-            ActiveTool::Intersection,
-            count,
-        )
-        .ok_or_else(|| "unable to create object labels".to_owned())?;
-        let mut labels = vec![label];
-        for candidate in generated {
-            if labels.len() >= remaining.len() {
-                break;
-            }
-            if !labels.contains(&candidate) {
-                labels.push(candidate);
-            }
-        }
-        if labels.len() < remaining.len() {
-            return Err("unable to create enough object labels".to_owned());
-        }
-        state
-            .project
-            .construction
-            .apply(GeoCommand::AddRemainingIntersections {
-                labels,
-                first,
-                second,
-                excluded,
-            })
-            .map_err(|error| error.to_string())?;
-        return Ok(format!(
-            "created {} remaining intersections",
-            remaining.len(),
-        ));
-    };
+    Ok(RemainingRequest {
+        label,
+        first,
+        second,
+        index,
+        excluded,
+    })
+}
+
+/// Consumes a leading numeric argument, if the next token is one.
+fn take_optional_index(
+    fields: &mut std::iter::Peekable<std::str::SplitWhitespace<'_>>,
+) -> Option<u32> {
+    let index = fields.peek()?.parse().ok()?;
+    fields.next();
+    Some(index)
+}
+
+/// Creates one selected remaining branch under the supplied label.
+fn create_remaining_intersection(
+    state: &mut GuiState,
+    request: RemainingRequest,
+    index: u32,
+    count: usize,
+) -> Result<String, String> {
     let limit = usize::try_from(index).unwrap_or(usize::MAX);
-    if index == 0 || limit > remaining.len() {
-        return Err(format!(
-            "remaining index must be between 1 and {}",
-            remaining.len(),
-        ));
+    if index == 0 || limit > count {
+        return Err(format!("remaining index must be between 1 and {count}"));
     }
+    let label = request.label;
     state
         .project
         .construction
         .apply(GeoCommand::AddRemainingIntersection {
             label: label.clone(),
-            first,
-            second,
-            excluded,
+            first: request.first,
+            second: request.second,
+            excluded: request.excluded,
             index,
         })
         .map_err(|error| error.to_string())?;
     Ok(format!("created intersection {label}"))
+}
+
+/// Creates every remaining branch with the supplied and generated labels.
+fn create_all_remaining_intersections(
+    state: &mut GuiState,
+    request: RemainingRequest,
+    count: usize,
+) -> Result<String, String> {
+    let label_count = u32::try_from(count).unwrap_or(u32::MAX);
+    let generated = crate::canvas::next_tool_labels(
+        &state.project.construction,
+        ActiveTool::Intersection,
+        label_count,
+    )
+    .ok_or_else(|| "unable to create object labels".to_owned())?;
+    let labels = collect_remaining_labels(request.label, generated, count)?;
+    state
+        .project
+        .construction
+        .apply(GeoCommand::AddRemainingIntersections {
+            labels,
+            first: request.first,
+            second: request.second,
+            excluded: request.excluded,
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(format!("created {count} remaining intersections"))
+}
+
+/// The supplied label followed by enough distinct generated ones.
+fn collect_remaining_labels(
+    label: Label,
+    generated: impl IntoIterator<Item = Label>,
+    count: usize,
+) -> Result<Vec<Label>, String> {
+    let mut labels = vec![label];
+    for candidate in generated {
+        if labels.len() >= count {
+            break;
+        }
+        if !labels.contains(&candidate) {
+            labels.push(candidate);
+        }
+    }
+    if labels.len() < count {
+        return Err("unable to create enough object labels".to_owned());
+    }
+    Ok(labels)
 }
 
 /// Replaces quoted caption references with their object labels.
@@ -613,69 +859,118 @@ pub(crate) fn execute_project_command(
     source: &str,
 ) -> Result<String, String> {
     let resolved = resolve_caption_references(&state.project, source)?;
-    let source = resolved.as_str();
+    let (command, remainder) = split_command(&resolved);
+    if let Some(result) = execute_project_level_command(state, command, remainder) {
+        return result;
+    }
+    execute_command(&mut state.project.construction, &resolved)
+}
+
+/// Command name and trimmed remainder of a command line.
+fn split_command(source: &str) -> (&str, &str) {
     let trimmed = source.trim().trim_start_matches(':');
-    let (command, remainder) = trimmed
+    trimmed
         .split_once(char::is_whitespace)
         .map_or((trimmed, ""), |(command, remainder)| {
             (command, remainder.trim())
-        });
-    if command == "hide" || command == "show" {
-        if remainder.is_empty() {
-            return Err(format!("usage: :{command} label"));
-        }
-        let label = parse_label(remainder)?;
-        if !state.project.construction.contains_label(&label) {
-            return Err(format!("unknown object `{label}`"));
-        }
-        state.toggle_visibility(&label);
-        return Ok(state.message.clone());
+        })
+}
+
+/// Project-level commands, or `None` for geometry commands.
+fn execute_project_level_command(
+    state: &mut GuiState,
+    command: &str,
+    remainder: &str,
+) -> Option<Result<String, String>> {
+    match command {
+        "hide" | "show" => Some(toggle_object_visibility(state, command, remainder)),
+        "intersection_remaining" => Some(execute_remaining_intersection(state, remainder)),
+        "mark" | "unmark" => Some(edit_mark_command(state, command, remainder)),
+        "caption" => Some(set_caption(state, remainder)),
+        _ => None,
     }
-    if command == "intersection_remaining" {
-        return execute_remaining_intersection(state, remainder);
+}
+
+/// Shows or hides one existing object.
+fn toggle_object_visibility(
+    state: &mut GuiState,
+    command: &str,
+    remainder: &str,
+) -> Result<String, String> {
+    if remainder.is_empty() {
+        return Err(format!("usage: :{command} label"));
     }
-    if command == "mark" || command == "unmark" {
-        let usage = if command == "mark" {
-            "usage: :mark track point [ordinary|trivial|ignored]"
+    let label = parse_label(remainder)?;
+    if !state.project.construction.contains_label(&label) {
+        return Err(format!("unknown object `{label}`"));
+    }
+    state.toggle_visibility(&label);
+    Ok(state.message.clone())
+}
+
+/// Adds or removes one explicit mark.
+fn edit_mark_command(
+    state: &mut GuiState,
+    command: &str,
+    remainder: &str,
+) -> Result<String, String> {
+    let usage = mark_usage(command);
+    let mut fields = remainder.split_whitespace();
+    let (Some(track), Some(point)) = (fields.next(), fields.next()) else {
+        return Err(usage.to_owned());
+    };
+    let track = parse_label(track)?;
+    let point = parse_label(point)?;
+    let mark = if command == "unmark" {
+        ensure_no_more_arguments(&mut fields, usage)?;
+        geodesic_document::MarkCommand::Remove { track, point }
+    } else {
+        let kind = parse_mark_kind(fields.next().unwrap_or("ordinary"))?;
+        ensure_no_more_arguments(&mut fields, usage)?;
+        geodesic_document::MarkCommand::Add { track, point, kind }
+    };
+    state.edit_mark(mark).map_err(|error| error.to_string())?;
+    Ok(format!(
+        "{} mark",
+        if command == "mark" {
+            "added"
         } else {
-            "usage: :unmark track point"
-        };
-        let mut fields = remainder.split_whitespace();
-        let (Some(track), Some(point)) = (fields.next(), fields.next()) else {
-            return Err(usage.to_owned());
-        };
-        let track = parse_label(track)?;
-        let point = parse_label(point)?;
-        let mark = if command == "unmark" {
-            if fields.next().is_some() {
-                return Err(usage.to_owned());
-            }
-            geodesic_document::MarkCommand::Remove { track, point }
-        } else {
-            let kind = match fields.next().unwrap_or("ordinary") {
-                "ordinary" => geodesic_document::MarkKind::Ordinary,
-                "trivial" => geodesic_document::MarkKind::Trivial,
-                "ignored" => geodesic_document::MarkKind::Ignored,
-                other => return Err(format!("unknown mark kind `{other}`")),
-            };
-            if fields.next().is_some() {
-                return Err(usage.to_owned());
-            }
-            geodesic_document::MarkCommand::Add { track, point, kind }
-        };
-        state.edit_mark(mark).map_err(|error| error.to_string())?;
-        return Ok(format!(
-            "{} mark",
-            if command == "mark" {
-                "added"
-            } else {
-                "removed"
-            },
-        ));
+            "removed"
+        },
+    ))
+}
+
+fn mark_usage(command: &str) -> &'static str {
+    if command == "mark" {
+        "usage: :mark track point [ordinary|trivial|ignored]"
+    } else {
+        "usage: :unmark track point"
     }
-    if command != "caption" {
-        return execute_command(&mut state.project.construction, source);
+}
+
+fn parse_mark_kind(name: &str) -> Result<geodesic_document::MarkKind, String> {
+    use geodesic_document::MarkKind;
+    match name {
+        "ordinary" => Ok(MarkKind::Ordinary),
+        "trivial" => Ok(MarkKind::Trivial),
+        "ignored" => Ok(MarkKind::Ignored),
+        other => Err(format!("unknown mark kind `{other}`")),
     }
+}
+
+fn ensure_no_more_arguments(
+    fields: &mut std::str::SplitWhitespace<'_>,
+    usage: &str,
+) -> Result<(), String> {
+    if fields.next().is_some() {
+        Err(usage.to_owned())
+    } else {
+        Ok(())
+    }
+}
+
+/// Sets or clears the caption of one object.
+fn set_caption(state: &mut GuiState, remainder: &str) -> Result<String, String> {
     let (label, latex) = remainder
         .split_once(char::is_whitespace)
         .map_or((remainder, ""), |(label, latex)| (label, latex.trim()));
@@ -1254,44 +1549,77 @@ fn command_tokens(source: &str) -> (Vec<CommandToken>, bool) {
             continue;
         }
         trailing_space = false;
-        let mut text = String::new();
-        let mut quoted = false;
-        let mut end = start + character.len_utf8();
-        if character == '"' {
-            quoted = true;
-            let mut escaped = false;
-            for (index, character) in characters.by_ref() {
-                end = index + character.len_utf8();
-                if escaped {
-                    text.push(character);
-                    escaped = false;
-                } else if character == '\\' {
-                    escaped = true;
-                } else if character == '"' {
-                    break;
-                } else {
-                    text.push(character);
-                }
-            }
-        } else {
-            text.push(character);
-            while let Some(&(index, character)) = characters.peek() {
-                if character.is_whitespace() {
-                    break;
-                }
-                text.push(character);
-                end = index + character.len_utf8();
-                characters.next();
-            }
-        }
-        tokens.push(CommandToken {
-            text,
-            quoted,
-            start,
-            end,
-        });
+        tokens.push(next_token(start, character, &mut characters));
     }
     (tokens, trailing_space)
+}
+
+/// One token starting at `start`, advancing the source iterator past it.
+fn next_token(
+    start: usize,
+    character: char,
+    characters: &mut std::iter::Peekable<std::str::CharIndices<'_>>,
+) -> CommandToken {
+    if character == '"' {
+        quoted_token(start, character, characters)
+    } else {
+        plain_token(start, character, characters)
+    }
+}
+
+/// A double-quoted token, with escapes resolved and the quotes removed.
+fn quoted_token(
+    start: usize,
+    opening: char,
+    characters: &mut std::iter::Peekable<std::str::CharIndices<'_>>,
+) -> CommandToken {
+    let mut text = String::new();
+    let mut escaped = false;
+    let mut end = start + opening.len_utf8();
+    for (index, character) in characters.by_ref() {
+        end = index + character.len_utf8();
+        if escaped {
+            text.push(character);
+            escaped = false;
+        } else if character == '\\' {
+            escaped = true;
+        } else if character == '"' {
+            break;
+        } else {
+            text.push(character);
+        }
+    }
+    CommandToken {
+        text,
+        quoted: true,
+        start,
+        end,
+    }
+}
+
+/// An unquoted token, ending before the next whitespace.
+fn plain_token(
+    start: usize,
+    opening: char,
+    characters: &mut std::iter::Peekable<std::str::CharIndices<'_>>,
+) -> CommandToken {
+    let mut text = String::new();
+    text.push(opening);
+    let mut end = start + opening.len_utf8();
+    while let Some(&(index, character)) = characters.peek() {
+        if character.is_whitespace() {
+            break;
+        }
+        text.push(character);
+        end = index + character.len_utf8();
+        characters.next();
+    }
+    CommandToken {
+        text,
+        quoted: false,
+        start,
+        end,
+    }
 }
 
 /// Whether a completion candidate is a command or an existing object.

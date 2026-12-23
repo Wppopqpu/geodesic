@@ -203,23 +203,12 @@ pub(super) fn is_area_target(state: &GuiState, label: &geodesic_core::Label) -> 
         })
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "Tool input selection and one-command construction remain together."
-)]
 pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: f32, alt: bool) {
     if state.regular_polygon_input.is_some() {
         return;
     }
     if state.active_tool == ActiveTool::PolygonArea {
-        let Some(polygon) = canvas_candidates(&state.project, world, camera_scale)
-            .into_iter()
-            .find(|label| is_area_target(state, label))
-        else {
-            "select a filled polygon".clone_into(&mut state.message);
-            return;
-        };
-        create_polygon_area(state, polygon);
+        apply_polygon_area_click(state, world, camera_scale);
         return;
     }
     if state.active_tool == ActiveTool::Point {
@@ -239,53 +228,81 @@ pub(super) fn apply_tool_click(state: &mut GuiState, world: Vec2, camera_scale: 
         return;
     }
     let parameter = next_parameter(state);
-    let expects_supporting_locus = parameter == NextParameter::SupportingLocus;
-    let input = if state.active_tool == ActiveTool::PointOnLocus {
+    let Some(input) = select_tool_input(state, world, camera_scale, alt, parameter) else {
+        state.message = state.tool_hint().to_owned();
+        return;
+    };
+    if state.active_tool == ActiveTool::FilledPolygon {
+        apply_filled_polygon_input(state, input);
+        return;
+    }
+    state.tool_inputs.push(input);
+    finish_collected_inputs(state, world);
+}
+
+/// The Polygon area tool: measures the filled polygon under the cursor.
+fn apply_polygon_area_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
+    let Some(polygon) = canvas_candidates(&state.project, world, camera_scale)
+        .into_iter()
+        .find(|label| is_area_target(state, label))
+    else {
+        "select a filled polygon".clone_into(&mut state.message);
+        return;
+    };
+    create_polygon_area(state, polygon);
+}
+
+/// The next tool input under the cursor, according to what the tool expects.
+fn select_tool_input(
+    state: &GuiState,
+    world: Vec2,
+    camera_scale: f32,
+    alt: bool,
+    parameter: NextParameter,
+) -> Option<Label> {
+    if state.active_tool == ActiveTool::PointOnLocus {
         select_canvas_point_path(&state.project, world, camera_scale)
-    } else if expects_supporting_locus {
+    } else if parameter == NextParameter::SupportingLocus {
         select_canvas_supporting_locus(&state.project, world, camera_scale)
     } else if parameter == NextParameter::Transformable {
         select_transformable_object(state, world, camera_scale)
     } else {
         select_point_input(state, world, camera_scale, alt)
-    };
-    let Some(input) = input else {
-        state.message = state.tool_hint().to_owned();
-        return;
-    };
-    if state.active_tool == ActiveTool::FilledPolygon {
-        if state.tool_inputs.first() == Some(&input) && state.tool_inputs.len() >= 3 {
-            let vertices = std::mem::take(&mut state.tool_inputs);
-            let Some(label) = next_tool_label(&state.project.construction, state.active_tool)
-            else {
-                "error: unable to create an object label".clone_into(&mut state.message);
-                return;
-            };
-            match state
-                .project
-                .construction
-                .apply(GeoCommand::AddFilledPolygon {
-                    label: label.clone(),
-                    vertices,
-                }) {
-                Ok(()) => {
-                    state.select_only(label.clone());
-                    state.message = format!("created polygon {label}");
-                    state.sync_lisp_draft();
-                }
-                Err(error) => state.message = format!("error: {error}"),
-            }
-        } else if state.tool_inputs.contains(&input) {
-            "select a new vertex or close at the first vertex".clone_into(&mut state.message);
-        } else {
-            state.tool_inputs.push(input);
-            "select another vertex; close at the first vertex".clone_into(&mut state.message);
-        }
-        return;
     }
-    // Repeated inputs are allowed: some constructions use the same object in
-    // more than one role, and each occurrence earns its own highlight ring.
-    state.tool_inputs.push(input);
+}
+
+/// Collects one vertex of a filled polygon, closing it at the first vertex.
+fn apply_filled_polygon_input(state: &mut GuiState, input: Label) {
+    if state.tool_inputs.first() == Some(&input) && state.tool_inputs.len() >= 3 {
+        let vertices = std::mem::take(&mut state.tool_inputs);
+        let Some(label) = next_tool_label(&state.project.construction, state.active_tool) else {
+            "error: unable to create an object label".clone_into(&mut state.message);
+            return;
+        };
+        match state
+            .project
+            .construction
+            .apply(GeoCommand::AddFilledPolygon {
+                label: label.clone(),
+                vertices,
+            }) {
+            Ok(()) => {
+                state.select_only(label.clone());
+                state.message = format!("created polygon {label}");
+                state.sync_lisp_draft();
+            }
+            Err(error) => state.message = format!("error: {error}"),
+        }
+    } else if state.tool_inputs.contains(&input) {
+        "select a new vertex or close at the first vertex".clone_into(&mut state.message);
+    } else {
+        state.tool_inputs.push(input);
+        "select another vertex; close at the first vertex".clone_into(&mut state.message);
+    }
+}
+
+/// Finishes the construction once its inputs are collected.
+fn finish_collected_inputs(state: &mut GuiState, world: Vec2) {
     let expected = required_inputs(state);
     if state.tool_inputs.len() < expected {
         state.message = state.tool_hint().to_owned();
@@ -422,66 +439,79 @@ pub(crate) fn apply_tool_label(state: &mut GuiState, label: Label, alt: bool) {
         ActiveTool::Mark | ActiveTool::Point => {
             "this tool takes its input from the canvas".clone_into(&mut state.message);
         }
-        ActiveTool::Intersection => {
-            if !is_intersectable(&snapshot, &label) {
-                state.message = format!("{label} is not an intersectable object");
-                return;
-            }
-            if state.tool_inputs.contains(&label) {
-                state.tool_inputs.clear();
-                "intersection selection cleared".clone_into(&mut state.message);
-                return;
-            }
-            state.tool_inputs.push(label);
-            if state.tool_inputs.len() < 2 {
-                "select a second object".clone_into(&mut state.message);
-                return;
-            }
-            let first = state.tool_inputs[0].clone();
-            let second = state.tool_inputs[1].clone();
-            state.tool_inputs.clear();
-            create_all_intersections(state, first, second);
-        }
+        ActiveTool::Intersection => apply_intersection_label(state, &snapshot, label),
         ActiveTool::Midpoint if state.tool_inputs.is_empty() => {
-            if matches!(snapshot.object(&label), Some(GeometricObject::Conic(_))) {
-                create_conic_center(state, label);
-            } else if accepts_parameter(state, &snapshot, &label, NextParameter::Point, alt) {
-                state.tool_inputs.push(label);
-                "select a second point".clone_into(&mut state.message);
-            }
+            apply_midpoint_label(state, &snapshot, label, alt);
         }
         ActiveTool::PolygonArea => {
             if is_area_target(state, &label) {
                 create_polygon_area(state, label);
             }
         }
-        ActiveTool::FilledPolygon => {
-            if accepts_parameter(
-                state,
-                &snapshot,
-                &label,
-                NextParameter::RealAffinePoint,
-                alt,
-            ) && !state.tool_inputs.contains(&label)
-            {
-                state.tool_inputs.push(label);
-                "select another vertex; close at the first vertex".clone_into(&mut state.message);
-            }
-        }
-        _ => {
-            if !accepts_parameter(state, &snapshot, &label, next_parameter(state), alt) {
-                return;
-            }
-            state.tool_inputs.push(label);
-            let expected = required_inputs(state);
-            if state.tool_inputs.len() < expected {
-                state.message = state.tool_hint().to_owned();
-                return;
-            }
-            let inputs = std::mem::take(&mut state.tool_inputs);
-            finish_generic_tool(state, &inputs, Vec2::ZERO);
-        }
+        ActiveTool::FilledPolygon => apply_filled_polygon_label(state, &snapshot, label, alt),
+        _ => apply_generic_label(state, &snapshot, label, alt),
     }
+}
+
+/// The intersection tool fed from the algebra panel.
+fn apply_intersection_label(state: &mut GuiState, snapshot: &GeometrySnapshot, label: Label) {
+    if !is_intersectable(snapshot, &label) {
+        state.message = format!("{label} is not an intersectable object");
+        return;
+    }
+    if state.tool_inputs.contains(&label) {
+        state.tool_inputs.clear();
+        "intersection selection cleared".clone_into(&mut state.message);
+        return;
+    }
+    state.tool_inputs.push(label);
+    if state.tool_inputs.len() < 2 {
+        "select a second object".clone_into(&mut state.message);
+        return;
+    }
+    let first = state.tool_inputs[0].clone();
+    let second = state.tool_inputs[1].clone();
+    state.tool_inputs.clear();
+    create_all_intersections(state, first, second);
+}
+
+/// The midpoint tool fed from the algebra panel: a conic means its center.
+fn apply_midpoint_label(
+    state: &mut GuiState,
+    snapshot: &GeometrySnapshot,
+    label: Label,
+    alt: bool,
+) {
+    if matches!(snapshot.object(&label), Some(GeometricObject::Conic(_))) {
+        create_conic_center(state, label);
+    } else if accepts_parameter(state, snapshot, &label, NextParameter::Point, alt) {
+        state.tool_inputs.push(label);
+        "select a second point".clone_into(&mut state.message);
+    }
+}
+
+/// Collects one filled-polygon vertex from the algebra panel.
+fn apply_filled_polygon_label(
+    state: &mut GuiState,
+    snapshot: &GeometrySnapshot,
+    label: Label,
+    alt: bool,
+) {
+    if accepts_parameter(state, snapshot, &label, NextParameter::RealAffinePoint, alt)
+        && !state.tool_inputs.contains(&label)
+    {
+        state.tool_inputs.push(label);
+        "select another vertex; close at the first vertex".clone_into(&mut state.message);
+    }
+}
+
+/// Feeds one algebra-panel object to the remaining tools.
+fn apply_generic_label(state: &mut GuiState, snapshot: &GeometrySnapshot, label: Label, alt: bool) {
+    if !accepts_parameter(state, snapshot, &label, next_parameter(state), alt) {
+        return;
+    }
+    state.tool_inputs.push(label);
+    finish_collected_inputs(state, Vec2::ZERO);
 }
 
 /// Points the active cursor tool would define at a world position.
@@ -1062,53 +1092,81 @@ fn closest_conic_parameter(
         y: f64::from(world.y),
     };
     let parameterization = conic.locus_parameterization().ok()?;
-    let distance_at = |angle: f64| -> Option<f64> {
-        let parameter = angle.tan();
-        if !parameter.is_finite() {
-            return None;
-        }
-        let point = parameterization
-            .point(geodesic_core::LocusParameter::real(parameter).value())
-            .ok()?;
-        let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
-            return None;
-        };
-        Some(point.distance_to(cursor))
-    };
+    let (_, best_angle) = nearest_conic_sample(&parameterization, cursor)?;
     let step = std::f64::consts::PI / f64::from(CONIC_PARAMETER_SAMPLES);
+    Some(refine_conic_angle(&parameterization, cursor, best_angle, step).tan())
+}
+
+/// Distance from the cursor to the conic point at `angle`, if it is renderable.
+fn conic_distance_at(
+    parameterization: &geodesic_core::LocusParameterization,
+    cursor: geodesic_core::RealAffinePoint,
+    angle: f64,
+) -> Option<f64> {
+    let parameter = angle.tan();
+    if !parameter.is_finite() {
+        return None;
+    }
+    let point = parameterization
+        .point(geodesic_core::LocusParameter::real(parameter).value())
+        .ok()?;
+    let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+        return None;
+    };
+    Some(point.distance_to(cursor))
+}
+
+/// The sampled angle whose conic point is nearest the cursor, with its distance.
+fn nearest_conic_sample(
+    parameterization: &geodesic_core::LocusParameterization,
+    cursor: geodesic_core::RealAffinePoint,
+) -> Option<(f64, f64)> {
     let mut best: Option<(f64, f64)> = None;
     for index in 0..=CONIC_PARAMETER_SAMPLES {
         let angle =
             std::f64::consts::PI * (f64::from(index) / f64::from(CONIC_PARAMETER_SAMPLES) - 0.5);
-        if let Some(distance) = distance_at(angle)
+        if let Some(distance) = conic_distance_at(parameterization, cursor, angle)
             && best.is_none_or(|(best_distance, _)| distance < best_distance)
         {
             best = Some((distance, angle));
         }
     }
-    let (_, best_angle) = best?;
+    best
+}
+
+/// Golden-section refinement of the angle around one sample.
+fn refine_conic_angle(
+    parameterization: &geodesic_core::LocusParameterization,
+    cursor: geodesic_core::RealAffinePoint,
+    best_angle: f64,
+    step: f64,
+) -> f64 {
     let mut low = (best_angle - step).max(-std::f64::consts::FRAC_PI_2);
     let mut high = (best_angle + step).min(std::f64::consts::FRAC_PI_2);
     let mut first = high - GOLDEN_RATIO_COMPLEMENT * (high - low);
     let mut second = low + GOLDEN_RATIO_COMPLEMENT * (high - low);
-    let mut first_distance = distance_at(first).unwrap_or(f64::INFINITY);
-    let mut second_distance = distance_at(second).unwrap_or(f64::INFINITY);
+    let mut first_distance =
+        conic_distance_at(parameterization, cursor, first).unwrap_or(f64::INFINITY);
+    let mut second_distance =
+        conic_distance_at(parameterization, cursor, second).unwrap_or(f64::INFINITY);
     for _ in 0..CONIC_PARAMETER_REFINEMENTS {
         if first_distance <= second_distance {
             high = second;
             second = first;
             second_distance = first_distance;
             first = high - GOLDEN_RATIO_COMPLEMENT * (high - low);
-            first_distance = distance_at(first).unwrap_or(f64::INFINITY);
+            first_distance =
+                conic_distance_at(parameterization, cursor, first).unwrap_or(f64::INFINITY);
         } else {
             low = first;
             first = second;
             first_distance = second_distance;
             second = low + GOLDEN_RATIO_COMPLEMENT * (high - low);
-            second_distance = distance_at(second).unwrap_or(f64::INFINITY);
+            second_distance =
+                conic_distance_at(parameterization, cursor, second).unwrap_or(f64::INFINITY);
         }
     }
-    Some(f64::midpoint(low, high).tan())
+    f64::midpoint(low, high)
 }
 
 pub(crate) fn next_tool_label(construction: &Construction, tool: ActiveTool) -> Option<Label> {
@@ -1180,10 +1238,6 @@ pub(crate) fn add_regular_polygon(
 }
 
 /// Completes a generic construction once its inputs are collected.
-#[allow(
-    clippy::too_many_lines,
-    reason = "Every generic construction form stays in one exhaustive dispatch."
-)]
 fn finish_generic_tool(state: &mut GuiState, inputs: &[Label], world: Vec2) {
     if state.active_tool == ActiveTool::RegularPolygon {
         state.regular_polygon_input = Some((inputs[0].clone(), inputs[1].clone()));
@@ -1195,24 +1249,32 @@ fn finish_generic_tool(state: &mut GuiState, inputs: &[Label], world: Vec2) {
         "error: unable to create an object label".clone_into(&mut state.message);
         return;
     };
-    let command = match state.active_tool {
+    let command = if let Some(command) = straight_tool_command(state.active_tool, &label, inputs) {
+        command
+    } else if let Some(command) = bisector_tool_command(state.active_tool, &label, inputs) {
+        command
+    } else if let Some(command) = circular_tool_command(state.active_tool, &label, inputs) {
+        command
+    } else if let Some(command) = conic_tool_command(state.active_tool, &label, inputs) {
+        command
+    } else if let Some(command) = transform_tool_command(state, &label, inputs) {
+        command
+    } else if let Some(command) = locus_tool_command(state, &label, inputs, world) {
+        command
+    } else {
+        return;
+    };
+    commit_tool_command(state, &label, command);
+}
+
+/// Commands for tools that build a straight object from two inputs.
+fn straight_tool_command(tool: ActiveTool, label: &Label, inputs: &[Label]) -> Option<GeoCommand> {
+    Some(match tool {
         ActiveTool::Line => GeoCommand::AddLineThrough {
             label: label.clone(),
             first: inputs[0].clone(),
             second: inputs[1].clone(),
         },
-        ActiveTool::PointOnLocus => {
-            let Some(parameter) = locus_parameter(&state.project.construction, &inputs[0], world)
-            else {
-                "point on this locus is not supported".clone_into(&mut state.message);
-                return;
-            };
-            GeoCommand::AddPointOnLocus {
-                label: label.clone(),
-                locus: inputs[0].clone(),
-                parameter: LocusParameter::real(parameter),
-            }
-        }
         ActiveTool::Segment => GeoCommand::AddSegment {
             label: label.clone(),
             start: inputs[0].clone(),
@@ -1238,6 +1300,13 @@ fn finish_generic_tool(state: &mut GuiState, inputs: &[Label], world: Vec2) {
             point: inputs[0].clone(),
             line: inputs[1].clone(),
         },
+        _ => return None,
+    })
+}
+
+/// Commands for tools that build a midpoint or bisector.
+fn bisector_tool_command(tool: ActiveTool, label: &Label, inputs: &[Label]) -> Option<GeoCommand> {
+    Some(match tool {
         ActiveTool::Midpoint => GeoCommand::AddMidpoint {
             label: label.clone(),
             first: inputs[0].clone(),
@@ -1254,6 +1323,13 @@ fn finish_generic_tool(state: &mut GuiState, inputs: &[Label], world: Vec2) {
             vertex: inputs[1].clone(),
             second: inputs[2].clone(),
         },
+        _ => return None,
+    })
+}
+
+/// Commands for tools that build a circle, arc, or sector.
+fn circular_tool_command(tool: ActiveTool, label: &Label, inputs: &[Label]) -> Option<GeoCommand> {
+    Some(match tool {
         ActiveTool::CircleCenterPoint => GeoCommand::AddCircleCenterPoint {
             label: label.clone(),
             center: inputs[0].clone(),
@@ -1265,6 +1341,30 @@ fn finish_generic_tool(state: &mut GuiState, inputs: &[Label], world: Vec2) {
             second: inputs[1].clone(),
             third: inputs[2].clone(),
         },
+        ActiveTool::CircularArc => GeoCommand::AddCircularArc {
+            label: label.clone(),
+            center: inputs[0].clone(),
+            start: inputs[1].clone(),
+            end: inputs[2].clone(),
+        },
+        ActiveTool::CircularSector => GeoCommand::AddCircularSector {
+            label: label.clone(),
+            center: inputs[0].clone(),
+            start: inputs[1].clone(),
+            end: inputs[2].clone(),
+        },
+        ActiveTool::Semicircle => GeoCommand::AddSemicircle {
+            label: label.clone(),
+            start: inputs[0].clone(),
+            end: inputs[1].clone(),
+        },
+        _ => return None,
+    })
+}
+
+/// Commands for tools that build a conic.
+fn conic_tool_command(tool: ActiveTool, label: &Label, inputs: &[Label]) -> Option<GeoCommand> {
+    Some(match tool {
         ActiveTool::ConicFivePoints => GeoCommand::AddConicFivePoints {
             label: label.clone(),
             first: inputs[0].clone(),
@@ -1290,80 +1390,73 @@ fn finish_generic_tool(state: &mut GuiState, inputs: &[Label], world: Vec2) {
             focus: inputs[0].clone(),
             directrix: inputs[1].clone(),
         },
-        ActiveTool::CircularArc => GeoCommand::AddCircularArc {
-            label: label.clone(),
-            center: inputs[0].clone(),
-            start: inputs[1].clone(),
-            end: inputs[2].clone(),
+        _ => return None,
+    })
+}
+
+/// Commands for tools that map an object through a transform.
+fn transform_tool_command(state: &GuiState, label: &Label, inputs: &[Label]) -> Option<GeoCommand> {
+    let transform = match state.active_tool {
+        ActiveTool::ReflectLine => TransformDefinition::ReflectLine {
+            axis: inputs[1].clone(),
         },
-        ActiveTool::CircularSector => GeoCommand::AddCircularSector {
-            label: label.clone(),
-            center: inputs[0].clone(),
-            start: inputs[1].clone(),
-            end: inputs[2].clone(),
+        ActiveTool::ReflectPoint => TransformDefinition::ReflectPoint {
+            center: inputs[1].clone(),
         },
-        ActiveTool::Semicircle => GeoCommand::AddSemicircle {
-            label: label.clone(),
-            start: inputs[0].clone(),
-            end: inputs[1].clone(),
+        ActiveTool::Translate => TransformDefinition::Translate {
+            from: inputs[1].clone(),
+            to: inputs[2].clone(),
         },
-        ActiveTool::ReflectLine => GeoCommand::AddTransformed {
-            label: label.clone(),
-            object: inputs[0].clone(),
-            transform: TransformDefinition::ReflectLine {
-                axis: inputs[1].clone(),
-            },
-        },
-        ActiveTool::ReflectPoint => GeoCommand::AddTransformed {
-            label: label.clone(),
-            object: inputs[0].clone(),
-            transform: TransformDefinition::ReflectPoint {
-                center: inputs[1].clone(),
-            },
-        },
-        ActiveTool::Translate => GeoCommand::AddTransformed {
-            label: label.clone(),
-            object: inputs[0].clone(),
-            transform: TransformDefinition::Translate {
-                from: inputs[1].clone(),
-                to: inputs[2].clone(),
-            },
-        },
-        ActiveTool::Rotate => GeoCommand::AddTransformed {
-            label: label.clone(),
-            object: inputs[0].clone(),
-            transform: match state.similarity_source {
-                SimilaritySourceChoice::CenterPair => TransformDefinition::Rotate {
-                    center: inputs[1].clone(),
-                    from: inputs[2].clone(),
-                    to: inputs[3].clone(),
-                },
-                SimilaritySourceChoice::TwoPairs => TransformDefinition::RotatePairs {
-                    first: inputs[1].clone(),
-                    first_image: inputs[2].clone(),
-                    second: inputs[3].clone(),
-                    second_image: inputs[4].clone(),
-                },
-            },
-        },
-        ActiveTool::Dilate => GeoCommand::AddTransformed {
-            label: label.clone(),
-            object: inputs[0].clone(),
-            transform: TransformDefinition::Dilate {
+        ActiveTool::Rotate => match state.similarity_source {
+            SimilaritySourceChoice::CenterPair => TransformDefinition::Rotate {
                 center: inputs[1].clone(),
                 from: inputs[2].clone(),
                 to: inputs[3].clone(),
             },
+            SimilaritySourceChoice::TwoPairs => TransformDefinition::RotatePairs {
+                first: inputs[1].clone(),
+                first_image: inputs[2].clone(),
+                second: inputs[3].clone(),
+                second_image: inputs[4].clone(),
+            },
         },
-        ActiveTool::Move
-        | ActiveTool::Point
-        | ActiveTool::Intersection
-        | ActiveTool::FilledPolygon
-        | ActiveTool::RegularPolygon
-        | ActiveTool::Mark
-        | ActiveTool::Visibility
-        | ActiveTool::PolygonArea => return,
+        ActiveTool::Dilate => TransformDefinition::Dilate {
+            center: inputs[1].clone(),
+            from: inputs[2].clone(),
+            to: inputs[3].clone(),
+        },
+        _ => return None,
     };
+    Some(GeoCommand::AddTransformed {
+        label: label.clone(),
+        object: inputs[0].clone(),
+        transform,
+    })
+}
+
+/// The point-on-locus command, whose parameter comes from the clicked position.
+fn locus_tool_command(
+    state: &mut GuiState,
+    label: &Label,
+    inputs: &[Label],
+    world: Vec2,
+) -> Option<GeoCommand> {
+    if state.active_tool != ActiveTool::PointOnLocus {
+        return None;
+    }
+    let Some(parameter) = locus_parameter(&state.project.construction, &inputs[0], world) else {
+        "point on this locus is not supported".clone_into(&mut state.message);
+        return None;
+    };
+    Some(GeoCommand::AddPointOnLocus {
+        label: label.clone(),
+        locus: inputs[0].clone(),
+        parameter: LocusParameter::real(parameter),
+    })
+}
+
+/// Applies a finished construction and reports it.
+fn commit_tool_command(state: &mut GuiState, label: &Label, command: GeoCommand) {
     match state.project.construction.apply(command) {
         Ok(()) => {
             state.select_only(label.clone());

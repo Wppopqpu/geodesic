@@ -34,20 +34,23 @@ pub(super) fn show_view_overlay(ui: &egui::Ui, state: &mut GuiState) {
         .pivot(egui::Align2::RIGHT_BOTTOM)
         .fixed_pos(anchor)
         .show(ui.ctx(), |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    for (icon, request, hint) in [
-                        (ViewIcon::ZoomOut, ViewRequest::ZoomOut, "Zoom out (-)"),
-                        (ViewIcon::ZoomIn, ViewRequest::ZoomIn, "Zoom in (+)"),
-                        (ViewIcon::Reset, ViewRequest::Reset, "Reset view (0)"),
-                    ] {
-                        if view_icon_button(ui, icon).on_hover_text(hint).clicked() {
-                            state.view_request = Some(request);
-                        }
-                    }
-                });
-            });
+            egui::Frame::popup(ui.style()).show(ui, |ui| view_buttons(ui, state));
         });
+}
+
+/// One button per deferred view request.
+fn view_buttons(ui: &mut egui::Ui, state: &mut GuiState) {
+    ui.horizontal(|ui| {
+        for (icon, request, hint) in [
+            (ViewIcon::ZoomOut, ViewRequest::ZoomOut, "Zoom out (-)"),
+            (ViewIcon::ZoomIn, ViewRequest::ZoomIn, "Zoom in (+)"),
+            (ViewIcon::Reset, ViewRequest::Reset, "Reset view (0)"),
+        ] {
+            if view_icon_button(ui, icon).on_hover_text(hint).clicked() {
+                state.view_request = Some(request);
+            }
+        }
+    });
 }
 
 fn view_icon_button(ui: &mut egui::Ui, icon: ViewIcon) -> egui::Response {

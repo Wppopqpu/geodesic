@@ -2,21 +2,7 @@ use super::*;
 
 #[test]
 fn polygon_tracks_vertices_and_undo_without_creating_edges() {
-    let mut construction = Construction::new();
-    for (name, x, y) in [("A", 0.0, 0.0), ("B", 4.0, 0.0), ("C", 0.0, 3.0)] {
-        construction
-            .apply(GeoCommand::AddPoint {
-                label: label(name),
-                point: ProjectivePoint::real_affine(x, y),
-            })
-            .expect("point");
-    }
-    construction
-        .apply(GeoCommand::AddFilledPolygon {
-            label: label("P"),
-            vertices: vec![label("A"), label("B"), label("C")],
-        })
-        .expect("polygon");
+    let mut construction = triangle_polygon();
     assert_eq!(construction.definitions().count(), 4);
     let before = construction
         .evaluate()
@@ -117,21 +103,7 @@ fn polygon_translation_is_atomic_and_undoable() {
 
 #[test]
 fn translated_polygon_depends_on_source_without_mutating_it() {
-    let mut construction = Construction::new();
-    for (name, x, y) in [("A", 0.0, 0.0), ("B", 4.0, 0.0), ("C", 0.0, 3.0)] {
-        construction
-            .apply(GeoCommand::AddPoint {
-                label: label(name),
-                point: ProjectivePoint::real_affine(x, y),
-            })
-            .expect("point");
-    }
-    construction
-        .apply(GeoCommand::AddFilledPolygon {
-            label: label("P"),
-            vertices: vec![label("A"), label("B"), label("C")],
-        })
-        .expect("polygon");
+    let mut construction = triangle_polygon();
     construction
         .apply(GeoCommand::AddTranslatedPolygon {
             label: label("Q"),
@@ -141,11 +113,8 @@ fn translated_polygon_depends_on_source_without_mutating_it() {
         })
         .expect("image");
     let snapshot = construction.evaluate().expect("snapshot");
-    let Some(GeometricObject::FilledPolygon(image)) = snapshot.object(&label("Q")) else {
-        panic!("image");
-    };
     assert_eq!(
-        image.vertices()[0],
+        filled_polygon_vertex(&construction, "Q", 0),
         crate::RealAffinePoint { x: 2.0, y: 3.0 },
     );
     assert_eq!(
@@ -160,15 +129,8 @@ fn translated_polygon_depends_on_source_without_mutating_it() {
             point: ProjectivePoint::real_affine(1.0, 1.0),
         })
         .expect("move");
-    let Some(GeometricObject::FilledPolygon(image)) = construction
-        .evaluate()
-        .expect("snapshot")
-        .object(&label("Q"))
-    else {
-        panic!("image");
-    };
     assert_eq!(
-        image.vertices()[0],
+        filled_polygon_vertex(&construction, "Q", 0),
         crate::RealAffinePoint { x: 3.0, y: 4.0 },
     );
     construction.undo().expect("undo");
@@ -328,6 +290,13 @@ fn regular_polygon_can_move_as_one_undo_unit() {
 
 #[test]
 fn regular_polygon_vertices_are_dependent_points() {
+    let mut construction = regular_polygon_with_vertices();
+    let before = assert_initial_vertices(&construction);
+    assert_vertices_follow_the_polygon(&mut construction, before);
+    assert_vertex_line_and_removal(&mut construction);
+}
+
+fn regular_polygon_with_vertices() -> Construction {
     let mut construction = Construction::new();
     for (name, x, y) in [("A", 0.0, 0.0), ("B", 2.0, 0.0)] {
         construction
@@ -364,10 +333,17 @@ fn regular_polygon_vertices_are_dependent_points() {
             .is_err(),
         "a vertex index beyond the side count is rejected",
     );
-    let before = point_at(&construction, "C");
-    assert!(before.is_equivalent_to(ProjectivePoint::real_affine(2.0, 2.0)));
-    assert!(point_at(&construction, "D").is_equivalent_to(ProjectivePoint::real_affine(0.0, 2.0)));
+    construction
+}
 
+fn assert_initial_vertices(construction: &Construction) -> ProjectivePoint {
+    let before = point_at(construction, "C");
+    assert!(before.is_equivalent_to(ProjectivePoint::real_affine(2.0, 2.0)));
+    assert!(point_at(construction, "D").is_equivalent_to(ProjectivePoint::real_affine(0.0, 2.0)));
+    before
+}
+
+fn assert_vertices_follow_the_polygon(construction: &mut Construction, before: ProjectivePoint) {
     construction
         .apply(GeoCommand::MovePoint {
             label: label("A"),
@@ -387,7 +363,9 @@ fn regular_polygon_vertices_are_dependent_points() {
         !vertex.is_equivalent_to(before),
         "the vertex follows the polygon",
     );
+}
 
+fn assert_vertex_line_and_removal(construction: &mut Construction) {
     construction
         .apply(GeoCommand::AddLineThrough {
             label: label("l"),
@@ -398,6 +376,9 @@ fn regular_polygon_vertices_are_dependent_points() {
     let snapshot = construction.evaluate().expect("snapshot");
     let Some(GeometricObject::Line(line)) = snapshot.object(&label("l")) else {
         panic!("line");
+    };
+    let Some(GeometricObject::Point(vertex)) = snapshot.object(&label("C")) else {
+        panic!("vertex");
     };
     assert!(line.is_incident_with(vertex));
 

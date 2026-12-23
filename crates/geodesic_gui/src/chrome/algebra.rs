@@ -40,35 +40,45 @@ fn renderability_hint<T: Copy>(
 /// validation status stays pinned below the scrolling text.
 fn show_lisp_editor(ui: &mut egui::Ui, state: &mut GuiState) {
     ui.label("Project data (Lisp)");
+    show_lisp_status(ui, state);
+    egui::CentralPanel::default().show(ui, |ui| show_lisp_text_editor(ui, state));
+}
+
+/// Scrolling source editor above the pinned status bar.
+fn show_lisp_text_editor(ui: &mut egui::Ui, state: &mut GuiState) {
+    egui::ScrollArea::vertical()
+        .id_salt("lisp_scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            let response = ui.add(
+                egui::TextEdit::multiline(&mut state.lisp_draft.source)
+                    .font(egui::TextStyle::Monospace)
+                    .desired_rows(12)
+                    .desired_width(f32::INFINITY),
+            );
+            if response.changed() {
+                let now = ui.input(|input| input.time);
+                state.edit_lisp_draft(now);
+            }
+        });
+}
+
+/// Validation status pinned below the Lisp editor.
+fn show_lisp_status(ui: &mut egui::Ui, state: &mut GuiState) {
+    use crate::state::LispDraftState;
     egui::Panel::bottom("lisp_status").show(ui, |ui| match &state.lisp_draft.state {
-        crate::state::LispDraftState::Clean => {
+        LispDraftState::Clean => {
             ui.small("Validated and synchronized with the canvas.");
         }
-        crate::state::LispDraftState::Pending { .. } => {
+        LispDraftState::Pending { .. } => {
             ui.small("Validating Lisp draft…");
         }
-        crate::state::LispDraftState::Invalid(error) => {
+        LispDraftState::Invalid(error) => {
             ui.colored_label(egui::Color32::RED, error);
             if ui.button("Discard draft changes").clicked() {
                 state.discard_lisp_draft();
             }
         }
-    });
-    egui::CentralPanel::default().show(ui, |ui| {
-        egui::ScrollArea::vertical()
-            .id_salt("lisp_scroll")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                let response = ui.add(
-                    egui::TextEdit::multiline(&mut state.lisp_draft.source)
-                        .font(egui::TextStyle::Monospace)
-                        .desired_rows(12)
-                        .desired_width(f32::INFINITY),
-                );
-                if response.changed() {
-                    state.edit_lisp_draft(ui.input(|input| input.time));
-                }
-            });
     });
 }
 
@@ -174,46 +184,58 @@ fn show_algebra_row(
         })
         .inner;
     if response.clicked() {
-        let keyboard = ui.input(|input| input.modifiers);
-        // The same modifier source as the canvas, so touch latches reach
-        // algebra clicks too.
-        let modifiers = InputModifiers::from_sources(
-            keyboard.alt,
-            keyboard.command || keyboard.shift,
-            keyboard.shift,
-            state.modifier_latch,
-        );
-        if state.active_tool != crate::state::ActiveTool::Move {
-            crate::canvas::apply_tool_label(state, label.clone(), modifiers.alt);
-        } else if modifiers.marquee {
-            // Only a range selection needs the ordered labels.
-            let order: Vec<_> = snapshot.iter().map(|(label, _)| label.clone()).collect();
-            state.select_range(&order, label);
-        } else if modifiers.extend_selection {
-            state.toggle_selected(label.clone());
-        } else {
-            state.select_only(label.clone());
-        }
+        select_algebra_row(ui, state, snapshot, label);
     }
-    let hint = match object {
-        geodesic_core::GeometricObject::Point(point) => renderability_hint(point.renderability()),
-        geodesic_core::GeometricObject::Line(line) => renderability_hint(line.renderability()),
-        geodesic_core::GeometricObject::Conic(conic) => {
-            conic_renderability_hint(conic.renderability())
-        }
-        geodesic_core::GeometricObject::Segment(_)
-        | geodesic_core::GeometricObject::Ray(_)
-        | geodesic_core::GeometricObject::Vector(_)
-        | geodesic_core::GeometricObject::CircularArc(_)
-        | geodesic_core::GeometricObject::CircularSector(_)
-        | geodesic_core::GeometricObject::FilledPolygon(_)
-        | geodesic_core::GeometricObject::Measurement(_) => None,
-    };
     if !state.project.is_visible(label) {
         ui.small("Hidden from canvas");
     }
-    if let Some(hint) = hint {
+    if let Some(hint) = object_hint(object) {
         ui.small(hint);
+    }
+}
+
+/// Applies a click on one algebra row with the same modifier semantics as the
+/// canvas, so touch latches reach algebra clicks too.
+fn select_algebra_row(
+    ui: &egui::Ui,
+    state: &mut GuiState,
+    snapshot: &geodesic_core::GeometrySnapshot,
+    label: &Label,
+) {
+    let keyboard = ui.input(|input| input.modifiers);
+    let modifiers = InputModifiers::from_sources(
+        keyboard.alt,
+        keyboard.command || keyboard.shift,
+        keyboard.shift,
+        state.modifier_latch,
+    );
+    if state.active_tool != crate::state::ActiveTool::Move {
+        crate::canvas::apply_tool_label(state, label.clone(), modifiers.alt);
+    } else if modifiers.marquee {
+        // Only a range selection needs the ordered labels.
+        let order: Vec<_> = snapshot.iter().map(|(label, _)| label.clone()).collect();
+        state.select_range(&order, label);
+    } else if modifiers.extend_selection {
+        state.toggle_selected(label.clone());
+    } else {
+        state.select_only(label.clone());
+    }
+}
+
+/// Why an evaluated object is missing from the canvas, if it is.
+fn object_hint(object: &geodesic_core::GeometricObject) -> Option<&'static str> {
+    use geodesic_core::GeometricObject;
+    match object {
+        GeometricObject::Point(point) => renderability_hint(point.renderability()),
+        GeometricObject::Line(line) => renderability_hint(line.renderability()),
+        GeometricObject::Conic(conic) => conic_renderability_hint(conic.renderability()),
+        GeometricObject::Segment(_)
+        | GeometricObject::Ray(_)
+        | GeometricObject::Vector(_)
+        | GeometricObject::CircularArc(_)
+        | GeometricObject::CircularSector(_)
+        | GeometricObject::FilledPolygon(_)
+        | GeometricObject::Measurement(_) => None,
     }
 }
 

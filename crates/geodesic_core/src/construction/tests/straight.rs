@@ -2,19 +2,23 @@ use super::*;
 
 #[test]
 fn evaluates_bounded_objects_and_affine_constructions() {
-    let mut construction = Construction::new();
-    for (name, x, y) in [
-        ("point_a", 0.0, 0.0),
-        ("point_b", 4.0, 0.0),
-        ("point_c", 2.0, 2.0),
-    ] {
+    let mut construction = bounded_construction();
+    assert_bounded_objects(&construction);
+    construction.undo().expect("undo");
+    assert!(
         construction
-            .apply(GeoCommand::AddPoint {
-                label: label(name),
-                point: ProjectivePoint::real_affine(x, y),
-            })
-            .expect("point");
-    }
+            .evaluate()
+            .expect("evaluation")
+            .object(&label("angle"))
+            .is_none(),
+    );
+}
+
+fn bounded_construction() -> Construction {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "point_a", 0.0, 0.0);
+    add_point(&mut construction, "point_b", 4.0, 0.0);
+    add_point(&mut construction, "point_c", 2.0, 2.0);
     for command in [
         GeoCommand::AddSegment {
             label: label("segment_ab"),
@@ -50,6 +54,10 @@ fn evaluates_bounded_objects_and_affine_constructions() {
     ] {
         construction.apply(command).expect("construction");
     }
+    construction
+}
+
+fn assert_bounded_objects(construction: &Construction) {
     let snapshot = construction.evaluate().expect("evaluation");
     assert!(
         matches!(snapshot.object(&label("segment_ab")), Some(GeometricObject::Segment(segment)) if segment.start == crate::RealAffinePoint { x: 0.0, y: 0.0 } && segment.end == crate::RealAffinePoint { x: 4.0, y: 0.0 }),
@@ -63,22 +71,14 @@ fn evaluates_bounded_objects_and_affine_constructions() {
         Some(GeometricObject::Vector(_))
     ));
     assert_eq!(
-        point_at(&construction, "mid_ab").renderability(),
+        point_at(construction, "mid_ab").renderability(),
         crate::Renderability::Renderable(crate::RealAffinePoint { x: 2.0, y: 0.0 }),
     );
     assert!(
-        line_at(&construction, "perp_ab").is_incident_with(ProjectivePoint::real_affine(2.0, 10.0)),
+        line_at(construction, "perp_ab").is_incident_with(ProjectivePoint::real_affine(2.0, 10.0)),
     );
     assert!(
-        line_at(&construction, "angle").is_incident_with(ProjectivePoint::real_affine(2.0, 1.0)),
-    );
-    construction.undo().expect("undo");
-    assert!(
-        construction
-            .evaluate()
-            .expect("evaluation")
-            .object(&label("angle"))
-            .is_none(),
+        line_at(construction, "angle").is_incident_with(ProjectivePoint::real_affine(2.0, 1.0)),
     );
 }
 

@@ -29,6 +29,30 @@ use bevy::prelude::{Camera2d, Projection, Query, Res, ResMut, Transform, Window,
 use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiContexts, egui};
 
+/// Mirrors the live camera and canvas palette into an SVG export view.
+///
+/// Falls back to the default view while the window or camera is unavailable,
+/// for example during the first frames of startup.
+fn current_view(
+    windows: &Query<&Window, With<PrimaryWindow>>,
+    camera: &Query<(&Transform, &Projection), With<Camera2d>>,
+    system_theme: Option<bevy::window::WindowTheme>,
+    state: &GuiState,
+) -> geodesic_presentation::ViewSpec {
+    match (windows.single(), camera.single()) {
+        (Ok(window), Ok((transform, Projection::Orthographic(projection)))) => {
+            crate::presentation::canvas_view(
+                window,
+                transform.translation,
+                projection.scale,
+                system_theme,
+                state.project.canvas,
+            )
+        }
+        _ => geodesic_presentation::ViewSpec::default(),
+    }
+}
+
 #[allow(
     clippy::needless_pass_by_value,
     reason = "Bevy system resources are passed through ECS wrappers."
@@ -45,18 +69,7 @@ pub(crate) fn application_chrome(
     let context = contexts.ctx_mut()?;
     let system_theme = crate::presentation::system_theme(&windows);
     apply_theme(context, system_theme);
-    let view = match (windows.single(), camera.single()) {
-        (Ok(window), Ok((transform, Projection::Orthographic(projection)))) => {
-            crate::presentation::canvas_view(
-                window,
-                transform.translation,
-                projection.scale,
-                system_theme,
-                state.project.canvas,
-            )
-        }
-        _ => geodesic_presentation::ViewSpec::default(),
-    };
+    let view = current_view(&windows, &camera, system_theme, &state);
     dialogs::show_regular_polygon_dialog(context, &mut state);
     mark_tool::show_mark_window(context, &mut state);
     similarity_tool::show_similarity_window(context, &mut state);

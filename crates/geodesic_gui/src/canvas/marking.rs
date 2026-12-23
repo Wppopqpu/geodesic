@@ -82,18 +82,9 @@ pub(crate) fn handle_click(state: &mut GuiState, world: Vec2, scale: f32, alt: b
         "mark: no object at the cursor".clone_into(&mut state.message);
         return;
     };
-    let object = snapshot.object(&label);
-    let is_point = matches!(object, Some(GeometricObject::Point(_)))
-        || (alt && object.map(|object| object.point_value()).is_some());
+    let is_point = is_point_target(&snapshot, &label, alt);
     let Some(pending) = state.mark_pending.clone() else {
-        state.mark_pending = Some(MarkPending {
-            label: label.clone(),
-            is_point,
-        });
-        state.message = format!(
-            "mark: selected {label}; click a {}",
-            if is_point { "trajectory" } else { "point" },
-        );
+        begin_mark(state, label, is_point);
         return;
     };
     if pending.label == label {
@@ -101,53 +92,91 @@ pub(crate) fn handle_click(state: &mut GuiState, world: Vec2, scale: f32, alt: b
         "mark: cleared".clone_into(&mut state.message);
         return;
     }
-    let (point, track) = match (pending.is_point, is_point) {
-        (true, false) => (pending.label, label),
-        (false, true) => (label, pending.label),
+    let Some(pair) = pending_pair(state, pending, label, is_point) else {
+        return;
+    };
+    let existing = candidates.iter().find(|candidate| candidate.key == pair);
+    if let Some(origin) = existing.and_then(|candidate| candidate.origin) {
+        state.message = origin_message(origin, &pair);
+        state.mark_pending = None;
+        return;
+    }
+    if existing.is_none() && !is_incident(&snapshot, &pair) {
+        state.message = format!("mark: {} is not incident with {}", pair.point, pair.track);
+        return;
+    }
+    record_mark(state, pair);
+}
+
+/// Whether the clicked object can serve as the point side of a mark.
+fn is_point_target(snapshot: &GeometrySnapshot, label: &Label, alt: bool) -> bool {
+    let object = snapshot.object(label);
+    matches!(object, Some(GeometricObject::Point(_)))
+        || (alt && object.map(|object| object.point_value()).is_some())
+}
+
+/// Stores the first half of a mark and prompts for the other half.
+fn begin_mark(state: &mut GuiState, label: Label, is_point: bool) {
+    state.message = format!(
+        "mark: selected {label}; click a {}",
+        if is_point { "trajectory" } else { "point" },
+    );
+    state.mark_pending = Some(MarkPending { label, is_point });
+}
+
+/// Resolves the pending half and the clicked half into one point/trajectory
+/// pair, or reports that the two clicks cannot be paired.
+fn pending_pair(
+    state: &mut GuiState,
+    pending: MarkPending,
+    label: Label,
+    is_point: bool,
+) -> Option<MarkKey> {
+    match (pending.is_point, is_point) {
+        (true, false) => Some(MarkKey {
+            track: label,
+            point: pending.label,
+        }),
+        (false, true) => Some(MarkKey {
+            track: pending.label,
+            point: label,
+        }),
         _ => {
             "mark: click one point and one trajectory".clone_into(&mut state.message);
-            return;
-        }
-    };
-    let key = MarkKey {
-        track: track.clone(),
-        point: point.clone(),
-    };
-    match candidates.iter().find(|candidate| candidate.key == key) {
-        Some(IncidenceCandidate {
-            origin: Some(origin),
-            ..
-        }) => {
-            state.message = match origin {
-                MarkOrigin::Automatic => {
-                    format!("mark: {point} on {track} is implied by the construction")
-                }
-                MarkOrigin::Explicit(_) => {
-                    format!("mark: {point} on {track} is already recorded")
-                }
-            };
-            state.mark_pending = None;
-            return;
-        }
-        Some(IncidenceCandidate { origin: None, .. }) => {}
-        None => {
-            let incident = snapshot
-                .object(&track)
-                .zip(snapshot.object(&point))
-                .is_some_and(|(track, point)| {
-                    point
-                        .point_value()
-                        .is_some_and(|point| track.is_incident_with(point))
-                });
-            if !incident {
-                state.message = format!("mark: {point} is not incident with {track}");
-                return;
-            }
+            None
         }
     }
+}
+
+/// The message shown when the clicked pair is already known.
+fn origin_message(origin: MarkOrigin, pair: &MarkKey) -> String {
+    let point = &pair.point;
+    let track = &pair.track;
+    match origin {
+        MarkOrigin::Automatic => {
+            format!("mark: {point} on {track} is implied by the construction")
+        }
+        MarkOrigin::Explicit(_) => format!("mark: {point} on {track} is already recorded"),
+    }
+}
+
+/// Whether the point numerically lies on the trajectory.
+fn is_incident(snapshot: &GeometrySnapshot, pair: &MarkKey) -> bool {
+    snapshot
+        .object(&pair.track)
+        .zip(snapshot.object(&pair.point))
+        .is_some_and(|(track, point)| {
+            point
+                .point_value()
+                .is_some_and(|point| track.is_incident_with(point))
+        })
+}
+
+/// Records a new mark and reports the result.
+fn record_mark(state: &mut GuiState, pair: MarkKey) {
     state.message = match state.edit_mark(MarkCommand::Add {
-        track,
-        point,
+        track: pair.track,
+        point: pair.point,
         kind: state.mark_kind,
     }) {
         Ok(()) => "mark: recorded".to_owned(),
@@ -237,10 +266,6 @@ struct TrackHint {
     unmarked: bool,
 }
 
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "The canvas is drawn in Bevy's f32 pixel coordinates."
-)]
 fn hint_track(
     painter: &mut PathPainter,
     object: GeometricObject,
@@ -253,12 +278,7 @@ fn hint_track(
     let at = |point: geodesic_core::RealAffinePoint| affine_to_screen(point, origin, scale);
     match object {
         GeometricObject::Line(line) => {
-            let Some((start, end)) =
-                marked_line_span(line, points.iter().copied(), line_extension(scale))
-            else {
-                return;
-            };
-            hint_line(painter, at(start), at(end), color);
+            hint_marked_line(painter, line, points, origin, scale, color);
         }
         GeometricObject::Segment(segment) => {
             hint_line(painter, at(segment.start), at(segment.end), color);
@@ -266,33 +286,8 @@ fn hint_track(
         GeometricObject::Vector(vector) => {
             hint_line(painter, at(vector.start), at(vector.end), color);
         }
-        GeometricObject::Ray(ray) => {
-            let start = at(ray.origin);
-            let through = at(ray.through);
-            if let Some(end) = super::view::clipped_ray(start, through, half) {
-                hint_line(painter, start, end, color);
-            }
-        }
-        GeometricObject::Conic(conic) => {
-            let geodesic_core::ConicRenderability::Renderable(shape) = conic.renderability() else {
-                return;
-            };
-            if let geodesic_core::AffineConic::Circle(circle) = shape {
-                hint_circle(
-                    painter,
-                    at(circle.center),
-                    (circle.radius / f64::from(scale)) as f32,
-                    color,
-                );
-                return;
-            }
-            for polyline in shape.polylines(affine_view(origin, half, scale)) {
-                let points: Vec<Vec2> = polyline.into_iter().map(at).collect();
-                for pair in points.windows(2) {
-                    painter.line(pair[0], pair[1], 1.5, color);
-                }
-            }
-        }
+        GeometricObject::Ray(ray) => hint_ray(painter, ray, half, origin, scale, color),
+        GeometricObject::Conic(conic) => hint_conic(painter, conic, half, origin, scale, color),
         GeometricObject::CircularArc(arc) => {
             hint_arc(painter, at(arc.center), at(arc.start), at(arc.end), color);
         }
@@ -314,6 +309,79 @@ fn hint_track(
             hint_polygon(painter, &vertices, color);
         }
         GeometricObject::Point(_) | GeometricObject::Measurement(_) => {}
+    }
+}
+
+/// Hints the marked span of a line, which may extend past the viewport.
+fn hint_marked_line(
+    painter: &mut PathPainter,
+    line: geodesic_core::ProjectiveLine,
+    points: &[ProjectivePoint],
+    origin: Vec2,
+    scale: f32,
+    color: Color,
+) {
+    let Some((start, end)) = marked_line_span(line, points.iter().copied(), line_extension(scale))
+    else {
+        return;
+    };
+    hint_line(
+        painter,
+        affine_to_screen(start, origin, scale),
+        affine_to_screen(end, origin, scale),
+        color,
+    );
+}
+
+/// Hints the visible part of a ray.
+fn hint_ray(
+    painter: &mut PathPainter,
+    ray: geodesic_core::AffineRay,
+    half: Vec2,
+    origin: Vec2,
+    scale: f32,
+    color: Color,
+) {
+    let start = affine_to_screen(ray.origin, origin, scale);
+    let through = affine_to_screen(ray.through, origin, scale);
+    if let Some(end) = super::view::clipped_ray(start, through, half) {
+        hint_line(painter, start, end, color);
+    }
+}
+
+/// Hints a conic as a circle or as its sampled polylines.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "The canvas is drawn in Bevy's f32 pixel coordinates."
+)]
+fn hint_conic(
+    painter: &mut PathPainter,
+    conic: geodesic_core::ComplexProjectiveConic,
+    half: Vec2,
+    origin: Vec2,
+    scale: f32,
+    color: Color,
+) {
+    let geodesic_core::ConicRenderability::Renderable(shape) = conic.renderability() else {
+        return;
+    };
+    if let geodesic_core::AffineConic::Circle(circle) = shape {
+        hint_circle(
+            painter,
+            affine_to_screen(circle.center, origin, scale),
+            (circle.radius / f64::from(scale)) as f32,
+            color,
+        );
+        return;
+    }
+    for polyline in shape.polylines(affine_view(origin, half, scale)) {
+        let points: Vec<Vec2> = polyline
+            .into_iter()
+            .map(|point| affine_to_screen(point, origin, scale))
+            .collect();
+        for pair in points.windows(2) {
+            painter.line(pair[0], pair[1], 1.5, color);
+        }
     }
 }
 

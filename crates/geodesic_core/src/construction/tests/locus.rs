@@ -53,6 +53,12 @@ fn point_on_locus_tracks_parent_and_clamps_bounded_parameters() {
 
 #[test]
 fn point_on_locus_extends_lines_to_complex_parameters_only() {
+    let mut construction = line_with_complex_point_on_locus();
+    assert_complex_parameter_moves(&mut construction);
+    assert_non_real_segment_parameter_is_undefined(&mut construction);
+}
+
+fn line_with_complex_point_on_locus() -> Construction {
     let mut construction = Construction::new();
     for (name, x, y) in [("a", 0.0, 0.0), ("b", 0.0, 2.0)] {
         construction
@@ -76,8 +82,12 @@ fn point_on_locus_extends_lines_to_complex_parameters_only() {
             parameter: LocusParameter::complex(0.0, 0.5),
         })
         .expect("point on line");
+    construction
+}
+
+fn assert_complex_parameter_moves(construction: &mut Construction) {
     // The line is x = 0, so point_at maps parameter t to (0, t, 1).
-    let point = point_at(&construction, "on_line");
+    let point = point_at(construction, "on_line");
     assert_eq!(
         point.coordinates()[1],
         num_complex::Complex64::new(0.0, 0.5),
@@ -90,7 +100,7 @@ fn point_on_locus_extends_lines_to_complex_parameters_only() {
         })
         .expect("move constrained");
     assert_eq!(
-        point_at(&construction, "on_line").coordinates()[1],
+        point_at(construction, "on_line").coordinates()[1],
         num_complex::Complex64::new(1.0, 0.25),
     );
     assert!(
@@ -101,7 +111,9 @@ fn point_on_locus_extends_lines_to_complex_parameters_only() {
             })
             .is_err(),
     );
+}
 
+fn assert_non_real_segment_parameter_is_undefined(construction: &mut Construction) {
     construction
         .apply(GeoCommand::AddSegment {
             label: label("segment"),
@@ -268,6 +280,12 @@ fn point_on_locus_follows_a_line_whose_defining_point_crosses_a_seam() {
 
 #[test]
 fn point_on_locus_accepts_circles_with_angle_parameters() {
+    let mut construction = circle_with_point_on_locus();
+    assert_real_angle_moves(&mut construction);
+    assert_complex_angle_stays_on_circle(&mut construction);
+}
+
+fn circle_with_point_on_locus() -> Construction {
     let mut construction = Construction::new();
     construction
         .apply(GeoCommand::AddPoint {
@@ -289,8 +307,12 @@ fn point_on_locus_accepts_circles_with_angle_parameters() {
             parameter: LocusParameter::real(0.0),
         })
         .expect("point on circle");
+    construction
+}
+
+fn assert_real_angle_moves(construction: &mut Construction) {
     assert_eq!(
-        point_at(&construction, "on_circle").renderability(),
+        point_at(construction, "on_circle").renderability(),
         crate::Renderability::Renderable(crate::RealAffinePoint { x: 4.0, y: 2.0 }),
     );
     construction
@@ -300,19 +322,21 @@ fn point_on_locus_accepts_circles_with_angle_parameters() {
         })
         .expect("move on circle");
     let crate::Renderability::Renderable(quarter) =
-        point_at(&construction, "on_circle").renderability()
+        point_at(construction, "on_circle").renderability()
     else {
         panic!("quarter turn should stay real");
     };
     assert!((quarter.x - 1.0).abs() < 1e-12 && (quarter.y - 5.0).abs() < 1e-12);
+}
 
+fn assert_complex_angle_stays_on_circle(construction: &mut Construction) {
     construction
         .apply(GeoCommand::MovePointOnLocus {
             label: label("on_circle"),
             parameter: LocusParameter::complex(0.0, 0.5),
         })
         .expect("complex angle");
-    let complex_point = point_at(&construction, "on_circle");
+    let complex_point = point_at(construction, "on_circle");
     assert_eq!(complex_point.renderability(), crate::Renderability::NonReal);
     let Some(GeometricObject::Conic(conic)) = construction
         .evaluate()

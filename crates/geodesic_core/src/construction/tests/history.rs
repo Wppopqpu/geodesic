@@ -103,32 +103,7 @@ fn moves_a_free_line_and_records_the_change() {
 
 #[test]
 fn two_line_angle_bisectors_share_undo_and_delete_as_a_group() {
-    let mut construction = Construction::new();
-    for (name, line) in [
-        (
-            "horizontal",
-            ProjectiveLine::new(0.0.into(), 1.0.into(), 0.0.into()).expect("line"),
-        ),
-        (
-            "vertical",
-            ProjectiveLine::new(1.0.into(), 0.0.into(), 0.0.into()).expect("line"),
-        ),
-    ] {
-        construction
-            .apply(GeoCommand::AddLine {
-                label: label(name),
-                line,
-            })
-            .expect("line");
-    }
-    construction
-        .apply(GeoCommand::AddLineAngleBisectors {
-            first_label: label("bisector_sum"),
-            second_label: label("bisector_difference"),
-            first: label("horizontal"),
-            second: label("vertical"),
-        })
-        .expect("bisectors");
+    let mut construction = construction_with_angle_bisectors();
     let snapshot = construction.evaluate().expect("evaluation");
     for label_name in ["bisector_sum", "bisector_difference"] {
         assert!(matches!(
@@ -166,6 +141,36 @@ fn two_line_angle_bisectors_share_undo_and_delete_as_a_group() {
             .object(&label("dependent"))
             .is_some(),
     );
+}
+
+fn construction_with_angle_bisectors() -> Construction {
+    let mut construction = Construction::new();
+    for (name, line) in [
+        (
+            "horizontal",
+            ProjectiveLine::new(0.0.into(), 1.0.into(), 0.0.into()).expect("line"),
+        ),
+        (
+            "vertical",
+            ProjectiveLine::new(1.0.into(), 0.0.into(), 0.0.into()).expect("line"),
+        ),
+    ] {
+        construction
+            .apply(GeoCommand::AddLine {
+                label: label(name),
+                line,
+            })
+            .expect("line");
+    }
+    construction
+        .apply(GeoCommand::AddLineAngleBisectors {
+            first_label: label("bisector_sum"),
+            second_label: label("bisector_difference"),
+            first: label("horizontal"),
+            second: label("vertical"),
+        })
+        .expect("bisectors");
+    construction
 }
 
 #[test]

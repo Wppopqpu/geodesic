@@ -1,6 +1,7 @@
 use bevy_egui::egui;
+use geodesic_core::Label;
 
-use crate::state::GuiState;
+use crate::state::{CanvasContextMenu, GuiState};
 
 pub(crate) fn context_menu_lost_focus(
     menu_rect: egui::Rect,
@@ -23,83 +24,134 @@ fn context_menu_pointer_press_origin(input: &egui::InputState) -> Option<egui::P
 }
 
 pub(super) fn show_context_menu(context: &egui::Context, state: &mut GuiState) {
+    dismiss_on_escape(context, state);
+    let Some(menu) = state.context_menu.clone() else {
+        return;
+    };
+    let (menu_rect, close) = show_menu_area(context, state, &menu);
+    let lost_focus = context.input(|input| {
+        context_menu_lost_focus(
+            menu_rect,
+            context_menu_pointer_press_origin(input),
+            input.is_scrolling(),
+        )
+    });
+    if close || lost_focus {
+        state.context_menu = None;
+    }
+}
+
+/// Closes the menu when Escape is pressed while it is open.
+fn dismiss_on_escape(context: &egui::Context, state: &mut GuiState) {
     if state.context_menu.is_some()
         && context.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
     {
         state.context_menu = None;
     }
-    if let Some(menu) = state.context_menu.clone() {
-        let mut close = false;
-        let response = egui::Area::new("canvas_context_menu".into())
-            .fixed_pos(egui::pos2(menu.screen_position.x, menu.screen_position.y))
-            .order(egui::Order::Foreground)
-            .show(context, |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.strong(menu.target.to_string());
-                    if !menu.alternatives.is_empty() {
-                        ui.menu_button("Select Another", |ui| {
-                            for label in &menu.alternatives {
-                                if ui.button(label.to_string()).clicked() {
-                                    state.select_only(label.clone());
-                                    close = true;
-                                }
-                            }
-                        });
-                        ui.separator();
-                    }
-                    if ui.button("Properties").clicked() {
-                        state.select_only(menu.target.clone());
-                        state.message = format!(
-                            "selected {}; edit its style in the Style panel",
-                            menu.target,
-                        );
-                        close = true;
-                    }
-                    let visible = state.project.is_visible(&menu.target);
-                    if ui
-                        .button(format!(
-                            "{} {}",
-                            if visible { "Hide" } else { "Show" },
-                            menu.target,
-                        ))
-                        .clicked()
-                    {
-                        state.toggle_visibility(&menu.target);
-                        close = true;
-                    }
-                    if ui.button(format!("Delete {}", menu.target)).clicked() {
-                        if state.project_is_editable() {
-                            state.message = geodesic_document::apply_command(
-                                &mut state.project,
-                                geodesic_core::GeoCommand::Remove {
-                                    label: menu.target.clone(),
-                                },
-                            )
-                            .map_or_else(
-                                |error| format!("error: {error}"),
-                                |()| format!("deleted {} and dependents", menu.target),
-                            );
-                            if !state.message.starts_with("error:") {
-                                state.clear_selection();
-                                state.sync_lisp_draft();
-                            }
-                        } else {
-                            "resolve or discard the Lisp draft before deleting objects"
-                                .clone_into(&mut state.message);
-                        }
-                        close = true;
-                    }
-                });
+}
+
+/// Draws the menu and returns its rectangle and whether an entry asked to close.
+fn show_menu_area(
+    context: &egui::Context,
+    state: &mut GuiState,
+    menu: &CanvasContextMenu,
+) -> (egui::Rect, bool) {
+    let mut close = false;
+    let response = egui::Area::new("canvas_context_menu".into())
+        .fixed_pos(egui::pos2(menu.screen_position.x, menu.screen_position.y))
+        .order(egui::Order::Foreground)
+        .show(context, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                close = show_menu_entries(ui, state, menu);
             });
-        let lost_focus = context.input(|input| {
-            context_menu_lost_focus(
-                response.response.rect,
-                context_menu_pointer_press_origin(input),
-                input.is_scrolling(),
-            )
         });
-        if close || lost_focus {
-            state.context_menu = None;
+    (response.response.rect, close)
+}
+
+/// One entry per menu action; the flag reports whether one asked to close.
+fn show_menu_entries(ui: &mut egui::Ui, state: &mut GuiState, menu: &CanvasContextMenu) -> bool {
+    ui.strong(menu.target.to_string());
+    let mut close = false;
+    if !menu.alternatives.is_empty() {
+        close |= show_alternatives(ui, state, menu);
+        ui.separator();
+    }
+    close |= show_properties_entry(ui, state, menu);
+    close |= show_visibility_entry(ui, state, menu);
+    close |= show_delete_entry(ui, state, menu);
+    close
+}
+
+/// Submenu listing the other objects hit at the same canvas position.
+fn show_alternatives(ui: &mut egui::Ui, state: &mut GuiState, menu: &CanvasContextMenu) -> bool {
+    let mut close = false;
+    ui.menu_button("Select Another", |ui| {
+        for label in &menu.alternatives {
+            if ui.button(label.to_string()).clicked() {
+                state.select_only(label.clone());
+                close = true;
+            }
         }
+    });
+    close
+}
+
+fn show_properties_entry(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    menu: &CanvasContextMenu,
+) -> bool {
+    if !ui.button("Properties").clicked() {
+        return false;
+    }
+    state.select_only(menu.target.clone());
+    state.message = format!(
+        "selected {}; edit its style in the Style panel",
+        menu.target,
+    );
+    true
+}
+
+fn show_visibility_entry(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    menu: &CanvasContextMenu,
+) -> bool {
+    let visible = state.project.is_visible(&menu.target);
+    let action = if visible { "Hide" } else { "Show" };
+    if !ui.button(format!("{action} {}", menu.target)).clicked() {
+        return false;
+    }
+    state.toggle_visibility(&menu.target);
+    true
+}
+
+fn show_delete_entry(ui: &mut egui::Ui, state: &mut GuiState, menu: &CanvasContextMenu) -> bool {
+    if !ui.button(format!("Delete {}", menu.target)).clicked() {
+        return false;
+    }
+    if state.project_is_editable() {
+        delete_object(state, &menu.target);
+    } else {
+        "resolve or discard the Lisp draft before deleting objects".clone_into(&mut state.message);
+    }
+    true
+}
+
+/// Removes the target and its dependents, syncing the draft on success.
+fn delete_object(state: &mut GuiState, target: &Label) {
+    state.message = geodesic_document::apply_command(
+        &mut state.project,
+        geodesic_core::GeoCommand::Remove {
+            label: target.clone(),
+        },
+    )
+    .map_or_else(
+        |error| format!("error: {error}"),
+        |()| format!("deleted {target} and dependents"),
+    );
+    if !state.message.starts_with("error:") {
+        state.clear_selection();
+        state.sync_lisp_draft();
     }
 }

@@ -150,43 +150,10 @@ pub fn place_labels(
     let mut directions: Vec<Option<LabelDirection>> = vec![None; candidates.len()];
     let mut remaining = candidates.len();
     while remaining > 0 {
-        let mut next = None;
-        let mut lowest_feasible = usize::MAX;
-        let mut highest_potential = i64::MIN;
-        for (index, direction) in directions.iter().enumerate() {
-            if direction.is_some() {
-                continue;
-            }
-            let mut feasible = 0;
-            let mut potential = 0;
-            for direction in LabelDirection::ALL {
-                let score = score(index, direction, candidates, &placed, obstacles, gap);
-                if score == 0 {
-                    feasible += 1;
-                }
-                potential += i64::from(score);
-            }
-            if next.is_none()
-                || feasible < lowest_feasible
-                || (feasible == lowest_feasible && potential > highest_potential)
-            {
-                next = Some(index);
-                lowest_feasible = feasible;
-                highest_potential = potential;
-            }
-        }
-        let Some(index) = next else {
+        let Some(index) = most_constrained(&directions, candidates, &placed, obstacles, gap) else {
             break;
         };
-        let mut best = LabelDirection::ALL[0];
-        let mut best_score = i32::MAX;
-        for direction in LabelDirection::ALL {
-            let score = score(index, direction, candidates, &placed, obstacles, gap);
-            if score < best_score {
-                best = direction;
-                best_score = score;
-            }
-        }
+        let best = lowest_score(index, candidates, &placed, obstacles, gap);
         directions[index] = Some(best);
         placed[index] = Some(box_for(candidates[index], best, gap));
         remaining -= 1;
@@ -195,6 +162,75 @@ pub fn place_labels(
         .into_iter()
         .map(|direction| direction.unwrap_or(LabelDirection::NorthEast))
         .collect()
+}
+
+/// Picks the unplaced candidate with the fewest feasible directions, breaking
+/// ties by the highest total conflict score and then registration order.
+fn most_constrained(
+    directions: &[Option<LabelDirection>],
+    candidates: &[LabelCandidate],
+    placed: &[Option<Box2>],
+    obstacles: &[(f64, f64)],
+    gap: f64,
+) -> Option<usize> {
+    let mut next = None;
+    let mut lowest_feasible = usize::MAX;
+    let mut highest_potential = i64::MIN;
+    for (index, direction) in directions.iter().enumerate() {
+        if direction.is_some() {
+            continue;
+        }
+        let (feasible, potential) = direction_potential(index, candidates, placed, obstacles, gap);
+        let better = next.is_none()
+            || feasible < lowest_feasible
+            || (feasible == lowest_feasible && potential > highest_potential);
+        if better {
+            next = Some(index);
+            lowest_feasible = feasible;
+            highest_potential = potential;
+        }
+    }
+    next
+}
+
+/// Counts how many directions are conflict-free and sums their conflict scores.
+fn direction_potential(
+    index: usize,
+    candidates: &[LabelCandidate],
+    placed: &[Option<Box2>],
+    obstacles: &[(f64, f64)],
+    gap: f64,
+) -> (usize, i64) {
+    let mut feasible = 0;
+    let mut potential = 0;
+    for direction in LabelDirection::ALL {
+        let score = score(index, direction, candidates, placed, obstacles, gap);
+        if score == 0 {
+            feasible += 1;
+        }
+        potential += i64::from(score);
+    }
+    (feasible, potential)
+}
+
+/// Chooses the direction with the least conflict for one candidate.
+fn lowest_score(
+    index: usize,
+    candidates: &[LabelCandidate],
+    placed: &[Option<Box2>],
+    obstacles: &[(f64, f64)],
+    gap: f64,
+) -> LabelDirection {
+    let mut best = LabelDirection::ALL[0];
+    let mut best_score = i32::MAX;
+    for direction in LabelDirection::ALL {
+        let score = score(index, direction, candidates, placed, obstacles, gap);
+        if score < best_score {
+            best = direction;
+            best_score = score;
+        }
+    }
+    best
 }
 
 #[cfg(test)]

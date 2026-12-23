@@ -1,5 +1,6 @@
 //! Line-delimited JSON-RPC adapter over the core document command surface.
 #![forbid(unsafe_code)]
+use geodesic_core::GeoCommand;
 use std::io::{self, BufRead};
 fn main() {
     for line in io::stdin().lock().lines().map_while(Result::ok) {
@@ -33,10 +34,7 @@ fn dispatch(
     params: Option<&serde_json::Value>,
     id: serde_json::Value,
 ) -> serde_json::Value {
-    let source = params
-        .and_then(|params| params.get("project"))
-        .and_then(serde_json::Value::as_str);
-    let Some(source) = source else {
+    let Some(source) = project_source(params) else {
         return error_response(id, -32602, "params.project must be a project string");
     };
     let mut project = match geodesic_io::load(source) {
@@ -45,34 +43,63 @@ fn dispatch(
     };
     match method {
         "validate" => success_response(id, serde_json::json!({"valid": true})),
-        "render_svg" => match geodesic_svg::render_project(&project) {
-            Ok(svg) => success_response(id, serde_json::json!({"svg": svg})),
-            Err(error) => error_response(id, -32002, error.to_string()),
-        },
-        "eval" => match project.construction.evaluate() {
-            Ok(snapshot) => success_response(
-                id,
-                serde_json::json!({"objects": snapshot.iter().map(|(label, _)| label.to_string()).collect::<Vec<_>>(),
-                    "measurements": snapshot.iter().filter_map(|(label, object)| match object { geodesic_core::GeometricObject::Measurement(value) => Some((label.to_string(), *value)), _ => None }).collect::<std::collections::BTreeMap<_, _>>(),
-                    "undefined": snapshot.undefined().map(|(label,error)| serde_json::json!({"label":label.to_string(), "error":error.to_string()})).collect::<Vec<_>>() }),
-            ),
-            Err(error) => error_response(id, -32002, error.to_string()),
-        },
-        "apply" => match apply_request(params, &mut project) {
-            Ok(()) => success_response(
-                id,
-                serde_json::json!({"project": geodesic_io::save(&project)}),
-            ),
-            Err(error) => error_response(id, -32602, error),
-        },
+        "render_svg" => render_response(id, &project),
+        "eval" => eval_response(id, &project),
+        "apply" => apply_response(id, params, &mut project),
         _ => error_response(id, -32601, "unknown method"),
     }
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "JSON operations map directly to the shared command boundary."
-)]
+fn project_source(params: Option<&serde_json::Value>) -> Option<&str> {
+    params
+        .and_then(|params| params.get("project"))
+        .and_then(serde_json::Value::as_str)
+}
+
+fn render_response(
+    id: serde_json::Value,
+    project: &geodesic_document::Project,
+) -> serde_json::Value {
+    match geodesic_svg::render_project(project) {
+        Ok(svg) => success_response(id, serde_json::json!({"svg": svg})),
+        Err(error) => error_response(id, -32002, error.to_string()),
+    }
+}
+
+fn eval_response(id: serde_json::Value, project: &geodesic_document::Project) -> serde_json::Value {
+    match project.construction.evaluate() {
+        Ok(snapshot) => success_response(id, eval_json(&snapshot)),
+        Err(error) => error_response(id, -32002, error.to_string()),
+    }
+}
+
+fn eval_json(snapshot: &geodesic_core::GeometrySnapshot) -> serde_json::Value {
+    serde_json::json!({
+        "objects": snapshot.iter().map(|(label, _)| label.to_string()).collect::<Vec<_>>(),
+        "measurements": snapshot.iter().filter_map(|(label, object)| match object {
+            geodesic_core::GeometricObject::Measurement(value) => Some((label.to_string(), *value)),
+            _ => None,
+        }).collect::<std::collections::BTreeMap<_, _>>(),
+        "undefined": snapshot.undefined().map(|(label, error)| {
+            serde_json::json!({"label": label.to_string(), "error": error.to_string()})
+        }).collect::<Vec<_>>(),
+    })
+}
+
+fn apply_response(
+    id: serde_json::Value,
+    params: Option<&serde_json::Value>,
+    project: &mut geodesic_document::Project,
+) -> serde_json::Value {
+    match apply_request(params, project) {
+        Ok(()) => success_response(
+            id,
+            serde_json::json!({"project": geodesic_io::save(project)}),
+        ),
+        Err(error) => error_response(id, -32602, error),
+    }
+}
+
 fn apply_request(
     params: Option<&serde_json::Value>,
     project: &mut geodesic_document::Project,
@@ -85,191 +112,331 @@ fn apply_request(
         .get("op")
         .and_then(serde_json::Value::as_str)
         .ok_or("command.op must be a string")?;
-    let command = match operation {
-        "add_point" => geodesic_core::GeoCommand::AddPoint {
+    if operation == "move_line" {
+        return move_line(command, project);
+    }
+    let command = operation_command(operation, command)?;
+    geodesic_document::apply_command(project, command).map_err(|error| error.to_string())
+}
+
+/// Moves a free line to pass through a point.
+fn move_line(
+    command: &serde_json::Map<String, serde_json::Value>,
+    project: &mut geodesic_document::Project,
+) -> Result<(), String> {
+    let label = json_label(command, "label")?;
+    let line = match project
+        .construction
+        .evaluate()
+        .map_err(|error| error.to_string())?
+        .object(&label)
+    {
+        Some(geodesic_core::GeometricObject::Line(line)) => line,
+        Some(
+            geodesic_core::GeometricObject::Point(_)
+            | geodesic_core::GeometricObject::Segment(_)
+            | geodesic_core::GeometricObject::Ray(_)
+            | geodesic_core::GeometricObject::Vector(_)
+            | geodesic_core::GeometricObject::Conic(_)
+            | geodesic_core::GeometricObject::CircularArc(_)
+            | geodesic_core::GeometricObject::CircularSector(_)
+            | geodesic_core::GeometricObject::FilledPolygon(_)
+            | geodesic_core::GeometricObject::Measurement(_),
+        ) => {
+            return Err(format!("object `{label}` is not a line"));
+        }
+        None => return Err(format!("object label `{label}` does not exist")),
+    };
+    let line = geodesic_core::parallel_through(
+        geodesic_core::ProjectivePoint::real_affine(
+            json_number(command, "x")?,
+            json_number(command, "y")?,
+        ),
+        line,
+    )
+    .map_err(|error| error.to_string())?;
+    geodesic_document::apply_command(project, GeoCommand::MoveLine { label, line })
+        .map_err(|error| error.to_string())
+}
+
+/// Builds the command named by one `apply` request.
+fn operation_command(
+    operation: &str,
+    command: &serde_json::Map<String, serde_json::Value>,
+) -> Result<GeoCommand, String> {
+    match operation {
+        "add_point" => Ok(GeoCommand::AddPoint {
             label: json_label(command, "label")?,
             point: geodesic_core::ProjectivePoint::real_affine(
                 json_number(command, "x")?,
                 json_number(command, "y")?,
             ),
-        },
-        "add_complex_point" => geodesic_core::GeoCommand::AddPoint {
+        }),
+        "move_point" => Ok(GeoCommand::MovePoint {
             label: json_label(command, "label")?,
-            point: geodesic_core::ProjectivePoint::new(
-                num_complex::Complex64::new(
-                    json_number(command, "x_re")?,
-                    json_number(command, "x_im")?,
-                ),
-                num_complex::Complex64::new(
-                    json_number(command, "y_re")?,
-                    json_number(command, "y_im")?,
-                ),
-                num_complex::Complex64::new(
-                    json_number(command, "z_re")?,
-                    json_number(command, "z_im")?,
-                ),
-            )
-            .map_err(|error| error.to_string())?,
-        },
-        "add_line_through" => geodesic_core::GeoCommand::AddLineThrough {
+            point: geodesic_core::ProjectivePoint::real_affine(
+                json_number(command, "x")?,
+                json_number(command, "y")?,
+            ),
+        }),
+        "add_complex_point" => Ok(GeoCommand::AddPoint {
+            label: json_label(command, "label")?,
+            point: complex_point(command)?,
+        }),
+        operation => line_command(operation, command),
+    }
+}
+
+fn complex_point(
+    command: &serde_json::Map<String, serde_json::Value>,
+) -> Result<geodesic_core::ProjectivePoint, String> {
+    geodesic_core::ProjectivePoint::new(
+        num_complex::Complex64::new(json_number(command, "x_re")?, json_number(command, "x_im")?),
+        num_complex::Complex64::new(json_number(command, "y_re")?, json_number(command, "y_im")?),
+        num_complex::Complex64::new(json_number(command, "z_re")?, json_number(command, "z_im")?),
+    )
+    .map_err(|error| error.to_string())
+}
+
+/// Builds a line through points or through another line.
+fn line_command(
+    operation: &str,
+    command: &serde_json::Map<String, serde_json::Value>,
+) -> Result<GeoCommand, String> {
+    match operation {
+        "add_line_through" => Ok(GeoCommand::AddLineThrough {
             label: json_label(command, "label")?,
             first: json_label(command, "first")?,
             second: json_label(command, "second")?,
-        },
-        "move_point" => geodesic_core::GeoCommand::MovePoint {
+        }),
+        "add_parallel_through" => Ok(GeoCommand::AddParallelThrough {
             label: json_label(command, "label")?,
-            point: geodesic_core::ProjectivePoint::real_affine(
-                json_number(command, "x")?,
-                json_number(command, "y")?,
-            ),
-        },
-        "move_line" => {
-            let label = json_label(command, "label")?;
-            let line = match project
-                .construction
-                .evaluate()
-                .map_err(|error| error.to_string())?
-                .object(&label)
-            {
-                Some(geodesic_core::GeometricObject::Line(line)) => line,
-                Some(
-                    geodesic_core::GeometricObject::Point(_)
-                    | geodesic_core::GeometricObject::Segment(_)
-                    | geodesic_core::GeometricObject::Ray(_)
-                    | geodesic_core::GeometricObject::Vector(_)
-                    | geodesic_core::GeometricObject::Conic(_)
-                    | geodesic_core::GeometricObject::CircularArc(_)
-                    | geodesic_core::GeometricObject::CircularSector(_)
-                    | geodesic_core::GeometricObject::FilledPolygon(_)
-                    | geodesic_core::GeometricObject::Measurement(_),
-                ) => {
-                    return Err(format!("object `{label}` is not a line"));
-                }
-                None => return Err(format!("object label `{label}` does not exist")),
-            };
-            geodesic_core::GeoCommand::MoveLine {
-                label,
-                line: geodesic_core::parallel_through(
-                    geodesic_core::ProjectivePoint::real_affine(
-                        json_number(command, "x")?,
-                        json_number(command, "y")?,
-                    ),
-                    line,
-                )
-                .map_err(|error| error.to_string())?,
-            }
-        }
-        "add_intersection" => geodesic_core::GeoCommand::AddIntersection {
+            point: json_label(command, "point")?,
+            line: json_label(command, "line")?,
+        }),
+        "add_perpendicular_through" => Ok(GeoCommand::AddPerpendicularThrough {
+            label: json_label(command, "label")?,
+            point: json_label(command, "point")?,
+            line: json_label(command, "line")?,
+        }),
+        operation => derived_command(operation, command),
+    }
+}
+
+/// Builds an intersection or a point derived from other objects.
+fn derived_command(
+    operation: &str,
+    command: &serde_json::Map<String, serde_json::Value>,
+) -> Result<GeoCommand, String> {
+    match operation {
+        "add_intersection" => Ok(GeoCommand::AddIntersection {
             label: json_label(command, "label")?,
             first: json_label(command, "first")?,
             second: json_label(command, "second")?,
             branch: json_branch(command)?,
-        },
-        "add_intersections" => geodesic_core::GeoCommand::AddIntersections {
+        }),
+        "add_intersections" => Ok(GeoCommand::AddIntersections {
             labels: json_labels(command, "labels")?,
             first: json_label(command, "first")?,
             second: json_label(command, "second")?,
-        },
-        "add_parallel_through" => geodesic_core::GeoCommand::AddParallelThrough {
+        }),
+        "add_midpoint" => Ok(GeoCommand::AddMidpoint {
             label: json_label(command, "label")?,
-            point: json_label(command, "point")?,
-            line: json_label(command, "line")?,
-        },
-        "add_perpendicular_through" => geodesic_core::GeoCommand::AddPerpendicularThrough {
+            first: json_label(command, "first")?,
+            second: json_label(command, "second")?,
+        }),
+        "add_perpendicular_bisector" => Ok(GeoCommand::AddPerpendicularBisector {
             label: json_label(command, "label")?,
-            point: json_label(command, "point")?,
-            line: json_label(command, "line")?,
-        },
-        "add_segment" => geodesic_core::GeoCommand::AddSegment {
+            first: json_label(command, "first")?,
+            second: json_label(command, "second")?,
+        }),
+        operation => angle_command(operation, command),
+    }
+}
+
+/// Builds an angle bisector.
+fn angle_command(
+    operation: &str,
+    command: &serde_json::Map<String, serde_json::Value>,
+) -> Result<GeoCommand, String> {
+    match operation {
+        "add_angle_bisector" => Ok(GeoCommand::AddAngleBisector {
+            label: json_label(command, "label")?,
+            first: json_label(command, "first")?,
+            vertex: json_label(command, "vertex")?,
+            second: json_label(command, "second")?,
+        }),
+        "add_line_angle_bisectors" => Ok(GeoCommand::AddLineAngleBisectors {
+            first_label: json_label(command, "first_label")?,
+            second_label: json_label(command, "second_label")?,
+            first: json_label(command, "first")?,
+            second: json_label(command, "second")?,
+        }),
+        operation => bounded_command(operation, command),
+    }
+}
+
+/// Builds a segment, ray, or vector.
+fn bounded_command(
+    operation: &str,
+    command: &serde_json::Map<String, serde_json::Value>,
+) -> Result<GeoCommand, String> {
+    match operation {
+        "add_segment" => Ok(GeoCommand::AddSegment {
             label: json_label(command, "label")?,
             start: json_label(command, "start")?,
             end: json_label(command, "end")?,
-        },
-        "add_ray" => geodesic_core::GeoCommand::AddRay {
+        }),
+        "add_ray" => Ok(GeoCommand::AddRay {
             label: json_label(command, "label")?,
             origin: json_label(command, "origin")?,
             through: json_label(command, "through")?,
-        },
-        "add_vector" => geodesic_core::GeoCommand::AddVector {
+        }),
+        "add_vector" => Ok(GeoCommand::AddVector {
             label: json_label(command, "label")?,
             start: json_label(command, "start")?,
             end: json_label(command, "end")?,
-        },
-        "add_circle_center_point" => geodesic_core::GeoCommand::AddCircleCenterPoint {
+        }),
+        operation => circle_command(operation, command),
+    }
+}
+
+/// Builds a circle.
+fn circle_command(
+    operation: &str,
+    command: &serde_json::Map<String, serde_json::Value>,
+) -> Result<GeoCommand, String> {
+    match operation {
+        "add_circle_center_point" => Ok(GeoCommand::AddCircleCenterPoint {
             label: json_label(command, "label")?,
             center: json_label(command, "center")?,
             point: json_label(command, "point")?,
-        },
-        "add_circle_center_radius" => geodesic_core::GeoCommand::AddCircleCenterRadius {
+        }),
+        "add_circle_center_radius" => Ok(GeoCommand::AddCircleCenterRadius {
             label: json_label(command, "label")?,
             center: json_label(command, "center")?,
             radius: json_number(command, "radius")?,
-        },
-        "add_circle_three_points" => geodesic_core::GeoCommand::AddCircleThreePoints {
+        }),
+        "add_circle_three_points" => Ok(GeoCommand::AddCircleThreePoints {
             label: json_label(command, "label")?,
             first: json_label(command, "first")?,
             second: json_label(command, "second")?,
             third: json_label(command, "third")?,
-        },
-        "add_circular_arc" => geodesic_core::GeoCommand::AddCircularArc {
+        }),
+        operation => arc_command(operation, command),
+    }
+}
+
+/// Builds a circular arc, sector, or semicircle.
+fn arc_command(
+    operation: &str,
+    command: &serde_json::Map<String, serde_json::Value>,
+) -> Result<GeoCommand, String> {
+    match operation {
+        "add_circular_arc" => Ok(GeoCommand::AddCircularArc {
             label: json_label(command, "label")?,
             center: json_label(command, "center")?,
             start: json_label(command, "start")?,
             end: json_label(command, "end")?,
-        },
-        "add_circular_sector" => geodesic_core::GeoCommand::AddCircularSector {
+        }),
+        "add_circular_sector" => Ok(GeoCommand::AddCircularSector {
             label: json_label(command, "label")?,
             center: json_label(command, "center")?,
             start: json_label(command, "start")?,
             end: json_label(command, "end")?,
-        },
-        "add_semicircle" => geodesic_core::GeoCommand::AddSemicircle {
+        }),
+        "add_semicircle" => Ok(GeoCommand::AddSemicircle {
             label: json_label(command, "label")?,
             start: json_label(command, "start")?,
             end: json_label(command, "end")?,
-        },
-        "add_filled_polygon" => geodesic_core::GeoCommand::AddFilledPolygon {
+        }),
+        operation => polygon_command(operation, command),
+    }
+}
+
+/// Builds a polygon or a polygon measurement.
+fn polygon_command(
+    operation: &str,
+    command: &serde_json::Map<String, serde_json::Value>,
+) -> Result<GeoCommand, String> {
+    match operation {
+        "add_filled_polygon" => Ok(GeoCommand::AddFilledPolygon {
             label: json_label(command, "label")?,
             vertices: json_labels(command, "vertices")?,
-        },
-        "add_polygon_area" => geodesic_core::GeoCommand::AddPolygonArea {
+        }),
+        "add_polygon_area" => Ok(GeoCommand::AddPolygonArea {
             label: json_label(command, "label")?,
             polygon: json_label(command, "polygon")?,
-        },
-        "add_translated_polygon" => geodesic_core::GeoCommand::AddTranslatedPolygon {
+        }),
+        "add_translated_polygon" => Ok(GeoCommand::AddTranslatedPolygon {
             label: json_label(command, "label")?,
             polygon: json_label(command, "polygon")?,
             dx: json_number(command, "dx")?,
             dy: json_number(command, "dy")?,
-        },
-        "translate_filled_polygon" => geodesic_core::GeoCommand::TranslateFilledPolygon {
+        }),
+        "translate_filled_polygon" => Ok(GeoCommand::TranslateFilledPolygon {
             label: json_label(command, "label")?,
             dx: json_number(command, "dx")?,
             dy: json_number(command, "dy")?,
-        },
-        "reflect_line" => geodesic_core::GeoCommand::AddTransformed {
+        }),
+        "add_regular_polygon" => Ok(GeoCommand::AddRegularPolygon {
+            label: json_label(command, "label")?,
+            first: json_label(command, "first")?,
+            second: json_label(command, "second")?,
+            sides: json_sides(command)?,
+        }),
+        operation => reflection_command(operation, command),
+    }
+}
+
+fn json_sides(command: &serde_json::Map<String, serde_json::Value>) -> Result<u32, String> {
+    command
+        .get("sides")
+        .and_then(serde_json::Value::as_u64)
+        .map(u32::try_from)
+        .and_then(Result::ok)
+        .ok_or_else(|| "command.sides must be an unsigned integer".to_owned())
+}
+
+/// Builds a reflection of an existing object.
+fn reflection_command(
+    operation: &str,
+    command: &serde_json::Map<String, serde_json::Value>,
+) -> Result<GeoCommand, String> {
+    match operation {
+        "reflect_line" => Ok(GeoCommand::AddTransformed {
             label: json_label(command, "label")?,
             object: json_label(command, "object")?,
             transform: geodesic_core::TransformDefinition::ReflectLine {
                 axis: json_label(command, "axis")?,
             },
-        },
-        "reflect_point" => geodesic_core::GeoCommand::AddTransformed {
+        }),
+        "reflect_point" => Ok(GeoCommand::AddTransformed {
             label: json_label(command, "label")?,
             object: json_label(command, "object")?,
             transform: geodesic_core::TransformDefinition::ReflectPoint {
                 center: json_label(command, "center")?,
             },
-        },
-        "translate_object" => geodesic_core::GeoCommand::AddTransformed {
+        }),
+        operation => translation_command(operation, command),
+    }
+}
+
+/// Builds a translation or rotation of an existing object.
+fn translation_command(
+    operation: &str,
+    command: &serde_json::Map<String, serde_json::Value>,
+) -> Result<GeoCommand, String> {
+    match operation {
+        "translate_object" => Ok(GeoCommand::AddTransformed {
             label: json_label(command, "label")?,
             object: json_label(command, "object")?,
             transform: geodesic_core::TransformDefinition::Translate {
                 from: json_label(command, "from")?,
                 to: json_label(command, "to")?,
             },
-        },
-        "rotate_object" => geodesic_core::GeoCommand::AddTransformed {
+        }),
+        "rotate_object" => Ok(GeoCommand::AddTransformed {
             label: json_label(command, "label")?,
             object: json_label(command, "object")?,
             transform: geodesic_core::TransformDefinition::Rotate {
@@ -277,8 +444,18 @@ fn apply_request(
                 from: json_label(command, "from")?,
                 to: json_label(command, "to")?,
             },
-        },
-        "dilate_object" => geodesic_core::GeoCommand::AddTransformed {
+        }),
+        operation => dilation_command(operation, command),
+    }
+}
+
+/// Builds a dilation or a rotation defined by two point pairs.
+fn dilation_command(
+    operation: &str,
+    command: &serde_json::Map<String, serde_json::Value>,
+) -> Result<GeoCommand, String> {
+    match operation {
+        "dilate_object" => Ok(GeoCommand::AddTransformed {
             label: json_label(command, "label")?,
             object: json_label(command, "object")?,
             transform: geodesic_core::TransformDefinition::Dilate {
@@ -286,8 +463,8 @@ fn apply_request(
                 from: json_label(command, "from")?,
                 to: json_label(command, "to")?,
             },
-        },
-        "rotate_pairs" => geodesic_core::GeoCommand::AddTransformed {
+        }),
+        "rotate_pairs" => Ok(GeoCommand::AddTransformed {
             label: json_label(command, "label")?,
             object: json_label(command, "object")?,
             transform: geodesic_core::TransformDefinition::RotatePairs {
@@ -296,52 +473,28 @@ fn apply_request(
                 second: json_label(command, "second")?,
                 second_image: json_label(command, "second_image")?,
             },
-        },
-        "add_regular_polygon" => geodesic_core::GeoCommand::AddRegularPolygon {
-            label: json_label(command, "label")?,
-            first: json_label(command, "first")?,
-            second: json_label(command, "second")?,
-            sides: command
-                .get("sides")
-                .and_then(serde_json::Value::as_u64)
-                .map(u32::try_from)
-                .and_then(Result::ok)
-                .ok_or_else(|| "command.sides must be an unsigned integer".to_owned())?,
-        },
-        "add_midpoint" => geodesic_core::GeoCommand::AddMidpoint {
-            label: json_label(command, "label")?,
-            first: json_label(command, "first")?,
-            second: json_label(command, "second")?,
-        },
-        "add_perpendicular_bisector" => geodesic_core::GeoCommand::AddPerpendicularBisector {
-            label: json_label(command, "label")?,
-            first: json_label(command, "first")?,
-            second: json_label(command, "second")?,
-        },
-        "add_angle_bisector" => geodesic_core::GeoCommand::AddAngleBisector {
-            label: json_label(command, "label")?,
-            first: json_label(command, "first")?,
-            vertex: json_label(command, "vertex")?,
-            second: json_label(command, "second")?,
-        },
-        "add_line_angle_bisectors" => geodesic_core::GeoCommand::AddLineAngleBisectors {
-            first_label: json_label(command, "first_label")?,
-            second_label: json_label(command, "second_label")?,
-            first: json_label(command, "first")?,
-            second: json_label(command, "second")?,
-        },
-        "add_point_on_locus" => geodesic_core::GeoCommand::AddPointOnLocus {
+        }),
+        operation => locus_command(operation, command),
+    }
+}
+
+/// Builds a point-on-locus construction or parameter change.
+fn locus_command(
+    operation: &str,
+    command: &serde_json::Map<String, serde_json::Value>,
+) -> Result<GeoCommand, String> {
+    match operation {
+        "add_point_on_locus" => Ok(GeoCommand::AddPointOnLocus {
             label: json_label(command, "label")?,
             locus: json_label(command, "locus")?,
             parameter: geodesic_core::LocusParameter::real(json_number(command, "parameter")?),
-        },
-        "move_point_on_locus" => geodesic_core::GeoCommand::MovePointOnLocus {
+        }),
+        "move_point_on_locus" => Ok(GeoCommand::MovePointOnLocus {
             label: json_label(command, "label")?,
             parameter: geodesic_core::LocusParameter::real(json_number(command, "parameter")?),
-        },
-        _ => return Err("unsupported command.op".to_owned()),
-    };
-    geodesic_document::apply_command(project, command).map_err(|error| error.to_string())
+        }),
+        _ => Err("unsupported command.op".to_owned()),
+    }
 }
 
 fn json_label(

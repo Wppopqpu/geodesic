@@ -155,85 +155,68 @@ fn push(marks: &mut BTreeSet<MarkKey>, track: &Label, point: &Label) {
     });
 }
 
+fn push_points<'a>(
+    marks: &mut BTreeSet<MarkKey>,
+    track: &Label,
+    points: impl IntoIterator<Item = &'a Label>,
+) {
+    for point in points {
+        push(marks, track, point);
+    }
+}
+
+fn push_tracks<const N: usize>(marks: &mut BTreeSet<MarkKey>, tracks: [&Label; N], point: &Label) {
+    for track in tracks {
+        push(marks, track, point);
+    }
+}
+
 fn collect_definition_marks(
     label: &Label,
     definition: &ObjectDefinition,
     marks: &mut BTreeSet<MarkKey>,
 ) {
+    use ObjectDefinition as Def;
+
     match definition {
-        ObjectDefinition::FreePoint(_)
-        | ObjectDefinition::FreeLine(_)
-        | ObjectDefinition::PolygonArea { .. }
-        | ObjectDefinition::TranslatedPolygon { .. }
-        | ObjectDefinition::Midpoint { .. }
-        | ObjectDefinition::PerpendicularBisector { .. }
-        | ObjectDefinition::LineAngleBisector { .. }
-        | ObjectDefinition::ParabolaFocusDirectrix { .. }
-        | ObjectDefinition::ConicCenter { .. }
-        | ObjectDefinition::Transformed { .. }
-        | ObjectDefinition::RegularPolygonVertex { .. } => {}
-        ObjectDefinition::LineThrough { first, second }
-        | ObjectDefinition::RegularPolygon { first, second, .. } => {
-            push(marks, label, first);
-            push(marks, label, second);
+        Def::LineThrough { first, second } | Def::RegularPolygon { first, second, .. } => {
+            push_points(marks, label, [first, second]);
         }
-        ObjectDefinition::Intersection { first, second, .. }
-        | ObjectDefinition::RemainingIntersection { first, second, .. } => {
-            push(marks, first, label);
-            push(marks, second, label);
+        Def::Intersection { first, second, .. }
+        | Def::RemainingIntersection { first, second, .. } => {
+            push_tracks(marks, [first, second], label);
         }
-        ObjectDefinition::ParallelThrough { point, .. }
-        | ObjectDefinition::PerpendicularThrough { point, .. }
-        | ObjectDefinition::EllipseFociPoint { point, .. }
-        | ObjectDefinition::HyperbolaFociPoint { point, .. } => push(marks, label, point),
-        ObjectDefinition::Segment { start, end }
-        | ObjectDefinition::Vector { start, end }
-        | ObjectDefinition::CircularArc { start, end, .. }
-        | ObjectDefinition::Semicircle { start, end } => {
-            push(marks, label, start);
-            push(marks, label, end);
-        }
-        ObjectDefinition::Ray { origin, through } => {
-            push(marks, label, origin);
-            push(marks, label, through);
-        }
-        ObjectDefinition::CircleCenterPoint { center, point } => {
-            push(marks, label, center);
-            push(marks, label, point);
-        }
-        ObjectDefinition::CircleCenterRadius { center, .. } => push(marks, label, center),
-        ObjectDefinition::CircleThreePoints {
+        Def::ParallelThrough { point, .. }
+        | Def::PerpendicularThrough { point, .. }
+        | Def::EllipseFociPoint { point, .. }
+        | Def::HyperbolaFociPoint { point, .. } => push(marks, label, point),
+        Def::Segment { start, end }
+        | Def::Vector { start, end }
+        | Def::CircularArc { start, end, .. }
+        | Def::Semicircle { start, end } => push_points(marks, label, [start, end]),
+        Def::Ray { origin, through } => push_points(marks, label, [origin, through]),
+        Def::CircleCenterPoint { center, point } => push_points(marks, label, [center, point]),
+        Def::CircleCenterRadius { center, .. } => push(marks, label, center),
+        Def::CircleThreePoints {
             first,
             second,
             third,
-        } => {
-            push(marks, label, first);
-            push(marks, label, second);
-            push(marks, label, third);
-        }
-        ObjectDefinition::ConicFivePoints {
+        } => push_points(marks, label, [first, second, third]),
+        Def::ConicFivePoints {
             first,
             second,
             third,
             fourth,
             fifth,
-        } => {
-            for point in [first, second, third, fourth, fifth] {
-                push(marks, label, point);
-            }
+        } => push_points(marks, label, [first, second, third, fourth, fifth]),
+        Def::CircularSector { center, start, end } => {
+            push_points(marks, label, [center, start, end]);
         }
-        ObjectDefinition::CircularSector { center, start, end } => {
-            push(marks, label, center);
-            push(marks, label, start);
-            push(marks, label, end);
-        }
-        ObjectDefinition::FilledPolygon { vertices } => {
-            for vertex in vertices {
-                push(marks, label, vertex);
-            }
-        }
-        ObjectDefinition::AngleBisector { vertex, .. } => push(marks, label, vertex),
-        ObjectDefinition::PointOnLocus { locus, .. } => push(marks, locus, label),
+        Def::FilledPolygon { vertices } => push_points(marks, label, vertices),
+        Def::AngleBisector { vertex, .. } => push(marks, label, vertex),
+        Def::PointOnLocus { locus, .. } => push(marks, locus, label),
+        // Definitions without incidence marks; new variants default to none.
+        _ => {}
     }
 }
 

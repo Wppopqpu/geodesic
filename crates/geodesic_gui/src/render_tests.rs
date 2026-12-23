@@ -11,22 +11,35 @@ use geodesic_core::{ComplexCoordinate, GeoCommand, Label, ProjectiveLine, Projec
 
 #[test]
 #[ignore = "requires a display/GPU; saves a reviewable canvas screenshot"]
-#[allow(
-    clippy::too_many_lines,
-    reason = "One visual fixture intentionally declares every overlapping render case together."
-)]
 fn capture_canvas_paths() {
-    let dpi = std::env::var("GEODESIC_TEST_DPI")
-        .ok()
-        .map(|v| v.parse::<f32>())
-        .and_then(Result::ok)
-        .unwrap_or(1.0);
-    let scale = std::env::var("GEODESIC_TEST_ZOOM")
-        .ok()
-        .map(|v| v.parse::<f32>())
-        .and_then(Result::ok)
-        .unwrap_or(0.02);
+    let scale = capture_scale();
     let mut state = GuiState::default();
+    add_styled_points(&mut state, scale);
+    add_styled_lines(&mut state, scale);
+    add_bounded_objects(&mut state);
+    state.selected = Some(Label::parse("selected").expect("label"));
+    run_capture(state, capture_dpi(), scale);
+}
+
+/// Numeric environment override, or `default` when unset or unparsable.
+fn capture_setting(name: &str, default: f32) -> f32 {
+    std::env::var(name)
+        .ok()
+        .map(|value| value.parse::<f32>())
+        .and_then(Result::ok)
+        .unwrap_or(default)
+}
+
+fn capture_dpi() -> f32 {
+    capture_setting("GEODESIC_TEST_DPI", 1.0)
+}
+
+fn capture_scale() -> f32 {
+    capture_setting("GEODESIC_TEST_ZOOM", 0.02)
+}
+
+/// Points with distinct sizes, colors, and opacities, one of them selected.
+fn add_styled_points(state: &mut GuiState, scale: f32) {
     for (name, x, y, size, color, opacity) in [
         ("selected", -100.0, 50.0, 0.15, "#1565c0", 1.0),
         ("red", 100.0, 50.0, 0.27, "#ff0000", 0.5),
@@ -51,6 +64,11 @@ fn capture_canvas_paths() {
             }),
         );
     }
+}
+
+/// Real, complex-scaled real, and genuinely complex lines.
+fn add_styled_lines(state: &mut GuiState, scale: f32) {
+    let scaled = f64::from(scale);
     for (name, coefficients, color, opacity, size) in [
         (
             "diagonal",
@@ -61,7 +79,7 @@ fn capture_canvas_paths() {
         ),
         (
             "horizontal",
-            [0.0.into(), 1.0.into(), (-50.0 * f64::from(scale)).into()],
+            [0.0.into(), 1.0.into(), (-50.0 * scaled).into()],
             "#ff0000",
             0.5,
             0.39,
@@ -71,7 +89,7 @@ fn capture_canvas_paths() {
             [
                 ComplexCoordinate::new(0.0, 1.0),
                 0.0.into(),
-                ComplexCoordinate::new(0.0, -150.0 * f64::from(scale)),
+                ComplexCoordinate::new(0.0, -150.0 * scaled),
             ],
             "#00aa00",
             1.0,
@@ -85,26 +103,41 @@ fn capture_canvas_paths() {
             0.39,
         ),
     ] {
-        let label = Label::parse(name).expect("label");
-        let [a, b, c] = coefficients;
-        state
-            .project
-            .construction
-            .apply(GeoCommand::AddLine {
-                label: label.clone(),
-                line: ProjectiveLine::new(a, b, c).expect("line"),
-            })
-            .expect("add line");
-        state.project.object_styles.insert(
-            label,
-            geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle {
-                line_width: size * 12.5,
-                color: color.to_owned(),
-                opacity,
-                ..geodesic_document::ObjectStyle::default()
-            }),
-        );
+        add_styled_line(state, name, coefficients, color, opacity, size);
     }
+}
+
+fn add_styled_line(
+    state: &mut GuiState,
+    name: &str,
+    coefficients: [ComplexCoordinate; 3],
+    color: &str,
+    opacity: f64,
+    size: f64,
+) {
+    let label = Label::parse(name).expect("label");
+    let [a, b, c] = coefficients;
+    state
+        .project
+        .construction
+        .apply(GeoCommand::AddLine {
+            label: label.clone(),
+            line: ProjectiveLine::new(a, b, c).expect("line"),
+        })
+        .expect("add line");
+    state.project.object_styles.insert(
+        label,
+        geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle {
+            line_width: size * 12.5,
+            color: color.to_owned(),
+            opacity,
+            ..geodesic_document::ObjectStyle::default()
+        }),
+    );
+}
+
+/// A segment, a ray, and a vector over the styled points.
+fn add_bounded_objects(state: &mut GuiState) {
     for (label, command, color) in [
         (
             "segment_demo",
@@ -150,8 +183,6 @@ fn capture_canvas_paths() {
             }),
         );
     }
-    state.selected = Some(Label::parse("selected").expect("label"));
-    run_capture(state, dpi, scale);
 }
 
 fn run_capture(state: GuiState, dpi: f32, scale: f32) {

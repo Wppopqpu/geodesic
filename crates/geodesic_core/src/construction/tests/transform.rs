@@ -47,28 +47,33 @@ fn transformed_points_follow_the_transform_objects() {
         ),
     ];
     for (definition, expected) in cases {
-        let mut construction = Construction::new();
-        add_point(&mut construction, "a", 0.0, 0.0);
-        add_point(&mut construction, "b", 1.0, 0.0);
-        add_point(&mut construction, "c", 0.0, 1.0);
-        add_point(&mut construction, "d", 2.0, 0.0);
-        add_point(&mut construction, "p", 1.0, 1.0);
-        construction
-            .apply(GeoCommand::AddLineThrough {
-                label: label("axis"),
-                first: label("a"),
-                second: label("b"),
-            })
-            .expect("axis");
-        construction
-            .apply(transform("p", "p_image", definition))
-            .expect("transform");
+        let construction = transform_construction(definition);
         let image = point_at(&construction, "p_image");
         assert!(
             image.is_equivalent_to(ProjectivePoint::real_affine(expected.0, expected.1)),
             "expected {expected:?}, got {image:?}",
         );
     }
+}
+
+fn transform_construction(definition: TransformDefinition) -> Construction {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "a", 0.0, 0.0);
+    add_point(&mut construction, "b", 1.0, 0.0);
+    add_point(&mut construction, "c", 0.0, 1.0);
+    add_point(&mut construction, "d", 2.0, 0.0);
+    add_point(&mut construction, "p", 1.0, 1.0);
+    construction
+        .apply(GeoCommand::AddLineThrough {
+            label: label("axis"),
+            first: label("a"),
+            second: label("b"),
+        })
+        .expect("axis");
+    construction
+        .apply(transform("p", "p_image", definition))
+        .expect("transform");
+    construction
 }
 
 #[test]

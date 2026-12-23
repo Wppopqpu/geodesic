@@ -1,6 +1,6 @@
 use std::collections::btree_map::Entry;
 
-use crate::{CommandError, Label};
+use crate::{CommandError, Label, ProjectiveLine, ProjectivePoint};
 
 use super::{
     Construction, GeoCommand, LineAngleBisectorBranch, ObjectDefinition, TransformDefinition,
@@ -98,47 +98,84 @@ impl Construction {
         Ok(())
     }
 
-    #[allow(
-        clippy::too_many_lines,
-        reason = "All command variants share one atomic history boundary."
-    )]
     fn apply_without_history(&mut self, command: GeoCommand) -> Result<(), CommandError> {
+        match command {
+            GeoCommand::AddPoint { .. }
+            | GeoCommand::AddLine { .. }
+            | GeoCommand::AddTransformed { .. }
+            | GeoCommand::Remove { .. } => self.apply_simple(command),
+            GeoCommand::MovePoint { .. }
+            | GeoCommand::MoveLine { .. }
+            | GeoCommand::MovePointOnLocus { .. } => self.apply_move(command),
+            GeoCommand::AddIntersection { .. }
+            | GeoCommand::AddIntersections { .. }
+            | GeoCommand::AddRemainingIntersection { .. }
+            | GeoCommand::AddRemainingIntersections { .. } => self.apply_intersections(command),
+            GeoCommand::AddLineThrough { .. } | GeoCommand::AddAngleBisector { .. } => {
+                self.apply_straight_points(command)
+            }
+            GeoCommand::AddSegment { .. }
+            | GeoCommand::AddRay { .. }
+            | GeoCommand::AddVector { .. }
+            | GeoCommand::AddMidpoint { .. }
+            | GeoCommand::AddPerpendicularBisector { .. } => self.apply_real_affine_points(command),
+            GeoCommand::AddParallelThrough { .. }
+            | GeoCommand::AddPerpendicularThrough { .. }
+            | GeoCommand::AddLineAngleBisectors { .. }
+            | GeoCommand::AddPointOnLocus { .. } => self.apply_straight_loci(command),
+            GeoCommand::AddCircleCenterPoint { .. }
+            | GeoCommand::AddCircleCenterRadius { .. }
+            | GeoCommand::AddCircleThreePoints { .. } => self.apply_circle(command),
+            GeoCommand::AddConicFivePoints { .. }
+            | GeoCommand::AddEllipseFociPoint { .. }
+            | GeoCommand::AddHyperbolaFociPoint { .. } => self.apply_conic_points(command),
+            GeoCommand::AddParabolaFocusDirectrix { .. } | GeoCommand::AddConicCenter { .. } => {
+                self.apply_conic_loci(command)
+            }
+            GeoCommand::AddCircularArc { .. }
+            | GeoCommand::AddCircularSector { .. }
+            | GeoCommand::AddSemicircle { .. } => self.apply_curve(command),
+            GeoCommand::AddFilledPolygon { .. }
+            | GeoCommand::AddPolygonArea { .. }
+            | GeoCommand::AddTranslatedPolygon { .. }
+            | GeoCommand::RestoreFilledPolygon { .. }
+            | GeoCommand::AddRegularPolygon { .. }
+            | GeoCommand::RestoreRegularPolygon { .. }
+            | GeoCommand::AddRegularPolygonVertex { .. }
+            | GeoCommand::TranslateFilledPolygon { .. } => self.apply_polygon(command),
+        }
+    }
+
+    /// Applies a command that only inserts or removes one definition.
+    fn apply_simple(&mut self, command: GeoCommand) -> Result<(), CommandError> {
         match command {
             GeoCommand::AddPoint { label, point } => {
                 self.insert(label, ObjectDefinition::FreePoint(point))
             }
-            GeoCommand::MovePoint { label, point } => {
-                if self.is_builtin(&label) {
-                    return Err(CommandError::ReservedLabel { label });
-                }
-                match self.definitions.get_mut(&label) {
-                    Some(ObjectDefinition::FreePoint(existing)) => {
-                        *existing = point;
-                        Ok(())
-                    }
-                    Some(_) => Err(CommandError::WrongObjectKind {
-                        label,
-                        expected: "free point",
-                    }),
-                    None => Err(CommandError::UnknownLabel { label }),
-                }
+            GeoCommand::AddLine { label, line } => {
+                self.insert(label, ObjectDefinition::FreeLine(line))
             }
-            GeoCommand::MoveLine { label, line } => {
-                if self.is_builtin(&label) {
-                    return Err(CommandError::ReservedLabel { label });
+            GeoCommand::AddTransformed {
+                label,
+                object,
+                transform,
+            } => {
+                if self.definition(&object).is_none() {
+                    return Err(CommandError::UnknownLabel { label: object });
                 }
-                match self.definitions.get_mut(&label) {
-                    Some(ObjectDefinition::FreeLine(existing)) => {
-                        *existing = line;
-                        Ok(())
-                    }
-                    Some(_) => Err(CommandError::WrongObjectKind {
-                        label,
-                        expected: "free line",
-                    }),
-                    None => Err(CommandError::UnknownLabel { label }),
-                }
+                self.require_transform_dependencies(&transform)?;
+                self.insert(label, ObjectDefinition::Transformed { object, transform })
             }
+            GeoCommand::Remove { label } => self.remove_with_dependents(&label),
+            _ => unreachable!("apply_simple receives only simple commands"),
+        }
+    }
+
+    /// Applies a command that moves an existing free object.
+    fn apply_move(&mut self, command: GeoCommand) -> Result<(), CommandError> {
+        match command {
+            GeoCommand::MovePoint { label, point } => self.move_free_point(label, point),
+            GeoCommand::MoveLine { label, line } => self.move_free_line(label, line),
             GeoCommand::MovePointOnLocus { label, parameter } => match self
                 .definitions
                 .get_mut(&label)
@@ -160,142 +197,280 @@ impl Construction {
                 }),
                 None => Err(CommandError::UnknownLabel { label }),
             },
-            GeoCommand::AddLine { label, line } => {
-                self.insert(label, ObjectDefinition::FreeLine(line))
+            _ => unreachable!("apply_move receives only move commands"),
+        }
+    }
+
+    fn move_free_point(
+        &mut self,
+        label: Label,
+        point: ProjectivePoint,
+    ) -> Result<(), CommandError> {
+        if self.is_builtin(&label) {
+            return Err(CommandError::ReservedLabel { label });
+        }
+        match self.definitions.get_mut(&label) {
+            Some(ObjectDefinition::FreePoint(existing)) => {
+                *existing = point;
+                Ok(())
             }
-            GeoCommand::AddLineThrough {
+            Some(_) => Err(CommandError::WrongObjectKind {
                 label,
-                first,
-                second,
-            } => {
-                self.require_point(&first)?;
-                self.require_point(&second)?;
-                self.insert(label, ObjectDefinition::LineThrough { first, second })
+                expected: "free point",
+            }),
+            None => Err(CommandError::UnknownLabel { label }),
+        }
+    }
+
+    fn move_free_line(&mut self, label: Label, line: ProjectiveLine) -> Result<(), CommandError> {
+        if self.is_builtin(&label) {
+            return Err(CommandError::ReservedLabel { label });
+        }
+        match self.definitions.get_mut(&label) {
+            Some(ObjectDefinition::FreeLine(existing)) => {
+                *existing = line;
+                Ok(())
             }
+            Some(_) => Err(CommandError::WrongObjectKind {
+                label,
+                expected: "free line",
+            }),
+            None => Err(CommandError::UnknownLabel { label }),
+        }
+    }
+
+    /// Applies a command that creates intersection points.
+    fn apply_intersections(&mut self, command: GeoCommand) -> Result<(), CommandError> {
+        match command {
             GeoCommand::AddIntersection {
                 label,
                 first,
                 second,
                 branch,
-            } => {
-                let maximum = self.intersection_branch_limit(&first, &second)?;
-                if branch == 0 || branch > maximum {
-                    return Err(CommandError::InvalidIntersectionBranch {
-                        label,
-                        branch,
-                        maximum,
-                    });
-                }
-                self.insert(
-                    label,
-                    ObjectDefinition::Intersection {
-                        first,
-                        second,
-                        branch,
-                    },
-                )
-            }
+            } => self.add_intersection(label, first, second, branch),
             GeoCommand::AddIntersections {
                 labels,
                 first,
                 second,
-            } => {
-                let maximum = self.intersection_branch_limit(&first, &second)?;
-                let count = u32::try_from(labels.len()).unwrap_or(u32::MAX);
-                if labels.is_empty() || count > maximum {
-                    return Err(CommandError::InvalidIntersectionLabels {
-                        count: labels.len(),
-                        expected: maximum,
-                    });
-                }
-                let mut unique = std::collections::BTreeSet::new();
-                for label in &labels {
-                    if !unique.insert(label.clone()) || self.contains_label(label) {
-                        return Err(CommandError::DuplicateLabel {
-                            label: label.clone(),
-                        });
-                    }
-                }
-                for (index, label) in labels.into_iter().enumerate() {
-                    let branch = u32::try_from(index + 1).unwrap_or(u32::MAX);
-                    self.definitions.insert(
-                        label,
-                        ObjectDefinition::Intersection {
-                            first: first.clone(),
-                            second: second.clone(),
-                            branch,
-                        },
-                    );
-                }
-                Ok(())
-            }
+            } => self.add_intersections(labels, &first, &second),
             GeoCommand::AddRemainingIntersection {
                 label,
                 first,
                 second,
                 excluded,
                 index,
-            } => {
-                let maximum = self.intersection_branch_limit(&first, &second)?;
-                if index == 0 || index > maximum {
-                    return Err(CommandError::InvalidRemainingIndex {
-                        label,
-                        index,
-                        maximum,
-                    });
-                }
-                for dependency in &excluded {
-                    self.require_point(dependency)?;
-                }
-                self.insert(
-                    label,
-                    ObjectDefinition::RemainingIntersection {
-                        first,
-                        second,
-                        excluded,
-                        index,
-                    },
-                )
-            }
+            } => self.add_remaining_intersection(label, first, second, excluded, index),
             GeoCommand::AddRemainingIntersections {
                 labels,
                 first,
                 second,
                 excluded,
-            } => {
-                let maximum = self.intersection_branch_limit(&first, &second)?;
-                let count = u32::try_from(labels.len()).unwrap_or(u32::MAX);
-                if labels.is_empty() || count > maximum {
-                    return Err(CommandError::InvalidIntersectionLabels {
-                        count: labels.len(),
-                        expected: maximum,
-                    });
-                }
-                for dependency in &excluded {
-                    self.require_point(dependency)?;
-                }
-                let mut unique = std::collections::BTreeSet::new();
-                for label in &labels {
-                    if !unique.insert(label.clone()) || self.contains_label(label) {
-                        return Err(CommandError::DuplicateLabel {
-                            label: label.clone(),
-                        });
-                    }
-                }
-                for (offset, label) in labels.into_iter().enumerate() {
-                    let index = u32::try_from(offset + 1).unwrap_or(u32::MAX);
-                    self.definitions.insert(
-                        label,
-                        ObjectDefinition::RemainingIntersection {
-                            first: first.clone(),
-                            second: second.clone(),
-                            excluded: excluded.clone(),
-                            index,
-                        },
-                    );
-                }
-                Ok(())
+            } => self.add_remaining_intersections(labels, &first, &second, &excluded),
+            _ => unreachable!("apply_intersections receives only intersection commands"),
+        }
+    }
+
+    fn add_intersection(
+        &mut self,
+        label: Label,
+        first: Label,
+        second: Label,
+        branch: u32,
+    ) -> Result<(), CommandError> {
+        let maximum = self.intersection_branch_limit(&first, &second)?;
+        if branch == 0 || branch > maximum {
+            return Err(CommandError::InvalidIntersectionBranch {
+                label,
+                branch,
+                maximum,
+            });
+        }
+        self.insert(
+            label,
+            ObjectDefinition::Intersection {
+                first,
+                second,
+                branch,
+            },
+        )
+    }
+
+    fn add_intersections(
+        &mut self,
+        labels: Vec<Label>,
+        first: &Label,
+        second: &Label,
+    ) -> Result<(), CommandError> {
+        let maximum = self.intersection_branch_limit(first, second)?;
+        Self::check_intersection_count(&labels, maximum)?;
+        self.check_intersection_label_conflicts(&labels)?;
+        for (offset, label) in labels.into_iter().enumerate() {
+            let branch = u32::try_from(offset + 1).unwrap_or(u32::MAX);
+            self.definitions.insert(
+                label,
+                ObjectDefinition::Intersection {
+                    first: first.clone(),
+                    second: second.clone(),
+                    branch,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    fn add_remaining_intersection(
+        &mut self,
+        label: Label,
+        first: Label,
+        second: Label,
+        excluded: Vec<Label>,
+        index: u32,
+    ) -> Result<(), CommandError> {
+        let maximum = self.intersection_branch_limit(&first, &second)?;
+        if index == 0 || index > maximum {
+            return Err(CommandError::InvalidRemainingIndex {
+                label,
+                index,
+                maximum,
+            });
+        }
+        self.require_points(&excluded)?;
+        self.insert(
+            label,
+            ObjectDefinition::RemainingIntersection {
+                first,
+                second,
+                excluded,
+                index,
+            },
+        )
+    }
+
+    fn add_remaining_intersections(
+        &mut self,
+        labels: Vec<Label>,
+        first: &Label,
+        second: &Label,
+        excluded: &[Label],
+    ) -> Result<(), CommandError> {
+        let maximum = self.intersection_branch_limit(first, second)?;
+        Self::check_intersection_count(&labels, maximum)?;
+        self.require_points(excluded)?;
+        self.check_intersection_label_conflicts(&labels)?;
+        for (offset, label) in labels.into_iter().enumerate() {
+            let index = u32::try_from(offset + 1).unwrap_or(u32::MAX);
+            self.definitions.insert(
+                label,
+                ObjectDefinition::RemainingIntersection {
+                    first: first.clone(),
+                    second: second.clone(),
+                    excluded: excluded.to_vec(),
+                    index,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    fn check_intersection_count(labels: &[Label], maximum: u32) -> Result<(), CommandError> {
+        let count = u32::try_from(labels.len()).unwrap_or(u32::MAX);
+        if labels.is_empty() || count > maximum {
+            return Err(CommandError::InvalidIntersectionLabels {
+                count: labels.len(),
+                expected: maximum,
+            });
+        }
+        Ok(())
+    }
+
+    fn check_intersection_label_conflicts(&self, labels: &[Label]) -> Result<(), CommandError> {
+        let mut unique = std::collections::BTreeSet::new();
+        for label in labels {
+            if !unique.insert(label) || self.contains_label(label) {
+                return Err(CommandError::DuplicateLabel {
+                    label: label.clone(),
+                });
             }
+        }
+        Ok(())
+    }
+
+    /// Applies a command that builds a line from points or an angle bisector.
+    fn apply_straight_points(&mut self, command: GeoCommand) -> Result<(), CommandError> {
+        match command {
+            GeoCommand::AddLineThrough {
+                label,
+                first,
+                second,
+            } => {
+                self.require_points([&first, &second])?;
+                self.insert(label, ObjectDefinition::LineThrough { first, second })
+            }
+            GeoCommand::AddAngleBisector {
+                label,
+                first,
+                vertex,
+                second,
+            } => {
+                self.require_real_affine_points([&first, &vertex, &second])?;
+                self.insert(
+                    label,
+                    ObjectDefinition::AngleBisector {
+                        first,
+                        vertex,
+                        second,
+                    },
+                )
+            }
+            _ => unreachable!("apply_straight_points receives only point-based line commands"),
+        }
+    }
+
+    /// Applies a command that builds a bounded object from affine points.
+    fn apply_real_affine_points(&mut self, command: GeoCommand) -> Result<(), CommandError> {
+        match command {
+            GeoCommand::AddSegment { label, start, end } => {
+                self.require_real_affine_points([&start, &end])?;
+                self.insert(label, ObjectDefinition::Segment { start, end })
+            }
+            GeoCommand::AddRay {
+                label,
+                origin,
+                through,
+            } => {
+                self.require_real_affine_points([&origin, &through])?;
+                self.insert(label, ObjectDefinition::Ray { origin, through })
+            }
+            GeoCommand::AddVector { label, start, end } => {
+                self.require_real_affine_points([&start, &end])?;
+                self.insert(label, ObjectDefinition::Vector { start, end })
+            }
+            GeoCommand::AddMidpoint {
+                label,
+                first,
+                second,
+            } => {
+                self.require_real_affine_points([&first, &second])?;
+                self.insert(label, ObjectDefinition::Midpoint { first, second })
+            }
+            GeoCommand::AddPerpendicularBisector {
+                label,
+                first,
+                second,
+            } => {
+                self.require_real_affine_points([&first, &second])?;
+                self.insert(
+                    label,
+                    ObjectDefinition::PerpendicularBisector { first, second },
+                )
+            }
+            _ => unreachable!("apply_real_affine_points receives only bounded commands"),
+        }
+    }
+
+    /// Applies a command that builds a line from other loci.
+    fn apply_straight_loci(&mut self, command: GeoCommand) -> Result<(), CommandError> {
+        match command {
             GeoCommand::AddParallelThrough { label, point, line } => {
                 self.require_point(&point)?;
                 self.require_supporting_line(&line)?;
@@ -309,32 +484,82 @@ impl Construction {
                     ObjectDefinition::PerpendicularThrough { point, line },
                 )
             }
-            GeoCommand::AddSegment { label, start, end } => {
-                self.require_real_affine_point(&start)?;
-                self.require_real_affine_point(&end)?;
-                self.insert(label, ObjectDefinition::Segment { start, end })
-            }
-            GeoCommand::AddRay {
+            GeoCommand::AddLineAngleBisectors {
+                first_label,
+                second_label,
+                first,
+                second,
+            } => self.add_line_angle_bisectors(first_label, second_label, first, second),
+            GeoCommand::AddPointOnLocus {
                 label,
-                origin,
-                through,
+                locus,
+                parameter,
             } => {
-                self.require_real_affine_point(&origin)?;
-                self.require_real_affine_point(&through)?;
-                self.insert(label, ObjectDefinition::Ray { origin, through })
+                if !parameter.is_finite() {
+                    return Err(CommandError::WrongObjectKind {
+                        label,
+                        expected: "finite locus parameter",
+                    });
+                }
+                self.require_locus(&locus)?;
+                self.insert(label, ObjectDefinition::PointOnLocus { locus, parameter })
             }
-            GeoCommand::AddVector { label, start, end } => {
-                self.require_real_affine_point(&start)?;
-                self.require_real_affine_point(&end)?;
-                self.insert(label, ObjectDefinition::Vector { start, end })
+            _ => unreachable!("apply_straight_loci receives only locus-based line commands"),
+        }
+    }
+
+    fn add_line_angle_bisectors(
+        &mut self,
+        first_label: Label,
+        second_label: Label,
+        first: Label,
+        second: Label,
+    ) -> Result<(), CommandError> {
+        if first_label == second_label {
+            return Err(CommandError::DuplicateLabel { label: first_label });
+        }
+        self.require_supporting_line(&first)?;
+        self.require_supporting_line(&second)?;
+        for label in [&first_label, &second_label] {
+            if self.contains_label(label) {
+                return Err(CommandError::DuplicateLabel {
+                    label: label.clone(),
+                });
             }
+        }
+        let group = first_label.clone();
+        self.definitions.insert(
+            first_label.clone(),
+            ObjectDefinition::LineAngleBisector {
+                group: group.clone(),
+                peer: second_label.clone(),
+                first: first.clone(),
+                second: second.clone(),
+                branch: LineAngleBisectorBranch::Sum,
+            },
+        );
+        self.definitions.insert(
+            second_label,
+            ObjectDefinition::LineAngleBisector {
+                group,
+                peer: first_label,
+                first,
+                second,
+                branch: LineAngleBisectorBranch::Difference,
+            },
+        );
+        Ok(())
+    }
+
+    /// Applies a command that builds a circle.
+    fn apply_circle(&mut self, command: GeoCommand) -> Result<(), CommandError> {
+        match command {
             GeoCommand::AddCircleCenterPoint {
                 label,
                 center,
                 point,
             } => {
-                self.require_point(&center)?;
-                self.require_point(&point)?;
+                self.require_points([&center, &point])?;
                 self.insert(label, ObjectDefinition::CircleCenterPoint { center, point })
             }
             GeoCommand::AddCircleCenterRadius {
@@ -344,7 +569,7 @@ impl Construction {
             } => {
                 self.require_point(&center)?;
                 if !radius.is_finite() || radius <= crate::STANDARD_PRECISION {
-                    return Err(crate::CommandError::InvalidRadius { label });
+                    return Err(CommandError::InvalidRadius { label });
                 }
                 self.insert(
                     label,
@@ -357,9 +582,7 @@ impl Construction {
                 second,
                 third,
             } => {
-                self.require_point(&first)?;
-                self.require_point(&second)?;
-                self.require_point(&third)?;
+                self.require_points([&first, &second, &third])?;
                 self.insert(
                     label,
                     ObjectDefinition::CircleThreePoints {
@@ -369,6 +592,13 @@ impl Construction {
                     },
                 )
             }
+            _ => unreachable!("apply_circle receives only circle commands"),
+        }
+    }
+
+    /// Applies a command that builds a conic from points.
+    fn apply_conic_points(&mut self, command: GeoCommand) -> Result<(), CommandError> {
+        match command {
             GeoCommand::AddConicFivePoints {
                 label,
                 first,
@@ -377,9 +607,7 @@ impl Construction {
                 fourth,
                 fifth,
             } => {
-                for dependency in [&first, &second, &third, &fourth, &fifth] {
-                    self.require_point(dependency)?;
-                }
+                self.require_points([&first, &second, &third, &fourth, &fifth])?;
                 self.insert(
                     label,
                     ObjectDefinition::ConicFivePoints {
@@ -396,37 +624,45 @@ impl Construction {
                 first_focus,
                 second_focus,
                 point,
-            } => {
-                self.require_point(&first_focus)?;
-                self.require_point(&second_focus)?;
-                self.require_point(&point)?;
-                self.insert(
-                    label,
-                    ObjectDefinition::EllipseFociPoint {
-                        first_focus,
-                        second_focus,
-                        point,
-                    },
-                )
-            }
+            } => self.insert_foci_conic(label, first_focus, second_focus, point, false),
             GeoCommand::AddHyperbolaFociPoint {
                 label,
                 first_focus,
                 second_focus,
                 point,
-            } => {
-                self.require_point(&first_focus)?;
-                self.require_point(&second_focus)?;
-                self.require_point(&point)?;
-                self.insert(
-                    label,
-                    ObjectDefinition::HyperbolaFociPoint {
-                        first_focus,
-                        second_focus,
-                        point,
-                    },
-                )
+            } => self.insert_foci_conic(label, first_focus, second_focus, point, true),
+            _ => unreachable!("apply_conic_points receives only point-defined conic commands"),
+        }
+    }
+
+    fn insert_foci_conic(
+        &mut self,
+        label: Label,
+        first_focus: Label,
+        second_focus: Label,
+        point: Label,
+        hyperbola: bool,
+    ) -> Result<(), CommandError> {
+        self.require_points([&first_focus, &second_focus, &point])?;
+        let definition = if hyperbola {
+            ObjectDefinition::HyperbolaFociPoint {
+                first_focus,
+                second_focus,
+                point,
             }
+        } else {
+            ObjectDefinition::EllipseFociPoint {
+                first_focus,
+                second_focus,
+                point,
+            }
+        };
+        self.insert(label, definition)
+    }
+
+    /// Applies a command that builds a conic from a focus pair or a center.
+    fn apply_conic_loci(&mut self, command: GeoCommand) -> Result<(), CommandError> {
+        match command {
             GeoCommand::AddParabolaFocusDirectrix {
                 label,
                 focus,
@@ -443,15 +679,20 @@ impl Construction {
                 self.require_conic(&conic)?;
                 self.insert(label, ObjectDefinition::ConicCenter { conic })
             }
+            _ => unreachable!("apply_conic_loci receives only locus-defined conic commands"),
+        }
+    }
+
+    /// Applies a command that builds a circular arc or sector.
+    fn apply_curve(&mut self, command: GeoCommand) -> Result<(), CommandError> {
+        match command {
             GeoCommand::AddCircularArc {
                 label,
                 center,
                 start,
                 end,
             } => {
-                self.require_real_affine_point(&center)?;
-                self.require_real_affine_point(&start)?;
-                self.require_real_affine_point(&end)?;
+                self.require_real_affine_points([&center, &start, &end])?;
                 self.insert(label, ObjectDefinition::CircularArc { center, start, end })
             }
             GeoCommand::AddCircularSector {
@@ -460,43 +701,31 @@ impl Construction {
                 start,
                 end,
             } => {
-                self.require_real_affine_point(&center)?;
-                self.require_real_affine_point(&start)?;
-                self.require_real_affine_point(&end)?;
+                self.require_real_affine_points([&center, &start, &end])?;
                 self.insert(
                     label,
                     ObjectDefinition::CircularSector { center, start, end },
                 )
             }
             GeoCommand::AddSemicircle { label, start, end } => {
-                self.require_real_affine_point(&start)?;
-                self.require_real_affine_point(&end)?;
+                self.require_real_affine_points([&start, &end])?;
                 self.insert(label, ObjectDefinition::Semicircle { start, end })
             }
+            _ => unreachable!("apply_curve receives only curve commands"),
+        }
+    }
+
+    /// Applies a command that builds or moves a polygon.
+    fn apply_polygon(&mut self, command: GeoCommand) -> Result<(), CommandError> {
+        match command {
             GeoCommand::AddFilledPolygon { label, vertices } => {
-                if vertices.len() < 3 {
-                    return Err(CommandError::TooFewPolygonVertices { label });
-                }
-                for vertex in &vertices {
-                    self.require_real_affine_point(vertex)?;
-                }
-                self.insert(label, ObjectDefinition::FilledPolygon { vertices })
+                self.add_filled_polygon(label, vertices, false)
+            }
+            GeoCommand::RestoreFilledPolygon { label, vertices } => {
+                self.add_filled_polygon(label, vertices, true)
             }
             GeoCommand::AddPolygonArea { label, polygon } => {
-                match self.definitions.get(&polygon) {
-                    Some(
-                        ObjectDefinition::FilledPolygon { .. }
-                        | ObjectDefinition::RegularPolygon { .. }
-                        | ObjectDefinition::TranslatedPolygon { .. },
-                    ) => {}
-                    Some(_) => {
-                        return Err(CommandError::WrongObjectKind {
-                            label: polygon,
-                            expected: "filled polygon",
-                        });
-                    }
-                    None => return Err(CommandError::UnknownLabel { label: polygon }),
-                }
+                self.require_polygon(&polygon)?;
                 self.insert(label, ObjectDefinition::PolygonArea { polygon })
             }
             GeoCommand::AddTranslatedPolygon {
@@ -508,272 +737,219 @@ impl Construction {
                 if !dx.is_finite() || !dy.is_finite() {
                     return Err(CommandError::InvalidTranslation { label });
                 }
-                match self.definitions.get(&polygon) {
-                    Some(
-                        ObjectDefinition::FilledPolygon { .. }
-                        | ObjectDefinition::RegularPolygon { .. }
-                        | ObjectDefinition::TranslatedPolygon { .. },
-                    ) => {}
-                    Some(_) => {
-                        return Err(CommandError::WrongObjectKind {
-                            label: polygon,
-                            expected: "filled polygon",
-                        });
-                    }
-                    None => return Err(CommandError::UnknownLabel { label: polygon }),
-                }
+                self.require_polygon(&polygon)?;
                 self.insert(
                     label,
                     ObjectDefinition::TranslatedPolygon { polygon, dx, dy },
                 )
-            }
-            GeoCommand::RestoreFilledPolygon { label, vertices } => {
-                if vertices.len() < 3 {
-                    return Err(CommandError::TooFewPolygonVertices { label });
-                }
-                for vertex in &vertices {
-                    self.require_point(vertex)?;
-                }
-                self.insert(label, ObjectDefinition::FilledPolygon { vertices })
             }
             GeoCommand::AddRegularPolygon {
                 label,
                 first,
                 second,
                 sides,
-            } => {
-                if !(3..=10_000).contains(&sides) {
-                    return Err(CommandError::InvalidPolygonSides { label });
-                }
-                self.require_real_affine_point(&first)?;
-                self.require_real_affine_point(&second)?;
-                self.insert(
-                    label,
-                    ObjectDefinition::RegularPolygon {
-                        first,
-                        second,
-                        sides,
-                    },
-                )
-            }
+            } => self.add_regular_polygon(label, first, second, sides, false),
             GeoCommand::RestoreRegularPolygon {
                 label,
                 first,
                 second,
                 sides,
-            } => {
-                if !(3..=10_000).contains(&sides) {
-                    return Err(CommandError::InvalidPolygonSides { label });
-                }
-                self.require_point(&first)?;
-                self.require_point(&second)?;
-                self.insert(
-                    label,
-                    ObjectDefinition::RegularPolygon {
-                        first,
-                        second,
-                        sides,
-                    },
-                )
-            }
+            } => self.add_regular_polygon(label, first, second, sides, true),
             GeoCommand::AddRegularPolygonVertex {
                 label,
                 polygon,
                 index,
-            } => {
-                match self.definition(&polygon) {
-                    Some(ObjectDefinition::RegularPolygon { sides, .. })
-                        if (1..=*sides).contains(&index) => {}
-                    Some(ObjectDefinition::RegularPolygon { .. }) => {
-                        return Err(CommandError::InvalidPolygonVertex { polygon, index });
-                    }
-                    Some(_) => {
-                        return Err(CommandError::WrongObjectKind {
-                            label: polygon,
-                            expected: "regular polygon",
-                        });
-                    }
-                    None => return Err(CommandError::UnknownLabel { label: polygon }),
-                }
-                self.insert(
-                    label,
-                    ObjectDefinition::RegularPolygonVertex { polygon, index },
-                )
-            }
-            GeoCommand::AddTransformed {
-                label,
-                object,
-                transform,
-            } => {
-                if self.definition(&object).is_none() {
-                    return Err(CommandError::UnknownLabel { label: object });
-                }
-                let image = transform.clone();
-                match transform {
-                    TransformDefinition::ReflectLine { axis } => {
-                        self.require_supporting_line(&axis)?;
-                    }
-                    TransformDefinition::ReflectPoint { center } => {
-                        self.require_point(&center)?;
-                    }
-                    TransformDefinition::Translate { from, to }
-                    | TransformDefinition::Rotate { from, to, .. }
-                    | TransformDefinition::Dilate { from, to, .. } => {
-                        self.require_point(&from)?;
-                        self.require_point(&to)?;
-                    }
-                    TransformDefinition::RotatePairs {
-                        first,
-                        first_image,
-                        second,
-                        second_image,
-                    } => {
-                        for point in [first, first_image, second, second_image] {
-                            self.require_point(&point)?;
-                        }
-                    }
-                }
-                self.insert(
-                    label,
-                    ObjectDefinition::Transformed {
-                        object,
-                        transform: image,
-                    },
-                )
-            }
+            } => self.add_regular_polygon_vertex(label, polygon, index),
             GeoCommand::TranslateFilledPolygon { label, dx, dy } => {
-                let vertices: Vec<&Label> = match self.definitions.get(&label) {
-                    Some(ObjectDefinition::FilledPolygon { vertices }) => vertices.iter().collect(),
-                    Some(ObjectDefinition::RegularPolygon { first, second, .. }) => {
-                        vec![first, second]
-                    }
-                    _ => return Err(CommandError::PolygonNotMovable { label }),
-                };
-                if !dx.is_finite() || !dy.is_finite() {
-                    return Err(CommandError::PolygonNotMovable { label });
-                }
-                let mut updates = Vec::with_capacity(vertices.len());
-                let mut seen = std::collections::BTreeSet::new();
-                for vertex in vertices {
-                    if !seen.insert(vertex) {
-                        return Err(CommandError::PolygonNotMovable { label });
-                    }
-                    let Some(ObjectDefinition::FreePoint(point)) = self.definitions.get(vertex)
-                    else {
-                        return Err(CommandError::PolygonNotMovable { label });
-                    };
-                    let Ok(point) = crate::real_affine_point(*point) else {
-                        return Err(CommandError::PolygonNotMovable { label });
-                    };
-                    let x = point.x + dx;
-                    let y = point.y + dy;
-                    if !x.is_finite() || !y.is_finite() {
-                        return Err(CommandError::PolygonNotMovable { label });
-                    }
-                    updates.push((vertex.clone(), crate::ProjectivePoint::real_affine(x, y)));
-                }
-                for (vertex, point) in updates {
-                    self.definitions
-                        .insert(vertex, ObjectDefinition::FreePoint(point));
-                }
-                Ok(())
+                self.translate_filled_polygon(label, dx, dy)
             }
-            GeoCommand::AddMidpoint {
-                label,
-                first,
-                second,
-            } => {
-                self.require_real_affine_point(&first)?;
-                self.require_real_affine_point(&second)?;
-                self.insert(label, ObjectDefinition::Midpoint { first, second })
-            }
-            GeoCommand::AddPerpendicularBisector {
-                label,
-                first,
-                second,
-            } => {
-                self.require_real_affine_point(&first)?;
-                self.require_real_affine_point(&second)?;
-                self.insert(
-                    label,
-                    ObjectDefinition::PerpendicularBisector { first, second },
-                )
-            }
-            GeoCommand::AddAngleBisector {
-                label,
-                first,
-                vertex,
-                second,
-            } => {
-                self.require_real_affine_point(&first)?;
-                self.require_real_affine_point(&vertex)?;
-                self.require_real_affine_point(&second)?;
-                self.insert(
-                    label,
-                    ObjectDefinition::AngleBisector {
-                        first,
-                        vertex,
-                        second,
-                    },
-                )
-            }
-            GeoCommand::AddLineAngleBisectors {
-                first_label,
-                second_label,
-                first,
-                second,
-            } => {
-                if first_label == second_label {
-                    return Err(CommandError::DuplicateLabel { label: first_label });
-                }
-                self.require_supporting_line(&first)?;
-                self.require_supporting_line(&second)?;
-                for label in [&first_label, &second_label] {
-                    if self.contains_label(label) {
-                        return Err(CommandError::DuplicateLabel {
-                            label: label.clone(),
-                        });
-                    }
-                }
-                let group = first_label.clone();
-                self.definitions.insert(
-                    first_label.clone(),
-                    ObjectDefinition::LineAngleBisector {
-                        group: group.clone(),
-                        peer: second_label.clone(),
-                        first: first.clone(),
-                        second: second.clone(),
-                        branch: LineAngleBisectorBranch::Sum,
-                    },
-                );
-                self.definitions.insert(
-                    second_label,
-                    ObjectDefinition::LineAngleBisector {
-                        group,
-                        peer: first_label,
-                        first,
-                        second,
-                        branch: LineAngleBisectorBranch::Difference,
-                    },
-                );
-                Ok(())
-            }
-            GeoCommand::AddPointOnLocus {
-                label,
-                locus,
-                parameter,
-            } => {
-                if !parameter.is_finite() {
-                    return Err(CommandError::WrongObjectKind {
-                        label,
-                        expected: "finite locus parameter",
-                    });
-                }
-                self.require_locus(&locus)?;
-                self.insert(label, ObjectDefinition::PointOnLocus { locus, parameter })
-            }
-            GeoCommand::Remove { label } => self.remove_with_dependents(&label),
+            _ => unreachable!("apply_polygon receives only polygon commands"),
         }
+    }
+
+    /// Inserts a filled polygon, requiring affine points when it is new and
+    /// plain points when it is restored.
+    fn add_filled_polygon(
+        &mut self,
+        label: Label,
+        vertices: Vec<Label>,
+        restored: bool,
+    ) -> Result<(), CommandError> {
+        if vertices.len() < 3 {
+            return Err(CommandError::TooFewPolygonVertices { label });
+        }
+        if restored {
+            self.require_points(&vertices)?;
+        } else {
+            self.require_real_affine_points(&vertices)?;
+        }
+        self.insert(label, ObjectDefinition::FilledPolygon { vertices })
+    }
+
+    /// Inserts a regular polygon, requiring affine points when it is new and
+    /// plain points when it is restored.
+    fn add_regular_polygon(
+        &mut self,
+        label: Label,
+        first: Label,
+        second: Label,
+        sides: u32,
+        restored: bool,
+    ) -> Result<(), CommandError> {
+        if !(3..=10_000).contains(&sides) {
+            return Err(CommandError::InvalidPolygonSides { label });
+        }
+        if restored {
+            self.require_points([&first, &second])?;
+        } else {
+            self.require_real_affine_points([&first, &second])?;
+        }
+        self.insert(
+            label,
+            ObjectDefinition::RegularPolygon {
+                first,
+                second,
+                sides,
+            },
+        )
+    }
+
+    fn add_regular_polygon_vertex(
+        &mut self,
+        label: Label,
+        polygon: Label,
+        index: u32,
+    ) -> Result<(), CommandError> {
+        self.require_regular_polygon_vertex(&polygon, index)?;
+        self.insert(
+            label,
+            ObjectDefinition::RegularPolygonVertex { polygon, index },
+        )
+    }
+
+    fn require_regular_polygon_vertex(
+        &self,
+        polygon: &Label,
+        index: u32,
+    ) -> Result<(), CommandError> {
+        match self.definition(polygon) {
+            Some(ObjectDefinition::RegularPolygon { sides, .. })
+                if (1..=*sides).contains(&index) =>
+            {
+                Ok(())
+            }
+            Some(ObjectDefinition::RegularPolygon { .. }) => {
+                Err(CommandError::InvalidPolygonVertex {
+                    polygon: polygon.clone(),
+                    index,
+                })
+            }
+            Some(_) => Err(CommandError::WrongObjectKind {
+                label: polygon.clone(),
+                expected: "regular polygon",
+            }),
+            None => Err(CommandError::UnknownLabel {
+                label: polygon.clone(),
+            }),
+        }
+    }
+
+    fn translate_filled_polygon(
+        &mut self,
+        label: Label,
+        dx: f64,
+        dy: f64,
+    ) -> Result<(), CommandError> {
+        let vertices: Vec<&Label> = match self.definitions.get(&label) {
+            Some(ObjectDefinition::FilledPolygon { vertices }) => vertices.iter().collect(),
+            Some(ObjectDefinition::RegularPolygon { first, second, .. }) => {
+                vec![first, second]
+            }
+            _ => return Err(CommandError::PolygonNotMovable { label }),
+        };
+        if !dx.is_finite() || !dy.is_finite() {
+            return Err(CommandError::PolygonNotMovable { label });
+        }
+        let mut updates = Vec::with_capacity(vertices.len());
+        let mut seen = std::collections::BTreeSet::new();
+        for vertex in vertices {
+            if !seen.insert(vertex) {
+                return Err(CommandError::PolygonNotMovable { label });
+            }
+            let Some(ObjectDefinition::FreePoint(point)) = self.definitions.get(vertex) else {
+                return Err(CommandError::PolygonNotMovable { label });
+            };
+            let Ok(point) = crate::real_affine_point(*point) else {
+                return Err(CommandError::PolygonNotMovable { label });
+            };
+            let x = point.x + dx;
+            let y = point.y + dy;
+            if !x.is_finite() || !y.is_finite() {
+                return Err(CommandError::PolygonNotMovable { label });
+            }
+            updates.push((vertex.clone(), crate::ProjectivePoint::real_affine(x, y)));
+        }
+        for (vertex, point) in updates {
+            self.definitions
+                .insert(vertex, ObjectDefinition::FreePoint(point));
+        }
+        Ok(())
+    }
+
+    fn require_polygon(&self, polygon: &Label) -> Result<(), CommandError> {
+        match self.definitions.get(polygon) {
+            Some(
+                ObjectDefinition::FilledPolygon { .. }
+                | ObjectDefinition::RegularPolygon { .. }
+                | ObjectDefinition::TranslatedPolygon { .. },
+            ) => Ok(()),
+            Some(_) => Err(CommandError::WrongObjectKind {
+                label: polygon.clone(),
+                expected: "filled polygon",
+            }),
+            None => Err(CommandError::UnknownLabel {
+                label: polygon.clone(),
+            }),
+        }
+    }
+
+    fn require_transform_dependencies(
+        &self,
+        transform: &TransformDefinition,
+    ) -> Result<(), CommandError> {
+        match transform {
+            TransformDefinition::ReflectLine { axis } => self.require_supporting_line(axis),
+            TransformDefinition::ReflectPoint { center } => self.require_point(center),
+            TransformDefinition::Translate { from, to }
+            | TransformDefinition::Rotate { from, to, .. }
+            | TransformDefinition::Dilate { from, to, .. } => self.require_points([from, to]),
+            TransformDefinition::RotatePairs {
+                first,
+                first_image,
+                second,
+                second_image,
+            } => self.require_points([first, first_image, second, second_image]),
+        }
+    }
+
+    fn require_points<'a>(
+        &self,
+        labels: impl IntoIterator<Item = &'a Label>,
+    ) -> Result<(), CommandError> {
+        for label in labels {
+            self.require_point(label)?;
+        }
+        Ok(())
+    }
+
+    fn require_real_affine_points<'a>(
+        &self,
+        labels: impl IntoIterator<Item = &'a Label>,
+    ) -> Result<(), CommandError> {
+        for label in labels {
+            self.require_real_affine_point(label)?;
+        }
+        Ok(())
     }
 
     fn insert(&mut self, label: Label, definition: ObjectDefinition) -> Result<(), CommandError> {
@@ -986,12 +1162,54 @@ impl Construction {
 fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
     match definition {
         ObjectDefinition::FreePoint(_) | ObjectDefinition::FreeLine(_) => Vec::new(),
+        ObjectDefinition::FilledPolygon { .. }
+        | ObjectDefinition::PolygonArea { .. }
+        | ObjectDefinition::TranslatedPolygon { .. }
+        | ObjectDefinition::RegularPolygon { .. }
+        | ObjectDefinition::RegularPolygonVertex { .. } => polygon_dependencies(definition),
+        ObjectDefinition::LineThrough { .. }
+        | ObjectDefinition::Intersection { .. }
+        | ObjectDefinition::Segment { .. }
+        | ObjectDefinition::Vector { .. }
+        | ObjectDefinition::Midpoint { .. }
+        | ObjectDefinition::PerpendicularBisector { .. }
+        | ObjectDefinition::AngleBisector { .. }
+        | ObjectDefinition::LineAngleBisector { .. }
+        | ObjectDefinition::ParallelThrough { .. }
+        | ObjectDefinition::PerpendicularThrough { .. }
+        | ObjectDefinition::Ray { .. }
+        | ObjectDefinition::PointOnLocus { .. } => straight_dependencies(definition),
+        ObjectDefinition::CircleCenterPoint { .. }
+        | ObjectDefinition::CircleCenterRadius { .. }
+        | ObjectDefinition::CircleThreePoints { .. }
+        | ObjectDefinition::ConicFivePoints { .. }
+        | ObjectDefinition::EllipseFociPoint { .. }
+        | ObjectDefinition::HyperbolaFociPoint { .. }
+        | ObjectDefinition::ParabolaFocusDirectrix { .. }
+        | ObjectDefinition::ConicCenter { .. } => conic_dependencies(definition),
+        ObjectDefinition::CircularArc { .. }
+        | ObjectDefinition::CircularSector { .. }
+        | ObjectDefinition::Semicircle { .. } => curve_dependencies(definition),
+        ObjectDefinition::RemainingIntersection { .. } | ObjectDefinition::Transformed { .. } => {
+            compound_dependencies(definition)
+        }
+    }
+}
+
+fn polygon_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
+    match definition {
         ObjectDefinition::FilledPolygon { vertices } => vertices.iter().collect(),
         ObjectDefinition::PolygonArea { polygon }
         | ObjectDefinition::TranslatedPolygon { polygon, .. }
         | ObjectDefinition::RegularPolygonVertex { polygon, .. } => vec![polygon],
-        ObjectDefinition::RegularPolygon { first, second, .. }
-        | ObjectDefinition::LineThrough { first, second }
+        ObjectDefinition::RegularPolygon { first, second, .. } => vec![first, second],
+        _ => unreachable!("definition_dependencies routes only polygons here"),
+    }
+}
+
+fn straight_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
+    match definition {
+        ObjectDefinition::LineThrough { first, second }
         | ObjectDefinition::Intersection { first, second, .. }
         | ObjectDefinition::Segment {
             start: first,
@@ -1006,8 +1224,19 @@ fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
         | ObjectDefinition::LineAngleBisector { first, second, .. } => vec![first, second],
         ObjectDefinition::ParallelThrough { point, line }
         | ObjectDefinition::PerpendicularThrough { point, line } => vec![point, line],
-        ObjectDefinition::PointOnLocus { locus, .. } => vec![locus],
         ObjectDefinition::Ray { origin, through } => vec![origin, through],
+        ObjectDefinition::PointOnLocus { locus, .. } => vec![locus],
+        ObjectDefinition::AngleBisector {
+            first,
+            vertex,
+            second,
+        } => vec![first, vertex, second],
+        _ => unreachable!("definition_dependencies routes only straight objects here"),
+    }
+}
+
+fn conic_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
+    match definition {
         ObjectDefinition::CircleCenterPoint { center, point } => vec![center, point],
         ObjectDefinition::CircleCenterRadius { center, .. } => vec![center],
         ObjectDefinition::CircleThreePoints {
@@ -1034,16 +1263,23 @@ fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
         } => vec![first_focus, second_focus, point],
         ObjectDefinition::ParabolaFocusDirectrix { focus, directrix } => vec![focus, directrix],
         ObjectDefinition::ConicCenter { conic } => vec![conic],
+        _ => unreachable!("definition_dependencies routes only conics here"),
+    }
+}
+
+fn curve_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
+    match definition {
         ObjectDefinition::CircularArc { center, start, end }
         | ObjectDefinition::CircularSector { center, start, end } => {
             vec![center, start, end]
         }
         ObjectDefinition::Semicircle { start, end } => vec![start, end],
-        ObjectDefinition::AngleBisector {
-            first,
-            vertex,
-            second,
-        } => vec![first, vertex, second],
+        _ => unreachable!("definition_dependencies routes only curves here"),
+    }
+}
+
+fn compound_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
+    match definition {
         ObjectDefinition::RemainingIntersection {
             first,
             second,
@@ -1059,6 +1295,7 @@ fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
             dependencies.extend(transform.dependencies());
             dependencies
         }
+        _ => unreachable!("definition_dependencies routes only compound objects here"),
     }
 }
 
