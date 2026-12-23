@@ -10,9 +10,11 @@ export PATH="$ANDROID_HOME/platform-tools:$PATH"
 
 APK="$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
 ACTIVITY="org.geodesic.app/.MainActivity"
+# Must match the manifest minSdk; the API level selects the NDK linker.
+API_LEVEL=26
 
 build() {
-    cargo ndk -t arm64-v8a -o "$ROOT/android/app/src/main/jniLibs" \
+    cargo ndk -t arm64-v8a -P "$API_LEVEL" -o "$ROOT/android/app/src/main/jniLibs" \
         build -p geodesic_android --release --link-libcxx-shared
     strip_native_lib
     (cd "$ROOT/android" && ./gradlew :app:assembleDebug --console=plain)
