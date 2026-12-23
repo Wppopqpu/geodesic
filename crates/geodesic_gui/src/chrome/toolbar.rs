@@ -309,7 +309,7 @@ fn file_menu(
                 ui.close();
             }
             ui.separator();
-            export_svg_entry(ui, state, files, view, math);
+            export_svg_entry(ui, state, files, view, math, platform);
         });
     });
 }
@@ -334,6 +334,7 @@ fn export_svg_entry(
     files: &mut FileService,
     view: &geodesic_presentation::ViewSpec,
     math: &crate::math::MathTypesetting,
+    platform: UiPlatform,
 ) {
     let export = ui.add_enabled(
         !files.is_busy() && state.project_is_editable(),
@@ -353,10 +354,25 @@ fn export_svg_entry(
         }
         ui.close();
     }
-    // Touch has no hover: keep the preview while the press that started on the
-    // entry is still held, even if the pointer drifts off it.
-    if export.hovered() || export.is_pointer_button_down_on() {
+    if export_preview_visible(
+        platform,
+        export.hovered(),
+        export.is_pointer_button_down_on(),
+    ) {
         show_svg_preview(ui, state, view, export.rect, math);
+    }
+}
+
+/// Whether the SVG export preview should be shown.
+///
+/// A desktop pointer hovers, so the preview follows [`egui::Response::hovered`].
+/// Touch has no hover: the preview follows the press that started on the entry
+/// and stays visible while it is held, even when the finger drifts off it.
+fn export_preview_visible(platform: UiPlatform, hovered: bool, pointer_down: bool) -> bool {
+    if platform.touch {
+        pointer_down
+    } else {
+        hovered
     }
 }
 
@@ -594,8 +610,8 @@ fn handle_toolbar_wheel(
 
 #[cfg(test)]
 mod tests {
-    use super::tool_hover_text;
-    use crate::state::{ActiveTool, GuiState};
+    use super::{export_preview_visible, tool_hover_text};
+    use crate::state::{ActiveTool, GuiState, UiPlatform};
     use geodesic_core::Label;
 
     #[test]
@@ -606,6 +622,25 @@ mod tests {
             assert!(text.contains(tool.name()), "{text}");
             assert!(text.contains(tool.documentation()), "{text}");
         }
+    }
+
+    #[test]
+    fn export_preview_follows_hover_on_desktop() {
+        let desktop = UiPlatform { touch: false };
+        assert!(export_preview_visible(desktop, true, false));
+        assert!(!export_preview_visible(desktop, false, false));
+        // Pressing without hovering does not summon the preview on desktop.
+        assert!(!export_preview_visible(desktop, false, true));
+    }
+
+    #[test]
+    fn export_preview_follows_the_press_on_touch() {
+        let touch = UiPlatform { touch: true };
+        // A finger has no hover, so the held press is what keeps it visible.
+        assert!(export_preview_visible(touch, false, true));
+        // Releasing the finger ends the preview even if hover lingers.
+        assert!(!export_preview_visible(touch, false, false));
+        assert!(!export_preview_visible(touch, true, false));
     }
 
     #[test]
