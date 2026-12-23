@@ -27,12 +27,14 @@ use crate::state::{GuiState, PaneSlot};
 
 /// Physical pixels per texel in the blurred backdrop.
 pub(crate) const BLUR_DIVISOR: u32 = 4;
+/// Render layer of the box-downsample pass.
+pub(crate) const DOWNSAMPLE_BLUR_LAYER: usize = 2;
 /// Render layer of the horizontal blur quad; the vertical pass is one above.
-pub(crate) const HORIZONTAL_BLUR_LAYER: usize = 2;
+pub(crate) const HORIZONTAL_BLUR_LAYER: usize = 3;
 /// Render layer of the vertical blur quad.
-pub(crate) const VERTICAL_BLUR_LAYER: usize = 3;
+pub(crate) const VERTICAL_BLUR_LAYER: usize = 4;
 /// Render layer of the egui camera, above every canvas and blur layer.
-pub(crate) const EGUI_LAYER: usize = 4;
+pub(crate) const EGUI_LAYER: usize = 5;
 /// Extra frames the blur stays active after a change, so a pipeline that only
 /// becomes ready after the first dirty frame still draws the backdrop.
 const BLUR_WARMUP_FRAMES: u8 = 3;
@@ -47,12 +49,25 @@ pub(crate) fn blur_size(size: UVec2) -> UVec2 {
 
 /// UV offset of one blur tap, in the reduced target's texels.
 ///
-/// Sampling the full-size source with this step makes each tap one *target*
-/// texel apart, so the kernel widens with the downsampling instead of
-/// collapsing into a handful of source pixels.
+/// Both Gaussian passes read and write the reduced target, so each tap moves
+/// exactly one target texel.
 pub(crate) fn blur_step(target_size: UVec2) -> Vec2 {
     let size = target_size.as_vec2().max(Vec2::ONE);
     Vec2::new(1.0 / size.x, 1.0 / size.y)
+}
+
+/// UV offset from a target texel centre to one 2x2 source quadrant centre.
+///
+/// One target texel spans [`BLUR_DIVISOR`] source texels, so a bilinear tap one
+/// source texel off-centre averages one 2x2 block; the four quadrant taps then
+/// cover the whole footprint with equal weight, and every source texel
+/// contributes to the reduced image.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "Texture sizes are exact in f32 well below 2^24 pixels."
+)]
+pub(crate) fn downsample_quadrant(target_size: UVec2) -> Vec2 {
+    blur_step(target_size) / BLUR_DIVISOR as f32
 }
 
 /// Remembers the canvas inputs the blurred backdrop was built from.
@@ -149,6 +164,13 @@ struct BlurSettings {
     step: Vec4,
 }
 
+/// Uniform of the box-downsample pass.
+#[derive(Clone, Copy, Debug, ShaderType)]
+struct DownsampleSettings {
+    /// `xy`: UV offset of one 2x2 source quadrant. `zw`: unused.
+    quadrant: Vec4,
+}
+
 /// Full-screen material sampling one texture with a separable Gaussian kernel.
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
 pub(crate) struct GlassBlurMaterial {
@@ -159,15 +181,33 @@ pub(crate) struct GlassBlurMaterial {
     source: Handle<Image>,
 }
 
+/// Full-screen material box-averaging the canvas into the reduced target.
+#[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
+pub(crate) struct GlassDownsampleMaterial {
+    #[uniform(0)]
+    settings: DownsampleSettings,
+    #[texture(1)]
+    #[sampler(2)]
+    source: Handle<Image>,
+}
+
 /// Embedded blur shader, registered once by [`glass_plugin`].
 ///
 /// Embedding keeps the material independent of the working directory the
 /// application is started from; the `.wesl` source stays in `assets/shaders`.
 static BLUR_SHADER: OnceLock<Handle<Shader>> = OnceLock::new();
+/// Embedded box-downsample shader.
+static DOWNSAMPLE_SHADER: OnceLock<Handle<Shader>> = OnceLock::new();
 
 impl Material2d for GlassBlurMaterial {
     fn fragment_shader() -> ShaderRef {
         ShaderRef::Handle(BLUR_SHADER.get().cloned().unwrap_or_default())
+    }
+}
+
+impl Material2d for GlassDownsampleMaterial {
+    fn fragment_shader() -> ShaderRef {
+        ShaderRef::Handle(DOWNSAMPLE_SHADER.get().cloned().unwrap_or_default())
     }
 }
 
@@ -178,16 +218,12 @@ pub(crate) struct GlassBackdrop {
     size: UVec2,
     scale_factor: f32,
     canvas: Handle<Image>,
+    downsampled: Handle<Image>,
     scratch: Handle<Image>,
     blurred: Handle<Image>,
     canvas_texture: egui::TextureId,
     blurred_texture: egui::TextureId,
-    horizontal_camera: Entity,
-    vertical_camera: Entity,
-    horizontal_quad: Entity,
-    vertical_quad: Entity,
-    horizontal_material: Handle<GlassBlurMaterial>,
-    vertical_material: Handle<GlassBlurMaterial>,
+    passes: BlurPasses,
     cache: BackdropCache,
     warmup: u8,
 }
@@ -204,32 +240,48 @@ impl GlassBackdrop {
     }
 }
 
-/// Registers the blur shader and material with the 2D renderer.
+/// Registers the blur shaders and materials with the 2D renderer.
 pub(crate) fn glass_plugin(app: &mut App) {
-    let shader = app
-        .world_mut()
-        .resource_mut::<Assets<Shader>>()
-        .add(Shader::from_wesl(
-            include_str!("../../../assets/shaders/glass_blur.wesl"),
-            "glass_blur.wesl",
-        ));
-    let _ = BLUR_SHADER.set(shader);
-    app.add_plugins(Material2dPlugin::<GlassBlurMaterial>::default());
+    let (blur, downsample) = {
+        let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
+        (
+            shaders.add(Shader::from_wesl(
+                include_str!("../../../assets/shaders/glass_blur.wesl"),
+                "glass_blur.wesl",
+            )),
+            shaders.add(Shader::from_wesl(
+                include_str!("../../../assets/shaders/glass_downsample.wesl"),
+                "glass_downsample.wesl",
+            )),
+        )
+    };
+    let _ = BLUR_SHADER.set(blur);
+    let _ = DOWNSAMPLE_SHADER.set(downsample);
+    app.add_plugins((
+        Material2dPlugin::<GlassBlurMaterial>::default(),
+        Material2dPlugin::<GlassDownsampleMaterial>::default(),
+    ));
 }
 
 /// The offscreen images of one backdrop size.
 struct BackdropImages {
     canvas: Handle<Image>,
+    downsampled: Handle<Image>,
     scratch: Handle<Image>,
     blurred: Handle<Image>,
 }
 
-/// Entities of the two blur passes.
+/// Cameras, quads, and materials of the three backdrop passes.
 struct BlurPasses {
+    downsample_camera: Entity,
     horizontal_camera: Entity,
     vertical_camera: Entity,
+    downsample_quad: Entity,
     horizontal_quad: Entity,
     vertical_quad: Entity,
+    downsample_material: Handle<GlassDownsampleMaterial>,
+    horizontal_material: Handle<GlassBlurMaterial>,
+    vertical_material: Handle<GlassBlurMaterial>,
 }
 
 /// Creates the offscreen targets, retargets the canvas cameras, and starts the
@@ -244,6 +296,7 @@ pub(crate) fn setup_glass_backdrop(
     windows: Query<&Window, With<PrimaryWindow>>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<GlassBlurMaterial>>,
+    mut downsample_materials: ResMut<Assets<GlassDownsampleMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut user_textures: ResMut<EguiUserTextures>,
     mut canvas_targets: Query<&mut RenderTarget, With<CanvasCamera>>,
@@ -256,13 +309,12 @@ pub(crate) fn setup_glass_backdrop(
     let reduced = blur_size(size);
     let images = backdrop_images(&mut images, size);
     retarget_canvas_cameras(&mut canvas_targets, &images.canvas, scale_factor);
-    let (horizontal_material, vertical_material) = blur_materials(&mut materials, &images, reduced);
     let passes = spawn_blur_passes(
         &mut commands,
         &mut meshes,
+        &mut materials,
+        &mut downsample_materials,
         &images,
-        &horizontal_material,
-        &vertical_material,
         reduced,
     );
     let canvas_texture = user_textures.add_image(EguiTextureHandle::Weak(images.canvas.id()));
@@ -272,16 +324,12 @@ pub(crate) fn setup_glass_backdrop(
         size,
         scale_factor,
         canvas: images.canvas,
+        downsampled: images.downsampled,
         scratch: images.scratch,
         blurred: images.blurred,
         canvas_texture,
         blurred_texture,
-        horizontal_camera: passes.horizontal_camera,
-        vertical_camera: passes.vertical_camera,
-        horizontal_quad: passes.horizontal_quad,
-        vertical_quad: passes.vertical_quad,
-        horizontal_material,
-        vertical_material,
+        passes,
         cache: BackdropCache::default(),
         warmup: BLUR_WARMUP_FRAMES,
     });
@@ -292,6 +340,7 @@ fn backdrop_images(images: &mut Assets<Image>, size: UVec2) -> BackdropImages {
     let reduced = blur_size(size);
     BackdropImages {
         canvas: images.add(canvas_image(size)),
+        downsampled: images.add(canvas_image(reduced)),
         scratch: images.add(canvas_image(reduced)),
         blurred: images.add(canvas_image(reduced)),
     }
@@ -311,18 +360,69 @@ fn retarget_canvas_cameras(
     }
 }
 
-/// Horizontal and vertical blur materials of one reduced size.
-fn blur_materials(
+/// Spawns the three backdrop passes: box downsample, then two Gaussian passes.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "One blur chain needs its command queue, mesh, materials, images, and target size."
+)]
+fn spawn_blur_passes(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
     materials: &mut Assets<GlassBlurMaterial>,
+    downsample_materials: &mut Assets<GlassDownsampleMaterial>,
     images: &BackdropImages,
     reduced: UVec2,
-) -> (Handle<GlassBlurMaterial>, Handle<GlassBlurMaterial>) {
+) -> BlurPasses {
+    let (downsample_material, horizontal_material, vertical_material) =
+        backdrop_materials(materials, downsample_materials, images, reduced);
+    let quad = meshes.add(unit_quad());
+    let [downsample_quad, horizontal_quad, vertical_quad] = spawn_blur_quads(
+        commands,
+        &quad,
+        &downsample_material,
+        &horizontal_material,
+        &vertical_material,
+        reduced,
+    );
+    let [downsample_camera, horizontal_camera, vertical_camera] =
+        spawn_blur_cameras(commands, images);
+    BlurPasses {
+        downsample_camera,
+        horizontal_camera,
+        vertical_camera,
+        downsample_quad,
+        horizontal_quad,
+        vertical_quad,
+        downsample_material,
+        horizontal_material,
+        vertical_material,
+    }
+}
+
+/// Downsample and Gaussian materials of one reduced size.
+fn backdrop_materials(
+    materials: &mut Assets<GlassBlurMaterial>,
+    downsample_materials: &mut Assets<GlassDownsampleMaterial>,
+    images: &BackdropImages,
+    reduced: UVec2,
+) -> (
+    Handle<GlassDownsampleMaterial>,
+    Handle<GlassBlurMaterial>,
+    Handle<GlassBlurMaterial>,
+) {
     let step = blur_step(reduced);
+    let quadrant = downsample_quadrant(reduced);
+    let downsample = downsample_materials.add(GlassDownsampleMaterial {
+        settings: DownsampleSettings {
+            quadrant: quadrant.extend(0.0).extend(0.0),
+        },
+        source: images.canvas.clone(),
+    });
     let horizontal = materials.add(GlassBlurMaterial {
         settings: BlurSettings {
             step: step.extend(0.0).extend(0.0),
         },
-        source: images.canvas.clone(),
+        source: images.downsampled.clone(),
     });
     let vertical = materials.add(GlassBlurMaterial {
         settings: BlurSettings {
@@ -330,43 +430,55 @@ fn blur_materials(
         },
         source: images.scratch.clone(),
     });
-    (horizontal, vertical)
+    (downsample, horizontal, vertical)
 }
 
-/// Spawns the two blur cameras and their full-window quads.
-fn spawn_blur_passes(
+/// One full-window quad per pass, in pass order.
+fn spawn_blur_quads(
     commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    images: &BackdropImages,
+    quad: &Handle<Mesh>,
+    downsample_material: &Handle<GlassDownsampleMaterial>,
     horizontal_material: &Handle<GlassBlurMaterial>,
     vertical_material: &Handle<GlassBlurMaterial>,
     reduced: UVec2,
-) -> BlurPasses {
-    let quad = meshes.add(unit_quad());
-    let horizontal_quad = spawn_blur_quad(
-        commands,
-        &quad,
-        horizontal_material,
-        HORIZONTAL_BLUR_LAYER,
-        reduced,
-    );
-    let vertical_quad = spawn_blur_quad(
-        commands,
-        &quad,
-        vertical_material,
-        VERTICAL_BLUR_LAYER,
-        reduced,
-    );
-    let horizontal_camera =
-        spawn_blur_camera(commands, HORIZONTAL_BLUR_LAYER, 2, images.scratch.clone());
-    let vertical_camera =
-        spawn_blur_camera(commands, VERTICAL_BLUR_LAYER, 3, images.blurred.clone());
-    BlurPasses {
-        horizontal_camera,
-        vertical_camera,
-        horizontal_quad,
-        vertical_quad,
-    }
+) -> [Entity; 3] {
+    [
+        spawn_blur_quad(
+            commands,
+            quad,
+            downsample_material,
+            DOWNSAMPLE_BLUR_LAYER,
+            reduced,
+        ),
+        spawn_blur_quad(
+            commands,
+            quad,
+            horizontal_material,
+            HORIZONTAL_BLUR_LAYER,
+            reduced,
+        ),
+        spawn_blur_quad(
+            commands,
+            quad,
+            vertical_material,
+            VERTICAL_BLUR_LAYER,
+            reduced,
+        ),
+    ]
+}
+
+/// One camera per pass, in pass order: downsample, horizontal, vertical.
+fn spawn_blur_cameras(commands: &mut Commands, images: &BackdropImages) -> [Entity; 3] {
+    [
+        spawn_blur_camera(
+            commands,
+            DOWNSAMPLE_BLUR_LAYER,
+            2,
+            images.downsampled.clone(),
+        ),
+        spawn_blur_camera(commands, HORIZONTAL_BLUR_LAYER, 3, images.scratch.clone()),
+        spawn_blur_camera(commands, VERTICAL_BLUR_LAYER, 4, images.blurred.clone()),
+    ]
 }
 
 /// One full-window quad on its own render layer.
@@ -374,10 +486,10 @@ fn spawn_blur_passes(
     clippy::cast_precision_loss,
     reason = "Texture sizes are exact in f32 well below 2^24 pixels."
 )]
-fn spawn_blur_quad(
+fn spawn_blur_quad<M: Material2d>(
     commands: &mut Commands,
     mesh: &Handle<Mesh>,
-    material: &Handle<GlassBlurMaterial>,
+    material: &Handle<M>,
     layer: usize,
     size: UVec2,
 ) -> Entity {
@@ -470,6 +582,7 @@ pub(crate) fn resize_glass_backdrop(
     mut backdrop: ResMut<GlassBackdrop>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<GlassBlurMaterial>>,
+    mut downsample_materials: ResMut<Assets<GlassDownsampleMaterial>>,
     mut transforms: Query<&mut Transform>,
     mut targets: Query<&mut RenderTarget, With<CanvasCamera>>,
 ) {
@@ -483,17 +596,26 @@ pub(crate) fn resize_glass_backdrop(
     }
     let reduced = blur_size(size);
     replace_image(&mut images, &backdrop.canvas, canvas_image(size));
+    replace_image(&mut images, &backdrop.downsampled, canvas_image(reduced));
     replace_image(&mut images, &backdrop.scratch, canvas_image(reduced));
     replace_image(&mut images, &backdrop.blurred, canvas_image(reduced));
     backdrop.size = size;
     backdrop.scale_factor = scale_factor;
-    if let Some(mut material) = materials.get_mut(&backdrop.horizontal_material) {
-        material.settings.step = blur_step(reduced).extend(0.0).extend(0.0);
+    let step = blur_step(reduced);
+    if let Some(mut material) = materials.get_mut(&backdrop.passes.horizontal_material) {
+        material.settings.step = step.extend(0.0).extend(0.0);
     }
-    if let Some(mut material) = materials.get_mut(&backdrop.vertical_material) {
-        material.settings.step = Vec4::new(0.0, blur_step(reduced).y, 0.0, 0.0);
+    if let Some(mut material) = materials.get_mut(&backdrop.passes.vertical_material) {
+        material.settings.step = Vec4::new(0.0, step.y, 0.0, 0.0);
     }
-    for entity in [backdrop.horizontal_quad, backdrop.vertical_quad] {
+    if let Some(mut material) = downsample_materials.get_mut(&backdrop.passes.downsample_material) {
+        material.settings.quadrant = downsample_quadrant(reduced).extend(0.0).extend(0.0);
+    }
+    for entity in [
+        backdrop.passes.downsample_quad,
+        backdrop.passes.horizontal_quad,
+        backdrop.passes.vertical_quad,
+    ] {
         if let Ok(mut transform) = transforms.get_mut(entity) {
             transform.scale = Vec3::new(reduced.x as f32, reduced.y as f32, 1.0);
         }
@@ -534,7 +656,11 @@ pub(crate) fn update_glass_backdrop(
     }
     let active = backdrop.warmup > 0;
     backdrop.warmup = backdrop.warmup.saturating_sub(1);
-    for entity in [backdrop.horizontal_camera, backdrop.vertical_camera] {
+    for entity in [
+        backdrop.passes.downsample_camera,
+        backdrop.passes.horizontal_camera,
+        backdrop.passes.vertical_camera,
+    ] {
         if let Ok(mut camera) = cameras.get_mut(entity) {
             camera.is_active = active;
         }
@@ -543,7 +669,7 @@ pub(crate) fn update_glass_backdrop(
 
 #[cfg(test)]
 mod tests {
-    use super::{BackdropCache, blur_size, blur_step};
+    use super::{BackdropCache, blur_size, blur_step, downsample_quadrant};
     use bevy::prelude::{UVec2, Vec2};
 
     #[test]
@@ -559,9 +685,28 @@ mod tests {
         let step = blur_step(target);
         assert!((step.x - 1.0 / 320.0).abs() < f32::EPSILON);
         assert!((step.y - 1.0 / 180.0).abs() < f32::EPSILON);
-        // In source texels that is the whole downsampling factor.
-        assert!((step.x * 1280.0 - 4.0).abs() < f32::EPSILON);
         assert_eq!(blur_step(UVec2::ZERO), Vec2::new(1.0, 1.0));
+    }
+
+    #[test]
+    fn the_downsample_quadrants_cover_each_source_block() {
+        let source = UVec2::new(1280, 720);
+        let target = blur_size(source);
+        let quadrant = downsample_quadrant(target);
+        let source = source.as_vec2();
+        let target = target.as_vec2();
+        // One quadrant offset is exactly one source texel in UV space.
+        assert!((quadrant.x * source.x - 1.0).abs() < 1e-5);
+        assert!((quadrant.y * source.y - 1.0).abs() < 1e-5);
+        // Target texel 0 is centred on source coordinate 2; its taps land on
+        // coordinates 1 and 3, the centres of the two 2x2 halves of the 4x4
+        // footprint, so no source texel can fall between samples.
+        let centre = 0.5 * source / target;
+        let tap = quadrant * source;
+        assert!(((centre - tap).x - 1.0).abs() < 1e-5);
+        assert!(((centre + tap).x - 3.0).abs() < 1e-5);
+        assert!(((centre - tap).y - 1.0).abs() < 1e-5);
+        assert!(((centre + tap).y - 3.0).abs() < 1e-5);
     }
 
     #[test]

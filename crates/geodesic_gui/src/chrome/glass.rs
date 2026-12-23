@@ -263,40 +263,74 @@ pub(super) fn popup_menu(
     // Paint only while the popup is open: its remembered rectangle outlives it
     // and would otherwise leave a ghost card after closing.
     if egui::Popup::is_id_open(ui.ctx(), id) {
-        area_backdrop(ui.ctx(), id, egui::Order::Foreground, surface, radius);
+        area_glass(
+            ui.ctx(),
+            egui::LayerId::new(egui::Order::Foreground, id),
+            surface,
+            radius,
+            || {
+                popup
+                    .frame(super::glass_popup_frame(ui))
+                    .show(contents)
+                    .map(|shown| shown.response.rect)
+            },
+        );
+    } else {
+        popup.frame(super::glass_popup_frame(ui)).show(contents);
     }
-    popup.frame(super::glass_popup_frame(ui)).show(contents);
 }
 
-/// Paints one floating surface's glass from its remembered area rectangle.
+/// Runs `contents` inside one area's layer, painting the glass card at the
+/// rectangle the area reports for this frame.
 ///
-/// egui areas only know their rectangle after one layout pass, so the first
-/// frame of a brand-new area keeps the transparent frame fallback; later frames
-/// use the exact rectangle egui itself paints the area at.
-pub(super) fn area_backdrop(
+/// Areas only know their final rectangle after they are laid out, so a card
+/// painted from the remembered rectangle trails a dragged surface by one
+/// frame. The reserved shape slot keeps the glass behind the contents while the
+/// rectangle comes from the same frame's show response.
+pub(super) fn area_glass(
     context: &egui::Context,
-    id: egui::Id,
-    order: egui::Order,
+    layer: egui::LayerId,
     surface: GlassSurface,
     radius: egui::CornerRadius,
+    contents: impl FnOnce() -> Option<egui::Rect>,
 ) {
-    let Some(rect) = context.memory(|memory| memory.area_rect(id)) else {
+    // A brand-new area runs a sizing pass with invisible contents: keep that
+    // first frame transparent instead of flashing glass at a guessed rectangle.
+    let first_frame = context
+        .memory(|memory| memory.area_rect(layer.id))
+        .is_none();
+    let painter = context.layer_painter(layer);
+    let index = painter.add(egui::Shape::Noop);
+    let rect = contents();
+    if first_frame {
+        return;
+    }
+    let Some(rect) = rect else {
         return;
     };
-    let painter = context.layer_painter(egui::LayerId::new(order, id));
     let style = context.style_of(context.theme());
-    paint(&painter, &style.visuals, rect, radius, surface);
+    let shapes = surface_shapes(context, &style.visuals, rect, radius, surface);
+    painter.set(index, egui::Shape::Vec(shapes));
 }
 
-/// Paints a floating window's glass from its remembered area rectangle.
-pub(super) fn window_backdrop(context: &egui::Context, id: egui::Id) {
+/// Shows a floating window over a glass card painted at the same frame's rect.
+pub(super) fn window_backdrop<R>(
+    context: &egui::Context,
+    id: egui::Id,
+    window: egui::Window<'_>,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) {
     let style = context.style_of(context.theme());
-    area_backdrop(
+    area_glass(
         context,
-        id,
-        egui::Order::Middle,
+        egui::LayerId::new(egui::Order::Middle, id),
         GlassSurface::Window,
         style.visuals.window_corner_radius,
+        || {
+            window
+                .show(context, contents)
+                .map(|shown| shown.response.rect)
+        },
     );
 }
 
@@ -484,11 +518,88 @@ fn push_corner_arc(
 
 #[cfg(test)]
 mod tests {
-    use super::{GlassSurface, backdrop_uv, rounded_rect_mesh, rounded_rect_outline};
+    use super::{GlassSurface, area_glass, backdrop_uv, rounded_rect_mesh, rounded_rect_outline};
     use bevy_egui::egui;
 
     fn viewport() -> egui::Rect {
         egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1000.0, 500.0))
+    }
+
+    /// Runs one frame of a fixed-position area with glass, returning the area
+    /// rectangle and the glass rectangle painted in that same frame.
+    fn run_area_frame(
+        context: &egui::Context,
+        id: egui::Id,
+        position: egui::Pos2,
+    ) -> (egui::Rect, Option<egui::Rect>) {
+        let mut area_rect = egui::Rect::NOTHING;
+        let mut glass_rect = None;
+        let mut output = context.run_ui(egui::RawInput::default(), |_| {
+            let layer = egui::LayerId::new(egui::Order::Middle, id);
+            area_glass(
+                context,
+                layer,
+                GlassSurface::Window,
+                egui::CornerRadius::same(4),
+                || {
+                    let response = egui::Area::new(id)
+                        .order(egui::Order::Middle)
+                        .fixed_pos(position)
+                        .show(context, |ui| {
+                            ui.set_min_size(egui::vec2(100.0, 40.0));
+                        });
+                    area_rect = response.response.rect;
+                    Some(area_rect)
+                },
+            );
+            glass_rect = painted_glass_rect(context, layer);
+        });
+        output.textures_delta.clear();
+        (area_rect, glass_rect)
+    }
+
+    /// First rectangle painted in the layer, which is the reserved glass slot.
+    fn painted_glass_rect(context: &egui::Context, layer: egui::LayerId) -> Option<egui::Rect> {
+        let mut rect = None;
+        context.layer_painter(layer).for_each_shape(|clipped| {
+            first_rect(&clipped.shape, &mut rect);
+        });
+        rect
+    }
+
+    fn first_rect(shape: &egui::Shape, rect: &mut Option<egui::Rect>) {
+        if rect.is_some() {
+            return;
+        }
+        match shape {
+            egui::Shape::Rect(shape) => *rect = Some(shape.rect),
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    first_rect(shape, rect);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn glass_follows_a_moved_area_in_the_same_frame() {
+        let context = egui::Context::default();
+        let id = egui::Id::new("glass_drag_test");
+        let (first_area, first_glass) = run_area_frame(&context, id, egui::pos2(10.0, 20.0));
+        let (second_area, second_glass) = run_area_frame(&context, id, egui::pos2(90.0, 70.0));
+        assert_eq!(first_glass, None, "the sizing frame stays transparent");
+        assert_ne!(first_area.min, second_area.min, "the area moved");
+        assert_eq!(
+            second_glass,
+            Some(second_area),
+            "the glass uses this frame's rectangle",
+        );
+        assert_ne!(
+            second_glass,
+            Some(first_area),
+            "the glass must not trail the area by one frame",
+        );
     }
 
     #[test]

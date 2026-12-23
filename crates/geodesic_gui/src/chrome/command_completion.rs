@@ -79,24 +79,38 @@ pub(super) fn show_completion_popup(
     let mut accepted = None;
     let area = egui::Area::new("command_completions".into());
     let style = ui.ctx().style_of(ui.ctx().theme());
-    glass::area_backdrop(
+    glass::area_glass(
         ui.ctx(),
-        egui::Id::new("command_completions"),
-        egui::Order::Foreground,
+        egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("command_completions"),
+        ),
         GlassSurface::Popup,
         style.visuals.menu_corner_radius,
+        || {
+            Some(
+                area.order(egui::Order::Foreground)
+                    // Anchor the bottom edge: content taller than expected grows upward
+                    // instead of over the input.
+                    .pivot(egui::Align2::LEFT_BOTTOM)
+                    .fixed_pos(position)
+                    .show(ui.ctx(), |ui| {
+                        super::glass_popup_frame(ui).show(ui, |ui| {
+                            accepted = completion_popup_content(
+                                ui,
+                                state,
+                                completions,
+                                available,
+                                math,
+                                platform,
+                            );
+                        });
+                    })
+                    .response
+                    .rect,
+            )
+        },
     );
-    area.order(egui::Order::Foreground)
-        // Anchor the bottom edge: content taller than expected grows upward
-        // instead of over the input.
-        .pivot(egui::Align2::LEFT_BOTTOM)
-        .fixed_pos(position)
-        .show(ui.ctx(), |ui| {
-            super::glass_popup_frame(ui).show(ui, |ui| {
-                accepted =
-                    completion_popup_content(ui, state, completions, available, math, platform);
-            });
-        });
     accepted
 }
 

@@ -73,21 +73,40 @@ fn show_menu_area(
         area = area.constrain_to(touch::available_rect(context, platform));
     }
     let style = context.style_of(context.theme());
-    glass::area_backdrop(
+    let mut menu_rect = egui::Rect::NOTHING;
+    glass::area_glass(
         context,
-        egui::Id::new("canvas_context_menu"),
-        egui::Order::Foreground,
+        egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("canvas_context_menu"),
+        ),
         GlassSurface::Menu,
         style.visuals.menu_corner_radius,
-    );
-    let response = area.show(context, |ui| {
-        super::glass_popup_frame(ui).show(ui, |ui| {
-            touch::scrollable_menu(ui, platform, |ui| {
-                close = show_menu_entries(ui, state, menu, platform);
+        || {
+            let response = area.show(context, |ui| {
+                close = show_menu_card(ui, state, menu, platform);
             });
+            menu_rect = response.response.rect;
+            Some(menu_rect)
+        },
+    );
+    (menu_rect, close)
+}
+
+/// The menu card's frame and scrollable entries; reports whether to close.
+fn show_menu_card(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    menu: &CanvasContextMenu,
+    platform: UiPlatform,
+) -> bool {
+    let mut close = false;
+    super::glass_popup_frame(ui).show(ui, |ui| {
+        touch::scrollable_menu(ui, platform, |ui| {
+            close = show_menu_entries(ui, state, menu, platform);
         });
     });
-    (response.response.rect, close)
+    close
 }
 
 /// One entry per menu action; the flag reports whether one asked to close.

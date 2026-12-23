@@ -15,7 +15,6 @@ pub(super) fn show_similarity_window(
         return;
     }
     let id = egui::Id::new("similarity_window");
-    glass::window_backdrop(context, id);
     let mut window = egui::Window::new("Rotation input")
         .id(id)
         .frame(super::glass_window_frame(context))
@@ -25,7 +24,7 @@ pub(super) fn show_similarity_window(
     if platform.touch {
         window = window.constrain_to(touch::available_rect(context, platform));
     }
-    window.show(context, |ui| {
+    glass::window_backdrop(context, id, window, |ui| {
         let mut choice = state.similarity_source;
         ui.radio_value(
             &mut choice,

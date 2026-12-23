@@ -15,7 +15,6 @@ pub(super) fn show_mark_window(
         return;
     }
     let id = egui::Id::new("mark_window");
-    glass::window_backdrop(context, id);
     let mut window = egui::Window::new("Mark incidences")
         .id(id)
         .frame(super::glass_window_frame(context))
@@ -25,7 +24,7 @@ pub(super) fn show_mark_window(
     if platform.touch {
         window = window.constrain_to(touch::available_rect(context, platform));
     }
-    window.show(context, |ui| {
+    glass::window_backdrop(context, id, window, |ui| {
         let mut contents = |ui: &mut egui::Ui| {
             ui.label("Mark type");
             for kind in [

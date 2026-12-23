@@ -39,22 +39,27 @@ pub(super) fn show_view_overlay(
     let anchor = overlay_anchor(canvas, OVERLAY_MARGIN);
     let id = egui::Id::new(("canvas_view_controls", slot.index()));
     let style = ui.ctx().style_of(ui.ctx().theme());
-    glass::area_backdrop(
+    glass::area_glass(
         ui.ctx(),
-        id,
-        egui::Order::Foreground,
+        egui::LayerId::new(egui::Order::Foreground, id),
         GlassSurface::Popup,
         style.visuals.menu_corner_radius,
+        || {
+            Some(
+                egui::Area::new(id)
+                    .order(egui::Order::Foreground)
+                    .pivot(egui::Align2::RIGHT_BOTTOM)
+                    .fixed_pos(anchor)
+                    .show(ui.ctx(), |ui| {
+                        super::glass_popup_frame(ui).show(ui, |ui| {
+                            view_buttons(ui, state, platform, slot);
+                        });
+                    })
+                    .response
+                    .rect,
+            )
+        },
     );
-    egui::Area::new(id)
-        .order(egui::Order::Foreground)
-        .pivot(egui::Align2::RIGHT_BOTTOM)
-        .fixed_pos(anchor)
-        .show(ui.ctx(), |ui| {
-            super::glass_popup_frame(ui).show(ui, |ui| {
-                view_buttons(ui, state, platform, slot);
-            });
-        });
 }
 
 /// One button per deferred view request, applied to the pane that owns it.

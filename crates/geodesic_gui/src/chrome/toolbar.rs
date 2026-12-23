@@ -467,22 +467,33 @@ fn show_svg_preview(
     math: &crate::math::MathTypesetting,
 ) {
     let style = ui.ctx().style_of(ui.ctx().theme());
-    glass::area_backdrop(
+    glass::area_glass(
         ui.ctx(),
-        egui::Id::new("svg_export_preview"),
-        egui::Order::Tooltip,
+        egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("svg_export_preview")),
         GlassSurface::Popup,
         style.visuals.menu_corner_radius,
+        || {
+            Some(
+                egui::Area::new("svg_export_preview".into())
+                    .order(egui::Order::Tooltip)
+                    .fixed_pos(anchor.right_top() + egui::vec2(8.0, 0.0))
+                    .show(ui.ctx(), |ui| {
+                        super::glass_popup_frame(ui).show(ui, |ui| {
+                            ui.label("SVG viewport");
+                            crate::canvas::paint_svg_preview(
+                                ui,
+                                state,
+                                view,
+                                egui::vec2(220.0, 220.0),
+                                math,
+                            );
+                        });
+                    })
+                    .response
+                    .rect,
+            )
+        },
     );
-    egui::Area::new("svg_export_preview".into())
-        .order(egui::Order::Tooltip)
-        .fixed_pos(anchor.right_top() + egui::vec2(8.0, 0.0))
-        .show(ui.ctx(), |ui| {
-            super::glass_popup_frame(ui).show(ui, |ui| {
-                ui.label("SVG viewport");
-                crate::canvas::paint_svg_preview(ui, state, view, egui::vec2(220.0, 220.0), math);
-            });
-        });
 }
 
 fn save_from_menu(state: &mut GuiState, files: &mut FileService, force_choose_path: bool) {

@@ -8,6 +8,7 @@ intended responsibilities; adjust only with a documented reason.
 ```text
 geodesic_core         <- domain model, construction graph, evaluation, tolerances
 geodesic_document     <- project document model, styles, presets, captions, visual constants
+geodesic_etc          <- embedded ETC triangle-center data and expression evaluation
 geodesic_presentation <- view geometry, axis labels, embedded math font shared by renderers
 geodesic_io           <- S-expression persistence and read-only .ggb import/reporting
 geodesic_lisp         <- Steel adapter and registered geometry primitives
@@ -80,8 +81,10 @@ frosted glass over it:
   captions, axis labels, and picking keep using the visible pane rectangles.
 - The egui camera owns the window clear and draws the sharp canvas image as
   the bottom egui layer. Glass surfaces sample a quarter-resolution blurred
-  copy of the same image, produced by two separable Gaussian passes
-  (`GlassBlurMaterial` on full-window quads).
+  copy of the same image, produced by a box downsample followed by two
+  separable Gaussian passes (`GlassBlurMaterial` on full-window quads). The box
+  step averages the exact 4x4 source footprint of every reduced texel, so thin
+  canvas lines stay continuous instead of falling between Gaussian taps.
 - The blur pass is gated by a dirty stamp over pane views, document and
   preview revisions, window size, palette, and transient canvas state, so an
   idle scene never re-blurs. A short warm-up keeps the pass enabled until a

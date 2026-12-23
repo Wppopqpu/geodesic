@@ -54,8 +54,7 @@ pub(super) fn show_tool_hud(context: &egui::Context, state: &mut GuiState, platf
         return;
     }
     let id = egui::Id::new("tool_hud_window");
-    glass::window_backdrop(context, id);
-    egui::Window::new("Tools")
+    let window = egui::Window::new("Tools")
         .id(id)
         .frame(super::glass_window_frame(context))
         .movable(true)
@@ -63,21 +62,21 @@ pub(super) fn show_tool_hud(context: &egui::Context, state: &mut GuiState, platf
         .resizable(false)
         .default_pos(touch::window_default_pos(platform))
         .default_width(240.0)
-        .constrain_to(touch::available_rect(context, platform))
-        .show(context, |ui| {
-            ui.heading(state.active_tool.name());
-            ui.separator();
-            for control in LatchControl::ALL {
-                let selected = control.is_on(state.modifier_latch);
-                let response = ui.add_sized(
-                    [ui.available_width(), TOUCH_CONTROL_HEIGHT],
-                    egui::Button::selectable(selected, control.label()),
-                );
-                if response.clicked() {
-                    control.toggle(&mut state.modifier_latch);
-                }
+        .constrain_to(touch::available_rect(context, platform));
+    glass::window_backdrop(context, id, window, |ui| {
+        ui.heading(state.active_tool.name());
+        ui.separator();
+        for control in LatchControl::ALL {
+            let selected = control.is_on(state.modifier_latch);
+            let response = ui.add_sized(
+                [ui.available_width(), TOUCH_CONTROL_HEIGHT],
+                egui::Button::selectable(selected, control.label()),
+            );
+            if response.clicked() {
+                control.toggle(&mut state.modifier_latch);
             }
-        });
+        }
+    });
 }
 
 #[cfg(test)]

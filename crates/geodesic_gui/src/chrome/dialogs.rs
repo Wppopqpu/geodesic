@@ -14,7 +14,6 @@ pub(super) fn show_attribution_window(
     let mut open = true;
     let mut close_requested = false;
     let id = egui::Id::new("about_window");
-    glass::window_backdrop(context, id);
     let mut window = egui::Window::new("About Geodesic")
         .id(id)
         .frame(super::glass_window_frame(context))
@@ -26,7 +25,7 @@ pub(super) fn show_attribution_window(
     } else {
         window = window.open(&mut open);
     }
-    window.show(context, |ui| {
+    glass::window_backdrop(context, id, window, |ui| {
         ui.heading("Geodesic");
         ui.label("Real affine canvas · complex projective kernel");
         ui.separator();
@@ -50,7 +49,6 @@ pub(super) fn show_regular_polygon_dialog(
     };
     let (mut submit, mut cancel) = (false, false);
     let id = egui::Id::new("regular_polygon_window");
-    glass::window_backdrop(context, id);
     let mut window = egui::Window::new("Regular polygon")
         .id(id)
         .frame(super::glass_window_frame(context))
@@ -59,7 +57,7 @@ pub(super) fn show_regular_polygon_dialog(
     if platform.touch {
         window = window.constrain_to(touch::available_rect(context, platform));
     }
-    window.show(context, |ui| {
+    glass::window_backdrop(context, id, window, |ui| {
         ui.add(egui::Slider::new(&mut state.regular_polygon_sides, 3..=10_000).text("Vertices"));
         ui.horizontal(|ui| {
             submit = ui.button("Create").clicked();
