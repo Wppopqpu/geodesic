@@ -37,6 +37,18 @@ cargo run -p geodesic_cli -- --help
 GUI tests run headless. `render_tests::capture_canvas_paths` is ignored because
 it needs a display and GPU.
 
+## Dylint
+
+`cargo dylint --all -- --all-targets` runs the perfectionist lints configured in
+`dylint.toml`. It uses a pinned nightly rustc driver rather than the stable
+toolchain, so its artifacts live in a separate Cargo cache and the first run
+compiles the workspace again; later runs are incremental. Install the tools
+once:
+
+```bash
+cargo install cargo-dylint dylint-link
+```
+
 ## Android build
 
 The Gradle project lives in `android/`; the Rust entry point is the

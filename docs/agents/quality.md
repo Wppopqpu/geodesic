@@ -16,8 +16,10 @@
 - Test script command ordering, partial commit on failure, loop limits, and undo
   behavior.
 - Run `cargo fmt --check`, `cargo clippy --workspace --all-targets`, `cargo test
-  --workspace`, and relevant integration/golden tests before claiming a phase is
-  complete.
+  --workspace`, `cargo dylint --all -- --all-targets`, and relevant
+  integration/golden tests before claiming a phase is complete.
+- Keep `dylint.toml` honest: a disabled perfectionist rule needs a comment
+  stating the project convention it conflicts with.
 
 For platform adapter changes, also prove the Android build still compiles:
 
