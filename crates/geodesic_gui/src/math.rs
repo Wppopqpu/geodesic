@@ -172,33 +172,57 @@ pub(crate) fn paint_latex(
 
 /// Builds the algebra-panel formula for one object definition.
 pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> String {
+    use ObjectDefinition as Def;
+
     let name = label_latex(label);
     let relation = match definition {
+        Def::FreePoint(_) | Def::FreeLine(_) => free_latex(definition),
+        Def::LineThrough { .. }
+        | Def::Ray { .. }
+        | Def::Midpoint { .. }
+        | Def::PerpendicularBisector { .. }
+        | Def::AngleBisector { .. }
+        | Def::LineAngleBisector { .. }
+        | Def::PointOnLocus { .. }
+        | Def::ParallelThrough { .. }
+        | Def::PerpendicularThrough { .. } => straight_latex(definition),
+        Def::CircleCenterPoint { .. }
+        | Def::CircleThreePoints { .. }
+        | Def::Semicircle { .. }
+        | Def::CircularArc { .. }
+        | Def::CircularSector { .. } => circle_latex(definition),
+        Def::ConicFivePoints { .. }
+        | Def::EllipseFociPoint { .. }
+        | Def::HyperbolaFociPoint { .. }
+        | Def::ParabolaFocusDirectrix { .. }
+        | Def::ConicCenter { .. } => conic_latex(definition),
+        Def::FilledPolygon { .. }
+        | Def::PolygonArea { .. }
+        | Def::RegularPolygon { .. }
+        | Def::RegularPolygonVertex { .. } => polygon_latex(definition),
+        Def::Segment { .. } | Def::Vector { .. } => styled_latex(definition),
+        Def::Intersection { .. } | Def::RemainingIntersection { .. } => {
+            intersection_definition_latex(definition)
+        }
+        Def::CircleCenterRadius { .. } => circle_radius_definition_latex(definition),
+        Def::Transformed { .. } => transformed_definition_latex(definition),
+        Def::TranslatedPolygon { .. } => translated_polygon_definition_latex(definition),
+    };
+    format!("{name} {relation}")
+}
+
+fn free_latex(definition: &ObjectDefinition) -> String {
+    match definition {
         ObjectDefinition::FreePoint(point) => format!("= {}", point_latex(point)),
         ObjectDefinition::FreeLine(line) => format!("= {}", line_latex(line)),
+        _ => unreachable!("free_latex receives only free objects"),
+    }
+}
+
+fn straight_latex(definition: &ObjectDefinition) -> String {
+    match definition {
         ObjectDefinition::LineThrough { first, second } => call("Line", &[first, second]),
-        ObjectDefinition::Intersection {
-            first,
-            second,
-            branch,
-        } => intersection_latex(first, second, *branch),
-        ObjectDefinition::RemainingIntersection {
-            first,
-            second,
-            excluded,
-            index,
-        } => remaining_intersection_latex(first, second, excluded, *index),
-        ObjectDefinition::ParallelThrough { point, line } => call("Parallel", &[line, point]),
-        ObjectDefinition::PerpendicularThrough { point, line } => {
-            call("Perpendicular", &[line, point])
-        }
-        ObjectDefinition::Segment { start, end } => {
-            format!(r"= \overline{{{}{}}}", label_latex(start), label_latex(end))
-        }
         ObjectDefinition::Ray { origin, through } => call("Ray", &[origin, through]),
-        ObjectDefinition::Vector { start, end } => {
-            format!(r"= \vec{{{}{}}}", label_latex(start), label_latex(end))
-        }
         ObjectDefinition::Midpoint { first, second } => call("Midpoint", &[first, second]),
         ObjectDefinition::PerpendicularBisector { first, second } => {
             call("PerpBisector", &[first, second])
@@ -212,15 +236,33 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
             call("AngleBisector", &[first, second])
         }
         ObjectDefinition::PointOnLocus { locus, .. } => call("Point", &[locus]),
-        ObjectDefinition::CircleCenterPoint { center, point } => call("Circle", &[center, point]),
-        ObjectDefinition::CircleCenterRadius { center, radius } => {
-            circle_radius_latex(center, *radius)
+        ObjectDefinition::ParallelThrough { point, line } => call("Parallel", &[line, point]),
+        ObjectDefinition::PerpendicularThrough { point, line } => {
+            call("Perpendicular", &[line, point])
         }
+        _ => unreachable!("straight_latex receives only straight-line definitions"),
+    }
+}
+
+fn circle_latex(definition: &ObjectDefinition) -> String {
+    match definition {
+        ObjectDefinition::CircleCenterPoint { center, point } => call("Circle", &[center, point]),
         ObjectDefinition::CircleThreePoints {
             first,
             second,
             third,
         } => call("Circle", &[first, second, third]),
+        ObjectDefinition::Semicircle { start, end } => call("Semicircle", &[start, end]),
+        ObjectDefinition::CircularArc { center, start, end } => call("Arc", &[center, start, end]),
+        ObjectDefinition::CircularSector { center, start, end } => {
+            call("Sector", &[center, start, end])
+        }
+        _ => unreachable!("circle_latex receives only circular definitions"),
+    }
+}
+
+fn conic_latex(definition: &ObjectDefinition) -> String {
+    match definition {
         ObjectDefinition::ConicFivePoints {
             first,
             second,
@@ -242,12 +284,14 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
             call("Parabola", &[focus, directrix])
         }
         ObjectDefinition::ConicCenter { conic } => call("Center", &[conic]),
-        ObjectDefinition::CircularArc { center, start, end } => call("Arc", &[center, start, end]),
-        ObjectDefinition::CircularSector { center, start, end } => {
-            call("Sector", &[center, start, end])
-        }
-        ObjectDefinition::Semicircle { start, end } => call("Semicircle", &[start, end]),
+        _ => unreachable!("conic_latex receives only conic definitions"),
+    }
+}
+
+fn polygon_latex(definition: &ObjectDefinition) -> String {
+    match definition {
         ObjectDefinition::FilledPolygon { vertices } => call_many("Polygon", vertices),
+        ObjectDefinition::PolygonArea { polygon } => call("Area", &[polygon]),
         ObjectDefinition::RegularPolygon {
             first,
             second,
@@ -256,13 +300,58 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
         ObjectDefinition::RegularPolygonVertex { polygon, index } => {
             regular_polygon_vertex_latex(polygon, *index)
         }
-        ObjectDefinition::PolygonArea { polygon } => call("Area", &[polygon]),
-        ObjectDefinition::Transformed { object, transform } => transformed_latex(object, transform),
-        ObjectDefinition::TranslatedPolygon { polygon, dx, dy } => {
-            translated_polygon_latex(polygon, *dx, *dy)
+        _ => unreachable!("polygon_latex receives only polygon definitions"),
+    }
+}
+
+fn styled_latex(definition: &ObjectDefinition) -> String {
+    match definition {
+        ObjectDefinition::Segment { start, end } => {
+            format!(r"= \overline{{{}{}}}", label_latex(start), label_latex(end))
         }
+        ObjectDefinition::Vector { start, end } => {
+            format!(r"= \vec{{{}{}}}", label_latex(start), label_latex(end))
+        }
+        _ => unreachable!("styled_latex receives only segments and vectors"),
+    }
+}
+
+fn intersection_definition_latex(definition: &ObjectDefinition) -> String {
+    match definition {
+        ObjectDefinition::Intersection {
+            first,
+            second,
+            branch,
+        } => intersection_latex(first, second, *branch),
+        ObjectDefinition::RemainingIntersection {
+            first,
+            second,
+            excluded,
+            index,
+        } => remaining_intersection_latex(first, second, excluded, *index),
+        _ => unreachable!("intersection_definition_latex receives only intersections"),
+    }
+}
+
+fn circle_radius_definition_latex(definition: &ObjectDefinition) -> String {
+    let ObjectDefinition::CircleCenterRadius { center, radius } = definition else {
+        unreachable!("circle_radius_definition_latex receives only circles by radius");
     };
-    format!("{name} {relation}")
+    circle_radius_latex(center, *radius)
+}
+
+fn transformed_definition_latex(definition: &ObjectDefinition) -> String {
+    let ObjectDefinition::Transformed { object, transform } = definition else {
+        unreachable!("transformed_definition_latex receives only transformed objects");
+    };
+    transformed_latex(object, transform)
+}
+
+fn translated_polygon_definition_latex(definition: &ObjectDefinition) -> String {
+    let ObjectDefinition::TranslatedPolygon { polygon, dx, dy } = definition else {
+        unreachable!("translated_polygon_definition_latex receives only translated polygons");
+    };
+    translated_polygon_latex(polygon, *dx, *dy)
 }
 
 fn intersection_latex(first: &Label, second: &Label, branch: u32) -> String {
@@ -470,7 +559,10 @@ fn complex(re: f64, im: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{algebra_latex, label_latex};
-    use geodesic_core::{Label, ObjectDefinition, ProjectivePoint};
+    use geodesic_core::{
+        Label, LineAngleBisectorBranch, LocusParameter, ObjectDefinition, ProjectivePoint,
+        TransformDefinition,
+    };
 
     fn label(value: &str) -> Label {
         Label::parse(value).expect("label")
@@ -503,6 +595,25 @@ mod tests {
     #[test]
     fn generated_formulas_parse_with_the_math_renderer() {
         let definitions = [
+            free_definitions(),
+            straight_definitions(),
+            locus_definitions(),
+            intersection_definitions(),
+            circular_definitions(),
+            conic_and_polygon_definitions(),
+            transformed_definition(),
+        ]
+        .concat();
+        for definition in definitions {
+            let latex = algebra_latex(&label("object_1"), &definition);
+            assert!(!latex.is_empty(), "{definition:?}");
+            latex_rust::parse(&latex)
+                .unwrap_or_else(|error| panic!("{latex} does not parse: {error}"));
+        }
+    }
+
+    fn free_definitions() -> Vec<ObjectDefinition> {
+        vec![
             ObjectDefinition::FreePoint(ProjectivePoint::real_affine(1.5, -2.0)),
             ObjectDefinition::FreeLine(
                 geodesic_core::ProjectiveLine::new(
@@ -512,22 +623,166 @@ mod tests {
                 )
                 .expect("line"),
             ),
+        ]
+    }
+
+    fn straight_definitions() -> Vec<ObjectDefinition> {
+        vec![
+            ObjectDefinition::LineThrough {
+                first: label("A"),
+                second: label("B"),
+            },
+            ObjectDefinition::ParallelThrough {
+                point: label("A"),
+                line: label("B"),
+            },
+            ObjectDefinition::PerpendicularThrough {
+                point: label("A"),
+                line: label("B"),
+            },
             ObjectDefinition::Segment {
                 start: label("A"),
-                end: label("point_b"),
+                end: label("B"),
             },
+            ObjectDefinition::Ray {
+                origin: label("A"),
+                through: label("B"),
+            },
+            ObjectDefinition::Vector {
+                start: label("A"),
+                end: label("B"),
+            },
+            ObjectDefinition::Midpoint {
+                first: label("A"),
+                second: label("B"),
+            },
+            ObjectDefinition::PerpendicularBisector {
+                first: label("A"),
+                second: label("B"),
+            },
+        ]
+    }
+
+    fn locus_definitions() -> Vec<ObjectDefinition> {
+        vec![
+            ObjectDefinition::AngleBisector {
+                first: label("A"),
+                vertex: label("B"),
+                second: label("C"),
+            },
+            ObjectDefinition::LineAngleBisector {
+                group: label("A"),
+                peer: label("B"),
+                first: label("C"),
+                second: label("D"),
+                branch: LineAngleBisectorBranch::Sum,
+            },
+            ObjectDefinition::PointOnLocus {
+                locus: label("A"),
+                parameter: LocusParameter::real(0.5),
+            },
+        ]
+    }
+
+    fn intersection_definitions() -> Vec<ObjectDefinition> {
+        vec![
+            ObjectDefinition::Intersection {
+                first: label("A"),
+                second: label("B"),
+                branch: 1,
+            },
+            ObjectDefinition::RemainingIntersection {
+                first: label("A"),
+                second: label("B"),
+                excluded: vec![label("C")],
+                index: 2,
+            },
+        ]
+    }
+
+    fn circular_definitions() -> Vec<ObjectDefinition> {
+        vec![
+            ObjectDefinition::CircleCenterPoint {
+                center: label("A"),
+                point: label("B"),
+            },
+            ObjectDefinition::CircleCenterRadius {
+                center: label("A"),
+                radius: 2.5,
+            },
+            ObjectDefinition::CircleThreePoints {
+                first: label("A"),
+                second: label("B"),
+                third: label("C"),
+            },
+            ObjectDefinition::CircularArc {
+                center: label("A"),
+                start: label("B"),
+                end: label("C"),
+            },
+            ObjectDefinition::CircularSector {
+                center: label("A"),
+                start: label("B"),
+                end: label("C"),
+            },
+            ObjectDefinition::Semicircle {
+                start: label("A"),
+                end: label("B"),
+            },
+        ]
+    }
+
+    fn conic_and_polygon_definitions() -> Vec<ObjectDefinition> {
+        vec![
+            ObjectDefinition::ConicFivePoints {
+                first: label("A"),
+                second: label("B"),
+                third: label("C"),
+                fourth: label("D"),
+                fifth: label("E"),
+            },
+            ObjectDefinition::EllipseFociPoint {
+                first_focus: label("A"),
+                second_focus: label("B"),
+                point: label("C"),
+            },
+            ObjectDefinition::HyperbolaFociPoint {
+                first_focus: label("A"),
+                second_focus: label("B"),
+                point: label("C"),
+            },
+            ObjectDefinition::ParabolaFocusDirectrix {
+                focus: label("A"),
+                directrix: label("B"),
+            },
+            ObjectDefinition::ConicCenter { conic: label("A") },
             ObjectDefinition::FilledPolygon {
                 vertices: vec![label("A"), label("B"), label("C")],
             },
-            ObjectDefinition::CircleCenterRadius {
-                center: label("O"),
-                radius: 2.5,
+            ObjectDefinition::PolygonArea {
+                polygon: label("A"),
             },
-        ];
-        for definition in definitions {
-            let latex = algebra_latex(&label("object_1"), &definition);
-            latex_rust::parse(&latex)
-                .unwrap_or_else(|error| panic!("{latex} does not parse: {error}"));
-        }
+            ObjectDefinition::TranslatedPolygon {
+                polygon: label("A"),
+                dx: 1.5,
+                dy: -2.0,
+            },
+            ObjectDefinition::RegularPolygon {
+                first: label("A"),
+                second: label("B"),
+                sides: 5,
+            },
+            ObjectDefinition::RegularPolygonVertex {
+                polygon: label("A"),
+                index: 2,
+            },
+        ]
+    }
+
+    fn transformed_definition() -> Vec<ObjectDefinition> {
+        vec![ObjectDefinition::Transformed {
+            object: label("A"),
+            transform: TransformDefinition::ReflectLine { axis: label("B") },
+        }]
     }
 }

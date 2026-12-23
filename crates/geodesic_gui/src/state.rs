@@ -459,6 +459,100 @@ pub(crate) enum ActiveTool {
     Visibility,
 }
 
+/// Step hints for tools whose inputs follow the same sequence.
+const FIRST_POINT: &[&str] = &["select the first point", "select the second point"];
+const FIRST_OBJECT: &[&str] = &["select the first object", "select the second object"];
+const START_END: &[&str] = &["select the start point", "select the end point"];
+const RAY: &[&str] = &[
+    "select the origin point",
+    "select a point the ray passes through",
+];
+const PARALLEL: &[&str] = &["select a point", "select a line, segment, or ray"];
+const MIDPOINT: &[&str] = &["select two points or a conic", "select the second point"];
+const ANGLE_BISECTOR: &[&str] = &[
+    "select the first point",
+    "select the vertex",
+    "select the second point",
+];
+const CIRCLE_CENTER: &[&str] = &["select the center", "select a point on the circle"];
+const THREE_POINTS: &[&str] = &[
+    "select the first point",
+    "select the second point",
+    "select the third point",
+];
+const CONIC_FIVE: &[&str] = &[
+    "select the first of five points",
+    "select the second of five points",
+    "select the third of five points",
+    "select the fourth of five points",
+    "select the fifth of five points",
+];
+const ELLIPSE: &[&str] = &[
+    "select the first focus",
+    "select the second focus",
+    "select a point on the ellipse",
+];
+const HYPERBOLA: &[&str] = &[
+    "select the first focus",
+    "select the second focus",
+    "select a point on the hyperbola",
+];
+const PARABOLA: &[&str] = &["select the focus", "select the directrix line"];
+const ARC: &[&str] = &[
+    "select the center",
+    "select the start point",
+    "select the end point",
+];
+const SEMICIRCLE: &[&str] = &["select the first endpoint", "select the second endpoint"];
+const REGULAR_POLYGON: &[&str] = &["select the first vertex", "select the second vertex"];
+const REFLECT_LINE: &[&str] = &["select an object to reflect", "select the mirror line"];
+const REFLECT_POINT: &[&str] = &["select an object to reflect", "select the center point"];
+const TRANSLATE: &[&str] = &[
+    "select an object to translate",
+    "select the start point of the translation",
+    "select the end point of the translation",
+];
+const DILATE: &[&str] = &[
+    "select an object to dilate",
+    "select the center of the dilation",
+    "select a source point",
+    "select its image point",
+];
+
+/// Picks the hint for a step, repeating the last hint past the end.
+const fn hint(step: usize, hints: &[&'static str]) -> &'static str {
+    if step < hints.len() {
+        hints[step]
+    } else {
+        hints[hints.len() - 1]
+    }
+}
+
+/// Hints for the rotation tool, whose steps depend on the source choice.
+const fn rotate_hint(similarity: SimilaritySourceChoice, step: usize) -> &'static str {
+    match similarity {
+        SimilaritySourceChoice::CenterPair => hint(
+            step,
+            &[
+                "select an object to rotate",
+                "select the center of rotation",
+                "select a source point",
+                "select its image point",
+            ],
+        ),
+        SimilaritySourceChoice::TwoPairs => hint(
+            step,
+            &[
+                "select an object to rotate",
+                "select the first source point",
+                "select its image point",
+                "select the second source point",
+                "select its image point",
+            ],
+        ),
+    }
+}
+
 impl ActiveTool {
     pub(crate) const ALL: [Self; 32] = [
         Self::Move,
@@ -625,6 +719,10 @@ impl ActiveTool {
         clippy::too_many_lines,
         reason = "Every tool's hints stay in one exhaustive dispatch so none can be forgotten."
     )]
+    /// What the user should select next, for the given zero-based input step.
+    ///
+    /// Every tool has a step-specific hint; a step past the last input keeps
+    /// the final hint instead of panicking.
     pub(crate) const fn input_hint(
         self,
         step: usize,
@@ -634,117 +732,28 @@ impl ActiveTool {
             Self::Move => "select and drag free objects",
             Self::Point => "click the canvas to create a point",
             Self::PointOnLocus => "select a line, segment, ray, or circle",
-            Self::Line => match step {
-                0 => "select the first point",
-                _ => "select the second point",
-            },
-            Self::Intersection => match step {
-                0 => "select the first object",
-                _ => "select the second object",
-            },
-            Self::Segment => match step {
-                0 => "select the start point",
-                _ => "select the end point",
-            },
-            Self::Ray => match step {
-                0 => "select the origin point",
-                _ => "select a point the ray passes through",
-            },
-            Self::Vector => match step {
-                0 => "select the start point",
-                _ => "select the end point",
-            },
-            Self::Parallel | Self::Perpendicular => match step {
-                0 => "select a point",
-                _ => "select a line, segment, or ray",
-            },
-            Self::Midpoint => match step {
-                0 => "select two points or a conic",
-                _ => "select the second point",
-            },
-            Self::PerpendicularBisector => match step {
-                0 => "select the first point",
-                _ => "select the second point",
-            },
-            Self::AngleBisector => match step {
-                0 => "select the first point",
-                1 => "select the vertex",
-                _ => "select the second point",
-            },
-            Self::CircleCenterPoint => match step {
-                0 => "select the center",
-                _ => "select a point on the circle",
-            },
-            Self::CircleThreePoints => match step {
-                0 => "select the first point",
-                1 => "select the second point",
-                _ => "select the third point",
-            },
-            Self::ConicFivePoints => match step {
-                0 => "select the first of five points",
-                1 => "select the second of five points",
-                2 => "select the third of five points",
-                3 => "select the fourth of five points",
-                _ => "select the fifth of five points",
-            },
-            Self::Ellipse => match step {
-                0 => "select the first focus",
-                1 => "select the second focus",
-                _ => "select a point on the ellipse",
-            },
-            Self::Hyperbola => match step {
-                0 => "select the first focus",
-                1 => "select the second focus",
-                _ => "select a point on the hyperbola",
-            },
-            Self::Parabola => match step {
-                0 => "select the focus",
-                _ => "select the directrix line",
-            },
-            Self::CircularArc | Self::CircularSector => match step {
-                0 => "select the center",
-                1 => "select the start point",
-                _ => "select the end point",
-            },
-            Self::Semicircle => match step {
-                0 => "select the first endpoint",
-                _ => "select the second endpoint",
-            },
+            Self::Line | Self::PerpendicularBisector => hint(step, FIRST_POINT),
+            Self::Intersection => hint(step, FIRST_OBJECT),
+            Self::Segment | Self::Vector => hint(step, START_END),
+            Self::Ray => hint(step, RAY),
+            Self::Parallel | Self::Perpendicular => hint(step, PARALLEL),
+            Self::Midpoint => hint(step, MIDPOINT),
+            Self::AngleBisector => hint(step, ANGLE_BISECTOR),
+            Self::CircleCenterPoint => hint(step, CIRCLE_CENTER),
+            Self::CircleThreePoints => hint(step, THREE_POINTS),
+            Self::ConicFivePoints => hint(step, CONIC_FIVE),
+            Self::Ellipse => hint(step, ELLIPSE),
+            Self::Hyperbola => hint(step, HYPERBOLA),
+            Self::Parabola => hint(step, PARABOLA),
+            Self::CircularArc | Self::CircularSector => hint(step, ARC),
+            Self::Semicircle => hint(step, SEMICIRCLE),
             Self::FilledPolygon => "select vertices; close at the first vertex",
-            Self::RegularPolygon => match step {
-                0 => "select the first vertex",
-                _ => "select the second vertex",
-            },
-            Self::ReflectLine => match step {
-                0 => "select an object to reflect",
-                _ => "select the mirror line",
-            },
-            Self::ReflectPoint => match step {
-                0 => "select an object to reflect",
-                _ => "select the center point",
-            },
-            Self::Translate => match step {
-                0 => "select an object to translate",
-                1 => "select the start point of the translation",
-                _ => "select the end point of the translation",
-            },
-            Self::Rotate => match (similarity, step) {
-                (SimilaritySourceChoice::CenterPair, 0) => "select an object to rotate",
-                (SimilaritySourceChoice::CenterPair, 1) => "select the center of rotation",
-                (SimilaritySourceChoice::CenterPair, 2) => "select a source point",
-                (SimilaritySourceChoice::CenterPair, _) => "select its image point",
-                (SimilaritySourceChoice::TwoPairs, 0) => "select an object to rotate",
-                (SimilaritySourceChoice::TwoPairs, 1) => "select the first source point",
-                (SimilaritySourceChoice::TwoPairs, 2) => "select its image point",
-                (SimilaritySourceChoice::TwoPairs, 3) => "select the second source point",
-                (SimilaritySourceChoice::TwoPairs, _) => "select its image point",
-            },
-            Self::Dilate => match step {
-                0 => "select an object to dilate",
-                1 => "select the center of the dilation",
-                2 => "select a source point",
-                _ => "select its image point",
-            },
+            Self::RegularPolygon => hint(step, REGULAR_POLYGON),
+            Self::ReflectLine => hint(step, REFLECT_LINE),
+            Self::ReflectPoint => hint(step, REFLECT_POINT),
+            Self::Translate => hint(step, TRANSLATE),
+            Self::Rotate => rotate_hint(similarity, step),
+            Self::Dilate => hint(step, DILATE),
             Self::PolygonArea => "select a filled polygon",
             Self::Mark => "click a point and a trajectory to mark their incidence",
             Self::Visibility => "click objects to show or hide them",
