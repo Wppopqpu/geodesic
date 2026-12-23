@@ -1060,6 +1060,10 @@ pub(super) fn paint_line(
     } else {
         // The trimmed-away continuation keeps a minimum reveal so the extent of
         // a line stays discoverable, and brightens as the pointer approaches.
+        // The Move tool only reveals it while the pointer is on the canvas.
+        if state.active_tool == ActiveTool::Move && state.cursor_world.is_none() {
+            return;
+        }
         style.opacity as f32 * super::extent::reveal_opacity(proximity.unwrap_or(0.0))
     };
     let color = canvas_color(&style).with_alpha(alpha);

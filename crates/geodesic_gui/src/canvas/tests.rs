@@ -1124,6 +1124,35 @@ fn hidden_objects_ghost_only_inside_the_canvas() {
     );
 }
 
+#[test]
+fn trimmed_line_reveal_follows_the_pointer_only_for_move() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 6 (point A -2 0) (point B 2 0) (line_through AB A B) (mark AB A) (mark AB B))",
+        )
+        .expect("project"),
+    );
+    state.preview_snapshot = state.project.construction.evaluate().ok();
+    let palette = crate::presentation::canvas_palette(Some(bevy::window::WindowTheme::Light));
+    let line_opacity = f64::from(
+        geodesic_document::effective_style(&state.project, &Label::parse("AB").expect("label"))
+            .opacity,
+    );
+    let floor = line_opacity * f64::from(super::extent::LINE_REVEAL_MIN_OPACITY);
+
+    state.active_tool = ActiveTool::Move;
+    state.cursor_world = None;
+    assert_alpha(&painted_alphas(&state, palette), floor, false);
+
+    state.cursor_world = Some(Vec2::new(0.0, 10_000.0));
+    assert_alpha(&painted_alphas(&state, palette), floor, true);
+
+    state.active_tool = ActiveTool::Point;
+    state.cursor_world = None;
+    assert_alpha(&painted_alphas(&state, palette), floor, true);
+}
+
 /// Alpha channel of every vertex one painted scene produces.
 fn painted_alphas(state: &GuiState, palette: crate::presentation::CanvasPalette) -> Vec<f32> {
     let mut painter = PathPainter::default();
