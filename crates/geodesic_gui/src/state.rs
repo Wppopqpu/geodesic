@@ -1063,14 +1063,14 @@ impl GuiState {
 
     /// Opacity multiplier for hidden objects on the canvas.
     ///
-    /// A construction tool keeps a 10% ghost visible even without a pointer so
-    /// hidden objects remain usable as targets. The show/hide tool keeps its
-    /// stronger ghost, and the Move tool ghosts only while the pointer is on
-    /// the canvas.
+    /// The show/hide tool keeps a strong ghost so hidden objects stay usable as
+    /// targets, and the Move tool ghosts only while the pointer is on the
+    /// canvas. Every other tool leaves hidden objects invisible; the trimmed
+    /// continuation of a line has its own minimum reveal.
     pub(crate) fn hidden_ghost_opacity(&self) -> f32 {
         if self.active_tool == ActiveTool::Visibility {
             HIDDEN_OBJECT_TOOL_OPACITY
-        } else if self.active_tool != ActiveTool::Move || self.cursor_world.is_some() {
+        } else if self.active_tool == ActiveTool::Move && self.cursor_world.is_some() {
             HIDDEN_OBJECT_OPACITY
         } else {
             0.0

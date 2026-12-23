@@ -1058,10 +1058,9 @@ pub(super) fn paint_line(
         base.opacity as f32
             * super::extent::hidden_reveal_opacity(state.hidden_ghost_opacity(), proximity)
     } else {
-        let Some(proximity) = proximity else {
-            return;
-        };
-        style.opacity as f32 * super::extent::reveal_opacity(proximity)
+        // The trimmed-away continuation keeps a minimum reveal so the extent of
+        // a line stays discoverable, and brightens as the pointer approaches.
+        style.opacity as f32 * super::extent::reveal_opacity(proximity.unwrap_or(0.0))
     };
     let color = canvas_color(&style).with_alpha(alpha);
     for (start, end) in segments {

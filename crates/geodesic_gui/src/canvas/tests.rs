@@ -1054,15 +1054,14 @@ fn hidden_reveal_keeps_the_tool_baseline_as_a_floor() {
     assert!((state.hidden_ghost_opacity() - 0.0).abs() < 1e-6);
 
     state.active_tool = ActiveTool::Point;
-    let active = state.hidden_ghost_opacity();
-    assert!((active - crate::state::HIDDEN_OBJECT_OPACITY).abs() < 1e-6);
-    let far = super::extent::hidden_reveal_opacity(active, Some(0.0));
-    let near = super::extent::hidden_reveal_opacity(active, Some(1.0));
-    assert!((far - active).abs() < 1e-6, "a far pointer keeps the floor");
     assert!(
-        near > far,
-        "a near pointer must reveal more than the baseline",
+        (state.hidden_ghost_opacity() - 0.0).abs() < 1e-6,
+        "a construction tool keeps hidden objects invisible",
     );
+    let far = super::extent::hidden_reveal_opacity(0.0, Some(0.0));
+    let near = super::extent::hidden_reveal_opacity(0.0, Some(1.0));
+    assert!((far - super::extent::reveal_opacity(0.0)).abs() < 1e-6);
+    assert!(near > far, "a near pointer still reveals a hidden object");
     assert!((near - super::extent::reveal_opacity(1.0)).abs() < 1e-6);
 
     state.active_tool = ActiveTool::Move;
@@ -1100,11 +1099,11 @@ fn hidden_objects_ghost_only_inside_the_canvas() {
     let tool = painted_alphas(&state, palette);
     assert_alpha(&tool, hidden_tool, true);
 
-    // A construction tool keeps the 10% ghost even without a pointer.
+    // A construction tool keeps no ghost: hidden objects vanish.
     state.active_tool = ActiveTool::Point;
     state.cursor_world = None;
     let tool_outside = painted_alphas(&state, palette);
-    assert_alpha(&tool_outside, hidden, true);
+    assert_alpha(&tool_outside, hidden, false);
 
     state.active_tool = ActiveTool::Move;
     let outside = painted_alphas(&state, palette);
