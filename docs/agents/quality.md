@@ -18,6 +18,9 @@
 - Run `cargo fmt --check`, `cargo clippy --workspace --all-targets`, `cargo test
   --workspace`, `cargo dylint --all -- --all-targets`, and relevant
   integration/golden tests before claiming a phase is complete.
+- Delegate work with targeted checks while iterating (`cargo check -p <crate>`,
+  `cargo test -p <crate>`, formatting of touched files) and the full gate suite
+  once at the end of each delegated task, never repeatedly on every iteration.
 - Keep `dylint.toml` honest: a disabled perfectionist rule needs a comment
   stating the project convention it conflicts with.
 
