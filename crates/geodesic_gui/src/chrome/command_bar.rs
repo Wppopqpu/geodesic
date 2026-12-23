@@ -90,7 +90,7 @@ pub(super) fn show_command_bar(
             }
         });
     if platform.shows_command_touch_ui() && !state.command_bar_visible {
-        request_soft_keyboard(false, "");
+        request_soft_keyboard(false);
     }
 }
 
@@ -141,8 +141,8 @@ fn show_command_launcher(
                 egui::Button::new(":  Command"),
             );
             if response.clicked() {
+                // The keyboard follows the text input's focus.
                 open_command_bar(state);
-                request_soft_keyboard(true, &state.command);
             }
             if inset > f32::EPSILON {
                 ui.add_space(inset);
@@ -203,13 +203,9 @@ fn show_command_input(
         text_edit.response.request_focus();
         state.command_bar_focus_requested = false;
     }
-    // Tapping the input directly must also bring the IME back after a
-    // previous dismissal or a focus-stealing tap.
-    if platform.shows_command_touch_ui()
-        && (text_edit.response.gained_focus() || text_edit.response.clicked())
-    {
-        request_soft_keyboard(true, &state.command);
-    }
+    // The generic bridge shows the IME on focus, mirrors the text once per
+    // change, and reopens it when the input is tapped after a dismissal.
+    crate::soft_keyboard::focused_text_input(platform, &text_edit.response, &state.command);
     let popup_open = text_edit.response.has_focus()
         && !state.completion.dismissed
         && !completions.items.is_empty();
@@ -255,7 +251,7 @@ fn finish_command_input(
         text_edit.state.store(context, text_edit.response.id);
     }
     if accepted_from_popup && platform.shows_command_touch_ui() {
-        keep_command_mode_focused(state);
+        keep_command_mode_focused(context, state);
     }
     if keys.escape && !state.command_bar_visible {
         text_edit.response.surrender_focus();
@@ -412,12 +408,13 @@ fn show_touch_command_controls(
         })
         .inner;
     if let Some(action) = action {
-        apply_touch_command_action(state, completions, action);
+        apply_touch_command_action(ui.ctx(), state, completions, action);
     }
 }
 
 /// Applies one touch control, mirroring the keyboard shortcuts.
 fn apply_touch_command_action(
+    context: &egui::Context,
     state: &mut GuiState,
     completions: &CompletionState,
     action: TouchCommandAction,
@@ -448,27 +445,26 @@ fn apply_touch_command_action(
         }
         TouchCommandAction::Accept => {
             submit_command(state);
-            request_soft_keyboard(false, "");
+            request_soft_keyboard(false);
         }
         TouchCommandAction::Close if popup_open => state.completion.dismissed = true,
         TouchCommandAction::Close => {
             state.command_bar_visible = false;
-            request_soft_keyboard(false, "");
+            request_soft_keyboard(false);
         }
     }
-    keep_command_mode_focused(state);
+    keep_command_mode_focused(context, state);
 }
 
 /// Keeps command mode focused after a touch interaction with its chrome.
 ///
-/// egui surrenders the text edit's focus when another widget is clicked. The
-/// command bar asks for it back and re-shows the IME while command mode stays
-/// open, so tapping a completion row or a control does not dismiss the
-/// keyboard.
-fn keep_command_mode_focused(state: &mut GuiState) {
+/// egui surrenders the text edit's focus when another widget is clicked.
+/// Restoring it in the same pass keeps the IME attached, so tapping a
+/// completion row or a control does not dismiss the keyboard.
+fn keep_command_mode_focused(context: &egui::Context, state: &mut GuiState) {
     if state.command_bar_visible {
         state.command_bar_focus_requested = true;
-        request_soft_keyboard(true, &state.command);
+        crate::soft_keyboard::refocus_last_text_input(context);
     }
 }
 
@@ -696,19 +692,19 @@ mod tests {
     fn touch_controls_navigate_and_dismiss_the_completion_list() {
         let completions = completions();
         let mut state = command_state();
-        apply_touch_command_action(&mut state, &completions, TouchCommandAction::Next);
+        run_touch_action(&mut state, &completions, TouchCommandAction::Next);
         assert_eq!(state.completion.index, 1);
-        apply_touch_command_action(&mut state, &completions, TouchCommandAction::Next);
+        run_touch_action(&mut state, &completions, TouchCommandAction::Next);
         assert_eq!(state.completion.index, 0);
-        apply_touch_command_action(&mut state, &completions, TouchCommandAction::Previous);
+        run_touch_action(&mut state, &completions, TouchCommandAction::Previous);
         assert_eq!(state.completion.index, 1);
-        apply_touch_command_action(&mut state, &completions, TouchCommandAction::Close);
+        run_touch_action(&mut state, &completions, TouchCommandAction::Close);
         assert!(state.completion.dismissed);
         assert!(
             state.command_bar_visible,
             "first close only dismisses the list",
         );
-        apply_touch_command_action(&mut state, &completions, TouchCommandAction::Close);
+        run_touch_action(&mut state, &completions, TouchCommandAction::Close);
         assert!(
             !state.command_bar_visible,
             "second close leaves command mode",
@@ -721,7 +717,7 @@ mod tests {
         let mut state = command_state();
         state.command = ":po".to_owned();
         state.completion.index = 1;
-        apply_touch_command_action(&mut state, &completions, TouchCommandAction::Accept);
+        run_touch_action(&mut state, &completions, TouchCommandAction::Accept);
         assert_eq!(state.command, ":point_b");
         assert!(state.completion.dismissed);
         assert_eq!(
@@ -732,16 +728,24 @@ mod tests {
         assert!(state.command_bar_visible);
     }
 
+    fn run_touch_action(
+        state: &mut GuiState,
+        completions: &CompletionState,
+        action: TouchCommandAction,
+    ) {
+        apply_touch_command_action(&egui::Context::default(), state, completions, action);
+    }
+
     #[test]
     fn touch_controls_keep_command_mode_focused_until_it_closes() {
         let completions = completions();
         let mut state = command_state();
-        apply_touch_command_action(&mut state, &completions, TouchCommandAction::Next);
+        run_touch_action(&mut state, &completions, TouchCommandAction::Next);
         assert!(state.command_bar_focus_requested);
         assert!(state.command_bar_visible);
 
         state.command_bar_focus_requested = false;
-        apply_touch_command_action(&mut state, &completions, TouchCommandAction::Close);
+        run_touch_action(&mut state, &completions, TouchCommandAction::Close);
         assert!(
             state.command_bar_focus_requested,
             "dismissing the list keeps editing",
@@ -749,7 +753,7 @@ mod tests {
         assert!(state.command_bar_visible);
 
         state.command_bar_focus_requested = false;
-        apply_touch_command_action(&mut state, &completions, TouchCommandAction::Close);
+        run_touch_action(&mut state, &completions, TouchCommandAction::Close);
         assert!(
             !state.command_bar_focus_requested,
             "leaving command mode stops re-focusing",

@@ -58,6 +58,7 @@ fn show_lisp_text_editor(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPl
                     .min_size(touch::text_edit_min_size(platform))
                     .desired_width(f32::INFINITY),
             );
+            crate::soft_keyboard::focused_text_input(platform, &response, &state.lisp_draft.source);
             if response.changed() {
                 let now = ui.input(|input| input.time);
                 state.edit_lisp_draft(now);

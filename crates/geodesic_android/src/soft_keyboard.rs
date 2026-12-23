@@ -67,23 +67,15 @@ pub extern "system" fn Java_org_geodesic_app_MainActivity_nativeCommandKey(
     }
 }
 
-/// Shows or hides the soft keyboard and keeps the IME editor in sync.
-///
-/// Showing first mirrors the command into GameActivity's editor, then asks the
-/// platform to show the keyboard. Hiding repeats safely while command mode is
-/// closed.
-pub(crate) fn request_visible(visible: bool, text: &str) {
+/// Shows or hides the soft keyboard of GameActivity's IME editor.
+pub(crate) fn request_visible(visible: bool) {
     let Some(app) = ANDROID_APP.get() else {
         return;
     };
     let app = app.clone();
     let keyboard_app = app.clone();
-    let command_text = text.to_owned();
     app.run_on_java_main_thread(Box::new(move || {
         if visible {
-            if let Err(error) = set_command_text(&keyboard_app, &command_text) {
-                bevy::log::warn!("could not sync the command text: {error}");
-            }
             keyboard_app.show_soft_input(true);
         } else {
             keyboard_app.hide_soft_input(true);
@@ -91,11 +83,26 @@ pub(crate) fn request_visible(visible: bool, text: &str) {
     }));
 }
 
-/// Mirrors the command into `MainActivity`'s IME editor.
+/// Mirrors the focused text input into GameActivity's IME editor.
+pub(crate) fn sync_text(text: &str) {
+    let Some(app) = ANDROID_APP.get() else {
+        return;
+    };
+    let app = app.clone();
+    let text_app = app.clone();
+    let text = text.to_owned();
+    app.run_on_java_main_thread(Box::new(move || {
+        if let Err(error) = set_ime_text(&text_app, &text) {
+            bevy::log::warn!("could not sync the text input: {error}");
+        }
+    }));
+}
+
+/// Mirrors text into `MainActivity`'s IME editor.
 ///
 /// The activity reference is unowned: it stays valid while `app` lives, so it
 /// is cast without taking ownership of the JNI global reference.
-fn set_command_text(app: &AndroidApp, text: &str) -> Result<(), String> {
+fn set_ime_text(app: &AndroidApp, text: &str) -> Result<(), String> {
     // SAFETY: `app` owns the JVM pointer for the process lifetime, and this
     // closure runs on the Java main thread, which is already attached.
     let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
@@ -107,7 +114,7 @@ fn set_command_text(app: &AndroidApp, text: &str) -> Result<(), String> {
         let text = JString::from_str(env, text)?;
         env.call_method(
             &activity,
-            jni_str!("setCommandText"),
+            jni_str!("setImeText"),
             jni_sig!((text: JString) -> void),
             &[JValue::Object(&text)],
         )?;

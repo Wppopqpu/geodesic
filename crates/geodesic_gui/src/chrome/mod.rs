@@ -132,6 +132,8 @@ pub(crate) fn application_chrome(
         &camera,
         *platform,
     );
+    // Every panel has been drawn: hide the IME if no text input kept focus.
+    crate::soft_keyboard::finish_text_input_pass(context, *platform);
     Ok(())
 }
 

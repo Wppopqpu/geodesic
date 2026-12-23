@@ -301,12 +301,13 @@ fn show_preset_name_editor(
 ) {
     let draft_name = Label::parse(state.style_preset_name.trim()).ok();
     responsive_row(ui, platform, |ui| {
-        ui.add(
+        let response = ui.add(
             egui::TextEdit::singleline(&mut state.style_preset_name)
                 .min_size(touch::text_edit_min_size(platform))
                 .desired_width(90.0)
                 .hint_text("preset name"),
         );
+        crate::soft_keyboard::focused_text_input(platform, &response, &state.style_preset_name);
         if ui.button("Create").clicked()
             && let Some(name) = draft_name.clone()
         {
@@ -521,6 +522,7 @@ fn show_caption_editor(
             .hint_text(r"e.g. \alpha + \beta")
             .desired_width(f32::INFINITY),
     );
+    crate::soft_keyboard::focused_text_input(platform, &response, &caption);
     if response.changed() {
         state.record_style_edit(true);
         if caption.trim().is_empty() {

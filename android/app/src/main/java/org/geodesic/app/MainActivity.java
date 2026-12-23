@@ -73,7 +73,7 @@ public class MainActivity extends GameActivity {
     private String pendingCachePath;
 
     // Command text already forwarded to Rust from GameActivity's editor.
-    private String forwardedCommandText = "";
+    private String forwardedText = "";
 
     private final ExecutorService fileWorker = Executors.newSingleThreadExecutor();
     private final ActivityResultLauncher<Intent> filePicker =
@@ -445,13 +445,18 @@ public class MainActivity extends GameActivity {
     }
 
     /**
-     * Replaces the text of GameActivity's IME editor. Called from Rust when the command bar
-     * opens, so the editor mirrors the command and backspace has something to delete.
+     * Replaces the text of GameActivity's IME editor with the focused egui text input. Called
+     * from Rust whenever the mirrored text changes, so backspace has something to delete.
      */
-    public void setCommandText(String text) {
+    public void setImeText(String text) {
         runOnUiThread(
                 () -> {
-                    forwardedCommandText = text;
+                    // The editor already holds this text after ordinary
+                    // typing; restarting the IME for it would make it flicker.
+                    if (text.equals(forwardedText)) {
+                        return;
+                    }
+                    forwardedText = text;
                     setTextInputState(new State(text, text.length(), text.length(), -1, -1));
                 });
     }
@@ -474,7 +479,7 @@ public class MainActivity extends GameActivity {
             return;
         }
         String text = state.text == null ? "" : state.text;
-        String previous = forwardedCommandText;
+        String previous = forwardedText;
         int prefix = commonPrefixLength(previous, text);
         // Count characters, not UTF-16 units, so a surrogate pair is one
         // backspace in the Rust text edit.
@@ -485,7 +490,7 @@ public class MainActivity extends GameActivity {
         if (text.length() > prefix) {
             nativeCommandText(text.substring(prefix));
         }
-        forwardedCommandText = text;
+        forwardedText = text;
     }
 
     /// Length of the shared prefix in UTF-16 units, never splitting a

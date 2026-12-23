@@ -92,8 +92,10 @@ Notes:
   command bar pads itself by it. winit emits no Android IME events, so
   `MainActivity` overrides GameActivity's `stateChanged` editor callback,
   reduces the editor state to appended text and backspaces, and sends them over
-  JNI; Rust injects them as `EguiInputEvent`s. Touch-only controls appear only
-  when `UiPlatform::touch` is set.
+  JNI; Rust injects them as `EguiInputEvent`s. Every focused egui `TextEdit`
+  mirrors its text into the IME editor through one helper, and the keyboard
+  follows text-input focus. Touch-only controls appear only when
+  `UiPlatform::touch` is set.
 - Back presses go through one `OnBackPressedCallback`: on Android 13+ with
   `enableOnBackInvokedCallback` the manifest routes predictive back to it, and
   older releases use the legacy callback. `dispatchKeyEvent` intercepts the
