@@ -75,13 +75,11 @@ fn tab_widget(
 ) -> bool {
     let mut activate = false;
     ui.horizontal(|ui| {
-        let title = if tab.dirty {
-            format!("{} ●", tab.title)
-        } else {
-            tab.title.clone()
-        };
-        if ui.selectable_label(tab.active, title).clicked() {
+        if ui.selectable_label(tab.active, &tab.title).clicked() {
             activate = true;
+        }
+        if tab.dirty {
+            dirty_dot(ui);
         }
         let target = touch::icon_button_size(platform);
         let button = egui::Button::new("×").min_size(egui::vec2(target, target));
@@ -91,6 +89,16 @@ fn tab_widget(
         ui.add_space(4.0);
     });
     activate
+}
+
+/// Draws the filled dot that marks unsaved changes.
+///
+/// A painted circle replaces the bullet character, which the bundled fonts do
+/// not reliably provide.
+fn dirty_dot(ui: &mut egui::Ui) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+    ui.painter()
+        .circle_filled(rect.center(), 3.5, ui.visuals().strong_text_color());
 }
 
 /// Offers Save, Discard or Cancel for a dirty tab that is being closed.
