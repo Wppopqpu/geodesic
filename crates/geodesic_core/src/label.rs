@@ -1,10 +1,77 @@
 use crate::LabelError;
+use std::cmp::Ordering;
 use std::fmt;
 use std::str::FromStr;
 
 /// A unique, public case-preserving ASCII geometric-object identity.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct Label(String);
+
+/// Compares labels in natural order: digit runs compare numerically and all
+/// other runs compare lexicographically.
+///
+/// This is a display order, not the canonical [`Ord`] identity order used by
+/// `BTreeMap` keys.
+#[must_use]
+pub fn natural_label_cmp(left: &Label, right: &Label) -> Ordering {
+    natural_cmp(left.as_str(), right.as_str())
+}
+
+fn natural_cmp(mut left: &str, mut right: &str) -> Ordering {
+    loop {
+        match (left.is_empty(), right.is_empty()) {
+            (true, true) => return Ordering::Equal,
+            (true, false) => return Ordering::Less,
+            (false, true) => return Ordering::Greater,
+            (false, false) => {}
+        }
+        let left_digits = left.as_bytes()[0].is_ascii_digit();
+        let right_digits = right.as_bytes()[0].is_ascii_digit();
+        match (left_digits, right_digits) {
+            (true, true) => {
+                let (left_run, left_rest) = split_run(left, true);
+                let (right_run, right_rest) = split_run(right, true);
+                let ordering = compare_digit_runs(left_run, right_run);
+                if ordering != Ordering::Equal {
+                    return ordering;
+                }
+                left = left_rest;
+                right = right_rest;
+            }
+            (false, false) => {
+                let (left_run, left_rest) = split_run(left, false);
+                let (right_run, right_rest) = split_run(right, false);
+                let ordering = left_run.cmp(right_run);
+                if ordering != Ordering::Equal {
+                    return ordering;
+                }
+                left = left_rest;
+                right = right_rest;
+            }
+            (true, false) => return Ordering::Less,
+            (false, true) => return Ordering::Greater,
+        }
+    }
+}
+
+fn split_run(value: &str, digits: bool) -> (&str, &str) {
+    let end = value
+        .bytes()
+        .position(|byte| byte.is_ascii_digit() != digits)
+        .unwrap_or(value.len());
+    value.split_at(end)
+}
+
+fn compare_digit_runs(left: &str, right: &str) -> Ordering {
+    let left_digits = left.trim_start_matches('0');
+    let right_digits = right.trim_start_matches('0');
+    left_digits
+        .len()
+        .cmp(&right_digits.len())
+        .then_with(|| left_digits.cmp(right_digits))
+        .then_with(|| left.len().cmp(&right.len()))
+        .then_with(|| left.cmp(right))
+}
 
 impl Label {
     /// Parses a label accepted by scripts, CLI requests, and project files.
@@ -62,7 +129,28 @@ impl FromStr for Label {
 
 #[cfg(test)]
 mod tests {
-    use super::Label;
+    use super::{Label, natural_cmp, natural_label_cmp};
+    use std::cmp::Ordering;
+
+    #[test]
+    fn natural_order_compares_digit_runs_numerically() {
+        let two = Label::parse("intersection_2").expect("label");
+        let ten = Label::parse("intersection_10").expect("label");
+        assert_eq!(natural_label_cmp(&two, &ten), Ordering::Less);
+        assert_eq!(natural_cmp("point_1", "point_2"), Ordering::Less);
+        assert_eq!(natural_cmp("point_2", "point_10"), Ordering::Less);
+        assert_eq!(natural_cmp("point_10", "point_2"), Ordering::Greater);
+    }
+
+    #[test]
+    fn natural_order_is_case_sensitive_and_handles_separators() {
+        assert_eq!(natural_cmp("Point_2", "point_2"), Ordering::Less);
+        assert_eq!(natural_cmp("a::b_2", "a::b_10"), Ordering::Less);
+        assert_eq!(natural_cmp("a_b_2", "a_b_10"), Ordering::Less);
+        assert_eq!(natural_cmp("a::b", "a_b"), Ordering::Less);
+        assert_eq!(natural_cmp("A", "a"), Ordering::Less);
+        assert_eq!(natural_cmp("same", "same"), Ordering::Equal);
+    }
 
     #[test]
     fn accepts_case_preserving_ascii_labels() {

@@ -69,6 +69,10 @@ and broad Classic 6 tool parity are explicitly later milestones.
 
 - The project format is a versioned S-expression document. Do not select or
   introduce a filename extension until it is explicitly decided.
+- Intersection branch numbers are canonical indices into the ordered solution
+  list: points contained in both loci come first and points outside a bounded
+  locus come last. The numbering is part of the project format, so it may
+  change between pre-release versions when the canonical order changes.
 - Data sections are parsed and schema-validated before evaluation. Project
   loading must not accidentally execute arbitrary data forms.
 - Use Steel as the embedded Scheme runtime. Pin a compatible `0.8.x` release

@@ -123,6 +123,13 @@ impl ProjectivePoint {
             .all(|(left, right)| (left - right).norm() <= STANDARD_PRECISION)
     }
 
+    /// Builds a point from unchecked homogeneous coordinates for tests that
+    /// exercise invalid-value handling.
+    #[cfg(test)]
+    pub(crate) fn from_raw_coordinates(coordinates: [ComplexCoordinate; 3]) -> Self {
+        Self { coordinates }
+    }
+
     /// Returns phase-normalized homogeneous coordinates when they are finite.
     pub(crate) fn normalized_coordinates(self) -> Option<[ComplexCoordinate; 3]> {
         normalized(self.coordinates).ok()
@@ -556,6 +563,43 @@ pub(crate) fn normalized(
         .reduce(|a, b| if a.norm_sqr() >= b.norm_sqr() { a } else { b })
         .ok_or(ProjectiveError::ZeroCoordinates)?;
     Ok(scaled.map(|value| value / pivot))
+}
+
+/// Orders projective points for canonical intersection branch numbering.
+///
+/// Real points come first, then finite complex points, then points that cannot
+/// be normalized. Within each group the order is lexicographic on
+/// phase-normalized coordinates.
+pub(crate) fn compare_points(
+    left: &ProjectivePoint,
+    right: &ProjectivePoint,
+) -> std::cmp::Ordering {
+    let key = |point: ProjectivePoint| {
+        let coordinates = point
+            .normalized_coordinates()
+            .unwrap_or_else(|| point.coordinates());
+        coordinates.map(|value| [value.re, value.im]).concat()
+    };
+    let rank = |point: ProjectivePoint| match point.normalized_coordinates() {
+        Some(coordinates)
+            if coordinates
+                .iter()
+                .all(|value| value.im.abs() <= STANDARD_PRECISION) =>
+        {
+            0
+        }
+        Some(_) => 1,
+        None => 2,
+    };
+    rank(*left).cmp(&rank(*right)).then_with(|| {
+        let left = key(*left);
+        let right = key(*right);
+        left.iter()
+            .zip(&right)
+            .map(|(left, right)| left.total_cmp(right))
+            .find(|ordering| *ordering != std::cmp::Ordering::Equal)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    })
 }
 
 // Keep the stored direction's orientation: a canonical pivot can flip the

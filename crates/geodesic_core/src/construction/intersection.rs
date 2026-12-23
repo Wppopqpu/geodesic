@@ -553,31 +553,12 @@ fn push_unique(points: &mut Vec<ProjectivePoint>, point: ProjectivePoint) {
 /// deterministic and stays continuous while every point keeps its real or
 /// non-real status; branches may be relabeled when points coalesce.
 fn compare_points(left: &ProjectivePoint, right: &ProjectivePoint) -> std::cmp::Ordering {
-    let key = |point: ProjectivePoint| {
-        point
-            .normalized_coordinates()
-            .unwrap_or_else(|| point.coordinates())
-            .iter()
-            .flat_map(|value| [value.re, value.im])
-            .collect::<Vec<_>>()
-    };
-    (!is_real_point(*left))
-        .cmp(&!is_real_point(*right))
-        .then_with(|| {
-            let left = key(*left);
-            let right = key(*right);
-            for (left, right) in left.iter().zip(&right) {
-                let ordering = left.total_cmp(right);
-                if ordering != std::cmp::Ordering::Equal {
-                    return ordering;
-                }
-            }
-            std::cmp::Ordering::Equal
-        })
+    crate::projective::compare_points(left, right)
 }
 
 /// Whether phase-normalized homogeneous coordinates are real within the
 /// standard tolerance.
+#[cfg(test)]
 fn is_real_point(point: ProjectivePoint) -> bool {
     point.normalized_coordinates().is_some_and(|coordinates| {
         coordinates
@@ -1084,6 +1065,35 @@ mod tests {
             .map(|point| super::is_real_point(*point))
             .collect();
         assert_eq!(real, vec![true, true, false, false], "{points:?}");
+    }
+
+    #[test]
+    fn invalid_points_sort_after_finite_complex_points() {
+        use crate::ProjectivePoint;
+        let real = ProjectivePoint::real_affine(1.0, 2.0);
+        let finite_complex = ProjectivePoint::new(
+            Complex64::new(1.0, 2.0),
+            Complex64::new(3.0, 4.0),
+            Complex64::new(1.0, 0.0),
+        )
+        .expect("finite complex point");
+        let non_finite = ProjectivePoint::from_raw_coordinates([
+            Complex64::new(f64::NAN, 0.0),
+            Complex64::new(f64::INFINITY, 0.0),
+            Complex64::new(1.0, 0.0),
+        ]);
+        let zero = ProjectivePoint::from_raw_coordinates([
+            Complex64::new(0.0, 0.0),
+            Complex64::new(0.0, 0.0),
+            Complex64::new(0.0, 0.0),
+        ]);
+
+        let mut points = [non_finite, finite_complex, zero, real];
+        points.sort_by(super::compare_points);
+        assert_eq!(points[0], real);
+        assert_eq!(points[1], finite_complex);
+        assert!(points[2].normalized_coordinates().is_none());
+        assert!(points[3].normalized_coordinates().is_none());
     }
 
     #[test]

@@ -26,6 +26,10 @@ pub enum GeoCommand {
         second: Label,
     },
     /// Adds one canonical branch of an intersection point derived from two loci.
+    ///
+    /// Branches are numbered from one in the ordered solution list: points
+    /// contained in both loci come first, and points outside a bounded locus
+    /// come last.
     AddIntersection {
         label: Label,
         first: Label,

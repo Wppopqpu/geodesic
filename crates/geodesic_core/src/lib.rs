@@ -25,7 +25,7 @@ pub use error::{
     CommandError, EvaluationError, HistoryError, LabelError, PreviewError, ProjectiveError,
 };
 pub use incidence::marked_line_span;
-pub use label::Label;
+pub use label::{Label, natural_label_cmp};
 pub use polygon::{FilledPolygon, PolygonError};
 pub use projective::{
     ComplexCoordinate, ProjectiveLine, ProjectivePoint, RealAffineLine, RealAffinePoint,

@@ -318,7 +318,38 @@ fn two_circles_intersect_in_two_branches() {
 }
 
 #[test]
-fn bounded_loci_keep_branch_numbers_when_one_point_is_outside() {
+fn bounded_loci_order_contained_branches_before_outside_points() {
+    let mut construction = bounded_segment_and_circle();
+    let inside = ProjectivePoint::real_affine(2.0, 0.0);
+    let outside = ProjectivePoint::real_affine(-2.0, 0.0);
+    let candidates = construction
+        .intersection_candidates(&label("segment"), &label("circle"))
+        .expect("candidates");
+    assert_eq!(candidates.len(), 2, "{candidates:?}");
+    assert_eq!(candidates[0].0, 1);
+    assert!(candidates[0].1.is_equivalent_to(inside), "{candidates:?}");
+    assert_eq!(candidates[1].0, 2);
+    assert!(candidates[1].1.is_equivalent_to(outside), "{candidates:?}");
+
+    add_intersection_branch(&mut construction, "first", 1);
+    assert!(point_at(&construction, "first").is_equivalent_to(inside));
+
+    add_intersection_branch(&mut construction, "second", 2);
+    let snapshot = construction.evaluate().expect("snapshot");
+    assert!(snapshot.object(&label("second")).is_none());
+    assert!(snapshot.undefined().any(|(undefined, error)| {
+        undefined == &label("second")
+            && matches!(
+                error,
+                crate::EvaluationError::Projective {
+                    source: crate::ProjectiveError::IntersectionOutsideLocus,
+                    ..
+                }
+            )
+    }));
+}
+
+fn bounded_segment_and_circle() -> Construction {
     let mut construction = Construction::new();
     add_point(&mut construction, "origin", 0.0, 0.0);
     add_point(&mut construction, "right", 3.0, 0.0);
@@ -338,34 +369,17 @@ fn bounded_loci_keep_branch_numbers_when_one_point_is_outside() {
         })
         .expect("circle");
     construction
-        .apply(GeoCommand::AddIntersections {
-            labels: vec![label("outside"), label("inside")],
+}
+
+fn add_intersection_branch(construction: &mut Construction, name: &str, branch: u32) {
+    construction
+        .apply(GeoCommand::AddIntersection {
+            label: label(name),
             first: label("segment"),
             second: label("circle"),
+            branch,
         })
-        .expect("intersections");
-    let snapshot = construction.evaluate().expect("snapshot");
-    assert!(snapshot.object(&label("outside")).is_none());
-    assert!(snapshot.undefined().any(|(undefined, error)| {
-        undefined == &label("outside")
-            && matches!(
-                error,
-                crate::EvaluationError::Projective {
-                    source: crate::ProjectiveError::IntersectionOutsideLocus,
-                    ..
-                }
-            )
-    }));
-    assert!(matches!(
-        snapshot.object(&label("inside")),
-        Some(GeometricObject::Point(_))
-    ));
-    assert_eq!(
-        construction
-            .intersection_candidates(&label("segment"), &label("circle"))
-            .expect("candidates"),
-        vec![(2, point_at(&construction, "inside"))],
-    );
+        .expect("intersection");
 }
 
 #[test]

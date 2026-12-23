@@ -1,5 +1,5 @@
 use bevy_egui::egui;
-use geodesic_core::Label;
+use geodesic_core::{Label, natural_label_cmp};
 
 use crate::state::{GuiState, InputModifiers};
 
@@ -149,10 +149,14 @@ fn show_algebra_entries(
     math: &crate::math::MathTypesetting,
     snapshot: &geodesic_core::GeometrySnapshot,
 ) {
-    for (label, object) in snapshot.iter() {
+    let mut entries: Vec<_> = snapshot.iter().collect();
+    entries.sort_by(|(left, _), (right, _)| natural_label_cmp(left, right));
+    for (label, object) in entries {
         show_algebra_row(ui, state, math, snapshot, label, object);
     }
-    for (label, error) in snapshot.undefined() {
+    let mut undefined: Vec<_> = snapshot.undefined().collect();
+    undefined.sort_by(|(left, _), (right, _)| natural_label_cmp(left, right));
+    for (label, error) in undefined {
         let latex = definition_latex(&state.project, label);
         let color = ui.visuals().text_color();
         ui.horizontal(|ui| {

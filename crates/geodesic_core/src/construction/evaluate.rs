@@ -648,10 +648,12 @@ impl Construction {
         })
     }
 
-    /// Returns the currently defined intersection branches of two objects.
+    /// Returns the canonical intersection branches of two objects.
     ///
     /// Branches are numbered from one in canonical order, matching
     /// [`GeoCommand::AddIntersection`](super::GeoCommand::AddIntersection).
+    /// Points contained in both loci come first; points outside a bounded
+    /// locus are still listed, but last.
     ///
     /// # Errors
     ///
@@ -669,10 +671,10 @@ impl Construction {
     /// Returns the canonical intersection branches of two objects that remain
     /// after excluding the listed points.
     ///
-    /// Branch numbers are the same as for
+    /// Branch numbers are positions in the same ordered list used by
     /// [`GeoCommand::AddIntersection`](super::GeoCommand::AddIntersection),
-    /// so excluded branches leave gaps. Excluded labels that are undefined or
-    /// have no point value are ignored.
+    /// so excluding a branch leaves a gap instead of renumbering the rest.
+    /// Excluded labels that are undefined or have no point value are ignored.
     ///
     /// # Errors
     ///
@@ -698,6 +700,9 @@ impl Construction {
     }
 
     /// Returns the actual intersection branches of two loci in canonical order.
+    ///
+    /// The solutions are already ordered with points contained in both loci
+    /// first, so a stored branch selects the same point this listing shows.
     fn intersection_branches(
         &self,
         label: &Label,
@@ -705,12 +710,10 @@ impl Construction {
         second: &Label,
         context: &mut EvaluationContext,
     ) -> Result<Vec<(u32, ProjectivePoint)>, EvaluationError> {
-        let (first_locus, second_locus, solutions) =
-            self.intersection_solutions(label, first, second, context)?;
+        let (_, _, solutions) = self.intersection_solutions(label, first, second, context)?;
         Ok(solutions
             .into_iter()
             .enumerate()
-            .filter(|(_, point)| first_locus.contains(*point) && second_locus.contains(*point))
             .filter_map(|(index, point)| {
                 u32::try_from(index + 1).ok().map(|branch| (branch, point))
             })
@@ -720,7 +723,10 @@ impl Construction {
     /// The intersection solutions of an ordered locus pair.
     ///
     /// The pair is solved once per evaluation pass, so every branch object on
-    /// the same two objects reuses one (potentially quartic) solve.
+    /// the same two objects reuses one (potentially quartic) solve. Solutions
+    /// are stably partitioned with points contained in both loci first and
+    /// points outside a bounded locus last; the canonical order is preserved
+    /// within each group.
     fn intersection_solutions(
         &self,
         label: &Label,
@@ -735,7 +741,11 @@ impl Construction {
             Some(Ok(solutions)) => solutions.clone(),
             Some(Err(error)) => return Err(projective_error(label, *error)),
             None => match first_locus.intersections(second_locus) {
-                Ok(solutions) => {
+                Ok(mut solutions) => {
+                    // Stable partition: points contained in both loci first.
+                    solutions.sort_by_key(|point| {
+                        !(first_locus.contains(*point) && second_locus.contains(*point))
+                    });
                     context.intersections.insert(key, Ok(solutions.clone()));
                     solutions
                 }

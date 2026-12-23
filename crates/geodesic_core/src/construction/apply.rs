@@ -1030,6 +1030,10 @@ impl Construction {
 
     /// Returns how many canonical intersection branches a pair of objects has.
     ///
+    /// The limit is the geometric maximum for the pair kind. Branches outside
+    /// a bounded locus are included: they are ordered last and evaluate as
+    /// undefined.
+    ///
     /// # Errors
     ///
     /// Returns [`CommandError`] when either label is not an intersectable locus.
