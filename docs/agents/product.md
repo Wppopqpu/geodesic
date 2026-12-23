@@ -14,6 +14,22 @@ decision, and update this file when one changes.
 - The project is one process with strict crate boundaries. It is not initially
   a local or remote geometry server.
 
+## Documents and tabs
+
+- The workspace holds several open documents, one per tab. Each document owns
+  its project, Lisp draft, selection, tool input, and undo history; the tab
+  strip shows every open document with its name and a dirty marker.
+- New File adds a fresh untitled document. Open reuses a pristine untitled tab
+  and otherwise adds a tab. Save All saves every dirty document in tab order.
+- Closing a clean tab closes it immediately. Closing a dirty tab asks Save,
+  Discard, or Cancel; Save closes it only after the write succeeds and the
+  document has no newer edits.
+- Phase A keeps one canvas pane: only the active document is shown and edited.
+  Split panes and per-pane cameras come later.
+- Autosave and the recovery prompt cover only the active document. Other dirty
+  tabs stay intact in memory until the process exits, so a pause protects the
+  active one and keeps the rest rather than dropping them.
+
 ## Initial geometric capability
 
 The first deliverable includes:

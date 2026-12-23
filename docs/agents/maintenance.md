@@ -105,9 +105,11 @@ Notes:
   context menu or dialog, then protect the document and move the task to the
   background.
 - `MainActivity` reports pause and stop before the native event loop suspends.
-  The final Bevy update saves a dirty project to its document, or leaves a
-  recovery copy at `cache/recovery.geodesic.lisp` for an untitled project. The
-  next start offers to restore or discard that copy.
+  The final Bevy update saves a dirty active project to its document, or leaves
+  a recovery copy at `cache/recovery.geodesic.lisp` for an untitled active
+  project. The next start offers to restore or discard that copy. Only the
+  active tab is autosaved or restored in phase A; other dirty tabs stay in
+  memory and are not written to the recovery copy.
 
 ## Running on the tablet
 

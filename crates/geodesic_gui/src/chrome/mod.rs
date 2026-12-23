@@ -12,6 +12,7 @@ mod mark_tool;
 mod recovery_prompt;
 mod similarity_tool;
 mod style_panel;
+mod tabs;
 mod tool_hud;
 mod tool_icons;
 mod toolbar;
@@ -97,7 +98,7 @@ pub(crate) fn application_chrome(
     let mut viewport_ui = viewport_ui(context);
     let command_bar_tab_pressed = command_bar::handle_command_bar_shortcuts(context, &mut state);
     state.reconcile_lisp_draft(context.input(|input| input.time));
-    toolbar::show_toolbar(
+    show_document_chrome(
         &mut viewport_ui,
         &mut state,
         &mut files,
@@ -106,6 +107,7 @@ pub(crate) fn application_chrome(
         *platform,
     );
     dialogs::show_attribution_window(context, &mut state.about_dialog, *platform);
+    tabs::show_close_prompt(context, &mut state, &mut files, *platform);
     context_menu::show_context_menu(context, &mut state, *platform);
     recovery_prompt::show_recovery_prompt(
         context,
@@ -135,6 +137,19 @@ pub(crate) fn application_chrome(
     // Every panel has been drawn: hide the IME if no text input kept focus.
     crate::soft_keyboard::finish_text_input_pass(context, *platform);
     Ok(())
+}
+
+/// Draws the document tab strip and the toolbar above the canvas.
+fn show_document_chrome(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    files: &mut FileService,
+    view: &geodesic_presentation::ViewSpec,
+    math: &crate::math::MathTypesetting,
+    platform: UiPlatform,
+) {
+    tabs::show_tab_strip(ui, state, platform);
+    toolbar::show_toolbar(ui, state, files, view, math, platform);
 }
 
 /// Draws the canvas overlays: axis labels, captions, and the view controls.

@@ -2,7 +2,7 @@
 
 use crate::document::{self, PROJECT_EXTENSION};
 use crate::file_service::{FileBackend, FileKind, FileOutcome, FileRequest, FileTarget};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -15,8 +15,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 #[derive(Default)]
 pub(crate) struct DesktopFileBackend {
     outcomes: Mutex<VecDeque<FileOutcome>>,
-    /// Last project document, reused by a plain Save.
-    last_save: Mutex<Option<PathBuf>>,
+    /// Last written path per project display name, reused by a plain Save.
+    ///
+    /// A document's display name is the GUI's identity for it; the platform
+    /// path behind that identity stays in this adapter.
+    saves: Mutex<HashMap<String, PathBuf>>,
     /// Last SVG document, reused by an export that allows it.
     last_export: Mutex<Option<PathBuf>>,
 }
@@ -30,7 +33,10 @@ impl FileBackend for DesktopFileBackend {
                 contents,
                 target,
             } => self.save(&suggested_name, &contents, target),
-            FileRequest::SaveExisting { contents, .. } => match lock(&self.last_save).clone() {
+            FileRequest::SaveExisting {
+                suggested_name,
+                contents,
+            } => match lock(&self.saves).get(&suggested_name).cloned() {
                 Some(path) => self.write_save(&path, &contents),
                 None => FileOutcome::Cancelled {
                     kind: FileKind::Save,
@@ -66,7 +72,9 @@ impl DesktopFileBackend {
             Ok(bytes) => {
                 // A .ggb archive is an import source, not a project document
                 // that a later Save may overwrite.
-                *lock(&self.last_save) = document::is_project_name(&name).then_some(path);
+                if document::is_project_name(&name) {
+                    lock(&self.saves).insert(name.clone(), path);
+                }
                 FileOutcome::Opened { name, bytes }
             }
             Err(error) => FileOutcome::Failed {
@@ -78,7 +86,7 @@ impl DesktopFileBackend {
 
     fn save(&self, suggested_name: &str, contents: &[u8], target: FileTarget) -> FileOutcome {
         let existing = match target {
-            FileTarget::Current => lock(&self.last_save).clone(),
+            FileTarget::Current => lock(&self.saves).get(suggested_name).cloned(),
             FileTarget::New => None,
         };
         let path = existing.or_else(|| {
@@ -100,10 +108,9 @@ impl DesktopFileBackend {
     fn write_save(&self, path: &Path, contents: &[u8]) -> FileOutcome {
         match fs::write(path, contents) {
             Ok(()) => {
-                *lock(&self.last_save) = Some(path.to_owned());
-                FileOutcome::Saved {
-                    name: display_name(path),
-                }
+                let name = display_name(path);
+                lock(&self.saves).insert(name.clone(), path.to_owned());
+                FileOutcome::Saved { name }
             }
             Err(error) => FileOutcome::Failed {
                 kind: FileKind::Save,

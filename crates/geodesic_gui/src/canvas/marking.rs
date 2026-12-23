@@ -174,10 +174,11 @@ fn is_incident(snapshot: &GeometrySnapshot, pair: &MarkKey) -> bool {
 
 /// Records a new mark and reports the result.
 fn record_mark(state: &mut GuiState, pair: MarkKey) {
+    let kind = state.mark_kind;
     state.message = match state.edit_mark(MarkCommand::Add {
         track: pair.track,
         point: pair.point,
-        kind: state.mark_kind,
+        kind,
     }) {
         Ok(()) => "mark: recorded".to_owned(),
         Err(error) => format!("error: {error}"),

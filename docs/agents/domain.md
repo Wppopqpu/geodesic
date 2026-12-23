@@ -6,6 +6,9 @@ errors.
 | Term | Meaning |
 | --- | --- |
 | `Project` | The complete persisted geometric document: construction, document settings, canvas settings, style presets, and scripts. |
+| `Document` | One open project plus the editing state that belongs to it: Lisp draft, selection, tool input, and undo history. |
+| `DocumentId` | Stable identity of one `Document` in a `Workspace`; file requests and outcomes route by it. |
+| `Workspace` | The open documents in tab order and the active one shown in the canvas. |
 | `GeometricObject` | A named object in a `Project`, such as a point or a line. |
 | `Label` | The unique, user-visible ASCII identifier of a `GeometricObject`. A label preserves case and is its canonical public identity. |
 | `Construction` | The ordered dependency graph and command history which derive dependent objects from inputs. |

@@ -170,6 +170,9 @@ fn close_open_dialog(state: &mut GuiState, recovery: &mut RecoveryPrompt) {
     if state.about_dialog.take().is_some() {
         return;
     }
+    if state.close_prompt.take().is_some() {
+        return;
+    }
     if state.regular_polygon_input.take().is_some() {
         return;
     }

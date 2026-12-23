@@ -18,6 +18,8 @@ mod path_renderer;
 mod presentation;
 mod soft_keyboard;
 mod state;
+mod tool;
+mod workspace;
 
 #[cfg(test)]
 #[path = "tests.rs"]

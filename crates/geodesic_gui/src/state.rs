@@ -1,14 +1,19 @@
-use std::collections::BTreeSet;
+use std::ops::{Deref, DerefMut};
 
 use bevy::prelude::{Resource, Vec2};
 use geodesic_core::{Label, ProjectiveLine, ProjectivePoint};
 use geodesic_document::{MarkKind, Project};
 
-use crate::history::{DocumentSnapshot, History};
+use crate::history::History;
+
+pub(crate) use crate::tool::ActiveTool;
+pub(crate) use crate::workspace::{Document, DocumentId, LispDraftState, MarkPending, Workspace};
 
 pub(crate) const SIDE_PANEL_WIDTH: f32 = 220.0;
 /// Two stacked rows: the menu row and the construction-tool row.
 pub(crate) const TOOLBAR_HEIGHT: f32 = 64.0;
+/// Desktop document tab strip; touch uses one [`TOUCH_TARGET`] row.
+pub(crate) const TAB_STRIP_HEIGHT: f32 = 26.0;
 pub(crate) const COMMAND_BAR_HEIGHT: f32 = 44.0;
 /// Minimum finger-sized hit target on touch platforms, in logical points.
 pub(crate) const TOUCH_TARGET: f32 = 44.0;
@@ -133,6 +138,15 @@ impl UiPlatform {
         }
     }
 
+    /// Height of the document tab strip: one finger row on touch.
+    pub(crate) const fn tab_strip_height(self) -> f32 {
+        if self.touch {
+            TOUCH_TARGET
+        } else {
+            TAB_STRIP_HEIGHT
+        }
+    }
+
     /// Height of the command-bar input strip.
     pub(crate) const fn command_bar_height(self) -> f32 {
         if self.touch {
@@ -154,14 +168,16 @@ pub(crate) enum ViewRequest {
     Reset,
 }
 
-#[derive(Resource, Default)]
+/// Global application UI state.
+///
+/// The open projects live in [`GuiState::workspace`]. While the GUI still has
+/// one canvas pane, [`GuiState`] dereferences to the active [`Document`], so
+/// per-document fields (`project`, `history`, `selected`, ...) read and write the
+/// active document. There is no second copy of them on [`GuiState`].
+#[derive(Resource)]
 pub(crate) struct GuiState {
-    pub(crate) project: Project,
-    /// Display name of the persisted project, if it has been opened or saved.
-    /// Platform backends own the real path or content URI behind it.
-    pub(crate) document_name: Option<String>,
-    /// Editable document text, separate from the validated formal project.
-    pub(crate) lisp_draft: LispDraft,
+    /// Every open document and the active one.
+    pub(crate) workspace: Workspace,
     pub(crate) command: String,
     pub(crate) command_bar_visible: bool,
     pub(crate) command_bar_focus_requested: bool,
@@ -176,26 +192,16 @@ pub(crate) struct GuiState {
     pub(crate) style_width: f32,
     /// Draft name for creating or renaming a style preset.
     pub(crate) style_preset_name: String,
-    pub(crate) selected: Option<Label>,
-    /// Additional selected labels beyond the primary selection.
-    pub(crate) extra_selected: BTreeSet<Label>,
-    /// Last label clicked without a range modifier, used by shift-range selection.
-    pub(crate) selection_anchor: Option<Label>,
     /// Objects under the cursor that the active tool could use next.
     pub(crate) hovered: Vec<Label>,
     /// Active selection rectangle while extending the selection on the canvas.
     pub(crate) marquee: Option<Marquee>,
-    /// One linear undo and redo history across construction and style edits.
-    pub(crate) history: History,
     pub(crate) context_menu: Option<CanvasContextMenu>,
     /// Canvas position where a potential context-menu click began.
     pub(crate) context_click_origin: Option<Vec2>,
     /// Press on an object, promoted to a real drag only after pointer movement.
     pub(crate) dragging: Option<DragGesture>,
     pub(crate) preview: Option<DragPreview>,
-    /// Latest evaluated view with any drag preview applied, shared by the
-    /// painter, captions, and panels so each frame evaluates it once.
-    pub(crate) preview_snapshot: Option<geodesic_core::GeometrySnapshot>,
     /// Latest cursor position in world coordinates while over the canvas.
     pub(crate) cursor_world: Option<Vec2>,
     pub(crate) pan_cursor: Option<Vec2>,
@@ -211,24 +217,71 @@ pub(crate) struct GuiState {
     pub(crate) active_tool: ActiveTool,
     /// Touch-latched stand-ins for held modifier keys.
     pub(crate) modifier_latch: ModifierLatch,
-    pub(crate) tool_inputs: Vec<Label>,
     /// Kind recorded by the marking tool.
     pub(crate) mark_kind: MarkKind,
-    /// First object chosen by the marking tool, awaiting its counterpart.
-    pub(crate) mark_pending: Option<MarkPending>,
-    /// Two chosen vertices while the regular-polygon dialog is open.
-    pub(crate) regular_polygon_input: Option<(Label, Label)>,
     pub(crate) regular_polygon_sides: u32,
     /// How the rotation tools derive their transform from clicked points.
     pub(crate) similarity_source: SimilaritySourceChoice,
     /// Deferred zoom or reset requested by the toolbar.
     pub(crate) view_request: Option<ViewRequest>,
-    /// Monotonic revision of the formal project, bumped by every edit.
-    pub(crate) edit_revision: u64,
-    /// Revision last written to a document or adopted when one opened.
-    pub(crate) persisted_revision: u64,
-    /// Revision captured by the save currently in flight.
-    pub(crate) saving_revision: Option<u64>,
+    /// A dirty document whose tab close waits for Save, Discard or Cancel.
+    pub(crate) close_prompt: Option<DocumentId>,
+    /// Document that closes when its in-flight save succeeds.
+    pub(crate) close_after_save: Option<DocumentId>,
+}
+
+impl Default for GuiState {
+    fn default() -> Self {
+        Self {
+            workspace: Workspace::default(),
+            command: String::new(),
+            command_bar_visible: false,
+            command_bar_focus_requested: false,
+            command_cursor_request: None,
+            command_history: Vec::new(),
+            history_cursor: None,
+            completion: CompletionUi::default(),
+            message: String::new(),
+            algebra_width: SIDE_PANEL_WIDTH,
+            style_width: SIDE_PANEL_WIDTH,
+            style_preset_name: String::new(),
+            hovered: Vec::new(),
+            marquee: None,
+            context_menu: None,
+            context_click_origin: None,
+            dragging: None,
+            preview: None,
+            cursor_world: None,
+            pan_cursor: None,
+            middle_pan_cursor: None,
+            bottom_ui_height: 0.0,
+            toolbar_scroll_offset: 0.0,
+            toolbar_overflows: false,
+            about_dialog: None,
+            active_tool: ActiveTool::default(),
+            modifier_latch: ModifierLatch::default(),
+            mark_kind: MarkKind::default(),
+            regular_polygon_sides: 0,
+            similarity_source: SimilaritySourceChoice::default(),
+            view_request: None,
+            close_prompt: None,
+            close_after_save: None,
+        }
+    }
+}
+
+impl Deref for GuiState {
+    type Target = Document;
+
+    fn deref(&self) -> &Self::Target {
+        self.workspace.active()
+    }
+}
+
+impl DerefMut for GuiState {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.workspace.active_mut()
+    }
 }
 
 /// The point sequence a rotation tool reads.
@@ -278,15 +331,6 @@ pub(crate) struct Marquee {
     pub(crate) current: Vec2,
 }
 
-/// The first object of a mark, with the role chosen when it was clicked.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct MarkPending {
-    pub(crate) label: Label,
-    /// Whether the object was chosen as the point side. Alt-clicking a directed
-    /// straight object selects it as its point at infinity.
-    pub(crate) is_point: bool,
-}
-
 impl Marquee {
     /// Returns the rectangle as `(minimum, maximum)` corners.
     pub(crate) fn bounds(self) -> (Vec2, Vec2) {
@@ -308,42 +352,12 @@ pub(crate) struct CanvasContextMenu {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AboutDialog;
 
-/// Text being edited in the project-data panel.
-#[derive(Clone, Debug)]
-pub(crate) struct LispDraft {
-    pub(crate) source: String,
-    pub(crate) state: LispDraftState,
-}
-
-impl Default for LispDraft {
-    fn default() -> Self {
-        Self {
-            source: geodesic_io::save(&Project::default()),
-            state: LispDraftState::Clean,
-        }
-    }
-}
-
-/// Validation status of [`LispDraft`].
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) enum LispDraftState {
-    #[default]
-    Clean,
-    Pending {
-        changed_at_seconds: f64,
-    },
-    Invalid(String),
-}
-
 impl GuiState {
-    /// Whether tools may mutate the formal project.
-    pub(crate) fn project_is_editable(&self) -> bool {
-        matches!(self.lisp_draft.state, LispDraftState::Clean)
-    }
-
-    /// Starts debounce validation after a user changes the Lisp source.
-    pub(crate) fn edit_lisp_draft(&mut self, changed_at_seconds: f64) {
-        self.lisp_draft.state = LispDraftState::Pending { changed_at_seconds };
+    /// A fresh state showing one project with an empty selection and history.
+    pub(crate) fn for_project(project: Project) -> Self {
+        let mut state = Self::default();
+        state.workspace.active_mut().replace_project(project);
+        state
     }
 
     /// Applies a valid draft after the debounce interval without executing scripts.
@@ -373,70 +387,30 @@ impl GuiState {
         }
     }
 
-    /// Replaces the formal project and makes its canonical serialization the draft.
+    /// Replaces the active document's project and clears transient canvas state.
     pub(crate) fn replace_project(&mut self, project: Project) {
-        self.project = project;
-        self.clear_selection();
-        self.history = History::default();
+        self.workspace.active_mut().replace_project(project);
         self.context_menu = None;
         self.context_click_origin = None;
         self.dragging = None;
         self.preview = None;
-        self.tool_inputs.clear();
-        self.regular_polygon_input = None;
-        self.sync_lisp_draft();
     }
 
-    /// Updates the draft after a canvas, style, or command-bar mutation.
-    pub(crate) fn sync_lisp_draft(&mut self) {
-        self.lisp_draft.source = geodesic_io::save(&self.project);
-        self.lisp_draft.state = LispDraftState::Clean;
-        self.mark_edited();
-    }
-
-    /// Bumps the document revision after a project mutation.
-    fn mark_edited(&mut self) {
-        self.edit_revision = self.edit_revision.wrapping_add(1);
-    }
-
-    /// Records the revision the next save request writes.
-    pub(crate) fn begin_save(&mut self) {
-        self.saving_revision = Some(self.edit_revision);
-    }
-
-    /// Applies a completed save.
-    ///
-    /// Success persists the captured revision; a failure leaves the document
-    /// dirty so the next automatic save retries it.
-    pub(crate) fn finish_save(&mut self, written: bool) {
-        if written {
-            if let Some(revision) = self.saving_revision.take() {
-                self.persisted_revision = revision;
-            }
-        } else {
-            self.saving_revision = None;
-        }
-    }
-
-    /// Drops a save request which never reached the backend.
-    pub(crate) fn abandon_save(&mut self) {
-        self.saving_revision = None;
-    }
-
-    /// Treats the current document as persisted, for example after opening it.
-    pub(crate) fn mark_clean(&mut self) {
-        self.persisted_revision = self.edit_revision;
-        self.saving_revision = None;
-    }
-
-    /// Whether the formal project has changes which were not written yet.
-    pub(crate) const fn is_dirty(&self) -> bool {
-        self.edit_revision != self.persisted_revision
+    /// Opens a project into the workspace and shows its tab.
+    pub(crate) fn open_document(&mut self, project: Project, name: String, message: String) {
+        self.workspace.open(project, name);
+        self.context_menu = None;
+        self.context_click_origin = None;
+        self.dragging = None;
+        self.preview = None;
+        self.message = message;
     }
 
     /// Whether an application dialog is open.
     pub(crate) fn has_open_dialog(&self) -> bool {
-        self.about_dialog.is_some() || self.regular_polygon_input.is_some()
+        self.about_dialog.is_some()
+            || self.regular_polygon_input.is_some()
+            || self.close_prompt.is_some()
     }
 
     /// Abandons unvalidated source and restores the canonical formal document.
@@ -488,544 +462,7 @@ pub(crate) enum DragPreview {
     },
 }
 
-/// A compact construction-tool state. Each completed tool submits one `GeoCommand`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum ActiveTool {
-    /// Select and move free objects.
-    #[default]
-    Move,
-    /// Create a free point at the cursor.
-    Point,
-    /// Create a movable point constrained to a line, segment, or ray.
-    PointOnLocus,
-    /// Create an infinite line through two points.
-    Line,
-    /// Create an intersection of two supported loci.
-    Intersection,
-    /// Select two points to create a segment.
-    Segment,
-    /// Select an origin and a direction point.
-    Ray,
-    /// Select a tail and a head point.
-    Vector,
-    /// Construct a parallel through a point from a supporting line.
-    Parallel,
-    /// Construct a perpendicular through a point from a supporting line.
-    Perpendicular,
-    /// Construct the foot of the perpendicular from a point to a supporting line.
-    PerpendicularFoot,
-    /// Select two points for their midpoint, or a conic for its center.
-    Midpoint,
-    /// Select two points to create their perpendicular bisector.
-    PerpendicularBisector,
-    /// Select three points in first-vertex-second order.
-    AngleBisector,
-    /// Select a center and a point on the circle.
-    CircleCenterPoint,
-    /// Select two points that are the ends of a diameter.
-    CircleDiameter,
-    /// Select three points on a circle.
-    CircleThreePoints,
-    /// Select five points for a conic.
-    ConicFivePoints,
-    /// Select two foci and a point for an ellipse.
-    Ellipse,
-    /// Select two foci and a point for a hyperbola.
-    Hyperbola,
-    /// Select a focus and a directrix for a parabola.
-    Parabola,
-    /// Select a center and two points defining a counterclockwise arc.
-    CircularArc,
-    /// Select a center and two points defining a filled sector.
-    CircularSector,
-    /// Select the endpoints of a semicircle.
-    Semicircle,
-    /// Select vertices and close the region by selecting the first vertex again.
-    FilledPolygon,
-    /// Select the first side and enter the number of vertices.
-    RegularPolygon,
-    /// Reflect an object across a line.
-    ReflectLine,
-    /// Reflect an object across a point.
-    ReflectPoint,
-    /// Translate an object from one point to another.
-    Translate,
-    /// Rotate an object around a center.
-    Rotate,
-    /// Scale an object around a center.
-    Dilate,
-    /// Measure the area of a filled polygon.
-    PolygonArea,
-    /// Record point-trajectory incidences on the canvas.
-    Mark,
-    /// Show or hide objects by clicking them.
-    Visibility,
-}
-
-/// Step hints for tools whose inputs follow the same sequence.
-const FIRST_POINT: &[&str] = &["select the first point", "select the second point"];
-const FIRST_OBJECT: &[&str] = &["select the first object", "select the second object"];
-const START_END: &[&str] = &["select the start point", "select the end point"];
-const RAY: &[&str] = &[
-    "select the origin point",
-    "select a point the ray passes through",
-];
-const POINT_AND_LINE: &[&str] = &["select a point", "select a line, segment, or ray"];
-const MIDPOINT: &[&str] = &["select two points or a conic", "select the second point"];
-const ANGLE_BISECTOR: &[&str] = &[
-    "select the first point",
-    "select the vertex",
-    "select the second point",
-];
-const CIRCLE_CENTER: &[&str] = &["select the center", "select a point on the circle"];
-const CIRCLE_DIAMETER: &[&str] = &["select one end of the diameter", "select the other end"];
-const THREE_POINTS: &[&str] = &[
-    "select the first point",
-    "select the second point",
-    "select the third point",
-];
-const CONIC_FIVE: &[&str] = &[
-    "select the first of five points",
-    "select the second of five points",
-    "select the third of five points",
-    "select the fourth of five points",
-    "select the fifth of five points",
-];
-const ELLIPSE: &[&str] = &[
-    "select the first focus",
-    "select the second focus",
-    "select a point on the ellipse",
-];
-const HYPERBOLA: &[&str] = &[
-    "select the first focus",
-    "select the second focus",
-    "select a point on the hyperbola",
-];
-const PARABOLA: &[&str] = &["select the focus", "select the directrix line"];
-const ARC: &[&str] = &[
-    "select the center",
-    "select the start point",
-    "select the end point",
-];
-const SEMICIRCLE: &[&str] = &["select the first endpoint", "select the second endpoint"];
-const REGULAR_POLYGON: &[&str] = &["select the first vertex", "select the second vertex"];
-const REFLECT_LINE: &[&str] = &["select an object to reflect", "select the mirror line"];
-const REFLECT_POINT: &[&str] = &["select an object to reflect", "select the center point"];
-const TRANSLATE: &[&str] = &[
-    "select an object to translate",
-    "select the start point of the translation",
-    "select the end point of the translation",
-];
-const DILATE: &[&str] = &[
-    "select an object to dilate",
-    "select the center of the dilation",
-    "select a source point",
-    "select its image point",
-];
-
-/// Picks the hint for a step, repeating the last hint past the end.
-const fn hint(step: usize, hints: &[&'static str]) -> &'static str {
-    if step < hints.len() {
-        hints[step]
-    } else {
-        hints[hints.len() - 1]
-    }
-}
-
-/// Hints for the rotation tool, whose steps depend on the source choice.
-const fn rotate_hint(similarity: SimilaritySourceChoice, step: usize) -> &'static str {
-    match similarity {
-        SimilaritySourceChoice::CenterPair => hint(
-            step,
-            &[
-                "select an object to rotate",
-                "select the center of rotation",
-                "select a source point",
-                "select its image point",
-            ],
-        ),
-        SimilaritySourceChoice::TwoPairs => hint(
-            step,
-            &[
-                "select an object to rotate",
-                "select the first source point",
-                "select its image point",
-                "select the second source point",
-                "select its image point",
-            ],
-        ),
-    }
-}
-
-impl ActiveTool {
-    pub(crate) const ALL: [Self; 34] = [
-        Self::Move,
-        Self::Point,
-        Self::PointOnLocus,
-        Self::Line,
-        Self::Intersection,
-        Self::Segment,
-        Self::Ray,
-        Self::Vector,
-        Self::Parallel,
-        Self::Perpendicular,
-        Self::PerpendicularFoot,
-        Self::Midpoint,
-        Self::PerpendicularBisector,
-        Self::AngleBisector,
-        Self::CircleCenterPoint,
-        Self::CircleDiameter,
-        Self::CircleThreePoints,
-        Self::ConicFivePoints,
-        Self::Ellipse,
-        Self::Hyperbola,
-        Self::Parabola,
-        Self::CircularArc,
-        Self::CircularSector,
-        Self::Semicircle,
-        Self::FilledPolygon,
-        Self::RegularPolygon,
-        Self::ReflectLine,
-        Self::ReflectPoint,
-        Self::Translate,
-        Self::Rotate,
-        Self::Dilate,
-        Self::PolygonArea,
-        Self::Mark,
-        Self::Visibility,
-    ];
-
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Move => "Move",
-            Self::Point => "Point",
-            Self::PointOnLocus => "Point on object",
-            Self::Line => "Line",
-            Self::Intersection => "Intersect",
-            Self::Segment => "Segment",
-            Self::Ray => "Ray",
-            Self::Vector => "Vector",
-            Self::Parallel => "Parallel",
-            Self::Perpendicular => "Perpendicular",
-            Self::PerpendicularFoot => "Perpendicular foot",
-            Self::Midpoint => "Midpoint or center",
-            Self::PerpendicularBisector => "Perp bisector",
-            Self::AngleBisector => "Angle bisector",
-            Self::CircleCenterPoint => "Circle",
-            Self::CircleDiameter => "Circle from diameter",
-            Self::CircleThreePoints => "Circle through 3 points",
-            Self::ConicFivePoints => "Conic through 5 points",
-            Self::Ellipse => "Ellipse",
-            Self::Hyperbola => "Hyperbola",
-            Self::Parabola => "Parabola",
-            Self::CircularArc => "Circular arc",
-            Self::CircularSector => "Circular sector",
-            Self::Semicircle => "Semicircle",
-            Self::FilledPolygon => "Polygon",
-            Self::RegularPolygon => "Regular polygon",
-            Self::ReflectLine => "Reflect about line",
-            Self::ReflectPoint => "Reflect about point",
-            Self::Translate => "Translate",
-            Self::Rotate => "Rotate",
-            Self::Dilate => "Dilate",
-            Self::PolygonArea => "Area",
-            Self::Mark => "Mark",
-            Self::Visibility => "Show/Hide",
-        }
-    }
-
-    /// One-line description of what the tool does, shown on hover.
-    pub(crate) const fn documentation(self) -> &'static str {
-        match self {
-            Self::Move => "Select, drag, and marquee objects.",
-            Self::Point => "Create a free point, a point on an object, or an intersection.",
-            Self::PointOnLocus => "Attach a movable point to a line, segment, ray, or circle.",
-            Self::Line => "Draw an infinite line through two points.",
-            Self::Intersection => "Intersect two lines, segments, rays, or conics.",
-            Self::Segment => "Join two points with a bounded segment.",
-            Self::Ray => "Draw a ray from an origin through another point.",
-            Self::Vector => "Draw a vector from a start to an end point.",
-            Self::Parallel => "Draw the parallel to a line through a point.",
-            Self::Perpendicular => "Draw the perpendicular to a line through a point.",
-            Self::PerpendicularFoot => "Draw the foot of the perpendicular from a point to a line.",
-            Self::Midpoint => "Find the midpoint of two points or the center of a conic.",
-            Self::PerpendicularBisector => "Draw the perpendicular bisector of two points.",
-            Self::AngleBisector => "Bisect the angle at a vertex through two points.",
-            Self::CircleCenterPoint => "Draw a circle from its center and a point on it.",
-            Self::CircleDiameter => "Draw the circle with two points as a diameter.",
-            Self::CircleThreePoints => "Draw the circle through three points.",
-            Self::ConicFivePoints => "Draw the conic through five points.",
-            Self::Ellipse => "Draw an ellipse from its foci and a point.",
-            Self::Hyperbola => "Draw a hyperbola from its foci and a point.",
-            Self::Parabola => "Draw a parabola from its focus and directrix.",
-            Self::CircularArc => "Draw a counterclockwise arc from a center and two points.",
-            Self::CircularSector => "Draw a filled sector from a center and two points.",
-            Self::Semicircle => "Draw the semicircle on two endpoints.",
-            Self::FilledPolygon => "Pick vertices and close at the first to fill a polygon.",
-            Self::RegularPolygon => "Draw a regular polygon from one side and a vertex count.",
-            Self::ReflectLine => "Reflect an object across a line.",
-            Self::ReflectPoint => "Reflect an object across a point.",
-            Self::Translate => "Translate an object from one point to another.",
-            Self::Rotate => "Rotate an object around a center or between two point pairs.",
-            Self::Dilate => "Scale an object around a center from one point to its image.",
-            Self::PolygonArea => "Measure the area of a filled polygon.",
-            Self::Mark => "Mark the incidences between a point and a trajectory.",
-            Self::Visibility => "Show or hide objects by clicking them.",
-        }
-    }
-
-    #[allow(
-        clippy::match_same_arms,
-        reason = "Transform tools share counts with unrelated tools by coincidence."
-    )]
-    pub(crate) const fn input_count(self) -> usize {
-        match self {
-            Self::Move | Self::Point | Self::FilledPolygon | Self::Mark | Self::Visibility => 0,
-            Self::PointOnLocus | Self::PolygonArea => 1,
-            Self::Line
-            | Self::Intersection
-            | Self::Segment
-            | Self::Ray
-            | Self::Vector
-            | Self::Parallel
-            | Self::Perpendicular
-            | Self::PerpendicularFoot
-            | Self::Midpoint
-            | Self::PerpendicularBisector
-            | Self::CircleCenterPoint
-            | Self::CircleDiameter
-            | Self::Semicircle
-            | Self::Parabola
-            | Self::RegularPolygon => 2,
-            Self::ReflectLine | Self::ReflectPoint => 2,
-            Self::Translate => 3,
-            Self::Rotate | Self::Dilate => 4,
-            Self::AngleBisector
-            | Self::CircleThreePoints
-            | Self::Ellipse
-            | Self::Hyperbola
-            | Self::CircularArc
-            | Self::CircularSector => 3,
-            Self::ConicFivePoints => 5,
-        }
-    }
-
-    /// Whether this tool builds a transformed image of another object.
-    pub(crate) const fn is_transform(self) -> bool {
-        matches!(
-            self,
-            Self::ReflectLine | Self::ReflectPoint | Self::Translate | Self::Rotate | Self::Dilate,
-        )
-    }
-
-    #[allow(
-        clippy::match_same_arms,
-        reason = "Several tools reuse a prefix-like word while remaining distinct tools."
-    )]
-    /// What the user should select next, for the given zero-based input step.
-    ///
-    /// Every tool has a step-specific hint; a step past the last input keeps
-    /// the final hint instead of panicking.
-    #[allow(
-        clippy::match_same_arms,
-        clippy::too_many_lines,
-        reason = "Every tool's hints stay in one exhaustive dispatch so none can be forgotten."
-    )]
-    /// What the user should select next, for the given zero-based input step.
-    ///
-    /// Every tool has a step-specific hint; a step past the last input keeps
-    /// the final hint instead of panicking.
-    pub(crate) const fn input_hint(
-        self,
-        step: usize,
-        similarity: SimilaritySourceChoice,
-    ) -> &'static str {
-        match self {
-            Self::Move => "select and drag free objects",
-            Self::Point => "click the canvas to create a point",
-            Self::PointOnLocus => "select a line, segment, ray, or circle",
-            Self::Line | Self::PerpendicularBisector => hint(step, FIRST_POINT),
-            Self::Intersection => hint(step, FIRST_OBJECT),
-            Self::Segment | Self::Vector => hint(step, START_END),
-            Self::Ray => hint(step, RAY),
-            Self::Parallel | Self::Perpendicular | Self::PerpendicularFoot => {
-                hint(step, POINT_AND_LINE)
-            }
-            Self::Midpoint => hint(step, MIDPOINT),
-            Self::AngleBisector => hint(step, ANGLE_BISECTOR),
-            Self::CircleCenterPoint => hint(step, CIRCLE_CENTER),
-            Self::CircleDiameter => hint(step, CIRCLE_DIAMETER),
-            Self::CircleThreePoints => hint(step, THREE_POINTS),
-            Self::ConicFivePoints => hint(step, CONIC_FIVE),
-            Self::Ellipse => hint(step, ELLIPSE),
-            Self::Hyperbola => hint(step, HYPERBOLA),
-            Self::Parabola => hint(step, PARABOLA),
-            Self::CircularArc | Self::CircularSector => hint(step, ARC),
-            Self::Semicircle => hint(step, SEMICIRCLE),
-            Self::FilledPolygon => "select vertices; close at the first vertex",
-            Self::RegularPolygon => hint(step, REGULAR_POLYGON),
-            Self::ReflectLine => hint(step, REFLECT_LINE),
-            Self::ReflectPoint => hint(step, REFLECT_POINT),
-            Self::Translate => hint(step, TRANSLATE),
-            Self::Rotate => rotate_hint(similarity, step),
-            Self::Dilate => hint(step, DILATE),
-            Self::PolygonArea => "select a filled polygon",
-            Self::Mark => "click a point and a trajectory to mark their incidence",
-            Self::Visibility => "click objects to show or hide them",
-        }
-    }
-
-    pub(crate) const fn label_prefix(self) -> &'static str {
-        match self {
-            Self::Move | Self::Point => "point",
-            Self::PointOnLocus => "point_on_locus",
-            Self::Line => "line",
-            Self::Intersection => "intersection",
-            Self::Segment => "segment",
-            Self::Ray => "ray",
-            Self::Vector => "vector",
-            Self::Parallel => "parallel",
-            Self::Perpendicular => "perpendicular",
-            Self::PerpendicularFoot => "perpendicular_foot",
-            Self::Midpoint => "midpoint",
-            Self::PerpendicularBisector => "perpendicular_bisector",
-            Self::AngleBisector => "angle_bisector",
-            Self::CircleCenterPoint => "circle",
-            Self::CircleDiameter => "circle_diameter",
-            Self::CircleThreePoints => "circle_three_points",
-            Self::ConicFivePoints => "conic",
-            Self::Ellipse => "ellipse",
-            Self::Hyperbola => "hyperbola",
-            Self::Parabola => "parabola",
-            Self::CircularArc => "circular_arc",
-            Self::CircularSector => "circular_sector",
-            Self::Semicircle => "semicircle",
-            Self::FilledPolygon => "polygon",
-            Self::RegularPolygon => "regular_polygon",
-            Self::ReflectLine => "reflected_line",
-            Self::ReflectPoint => "reflected_point",
-            Self::Translate => "translated",
-            Self::Rotate => "rotated",
-            Self::Dilate => "dilated",
-            Self::PolygonArea => "area",
-            Self::Mark => "mark",
-            Self::Visibility => "visibility",
-        }
-    }
-}
-
 impl GuiState {
-    /// How many times an object was chosen as input of the active tool.
-    ///
-    /// Each occurrence earns its own highlight ring on the canvas.
-    pub(crate) fn input_ring_count(&self, label: &Label) -> usize {
-        self.tool_inputs
-            .iter()
-            .filter(|input| *input == label)
-            .count()
-    }
-
-    /// Whether a label belongs to the current selection.
-    pub(crate) fn is_selected(&self, label: &Label) -> bool {
-        self.selected.as_ref() == Some(label) || self.extra_selected.contains(label)
-    }
-
-    /// Returns every selected label, with the primary selection last.
-    pub(crate) fn selection(&self) -> Vec<Label> {
-        let mut selection: Vec<_> = self.extra_selected.iter().cloned().collect();
-        if let Some(primary) = &self.selected {
-            selection.push(primary.clone());
-        }
-        selection
-    }
-
-    /// Replaces the selection with one label.
-    pub(crate) fn select_only(&mut self, label: Label) {
-        self.selection_anchor = Some(label.clone());
-        self.selected = Some(label);
-        self.extra_selected.clear();
-    }
-
-    /// Replaces the selection with many labels, keeping the first as primary.
-    pub(crate) fn select_many(&mut self, labels: impl IntoIterator<Item = Label>) {
-        let mut labels = labels.into_iter();
-        self.selected = labels.next();
-        self.extra_selected = labels.collect();
-        self.selection_anchor = self.selected.clone();
-    }
-
-    /// Adds or removes a label, keeping the primary selection when possible.
-    pub(crate) fn toggle_selected(&mut self, label: Label) {
-        if self.selected.as_ref() == Some(&label) {
-            self.selected = self.extra_selected.pop_first();
-        } else if !self.extra_selected.remove(&label) {
-            if self.selected.is_none() {
-                self.selected = Some(label.clone());
-            } else {
-                self.extra_selected.insert(label.clone());
-            }
-        }
-        self.selection_anchor = Some(label);
-    }
-
-    /// Selects the contiguous range between the anchor and `label` in `order`.
-    pub(crate) fn select_range(&mut self, order: &[Label], label: &Label) {
-        let start = self
-            .selection_anchor
-            .as_ref()
-            .and_then(|anchor| order.iter().position(|candidate| candidate == anchor));
-        let end = order.iter().position(|candidate| candidate == label);
-        let (Some(start), Some(end)) = (start, end) else {
-            self.select_only(label.clone());
-            return;
-        };
-        let (low, high) = if start <= end {
-            (start, end)
-        } else {
-            (end, start)
-        };
-        self.selected = Some(label.clone());
-        self.extra_selected = order[low..=high]
-            .iter()
-            .filter(|candidate| *candidate != label)
-            .cloned()
-            .collect();
-    }
-
-    /// Clears every selected label.
-    pub(crate) fn clear_selection(&mut self) {
-        self.selected = None;
-        self.extra_selected.clear();
-        self.selection_anchor = None;
-    }
-}
-
-impl GuiState {
-    /// Records the document maps before an edit; `coalesce` joins an ongoing drag.
-    pub(crate) fn record_style_edit(&mut self, coalesce: bool) {
-        let snapshot = DocumentSnapshot::capture(&self.project);
-        self.history
-            .record_document(&mut self.project.construction, snapshot, coalesce);
-    }
-
-    /// Applies a mark edit and records it as its own undo unit.
-    pub(crate) fn edit_mark(
-        &mut self,
-        command: geodesic_document::MarkCommand,
-    ) -> Result<(), geodesic_document::MarkError> {
-        let before = DocumentSnapshot::capture(&self.project);
-        geodesic_document::apply_mark_command(&mut self.project, command)?;
-        self.history
-            .record_document(&mut self.project.construction, before, false);
-        self.sync_lisp_draft();
-        Ok(())
-    }
-
-    /// Ends the current style interaction so the next change is a new unit.
-    pub(crate) fn finish_style_edit(&mut self) {
-        self.history.finish_interaction();
-    }
-
     /// Shows or hides an object and records the change as its own undo unit.
     pub(crate) fn toggle_visibility(&mut self, label: &Label) {
         if !self.project_is_editable() {
@@ -1093,34 +530,6 @@ impl GuiState {
         } else {
             0.0
         }
-    }
-
-    /// Returns whether the shared history has an action to undo.
-    pub(crate) fn can_undo(&self) -> bool {
-        self.history.can_undo(&self.project.construction)
-    }
-
-    /// Returns whether the shared history has an action to redo.
-    pub(crate) fn can_redo(&self) -> bool {
-        self.history.can_redo(&self.project.construction)
-    }
-
-    /// Undoes the most recent construction or style action.
-    pub(crate) fn undo_last(&mut self) -> bool {
-        let undone = self.history.undo(&mut self.project);
-        if undone {
-            self.sync_lisp_draft();
-        }
-        undone
-    }
-
-    /// Redoes the most recently undone construction or style action.
-    pub(crate) fn redo_last(&mut self) -> bool {
-        let redone = self.history.redo(&mut self.project);
-        if redone {
-            self.sync_lisp_draft();
-        }
-        redone
     }
 }
 

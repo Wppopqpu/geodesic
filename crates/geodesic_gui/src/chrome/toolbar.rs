@@ -1,7 +1,7 @@
 use super::tool_icons::IconPainter;
 use super::touch;
 use crate::document;
-use crate::file_service::{FileService, FileTarget};
+use crate::file_service::{FileService, FileTarget, save_all, save_document};
 use crate::state::{AboutDialog, ActiveTool, GuiState, UiPlatform};
 use bevy_egui::egui;
 
@@ -298,6 +298,10 @@ fn file_menu(
     ui.menu_button("File", |ui| {
         touch::scrollable_menu(ui, platform, |ui| {
             let idle = !files.is_busy();
+            if new_entry(ui).clicked() {
+                state.workspace.new_untitled();
+                ui.close();
+            }
             if open_entry(ui, idle) {
                 start_file_request(files.request_open(), state);
                 ui.close();
@@ -310,10 +314,28 @@ fn file_menu(
                 save_from_menu(state, files, true);
                 ui.close();
             }
+            if save_all_entry(ui, state, idle) {
+                save_all(state, files);
+                ui.close();
+            }
             ui.separator();
             export_svg_entry(ui, state, files, view, math, platform);
         });
     });
+}
+
+/// Opens a fresh untitled document.
+fn new_entry(ui: &mut egui::Ui) -> egui::Response {
+    ui.add(egui::Button::new("New"))
+}
+
+/// Saves every dirty document in tab order.
+fn save_all_entry(ui: &mut egui::Ui, state: &GuiState, idle: bool) -> bool {
+    ui.add_enabled(
+        idle && state.workspace.has_dirty(),
+        egui::Button::new("Save all"),
+    )
+    .clicked()
 }
 
 fn open_entry(ui: &mut egui::Ui, idle: bool) -> bool {
@@ -346,6 +368,7 @@ fn export_svg_entry(
         match document::export_svg(&state.project, view) {
             Ok(contents) => start_file_request(
                 files.request_export(
+                    state.workspace.active_id(),
                     document::svg_file_name(state.document_name.as_deref()),
                     contents,
                     FileTarget::New,
@@ -435,28 +458,8 @@ fn show_svg_preview(
 }
 
 fn save_from_menu(state: &mut GuiState, files: &mut FileService, force_choose_path: bool) {
-    let target = if force_choose_path
-        || state
-            .document_name
-            .as_deref()
-            .is_some_and(document::is_archive_name)
-    {
-        FileTarget::New
-    } else {
-        FileTarget::Current
-    };
-    let suggested_name = document::project_file_name(state.document_name.as_deref());
-    let contents = document::save_project(&state.project);
-    let idle = !files.is_busy();
-    if idle {
-        state.begin_save();
-    }
-    if !files.request_save(suggested_name, contents, target) {
-        if idle {
-            state.abandon_save();
-        }
-        "a file dialog is already open".clone_into(&mut state.message);
-    }
+    let document = state.workspace.active_id();
+    save_document(state, files, document, force_choose_path);
 }
 
 /// Starts a request, keeping the reason visible when another picker is open.

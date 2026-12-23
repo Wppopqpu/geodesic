@@ -1113,10 +1113,7 @@ fn hidden_objects_ghost_only_inside_the_canvas() {
         "hidden objects must vanish outside the canvas with the Move tool: {outside:?}",
     );
 
-    let mut preview = GuiState {
-        project: state.project.clone(),
-        ..GuiState::default()
-    };
+    let mut preview = GuiState::for_project(state.project.clone());
     preview.preview_snapshot = state.preview_snapshot.clone();
     let preview_alphas = painted_alphas(&preview, palette);
     assert!(

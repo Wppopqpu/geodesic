@@ -240,7 +240,7 @@ pub(crate) fn drive_autosave(
             let contents = document::save_project(&state.project);
             let suggested_name = document::project_file_name(state.document_name.as_deref());
             state.begin_save();
-            if files.request_save_existing(suggested_name, contents) {
+            if files.request_save_existing(state.workspace.active_id(), suggested_name, contents) {
                 autosave.document_started();
             } else {
                 state.abandon_save();

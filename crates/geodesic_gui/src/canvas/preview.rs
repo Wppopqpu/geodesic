@@ -99,10 +99,7 @@ pub(crate) fn paint_svg_preview(
         crate::path_renderer::egui_color(palette.background.to_linear().to_f32_array());
     painter.rect_filled(rect, 2.0, background);
     // A clean state keeps selection and hover highlights out of the preview.
-    let mut clean = GuiState {
-        project: state.project.clone(),
-        ..GuiState::default()
-    };
+    let mut clean = GuiState::for_project(state.project.clone());
     clean.preview_snapshot = Some(snapshot.clone());
     let origin = Vec2::new(export.center_x as f32, export.center_y as f32);
     // Paint the full scene at the normal scale. Past the tessellation cap the
