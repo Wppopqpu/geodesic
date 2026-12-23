@@ -1,0 +1,156 @@
+use bevy::prelude::*;
+use geodesic_core::{
+    GeometricObject, LocusParameter, ProjectivePoint, RealAffinePoint, Renderability,
+};
+
+use crate::state::{ActiveTool, GuiState};
+
+use super::super::selection::{canvas_candidates, select_canvas_point};
+use super::intersection::{
+    best_intersection_pair, closest_intersection_point, existing_intersection, is_intersectable,
+};
+use super::locus::{locus_parameter, select_canvas_point_path};
+
+/// Points the active cursor tool would define at a world position.
+///
+/// Only tools that pick a point directly from the cursor preview a point.
+pub(in crate::canvas) fn tool_point_preview(
+    state: &GuiState,
+    world: Vec2,
+    camera_scale: f32,
+) -> Vec<ProjectivePoint> {
+    match state.active_tool {
+        ActiveTool::Point => point_tool_preview(state, world, camera_scale),
+        ActiveTool::PointOnLocus => point_on_locus_preview(state, world, camera_scale),
+        ActiveTool::Intersection => intersection_tool_preview(state, world, camera_scale),
+        _ => Vec::new(),
+    }
+}
+
+fn point_tool_preview(state: &GuiState, world: Vec2, camera_scale: f32) -> Vec<ProjectivePoint> {
+    if select_canvas_point(&state.project, world, camera_scale).is_some() {
+        return Vec::new();
+    }
+    let Ok(snapshot) = state.project.construction.evaluate() else {
+        return Vec::new();
+    };
+    let candidates: Vec<_> = canvas_candidates(&state.project, world, camera_scale)
+        .into_iter()
+        .filter(|label| is_intersectable(&snapshot, label))
+        .collect();
+    if let Some((first, second)) = best_intersection_pair(&snapshot, &candidates) {
+        let Some(point) = closest_intersection_point(state, &first, &second, world) else {
+            return Vec::new();
+        };
+        if existing_intersection(state, &first, &second, point).is_some() {
+            return Vec::new();
+        }
+        return vec![point];
+    }
+    let Some(locus) = select_canvas_point_path(&state.project, world, camera_scale) else {
+        return Vec::new();
+    };
+    let Some(parameter) = locus_parameter(&state.project.construction, &locus, world) else {
+        return Vec::new();
+    };
+    snapshot
+        .object(&locus)
+        .and_then(|object| locus_point(&object, parameter))
+        .into_iter()
+        .collect()
+}
+
+fn point_on_locus_preview(
+    state: &GuiState,
+    world: Vec2,
+    camera_scale: f32,
+) -> Vec<ProjectivePoint> {
+    let Some(locus) = select_canvas_point_path(&state.project, world, camera_scale) else {
+        return Vec::new();
+    };
+    let Some(parameter) = locus_parameter(&state.project.construction, &locus, world) else {
+        return Vec::new();
+    };
+    state
+        .project
+        .construction
+        .evaluate()
+        .ok()
+        .and_then(|snapshot| snapshot.object(&locus))
+        .and_then(|object| locus_point(&object, parameter))
+        .into_iter()
+        .collect()
+}
+
+fn intersection_tool_preview(
+    state: &GuiState,
+    world: Vec2,
+    camera_scale: f32,
+) -> Vec<ProjectivePoint> {
+    let Ok(snapshot) = state.project.construction.evaluate() else {
+        return Vec::new();
+    };
+    let Some(first) = state.tool_inputs.first() else {
+        let candidates: Vec<_> = canvas_candidates(&state.project, world, camera_scale)
+            .into_iter()
+            .filter(|label| is_intersectable(&snapshot, label))
+            .collect();
+        let Some((first, second)) = best_intersection_pair(&snapshot, &candidates) else {
+            return Vec::new();
+        };
+        let Some(point) = closest_intersection_point(state, &first, &second, world) else {
+            return Vec::new();
+        };
+        if existing_intersection(state, &first, &second, point).is_some() {
+            return Vec::new();
+        }
+        return vec![point];
+    };
+    let Some(second) = canvas_candidates(&state.project, world, camera_scale)
+        .into_iter()
+        .filter(|label| label != first)
+        .find(|label| is_intersectable(&snapshot, label))
+    else {
+        return Vec::new();
+    };
+    let excluded = geodesic_document::marked_intersections(&state.project, first, &second);
+    let remaining = state
+        .project
+        .construction
+        .remaining_intersection_candidates(first, &second, &excluded)
+        .unwrap_or_default();
+    remaining.into_iter().map(|(_, point)| point).collect()
+}
+
+/// Evaluates a locus parameter on an evaluated supporting object.
+fn locus_point(object: &GeometricObject, parameter: f64) -> Option<ProjectivePoint> {
+    match object {
+        GeometricObject::Line(line) => {
+            let Renderability::Renderable(line) = line.renderability() else {
+                return None;
+            };
+            Some(ProjectivePoint::real_affine(
+                -line.a * line.c + parameter * line.b,
+                -line.b * line.c - parameter * line.a,
+            ))
+        }
+        GeometricObject::Segment(segment) => Some(
+            RealAffinePoint {
+                x: segment.start.x + parameter * (segment.end.x - segment.start.x),
+                y: segment.start.y + parameter * (segment.end.y - segment.start.y),
+            }
+            .projective(),
+        ),
+        GeometricObject::Ray(ray) => Some(
+            RealAffinePoint {
+                x: ray.origin.x + parameter * (ray.through.x - ray.origin.x),
+                y: ray.origin.y + parameter * (ray.through.y - ray.origin.y),
+            }
+            .projective(),
+        ),
+        GeometricObject::Conic(conic) => conic
+            .point_at_locus_parameter(LocusParameter::real(parameter))
+            .ok(),
+        _ => None,
+    }
+}

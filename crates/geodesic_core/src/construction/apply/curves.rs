@@ -1,0 +1,169 @@
+use crate::{CommandError, Label};
+
+use super::super::{Construction, GeoCommand, ObjectDefinition};
+
+impl Construction {
+    /// Applies a command that builds a circle.
+    pub(super) fn apply_circle(&mut self, command: GeoCommand) -> Result<(), CommandError> {
+        match command {
+            GeoCommand::AddCircleCenterPoint {
+                label,
+                center,
+                point,
+            } => {
+                self.require_points([&center, &point])?;
+                self.insert(label, ObjectDefinition::CircleCenterPoint { center, point })
+            }
+            GeoCommand::AddCircleCenterRadius {
+                label,
+                center,
+                radius,
+            } => {
+                self.require_point(&center)?;
+                if !radius.is_finite() || radius <= crate::STANDARD_PRECISION {
+                    return Err(CommandError::InvalidRadius { label });
+                }
+                self.insert(
+                    label,
+                    ObjectDefinition::CircleCenterRadius { center, radius },
+                )
+            }
+            GeoCommand::AddCircleThreePoints {
+                label,
+                first,
+                second,
+                third,
+            } => {
+                self.require_points([&first, &second, &third])?;
+                self.insert(
+                    label,
+                    ObjectDefinition::CircleThreePoints {
+                        first,
+                        second,
+                        third,
+                    },
+                )
+            }
+            _ => unreachable!("apply_circle receives only circle commands"),
+        }
+    }
+
+    /// Applies a command that builds a conic from points.
+    pub(super) fn apply_conic_points(&mut self, command: GeoCommand) -> Result<(), CommandError> {
+        match command {
+            GeoCommand::AddConicFivePoints {
+                label,
+                first,
+                second,
+                third,
+                fourth,
+                fifth,
+            } => {
+                self.require_points([&first, &second, &third, &fourth, &fifth])?;
+                self.insert(
+                    label,
+                    ObjectDefinition::ConicFivePoints {
+                        first,
+                        second,
+                        third,
+                        fourth,
+                        fifth,
+                    },
+                )
+            }
+            GeoCommand::AddEllipseFociPoint {
+                label,
+                first_focus,
+                second_focus,
+                point,
+            } => self.insert_foci_conic(label, first_focus, second_focus, point, false),
+            GeoCommand::AddHyperbolaFociPoint {
+                label,
+                first_focus,
+                second_focus,
+                point,
+            } => self.insert_foci_conic(label, first_focus, second_focus, point, true),
+            _ => unreachable!("apply_conic_points receives only point-defined conic commands"),
+        }
+    }
+
+    fn insert_foci_conic(
+        &mut self,
+        label: Label,
+        first_focus: Label,
+        second_focus: Label,
+        point: Label,
+        hyperbola: bool,
+    ) -> Result<(), CommandError> {
+        self.require_points([&first_focus, &second_focus, &point])?;
+        let definition = if hyperbola {
+            ObjectDefinition::HyperbolaFociPoint {
+                first_focus,
+                second_focus,
+                point,
+            }
+        } else {
+            ObjectDefinition::EllipseFociPoint {
+                first_focus,
+                second_focus,
+                point,
+            }
+        };
+        self.insert(label, definition)
+    }
+
+    /// Applies a command that builds a conic from a focus pair or a center.
+    pub(super) fn apply_conic_loci(&mut self, command: GeoCommand) -> Result<(), CommandError> {
+        match command {
+            GeoCommand::AddParabolaFocusDirectrix {
+                label,
+                focus,
+                directrix,
+            } => {
+                self.require_point(&focus)?;
+                self.require_supporting_line(&directrix)?;
+                self.insert(
+                    label,
+                    ObjectDefinition::ParabolaFocusDirectrix { focus, directrix },
+                )
+            }
+            GeoCommand::AddConicCenter { label, conic } => {
+                self.require_conic(&conic)?;
+                self.insert(label, ObjectDefinition::ConicCenter { conic })
+            }
+            _ => unreachable!("apply_conic_loci receives only locus-defined conic commands"),
+        }
+    }
+
+    /// Applies a command that builds a circular arc or sector.
+    pub(super) fn apply_curve(&mut self, command: GeoCommand) -> Result<(), CommandError> {
+        match command {
+            GeoCommand::AddCircularArc {
+                label,
+                center,
+                start,
+                end,
+            } => {
+                self.require_real_affine_points([&center, &start, &end])?;
+                self.insert(label, ObjectDefinition::CircularArc { center, start, end })
+            }
+            GeoCommand::AddCircularSector {
+                label,
+                center,
+                start,
+                end,
+            } => {
+                self.require_real_affine_points([&center, &start, &end])?;
+                self.insert(
+                    label,
+                    ObjectDefinition::CircularSector { center, start, end },
+                )
+            }
+            GeoCommand::AddSemicircle { label, start, end } => {
+                self.require_real_affine_points([&start, &end])?;
+                self.insert(label, ObjectDefinition::Semicircle { start, end })
+            }
+            _ => unreachable!("apply_curve receives only curve commands"),
+        }
+    }
+}
