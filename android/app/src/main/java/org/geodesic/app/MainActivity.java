@@ -11,6 +11,7 @@ import android.provider.OpenableColumns;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.view.ViewCompat;
@@ -39,6 +40,7 @@ public class MainActivity extends GameActivity {
     private static final int OP_SAVE_AS = 2;
     private static final int OP_EXPORT = 3;
     private static final int OP_EXPORT_AS = 4;
+    private static final int OP_SAVE_EXISTING = 5;
 
     // Keep in sync with `STATUS_*` in `file_picker.rs`.
     private static final int STATUS_OK = 0;
@@ -90,6 +92,12 @@ public class MainActivity extends GameActivity {
     private static native void nativeFilePickerResult(
             int operation, int status, String displayName, String cachePath);
 
+    private static native void nativeBackPressed();
+
+    private static native void nativeOnPause();
+
+    private static native void nativeOnStop();
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -100,6 +108,41 @@ public class MainActivity extends GameActivity {
         }
         syncDarkMode();
         installKeyboardInsetListener();
+        installBackCallback();
+    }
+
+    /**
+     * Routes back presses to Rust.
+     *
+     * The dispatcher callback is the legacy path on older releases and the
+     * predictive-back path on Android 13+ when the manifest enables
+     * {@code OnBackInvokedCallback}. Rust decides whether to close a surface or
+     * leave the activity.
+     */
+    private void installBackCallback() {
+        getOnBackPressedDispatcher()
+                .addCallback(
+                        this,
+                        new OnBackPressedCallback(true) {
+                            @Override
+                            public void handleOnBackPressed() {
+                                nativeBackPressed();
+                            }
+                        });
+    }
+
+    @Override
+    protected void onPause() {
+        // Report before super.onPause() suspends the native event loop, so the
+        // final update can protect the document.
+        nativeOnPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        nativeOnStop();
+        super.onStop();
     }
 
     @Override
@@ -165,6 +208,20 @@ public class MainActivity extends GameActivity {
             case OP_EXPORT_AS:
                 launchCreate(OP_EXPORT_AS, displayName, MIME_SVG);
                 break;
+            case OP_SAVE_EXISTING:
+                // Automatic saves never open a picker. Without a remembered
+                // document the request is cancelled and Rust keeps a recovery
+                // copy instead.
+                if (lastSaveUri != null) {
+                    Uri uri = lastSaveUri;
+                    String name = lastSaveName;
+                    String path = pendingCachePath;
+                    clearPending();
+                    fileWorker.execute(() -> writeBack(OP_SAVE_EXISTING, uri, name, path));
+                } else {
+                    finishPending(STATUS_CANCELLED, null);
+                }
+                break;
             default:
                 finishPending(STATUS_FAILED, "unknown file operation");
                 break;
@@ -214,7 +271,9 @@ public class MainActivity extends GameActivity {
                 nativeFilePickerResult(operation, STATUS_OK, name, cache.getAbsolutePath());
             } else {
                 writeCacheToUri(uri, cachePath);
-                if (operation == OP_SAVE || operation == OP_SAVE_AS) {
+                if (operation == OP_SAVE
+                        || operation == OP_SAVE_AS
+                        || operation == OP_SAVE_EXISTING) {
                     lastSaveUri = uri;
                     lastSaveName = name;
                 } else {
@@ -239,7 +298,7 @@ public class MainActivity extends GameActivity {
             nativeFilePickerResult(operation, STATUS_OK, name, null);
         } catch (Exception error) {
             // Forget a stale document so the next plain Save asks again.
-            if (operation == OP_SAVE) {
+            if (operation == OP_SAVE || operation == OP_SAVE_EXISTING) {
                 lastSaveUri = null;
                 lastSaveName = null;
             } else if (operation == OP_EXPORT) {

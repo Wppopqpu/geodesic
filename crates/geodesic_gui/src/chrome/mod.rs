@@ -8,6 +8,7 @@ mod command_bar;
 mod context_menu;
 mod dialogs;
 mod mark_tool;
+mod recovery_prompt;
 mod similarity_tool;
 mod style_panel;
 mod tool_hud;
@@ -21,6 +22,7 @@ pub(crate) use context_menu::context_menu_lost_focus;
 #[cfg(test)]
 mod tests;
 
+use crate::autosave::RecoveryPrompt;
 use crate::file_service::FileService;
 use crate::presentation::apply_theme;
 use crate::state::{GuiState, UiPlatform};
@@ -28,6 +30,17 @@ use bevy::ecs::error::Result;
 use bevy::prelude::{Camera2d, Projection, Query, Res, ResMut, Transform, Window, With};
 use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiContexts, egui};
+
+/// Root UI of the application viewport, in the background layer.
+fn viewport_ui(context: &egui::Context) -> egui::Ui {
+    egui::Ui::new(
+        context.clone(),
+        "viewport".into(),
+        egui::UiBuilder::new()
+            .layer_id(egui::LayerId::background())
+            .max_rect(context.viewport_rect()),
+    )
+}
 
 /// Mirrors the live camera and canvas palette into an SVG export view.
 ///
@@ -55,7 +68,8 @@ fn current_view(
 
 #[allow(
     clippy::needless_pass_by_value,
-    reason = "Bevy system resources are passed through ECS wrappers."
+    clippy::too_many_arguments,
+    reason = "Bevy system resources are passed through ECS wrappers, and one chrome pass needs every shared surface."
 )]
 pub(crate) fn application_chrome(
     mut contexts: EguiContexts,
@@ -64,6 +78,7 @@ pub(crate) fn application_chrome(
     math: Res<crate::math::MathTypesetting>,
     platform: Res<UiPlatform>,
     mut files: ResMut<FileService>,
+    mut recovery: ResMut<RecoveryPrompt>,
     mut state: ResMut<GuiState>,
 ) -> Result {
     let context = contexts.ctx_mut()?;
@@ -74,18 +89,19 @@ pub(crate) fn application_chrome(
     mark_tool::show_mark_window(context, &mut state);
     similarity_tool::show_similarity_window(context, &mut state);
     tool_hud::show_tool_hud(context, &mut state, *platform);
-    let mut viewport_ui = egui::Ui::new(
-        context.clone(),
-        "viewport".into(),
-        egui::UiBuilder::new()
-            .layer_id(egui::LayerId::background())
-            .max_rect(context.viewport_rect()),
-    );
+    let mut viewport_ui = viewport_ui(context);
     let command_bar_tab_pressed = command_bar::handle_command_bar_shortcuts(context, &mut state);
     state.reconcile_lisp_draft(context.input(|input| input.time));
     toolbar::show_toolbar(&mut viewport_ui, &mut state, &mut files, &view, &math);
     dialogs::show_attribution_window(context, &mut state.about_dialog);
     context_menu::show_context_menu(context, &mut state);
+    recovery_prompt::show_recovery_prompt(
+        context,
+        &mut state,
+        &mut recovery,
+        &mut files,
+        *platform,
+    );
     algebra::show_algebra_panel(&mut viewport_ui, &mut state, &math);
     style_panel::show_style_panel(&mut viewport_ui, &mut state);
     command_bar::show_command_bar(

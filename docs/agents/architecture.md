@@ -43,6 +43,9 @@ carry document bytes plus a display name instead of filesystem paths.
 - Android implements it in `geodesic_android` with the Storage Access Framework.
   Java owns content URIs, and only operation codes, display names, and cache
   paths cross the JNI bridge.
+- `geodesic_android` also owns the recovery copy in the application cache
+  directory. `geodesic_gui` decides when to write or discard it; the file itself
+  never crosses JNI.
 
 ## Implementation order
 

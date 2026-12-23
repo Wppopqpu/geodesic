@@ -2,13 +2,15 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiPlugin, EguiPrimaryContextPass, EguiStartupSet};
 
+use crate::autosave::{AutosaveState, RecoveryPrompt, drive_autosave, load_recovery};
 use crate::canvas::{
     CanvasPointer, TouchPointer, apply_view_requests, canvas_input, draw_canvas,
     refresh_preview_snapshot, track_canvas_pointer, view_shortcuts,
 };
 use crate::chrome::application_chrome;
-use crate::file_service::{FileBackend, FileService};
+use crate::file_service::{FileBackend, FileService, apply_outcome};
 use crate::fonts::install_system_fonts;
+use crate::lifecycle::handle_platform_requests;
 use crate::state::{GuiState, SIDE_PANEL_WIDTH, UiPlatform};
 
 pub(crate) fn run(backend: Box<dyn FileBackend>) {
@@ -17,6 +19,8 @@ pub(crate) fn run(backend: Box<dyn FileBackend>) {
         .insert_resource(GuiState::default())
         .insert_resource(FileService::new(backend))
         .insert_resource(UiPlatform::from_target())
+        .init_resource::<AutosaveState>()
+        .init_resource::<RecoveryPrompt>()
         .init_resource::<CanvasPointer>()
         .init_resource::<TouchPointer>()
         .add_plugins(DefaultPlugins.set(AssetPlugin {
@@ -34,7 +38,12 @@ pub(crate) fn run(backend: Box<dyn FileBackend>) {
                 setup_ui_resources,
                 install_system_fonts,
                 setup_math_typesetting,
+                load_recovery,
             ),
+        )
+        .add_systems(
+            Update,
+            (poll_file_outcomes, handle_platform_requests, drive_autosave).chain(),
         )
         .add_systems(
             Update,
@@ -51,6 +60,19 @@ pub(crate) fn run(backend: Box<dyn FileBackend>) {
         )
         .add_systems(EguiPrimaryContextPass, application_chrome)
         .run();
+}
+
+/// Delivers completed file interactions and starts any save queued behind
+/// them.
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Bevy systems receive resource wrappers by value."
+)]
+fn poll_file_outcomes(mut files: ResMut<FileService>, mut state: ResMut<GuiState>) {
+    while let Some(outcome) = files.poll() {
+        apply_outcome(&mut state, outcome);
+    }
+    files.start_queued_save();
 }
 
 #[allow(

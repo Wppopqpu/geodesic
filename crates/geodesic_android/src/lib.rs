@@ -13,6 +13,8 @@ use bevy::prelude::bevy_main;
 #[cfg(target_os = "android")]
 mod file_picker;
 #[cfg(target_os = "android")]
+mod lifecycle;
+#[cfg(target_os = "android")]
 mod soft_keyboard;
 
 #[bevy_main]
@@ -20,6 +22,7 @@ pub fn main() {
     #[cfg(target_os = "android")]
     {
         geodesic_gui::set_soft_keyboard_handler(soft_keyboard::request_visible);
+        geodesic_gui::set_back_leave_handler(lifecycle::move_task_to_back);
         geodesic_gui::run_with_file_backend(file_picker::AndroidFileBackend::new());
     }
     #[cfg(not(target_os = "android"))]

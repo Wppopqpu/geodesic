@@ -30,6 +30,12 @@ impl FileBackend for DesktopFileBackend {
                 contents,
                 target,
             } => self.save(&suggested_name, &contents, target),
+            FileRequest::SaveExisting { contents, .. } => match lock(&self.last_save).clone() {
+                Some(path) => self.write_save(&path, &contents),
+                None => FileOutcome::Cancelled {
+                    kind: FileKind::Save,
+                },
+            },
             FileRequest::Export {
                 suggested_name,
                 contents,
@@ -87,11 +93,16 @@ impl DesktopFileBackend {
                 kind: FileKind::Save,
             };
         };
-        match fs::write(&path, contents) {
+        self.write_save(&path, contents)
+    }
+
+    /// Writes project bytes to a known path and remembers it for later saves.
+    fn write_save(&self, path: &Path, contents: &[u8]) -> FileOutcome {
+        match fs::write(path, contents) {
             Ok(()) => {
-                *lock(&self.last_save) = Some(path.clone());
+                *lock(&self.last_save) = Some(path.to_owned());
                 FileOutcome::Saved {
-                    name: display_name(&path),
+                    name: display_name(path),
                 }
             }
             Err(error) => FileOutcome::Failed {

@@ -43,6 +43,8 @@ enum FileOperation {
     Export = 3,
     /// Always ask for an SVG document.
     ExportAs = 4,
+    /// Write to the last project document, cancelling when there is none.
+    SaveExisting = 5,
 }
 
 impl FileOperation {
@@ -53,7 +55,7 @@ impl FileOperation {
     const fn kind(self) -> FileKind {
         match self {
             Self::Open => FileKind::Open,
-            Self::Save | Self::SaveAs => FileKind::Save,
+            Self::Save | Self::SaveAs | Self::SaveExisting => FileKind::Save,
             Self::Export | Self::ExportAs => FileKind::Export,
         }
     }
@@ -65,6 +67,7 @@ impl FileOperation {
             2 => Some(Self::SaveAs),
             3 => Some(Self::Export),
             4 => Some(Self::ExportAs),
+            5 => Some(Self::SaveExisting),
             _ => None,
         }
     }
@@ -137,6 +140,10 @@ impl FileBackend for AndroidFileBackend {
                 suggested_name,
                 &contents,
             ),
+            FileRequest::SaveExisting {
+                suggested_name,
+                contents,
+            } => stage_document(FileOperation::SaveExisting, suggested_name, &contents),
             FileRequest::Export {
                 suggested_name,
                 contents,
@@ -178,6 +185,35 @@ impl FileBackend for AndroidFileBackend {
         let pending = lock(&self.pending).pop_front()?;
         Some(resolve(pending))
     }
+
+    fn read_recovery(&self) -> Option<Vec<u8>> {
+        fs::read(recovery_path()?).ok()
+    }
+
+    fn write_recovery(&self, contents: &[u8]) -> Result<(), String> {
+        let path = recovery_path()
+            .ok_or_else(|| "the Android cache directory is unavailable".to_owned())?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
+        }
+        fs::write(&path, contents)
+            .map_err(|error| format!("could not write {}: {error}", path.display()))
+    }
+
+    fn discard_recovery(&self) {
+        if let Some(path) = recovery_path() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// Name of the recovery copy inside the application cache directory.
+const RECOVERY_FILE: &str = "recovery.geodesic.lisp";
+
+/// Location of the recovery copy, kept beside the staged picker documents.
+fn recovery_path() -> Option<PathBuf> {
+    Some(cache_dir()?.join(RECOVERY_FILE))
 }
 
 /// Stages bytes for Java to copy into the picked document.
@@ -292,9 +328,11 @@ fn resolve(pending: PendingPickerResult) -> FileOutcome {
                     },
                 }
             }
-            FileOperation::Save | FileOperation::SaveAs => FileOutcome::Saved {
-                name: pending.display_name,
-            },
+            FileOperation::Save | FileOperation::SaveAs | FileOperation::SaveExisting => {
+                FileOutcome::Saved {
+                    name: pending.display_name,
+                }
+            }
             FileOperation::Export | FileOperation::ExportAs => FileOutcome::Exported {
                 name: pending.display_name,
             },

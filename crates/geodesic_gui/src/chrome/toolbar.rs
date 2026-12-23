@@ -1,6 +1,6 @@
 use super::tool_icons::IconPainter;
 use crate::document;
-use crate::file_service::{FileService, FileTarget, apply_outcome};
+use crate::file_service::{FileService, FileTarget};
 use crate::state::{AboutDialog, ActiveTool, GuiState, TOOLBAR_HEIGHT};
 use bevy_egui::egui;
 
@@ -368,7 +368,16 @@ fn save_from_menu(state: &mut GuiState, files: &mut FileService, force_choose_pa
     };
     let suggested_name = document::project_file_name(state.document_name.as_deref());
     let contents = document::save_project(&state.project);
-    start_file_request(files.request_save(suggested_name, contents, target), state);
+    let idle = !files.is_busy();
+    if idle {
+        state.begin_save();
+    }
+    if !files.request_save(suggested_name, contents, target) {
+        if idle {
+            state.abandon_save();
+        }
+        "a file dialog is already open".clone_into(&mut state.message);
+    }
 }
 
 /// Starts a request, keeping the reason visible when another picker is open.
@@ -385,9 +394,6 @@ pub(super) fn show_toolbar(
     view: &geodesic_presentation::ViewSpec,
     math: &crate::math::MathTypesetting,
 ) {
-    while let Some(outcome) = files.poll() {
-        apply_outcome(state, outcome);
-    }
     egui::Panel::top("toolbar")
         .exact_size(TOOLBAR_HEIGHT)
         .show(ui, |ui| {

@@ -1,8 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use bevy::prelude::{Resource, Vec2};
-use geodesic_core::{Construction, Label, ProjectiveLine, ProjectivePoint};
-use geodesic_document::{MarkKey, MarkKind, Project, StyleBinding, StyleCategory};
+use geodesic_core::{Label, ProjectiveLine, ProjectivePoint};
+use geodesic_document::{MarkKind, Project};
+
+use crate::history::{DocumentSnapshot, History};
 
 pub(crate) const SIDE_PANEL_WIDTH: f32 = 220.0;
 /// Two stacked rows: the menu row and the construction-tool row.
@@ -179,6 +181,12 @@ pub(crate) struct GuiState {
     pub(crate) similarity_source: SimilaritySourceChoice,
     /// Deferred zoom or reset requested by the toolbar.
     pub(crate) view_request: Option<ViewRequest>,
+    /// Monotonic revision of the formal project, bumped by every edit.
+    pub(crate) edit_revision: u64,
+    /// Revision last written to a document or adopted when one opened.
+    pub(crate) persisted_revision: u64,
+    /// Revision captured by the save currently in flight.
+    pub(crate) saving_revision: Option<u64>,
 }
 
 /// The point sequence a rotation tool reads.
@@ -316,6 +324,7 @@ impl GuiState {
                 self.tool_inputs.clear();
                 self.regular_polygon_input = None;
                 self.lisp_draft.state = LispDraftState::Clean;
+                self.mark_edited();
                 "applied Lisp draft".clone_into(&mut self.message);
             }
             Err(error) => self.lisp_draft.state = LispDraftState::Invalid(error.to_string()),
@@ -340,6 +349,52 @@ impl GuiState {
     pub(crate) fn sync_lisp_draft(&mut self) {
         self.lisp_draft.source = geodesic_io::save(&self.project);
         self.lisp_draft.state = LispDraftState::Clean;
+        self.mark_edited();
+    }
+
+    /// Bumps the document revision after a project mutation.
+    fn mark_edited(&mut self) {
+        self.edit_revision = self.edit_revision.wrapping_add(1);
+    }
+
+    /// Records the revision the next save request writes.
+    pub(crate) fn begin_save(&mut self) {
+        self.saving_revision = Some(self.edit_revision);
+    }
+
+    /// Applies a completed save.
+    ///
+    /// Success persists the captured revision; a failure leaves the document
+    /// dirty so the next automatic save retries it.
+    pub(crate) fn finish_save(&mut self, written: bool) {
+        if written {
+            if let Some(revision) = self.saving_revision.take() {
+                self.persisted_revision = revision;
+            }
+        } else {
+            self.saving_revision = None;
+        }
+    }
+
+    /// Drops a save request which never reached the backend.
+    pub(crate) fn abandon_save(&mut self) {
+        self.saving_revision = None;
+    }
+
+    /// Treats the current document as persisted, for example after opening it.
+    pub(crate) fn mark_clean(&mut self) {
+        self.persisted_revision = self.edit_revision;
+        self.saving_revision = None;
+    }
+
+    /// Whether the formal project has changes which were not written yet.
+    pub(crate) const fn is_dirty(&self) -> bool {
+        self.edit_revision != self.persisted_revision
+    }
+
+    /// Whether an application dialog is open.
+    pub(crate) fn has_open_dialog(&self) -> bool {
+        self.about_dialog.is_some() || self.regular_polygon_input.is_some()
     }
 
     /// Abandons unvalidated source and restores the canonical formal document.
@@ -1009,161 +1064,6 @@ impl GuiState {
     }
 }
 
-/// Project document maps captured for one undo unit.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct DocumentSnapshot {
-    object_styles: BTreeMap<Label, StyleBinding>,
-    style_presets: BTreeMap<Label, StyleBinding>,
-    category_presets: BTreeMap<StyleCategory, Label>,
-    captions: BTreeMap<Label, String>,
-    marks: BTreeMap<MarkKey, MarkKind>,
-    hidden: BTreeSet<Label>,
-}
-
-impl DocumentSnapshot {
-    fn capture(project: &Project) -> Self {
-        Self {
-            object_styles: project.object_styles.clone(),
-            style_presets: project.style_presets.clone(),
-            category_presets: project.category_presets.clone(),
-            captions: project.captions.clone(),
-            marks: project.marks.clone(),
-            hidden: project.hidden.clone(),
-        }
-    }
-
-    fn restore(self, project: &mut Project) {
-        project.object_styles = self.object_styles;
-        project.style_presets = self.style_presets;
-        project.category_presets = self.category_presets;
-        project.captions = self.captions;
-        project.marks = self.marks;
-        project.hidden = self.hidden;
-    }
-}
-
-/// One entry in the shared undo history.
-enum HistoryEntry {
-    /// A construction command tracked by the construction's own history.
-    Construction,
-    /// A document edit with the maps before and after it.
-    DocumentEdit {
-        before: Box<DocumentSnapshot>,
-        after: Box<DocumentSnapshot>,
-    },
-}
-
-/// One linear undo and redo history across construction and style edits.
-///
-/// Construction commands stay in the construction's own stacks; this history
-/// records a marker per command and reconciles the markers with the
-/// construction's undo depth when it synchronizes.
-///
-/// One interaction is one unit: a whole slider drag coalesces into a single
-/// entry even though it produces changes on many frames.
-#[derive(Default)]
-pub(crate) struct History {
-    entries: Vec<HistoryEntry>,
-    /// Number of applied entries; later entries are redoable.
-    position: usize,
-    /// Further style changes join the same unit until the interaction ends.
-    open: bool,
-}
-
-impl History {
-    fn tracked_construction(&self) -> usize {
-        self.entries[..self.position]
-            .iter()
-            .filter(|entry| matches!(entry, HistoryEntry::Construction))
-            .count()
-    }
-
-    /// Pulls construction commands applied since the last synchronization in.
-    fn sync(&mut self, construction: &mut Construction) {
-        let depth = construction.undo_len();
-        let tracked = self.tracked_construction();
-        if depth > tracked {
-            self.entries.truncate(self.position);
-            for _ in tracked..depth {
-                self.entries.push(HistoryEntry::Construction);
-            }
-            self.position = self.entries.len();
-            construction.discard_redo();
-            self.open = false;
-        }
-    }
-
-    fn can_undo(&self, construction: &Construction) -> bool {
-        self.position > 0 || construction.undo_len() > self.tracked_construction()
-    }
-
-    fn can_redo(&self, construction: &Construction) -> bool {
-        construction.undo_len() == self.tracked_construction() && self.position < self.entries.len()
-    }
-
-    fn record_document(
-        &mut self,
-        construction: &mut Construction,
-        snapshot: DocumentSnapshot,
-        coalesce: bool,
-    ) {
-        self.sync(construction);
-        if coalesce && self.open {
-            return;
-        }
-        self.entries.truncate(self.position);
-        construction.discard_redo();
-        self.entries.push(HistoryEntry::DocumentEdit {
-            before: Box::new(snapshot.clone()),
-            after: Box::new(snapshot),
-        });
-        self.position = self.entries.len();
-        self.open = coalesce;
-    }
-
-    fn finish_interaction(&mut self) {
-        self.open = false;
-    }
-
-    fn undo(&mut self, project: &mut Project) -> bool {
-        self.sync(&mut project.construction);
-        let Some(index) = self.position.checked_sub(1) else {
-            return false;
-        };
-        match &mut self.entries[index] {
-            HistoryEntry::Construction => {
-                if project.construction.undo().is_err() {
-                    return false;
-                }
-            }
-            HistoryEntry::DocumentEdit { before, after } => {
-                **after = DocumentSnapshot::capture(project);
-                before.as_ref().clone().restore(project);
-            }
-        }
-        self.position = index;
-        self.open = false;
-        true
-    }
-
-    fn redo(&mut self, project: &mut Project) -> bool {
-        self.sync(&mut project.construction);
-        let Some(entry) = self.entries.get(self.position) else {
-            return false;
-        };
-        match entry {
-            HistoryEntry::Construction => {
-                if project.construction.redo().is_err() {
-                    return false;
-                }
-            }
-            HistoryEntry::DocumentEdit { after, .. } => after.as_ref().clone().restore(project),
-        }
-        self.position += 1;
-        true
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{ActiveTool, GuiState, InputModifiers, ModifierLatch};
@@ -1242,6 +1142,33 @@ mod tests {
                 "case: {name}",
             );
         }
+    }
+
+    #[test]
+    fn edits_make_the_document_dirty_until_a_save_finishes() {
+        let mut state = GuiState::default();
+        assert!(!state.is_dirty());
+
+        state.sync_lisp_draft();
+        assert!(state.is_dirty());
+
+        state.begin_save();
+        state.finish_save(true);
+        assert!(!state.is_dirty());
+
+        // An edit made after the save started is not covered by its outcome.
+        state.begin_save();
+        state.sync_lisp_draft();
+        state.finish_save(true);
+        assert!(state.is_dirty());
+
+        // A failed save leaves the document dirty for the next attempt.
+        state.begin_save();
+        state.finish_save(false);
+        assert!(state.is_dirty());
+
+        state.mark_clean();
+        assert!(!state.is_dirty());
     }
 
     #[test]

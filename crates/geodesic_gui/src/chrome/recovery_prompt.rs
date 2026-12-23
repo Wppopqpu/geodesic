@@ -1,0 +1,62 @@
+//! Touch-friendly offer to restore an interrupted session's recovery copy.
+
+use bevy_egui::egui;
+
+use crate::autosave::{RecoveryChoice, RecoveryPrompt, apply_recovery_choice};
+use crate::file_service::FileService;
+use crate::state::{GuiState, UiPlatform};
+
+/// Height of a touch control in logical points.
+const TOUCH_CONTROL_HEIGHT: f32 = 44.0;
+/// Width of one recovery choice button.
+const CHOICE_WIDTH: f32 = 160.0;
+
+/// Shows the recovery prompt while a copy is offered.
+pub(super) fn show_recovery_prompt(
+    context: &egui::Context,
+    state: &mut GuiState,
+    prompt: &mut RecoveryPrompt,
+    files: &mut FileService,
+    platform: UiPlatform,
+) {
+    // The recovery prompt is a touch affordance; desktop entry points keep
+    // their existing chrome.
+    if !platform.touch {
+        return;
+    }
+    let Some(project) = prompt.project() else {
+        return;
+    };
+    let object_count = project.construction.definitions().count();
+    let mut choice = None;
+    egui::Modal::new(egui::Id::new("recovery_prompt")).show(context, |ui| {
+        ui.set_max_width(420.0);
+        ui.heading("Recover unsaved work");
+        ui.label("Geodesic found unsaved work from an interrupted session.");
+        ui.weak(format!("{object_count} object(s) can be restored"));
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add_sized(
+                    [CHOICE_WIDTH, TOUCH_CONTROL_HEIGHT],
+                    egui::Button::new("Restore"),
+                )
+                .clicked()
+            {
+                choice = Some(RecoveryChoice::Restore);
+            }
+            if ui
+                .add_sized(
+                    [CHOICE_WIDTH, TOUCH_CONTROL_HEIGHT],
+                    egui::Button::new("Discard"),
+                )
+                .clicked()
+            {
+                choice = Some(RecoveryChoice::Discard);
+            }
+        });
+    });
+    if let Some(choice) = choice {
+        apply_recovery_choice(choice, prompt, state, files);
+    }
+}

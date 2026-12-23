@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod autosave;
 mod canvas;
 mod chrome;
 mod command;
@@ -10,6 +11,8 @@ mod document;
 mod file_desktop;
 mod file_service;
 mod fonts;
+mod history;
+mod lifecycle;
 mod math;
 mod path_renderer;
 mod presentation;
@@ -41,6 +44,7 @@ pub(crate) use presentation::{clamp_label_position, hex_color, rgb, submit_comma
 pub(crate) use state::GuiState;
 
 pub use file_service::{FileBackend, FileKind, FileOutcome, FileRequest, FileTarget};
+pub use lifecycle::{request_autosave, request_back, set_back_leave_handler};
 pub use presentation::set_system_theme_hint;
 pub use soft_keyboard::{set_keyboard_inset, set_soft_keyboard_handler};
 

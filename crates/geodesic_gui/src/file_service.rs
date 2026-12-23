@@ -44,6 +44,16 @@ pub enum FileRequest {
         /// Whether the backend may reuse its last location.
         target: FileTarget,
     },
+    /// Write project text only to the backend's last location.
+    ///
+    /// Automatic saves use this so a pause can never open a file picker. The
+    /// backend reports [`FileOutcome::Cancelled`] when it has no location.
+    SaveExisting {
+        /// Default file name if a location is ever needed.
+        suggested_name: String,
+        /// Project document bytes.
+        contents: Vec<u8>,
+    },
     /// Write an SVG rendering, optionally reusing the last location.
     Export {
         /// Default file name shown by the picker.
@@ -61,7 +71,7 @@ impl FileRequest {
     pub const fn kind(&self) -> FileKind {
         match self {
             Self::Open => FileKind::Open,
-            Self::Save { .. } => FileKind::Save,
+            Self::Save { .. } | Self::SaveExisting { .. } => FileKind::Save,
             Self::Export { .. } => FileKind::Export,
         }
     }
@@ -116,6 +126,27 @@ pub trait FileBackend: Send + Sync {
 
     /// Returns the next completed interaction, if any.
     fn poll(&self) -> Option<FileOutcome>;
+
+    /// Reads the recovery copy an interrupted session left behind.
+    ///
+    /// Backends without a recovery location return `None`, which is also the
+    /// default. Android keeps the copy in the application cache directory.
+    fn read_recovery(&self) -> Option<Vec<u8>> {
+        None
+    }
+
+    /// Writes or replaces the recovery copy.
+    ///
+    /// # Errors
+    ///
+    /// Returns a user-facing error when the backend has no recovery location
+    /// or the copy cannot be written.
+    fn write_recovery(&self, _contents: &[u8]) -> Result<(), String> {
+        Err("recovery copies are not supported on this platform".to_owned())
+    }
+
+    /// Deletes the recovery copy, if one exists.
+    fn discard_recovery(&self) {}
 }
 
 /// Bevy resource owning the backend and the one in-flight request.
@@ -123,6 +154,12 @@ pub trait FileBackend: Send + Sync {
 pub(crate) struct FileService {
     backend: Box<dyn FileBackend>,
     pending: Option<FileKind>,
+    /// Latest save waiting for the in-flight save to finish.
+    ///
+    /// Saves never run concurrently: a second save replaces this slot and
+    /// starts after the current one completes, so an automatic save cannot
+    /// race a user-initiated one.
+    queued_save: Option<FileRequest>,
 }
 
 impl FileService {
@@ -130,6 +167,7 @@ impl FileService {
         Self {
             backend,
             pending: None,
+            queued_save: None,
         }
     }
 
@@ -158,17 +196,50 @@ impl FileService {
     }
 
     /// Requests a project save, reusing or choosing a location as `target` says.
+    ///
+    /// A save requested while another save is in flight is queued, not
+    /// dropped: the newest request replaces the queued one and starts when the
+    /// current save completes. A save still cannot jump ahead of an open or
+    /// export interaction.
     pub(crate) fn request_save(
         &mut self,
         suggested_name: String,
         contents: Vec<u8>,
         target: FileTarget,
     ) -> bool {
-        self.request(FileRequest::Save {
+        self.queue_save(FileRequest::Save {
             suggested_name,
             contents,
             target,
         })
+    }
+
+    /// Requests a project save to the last document only, never a picker.
+    pub(crate) fn request_save_existing(
+        &mut self,
+        suggested_name: String,
+        contents: Vec<u8>,
+    ) -> bool {
+        self.queue_save(FileRequest::SaveExisting {
+            suggested_name,
+            contents,
+        })
+    }
+
+    /// Starts a save, or queues it behind the in-flight save.
+    fn queue_save(&mut self, request: FileRequest) -> bool {
+        match self.pending {
+            None => {
+                self.pending = Some(FileKind::Save);
+                self.backend.start(request);
+                true
+            }
+            Some(FileKind::Save) => {
+                self.queued_save = Some(request);
+                true
+            }
+            Some(FileKind::Open | FileKind::Export) => false,
+        }
     }
 
     /// Requests an SVG export, reusing or choosing a location as `target` says.
@@ -191,6 +262,36 @@ impl FileService {
         self.pending = None;
         Some(outcome)
     }
+
+    /// Starts the save queued behind the finished one.
+    ///
+    /// Call this after applying the finished outcome, so the queued request
+    /// cannot overtake the state it was queued for.
+    pub(crate) fn start_queued_save(&mut self) {
+        if self.pending.is_some() {
+            return;
+        }
+        let Some(request) = self.queued_save.take() else {
+            return;
+        };
+        self.pending = Some(request.kind());
+        self.backend.start(request);
+    }
+
+    /// Reads the recovery copy an interrupted session left behind.
+    pub(crate) fn read_recovery(&self) -> Option<Vec<u8>> {
+        self.backend.read_recovery()
+    }
+
+    /// Writes or replaces the recovery copy.
+    pub(crate) fn write_recovery(&self, contents: &[u8]) -> Result<(), String> {
+        self.backend.write_recovery(contents)
+    }
+
+    /// Deletes the recovery copy, if one exists.
+    pub(crate) fn discard_recovery(&self) {
+        self.backend.discard_recovery();
+    }
 }
 
 /// Applies one completed request to the GUI state.
@@ -202,18 +303,30 @@ pub(crate) fn apply_outcome(state: &mut GuiState, outcome: FileOutcome) {
         FileOutcome::Opened { name, bytes } => match document::load_project(&name, &bytes) {
             Ok((project, message)) => {
                 state.replace_project(project);
+                // A document that was just read is already persisted.
+                state.mark_clean();
                 state.document_name = Some(name);
                 state.message = message;
             }
             Err(error) => state.message = format!("error: {error}"),
         },
         FileOutcome::Saved { name } => {
+            state.finish_save(true);
             state.message = format!("saved {name}");
             state.document_name = Some(name);
         }
         FileOutcome::Exported { name } => state.message = format!("exported {name}"),
-        FileOutcome::Cancelled { .. } => {}
-        FileOutcome::Failed { message, .. } => state.message = format!("error: {message}"),
+        FileOutcome::Cancelled { kind } => {
+            if kind == FileKind::Save {
+                state.finish_save(false);
+            }
+        }
+        FileOutcome::Failed { kind, message } => {
+            if kind == FileKind::Save {
+                state.finish_save(false);
+            }
+            state.message = format!("error: {message}");
+        }
     }
 }
 
@@ -327,6 +440,101 @@ mod tests {
             b"<svg/>".to_vec(),
             FileTarget::New
         ));
+        assert_eq!(backend.requests().len(), 2);
+    }
+
+    #[test]
+    fn saves_serialise_behind_the_in_flight_save() {
+        let (mut service, backend) = service();
+        assert!(service.request_save(
+            "first.geodesic.lisp".to_owned(),
+            b"first".to_vec(),
+            FileTarget::Current,
+        ));
+        // A second save waits instead of racing the first write.
+        assert!(service.request_save(
+            "second.geodesic.lisp".to_owned(),
+            b"second".to_vec(),
+            FileTarget::New,
+        ));
+        assert_eq!(backend.requests().len(), 1);
+
+        backend.complete(FileOutcome::Saved {
+            name: "first.geodesic.lisp".to_owned(),
+        });
+        assert_eq!(
+            service.poll(),
+            Some(FileOutcome::Saved {
+                name: "first.geodesic.lisp".to_owned()
+            }),
+        );
+        service.start_queued_save();
+        assert_eq!(
+            backend.requests()[1],
+            FileRequest::Save {
+                suggested_name: "second.geodesic.lisp".to_owned(),
+                contents: b"second".to_vec(),
+                target: FileTarget::New,
+            },
+        );
+    }
+
+    #[test]
+    fn existing_only_saves_serialise_with_ordinary_saves() {
+        let (mut service, backend) = service();
+        assert!(service.request_save(
+            "first.geodesic.lisp".to_owned(),
+            b"first".to_vec(),
+            FileTarget::Current,
+        ));
+        let queued = service
+            .request_save_existing("recovery.geodesic.lisp".to_owned(), b"automatic".to_vec());
+        assert!(queued);
+        backend.complete(FileOutcome::Saved {
+            name: "first.geodesic.lisp".to_owned(),
+        });
+        assert!(service.poll().is_some());
+        service.start_queued_save();
+        assert_eq!(
+            backend.requests()[1],
+            FileRequest::SaveExisting {
+                suggested_name: "recovery.geodesic.lisp".to_owned(),
+                contents: b"automatic".to_vec(),
+            },
+        );
+    }
+
+    #[test]
+    fn the_newest_queued_save_replaces_the_older_one() {
+        let (mut service, backend) = service();
+        assert!(service.request_save(
+            "first.geodesic.lisp".to_owned(),
+            b"first".to_vec(),
+            FileTarget::Current,
+        ));
+        assert!(service.request_save(
+            "second.geodesic.lisp".to_owned(),
+            b"second".to_vec(),
+            FileTarget::New,
+        ));
+        assert!(service.request_save(
+            "third.geodesic.lisp".to_owned(),
+            b"third".to_vec(),
+            FileTarget::New,
+        ));
+        backend.complete(FileOutcome::Saved {
+            name: "first.geodesic.lisp".to_owned(),
+        });
+        assert!(service.poll().is_some());
+        service.start_queued_save();
+        assert_eq!(
+            backend.requests()[1],
+            FileRequest::Save {
+                suggested_name: "third.geodesic.lisp".to_owned(),
+                contents: b"third".to_vec(),
+                target: FileTarget::New,
+            },
+        );
         assert_eq!(backend.requests().len(), 2);
     }
 

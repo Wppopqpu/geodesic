@@ -92,6 +92,15 @@ Notes:
   command bar pads itself by it. `MainActivity` also owns the
   `InputMethodManager` show/hide calls; touch-only controls appear only when
   `UiPlatform::touch` is set.
+- Back presses go through one `OnBackPressedCallback`: on Android 13+ with
+  `enableOnBackInvokedCallback` the manifest routes predictive back to it, and
+  older releases use the legacy callback. Rust decides the action: dismiss the
+  command completion, close the command bar, close a context menu or dialog,
+  then protect the document and move the task to the background.
+- `MainActivity` reports pause and stop before the native event loop suspends.
+  The final Bevy update saves a dirty project to its document, or leaves a
+  recovery copy at `cache/recovery.geodesic.lisp` for an untitled project. The
+  next start offers to restore or discard that copy.
 
 ## Running on the tablet
 
