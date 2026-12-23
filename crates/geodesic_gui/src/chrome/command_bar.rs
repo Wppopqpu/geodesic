@@ -835,7 +835,7 @@ mod tests {
                 viewport(),
                 COMPLETION_ROW_HEIGHT
             )
-            .is_none()
+            .is_none(),
         );
         let input = egui::Rect::from_min_max(egui::pos2(40.0, 10.0), egui::pos2(500.0, 30.0));
         assert!(
@@ -845,7 +845,7 @@ mod tests {
                 viewport(),
                 COMPLETION_ROW_HEIGHT
             )
-            .is_none()
+            .is_none(),
         );
     }
 
@@ -872,7 +872,7 @@ mod tests {
                 viewport(),
                 COMPLETION_ROW_HEIGHT
             )
-            .is_some()
+            .is_some(),
         );
         assert!(
             popup_placement(
@@ -881,7 +881,7 @@ mod tests {
                 viewport(),
                 completion_row_height(TOUCH)
             )
-            .is_none()
+            .is_none(),
         );
     }
 
@@ -904,7 +904,7 @@ mod tests {
         );
         let touch = command_panel_height(TOUCH, 0.0);
         assert!(
-            (touch - (desktop + TOUCH_CONTROL_GAP + TOUCH_CONTROL_HEIGHT)).abs() < f32::EPSILON
+            (touch - (desktop + TOUCH_CONTROL_GAP + TOUCH_CONTROL_HEIGHT)).abs() < f32::EPSILON,
         );
         assert!((command_panel_height(TOUCH, 300.0) - (touch + 300.0)).abs() < f32::EPSILON);
         assert!((command_panel_height(TOUCH, -5.0) - touch).abs() < f32::EPSILON);
@@ -932,12 +932,12 @@ mod tests {
         assert!(state.completion.dismissed);
         assert!(
             state.command_bar_visible,
-            "first close only dismisses the list"
+            "first close only dismisses the list",
         );
         apply_touch_command_action(&mut state, &completions, TouchCommandAction::Close);
         assert!(
             !state.command_bar_visible,
-            "second close leaves command mode"
+            "second close leaves command mode",
         );
     }
 
@@ -952,7 +952,7 @@ mod tests {
         assert!(state.completion.dismissed);
         assert_eq!(
             state.command_cursor_request,
-            Some(state.command.chars().count())
+            Some(state.command.chars().count()),
         );
         assert!(state.command_bar_focus_requested);
         assert!(state.command_bar_visible);
