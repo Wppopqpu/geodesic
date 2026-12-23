@@ -3,7 +3,7 @@
 use crate::state::SimilaritySourceChoice;
 
 /// A compact construction-tool state. Each completed tool submits one `GeoCommand`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum ActiveTool {
     /// Select and move free objects.
     #[default]

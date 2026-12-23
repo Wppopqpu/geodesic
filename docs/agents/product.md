@@ -24,8 +24,16 @@ decision, and update this file when one changes.
 - Closing a clean tab closes it immediately. Closing a dirty tab asks Save,
   Discard, or Cancel; Save closes it only after the write succeeds and the
   document has no newer edits.
-- Phase A keeps one canvas pane: only the active document is shown and edited.
-  Split panes and per-pane cameras come later.
+- The canvas is a fixed left/right split of at most two panes. The right pane is
+  hidden by default and toggled from the View menu; on touch its control is a
+  44-point target. Tabs stay global: clicking a tab assigns that document to the
+  active pane. Each pane keeps its own shown `DocumentId`, view (camera
+  translation and scale), pointer state, and rectangle, so one document can be
+  shown in both panes with independent views. Document state (project,
+  selection, history, revisions) stays shared by `DocumentId`.
+- The active pane drives the chrome: one toolbar, algebra panel, style panel,
+  command bar, tool HUD, and dialog set operate on the active pane's document.
+  Clicking a pane makes it active.
 - Autosave and the recovery prompt cover only the active document. Other dirty
   tabs stay intact in memory until the process exits, so a pause protects the
   active one and keeps the rest rather than dropping them.

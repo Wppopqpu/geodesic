@@ -30,7 +30,7 @@ pub(super) fn show_context_menu(
     platform: UiPlatform,
 ) {
     dismiss_on_escape(context, state);
-    let Some(menu) = state.context_menu.clone() else {
+    let Some(menu) = state.pointer().context_menu.clone() else {
         return;
     };
     let (menu_rect, close) = show_menu_area(context, state, &menu, platform);
@@ -42,16 +42,16 @@ pub(super) fn show_context_menu(
         )
     });
     if close || lost_focus {
-        state.context_menu = None;
+        state.pointer_mut().context_menu = None;
     }
 }
 
 /// Closes the menu when Escape is pressed while it is open.
 fn dismiss_on_escape(context: &egui::Context, state: &mut GuiState) {
-    if state.context_menu.is_some()
+    if state.pointer().context_menu.is_some()
         && context.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
     {
-        state.context_menu = None;
+        state.pointer_mut().context_menu = None;
     }
 }
 

@@ -1,11 +1,15 @@
 use std::ops::{Deref, DerefMut};
 
 use bevy::prelude::{Resource, Vec2};
-use geodesic_core::{Label, ProjectiveLine, ProjectivePoint};
+use geodesic_core::Label;
 use geodesic_document::{MarkKind, Project};
 
 use crate::history::History;
 
+pub(crate) use crate::pane::{
+    CanvasContextMenu, DragGesture, DragPreview, DragTarget, Marquee, Pane, PanePointer, PaneSlot,
+    PaneView,
+};
 pub(crate) use crate::tool::ActiveTool;
 pub(crate) use crate::workspace::{Document, DocumentId, LispDraftState, MarkPending, Workspace};
 
@@ -29,6 +33,20 @@ pub(crate) const LISP_DRAFT_DEBOUNCE_SECONDS: f64 = 0.3;
 pub(crate) const HIDDEN_OBJECT_OPACITY: f32 = 0.1;
 /// Opacity multiplier for hidden objects while the show/hide tool is active.
 pub(crate) const HIDDEN_OBJECT_TOOL_OPACITY: f32 = 0.25;
+
+/// Opacity multiplier for hidden objects on one canvas view.
+///
+/// The show/hide tool keeps a strong ghost so hidden objects stay usable as
+/// targets, and the Move tool ghosts only while the pointer is on the canvas.
+pub(crate) fn hidden_ghost_opacity(tool: ActiveTool, cursor_world: Option<Vec2>) -> f32 {
+    if tool == ActiveTool::Visibility {
+        HIDDEN_OBJECT_TOOL_OPACITY
+    } else if tool == ActiveTool::Move && cursor_world.is_some() {
+        HIDDEN_OBJECT_OPACITY
+    } else {
+        0.0
+    }
+}
 
 /// Transient state of the command-bar completion popup.
 #[derive(Default)]
@@ -170,13 +188,15 @@ pub(crate) enum ViewRequest {
 
 /// Global application UI state.
 ///
-/// The open projects live in [`GuiState::workspace`]. While the GUI still has
-/// one canvas pane, [`GuiState`] dereferences to the active [`Document`], so
-/// per-document fields (`project`, `history`, `selected`, ...) read and write the
-/// active document. There is no second copy of them on [`GuiState`].
+/// The open projects and the panes showing them live in
+/// [`GuiState::workspace`]. [`GuiState`] dereferences to the active
+/// [`Document`], the one shown in the active pane, so per-document fields
+/// (`project`, `history`, `selected`, ...) read and write it. There is no second
+/// copy of them on [`GuiState`]; each pane keeps only its document id, view,
+/// pointer state, and rectangle.
 #[derive(Resource)]
 pub(crate) struct GuiState {
-    /// Every open document and the active one.
+    /// Every open document and the panes showing them.
     pub(crate) workspace: Workspace,
     pub(crate) command: String,
     pub(crate) command_bar_visible: bool,
@@ -192,21 +212,6 @@ pub(crate) struct GuiState {
     pub(crate) style_width: f32,
     /// Draft name for creating or renaming a style preset.
     pub(crate) style_preset_name: String,
-    /// Objects under the cursor that the active tool could use next.
-    pub(crate) hovered: Vec<Label>,
-    /// Active selection rectangle while extending the selection on the canvas.
-    pub(crate) marquee: Option<Marquee>,
-    pub(crate) context_menu: Option<CanvasContextMenu>,
-    /// Canvas position where a potential context-menu click began.
-    pub(crate) context_click_origin: Option<Vec2>,
-    /// Press on an object, promoted to a real drag only after pointer movement.
-    pub(crate) dragging: Option<DragGesture>,
-    pub(crate) preview: Option<DragPreview>,
-    /// Latest cursor position in world coordinates while over the canvas.
-    pub(crate) cursor_world: Option<Vec2>,
-    pub(crate) pan_cursor: Option<Vec2>,
-    /// Present only while a middle-button pan that began on the canvas is active.
-    pub(crate) middle_pan_cursor: Option<Vec2>,
     pub(crate) bottom_ui_height: f32,
     /// Horizontal position of the toolbar's overflow viewport in logical pixels.
     pub(crate) toolbar_scroll_offset: f32,
@@ -224,6 +229,8 @@ pub(crate) struct GuiState {
     pub(crate) similarity_source: SimilaritySourceChoice,
     /// Deferred zoom or reset requested by the toolbar.
     pub(crate) view_request: Option<ViewRequest>,
+    /// Pane owning a touch gesture that has no mouse-style press state.
+    pub(crate) gesture_pane: Option<PaneSlot>,
     /// A dirty document whose tab close waits for Save, Discard or Cancel.
     pub(crate) close_prompt: Option<DocumentId>,
     /// Document that closes when its in-flight save succeeds.
@@ -245,15 +252,6 @@ impl Default for GuiState {
             algebra_width: SIDE_PANEL_WIDTH,
             style_width: SIDE_PANEL_WIDTH,
             style_preset_name: String::new(),
-            hovered: Vec::new(),
-            marquee: None,
-            context_menu: None,
-            context_click_origin: None,
-            dragging: None,
-            preview: None,
-            cursor_world: None,
-            pan_cursor: None,
-            middle_pan_cursor: None,
             bottom_ui_height: 0.0,
             toolbar_scroll_offset: 0.0,
             toolbar_overflows: false,
@@ -264,6 +262,7 @@ impl Default for GuiState {
             regular_polygon_sides: 0,
             similarity_source: SimilaritySourceChoice::default(),
             view_request: None,
+            gesture_pane: None,
             close_prompt: None,
             close_after_save: None,
         }
@@ -281,6 +280,65 @@ impl Deref for GuiState {
 impl DerefMut for GuiState {
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.workspace.active_mut()
+    }
+}
+
+impl GuiState {
+    /// Pointer interaction state of the active pane.
+    pub(crate) fn pointer(&self) -> &PanePointer {
+        &self.workspace.panes().active().pointer
+    }
+
+    /// Mutable pointer interaction state of the active pane.
+    pub(crate) fn pointer_mut(&mut self) -> &mut PanePointer {
+        &mut self.workspace.panes_mut().active_mut().pointer
+    }
+
+    /// One pane, visible or not.
+    pub(crate) fn pane(&self, slot: PaneSlot) -> &Pane {
+        self.workspace.pane(slot)
+    }
+
+    /// The pane that drives the chrome, mutably.
+    pub(crate) fn active_pane_mut(&mut self) -> &mut Pane {
+        self.workspace.panes_mut().active_mut()
+    }
+
+    /// View of the active pane.
+    pub(crate) fn view(&self) -> PaneView {
+        self.workspace.panes().active().view
+    }
+
+    /// Replaces the active pane's view.
+    pub(crate) fn set_view(&mut self, view: PaneView) {
+        self.workspace.panes_mut().active_mut().view = view;
+    }
+
+    /// Whether the right pane is part of the canvas.
+    pub(crate) fn right_pane_visible(&self) -> bool {
+        self.workspace.panes().right_visible()
+    }
+
+    /// Shows or hides the right pane.
+    pub(crate) fn set_right_pane_visible(&mut self, visible: bool) {
+        self.workspace.panes_mut().set_right_visible(visible);
+    }
+
+    /// The pane that drives the chrome.
+    pub(crate) fn active_slot(&self) -> PaneSlot {
+        self.workspace.panes().active_slot()
+    }
+
+    /// The active pane's document and transient state as one paint scene.
+    #[cfg(test)]
+    pub(crate) fn scene(&self) -> CanvasScene<'_> {
+        let pane = self.workspace.panes().active();
+        CanvasScene::new(self.workspace.active(), &pane.pointer, self.active_tool)
+    }
+
+    /// Makes one pane active.
+    pub(crate) fn activate_pane(&mut self, slot: PaneSlot) {
+        self.workspace.activate_pane(slot);
     }
 }
 
@@ -323,29 +381,60 @@ impl GuiState {
     }
 }
 
-/// A canvas selection rectangle in viewport-local pixels, with the origin at
-/// the window center and y pointing up.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Marquee {
-    pub(crate) start: Vec2,
-    pub(crate) current: Vec2,
+/// One pane's document and transient canvas state, for painting and previews.
+///
+/// Dereferencing reaches the document's own state (project, selection, tool
+/// inputs, evaluated snapshot); the extra fields are the pane's pointer state
+/// and the globally active tool.
+pub(crate) struct CanvasScene<'a> {
+    pub(crate) document: &'a Document,
+    pub(crate) hovered: &'a [Label],
+    pub(crate) cursor_world: Option<Vec2>,
+    pub(crate) marquee: Option<Marquee>,
+    pub(crate) active_tool: ActiveTool,
 }
 
-impl Marquee {
-    /// Returns the rectangle as `(minimum, maximum)` corners.
-    pub(crate) fn bounds(self) -> (Vec2, Vec2) {
-        (self.start.min(self.current), self.start.max(self.current))
+impl<'a> CanvasScene<'a> {
+    pub(crate) fn new(
+        document: &'a Document,
+        pointer: &'a PanePointer,
+        active_tool: ActiveTool,
+    ) -> Self {
+        Self {
+            document,
+            hovered: &pointer.hovered,
+            cursor_world: pointer.cursor_world,
+            marquee: pointer.marquee,
+            active_tool,
+        }
+    }
+
+    /// Resolved style for painting, including the hidden-object ghost.
+    pub(crate) fn display_style(&self, label: &Label) -> geodesic_document::ObjectStyle {
+        let mut style = self.base_style(label);
+        if !self.project.is_visible(label) {
+            style.opacity *= f64::from(self.hidden_ghost_opacity());
+        }
+        style
+    }
+
+    /// Project style of one object, before the hidden-object ghost.
+    pub(crate) fn base_style(&self, label: &Label) -> geodesic_document::ObjectStyle {
+        geodesic_document::effective_style(&self.project, label)
+    }
+
+    /// Opacity multiplier for hidden objects on this pane.
+    pub(crate) fn hidden_ghost_opacity(&self) -> f32 {
+        hidden_ghost_opacity(self.active_tool, self.cursor_world)
     }
 }
 
-/// Canvas-local object actions opened with the secondary mouse button.
-#[derive(Clone, Debug)]
-pub(crate) struct CanvasContextMenu {
-    pub(crate) screen_position: Vec2,
-    /// The selected object whose actions this menu controls.
-    pub(crate) target: Label,
-    /// Other objects hit at the same location, available through Select Another.
-    pub(crate) alternatives: Vec<Label>,
+impl std::ops::Deref for CanvasScene<'_> {
+    type Target = Document;
+
+    fn deref(&self) -> &Self::Target {
+        self.document
+    }
 }
 
 /// A visible product-attribution surface.
@@ -373,10 +462,7 @@ impl GuiState {
                 self.project = project;
                 self.clear_selection();
                 self.history = History::default();
-                self.context_menu = None;
-                self.context_click_origin = None;
-                self.dragging = None;
-                self.preview = None;
+                self.clear_canvas_interaction();
                 self.tool_inputs.clear();
                 self.regular_polygon_input = None;
                 self.lisp_draft.state = LispDraftState::Clean;
@@ -390,20 +476,21 @@ impl GuiState {
     /// Replaces the active document's project and clears transient canvas state.
     pub(crate) fn replace_project(&mut self, project: Project) {
         self.workspace.active_mut().replace_project(project);
-        self.context_menu = None;
-        self.context_click_origin = None;
-        self.dragging = None;
-        self.preview = None;
+        self.clear_canvas_interaction();
     }
 
     /// Opens a project into the workspace and shows its tab.
     pub(crate) fn open_document(&mut self, project: Project, name: String, message: String) {
         self.workspace.open(project, name);
-        self.context_menu = None;
-        self.context_click_origin = None;
-        self.dragging = None;
-        self.preview = None;
+        self.clear_canvas_interaction();
         self.message = message;
+    }
+
+    /// Drops drag and context state from both panes after a document change.
+    pub(crate) fn clear_canvas_interaction(&mut self) {
+        for slot in PaneSlot::ALL {
+            self.workspace.panes_mut().pane_mut(slot).pointer.clear();
+        }
     }
 
     /// Whether an application dialog is open.
@@ -418,48 +505,6 @@ impl GuiState {
         self.sync_lisp_draft();
         "discarded Lisp draft changes".clone_into(&mut self.message);
     }
-}
-
-/// A press on an object that becomes a drag only after the pointer moves.
-///
-/// A plain click keeps its selection effect and must not move the object or
-/// create a history entry.
-#[derive(Clone)]
-pub(crate) struct DragGesture {
-    /// Pointer position where the press started.
-    pub(crate) origin: Vec2,
-    /// Object and operation the drag would apply.
-    pub(crate) target: DragTarget,
-    /// Whether the pointer moved far enough to count as a drag.
-    pub(crate) active: bool,
-}
-
-#[derive(Clone)]
-pub(crate) enum DragTarget {
-    Point(Label),
-    ConstrainedPoint { label: Label, locus: Label },
-    Line { label: Label, line: ProjectiveLine },
-    Polygon { label: Label, origin: Vec2 },
-}
-
-#[derive(Clone)]
-pub(crate) enum DragPreview {
-    Point {
-        label: Label,
-        point: ProjectivePoint,
-    },
-    ConstrainedPoint {
-        label: Label,
-        parameter: f64,
-    },
-    Line {
-        label: Label,
-        line: ProjectiveLine,
-    },
-    Polygon {
-        label: Label,
-        delta: Vec2,
-    },
 }
 
 impl GuiState {
@@ -503,6 +548,7 @@ impl GuiState {
     /// Hidden objects stay faintly visible on the canvas whenever the ghost
     /// baseline applies, with a stronger ghost while the show/hide tool is
     /// active.
+    #[cfg(test)]
     pub(crate) fn display_style(&self, label: &Label) -> geodesic_document::ObjectStyle {
         let mut style = self.base_style(label);
         if !self.project.is_visible(label) {
@@ -512,6 +558,7 @@ impl GuiState {
     }
 
     /// Effective style before the canvas-only hidden-object ghost.
+    #[cfg(test)]
     pub(crate) fn base_style(&self, label: &Label) -> geodesic_document::ObjectStyle {
         geodesic_document::effective_style(&self.project, label)
     }
@@ -522,14 +569,9 @@ impl GuiState {
     /// targets, and the Move tool ghosts only while the pointer is on the
     /// canvas. Every other tool leaves hidden objects invisible; the trimmed
     /// continuation of a line has its own minimum reveal.
+    #[cfg(test)]
     pub(crate) fn hidden_ghost_opacity(&self) -> f32 {
-        if self.active_tool == ActiveTool::Visibility {
-            HIDDEN_OBJECT_TOOL_OPACITY
-        } else if self.active_tool == ActiveTool::Move && self.cursor_world.is_some() {
-            HIDDEN_OBJECT_OPACITY
-        } else {
-            0.0
-        }
+        hidden_ghost_opacity(self.active_tool, self.pointer().cursor_world)
     }
 }
 

@@ -4,7 +4,7 @@ use geodesic_core::{
     Renderability, line_through, perpendicular_foot,
 };
 
-use crate::state::{ActiveTool, GuiState};
+use crate::state::{ActiveTool, CanvasScene};
 
 use super::super::selection::{canvas_candidates, select_canvas_point};
 use super::intersection::{
@@ -16,7 +16,7 @@ use super::locus::{locus_parameter, select_canvas_point_path, select_canvas_supp
 ///
 /// Only tools that pick a point directly from the cursor preview a point.
 pub(in crate::canvas) fn tool_point_preview(
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     world: Vec2,
     camera_scale: f32,
 ) -> Vec<ProjectivePoint> {
@@ -31,7 +31,7 @@ pub(in crate::canvas) fn tool_point_preview(
 
 /// The foot of the perpendicular from the chosen point to the hovered track.
 fn perpendicular_foot_preview(
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     world: Vec2,
     camera_scale: f32,
 ) -> Vec<ProjectivePoint> {
@@ -74,7 +74,11 @@ fn supporting_line(object: &GeometricObject) -> Option<ProjectiveLine> {
     }
 }
 
-fn point_tool_preview(state: &GuiState, world: Vec2, camera_scale: f32) -> Vec<ProjectivePoint> {
+fn point_tool_preview(
+    state: &CanvasScene<'_>,
+    world: Vec2,
+    camera_scale: f32,
+) -> Vec<ProjectivePoint> {
     if select_canvas_point(&state.project, world, camera_scale).is_some() {
         return Vec::new();
     }
@@ -86,10 +90,10 @@ fn point_tool_preview(state: &GuiState, world: Vec2, camera_scale: f32) -> Vec<P
         .filter(|label| is_intersectable(&snapshot, label))
         .collect();
     if let Some((first, second)) = best_intersection_pair(&snapshot, &candidates) {
-        let Some(point) = closest_intersection_point(state, &first, &second, world) else {
+        let Some(point) = closest_intersection_point(&state.project, &first, &second, world) else {
             return Vec::new();
         };
-        if existing_intersection(state, &first, &second, point).is_some() {
+        if existing_intersection(&state.project, &first, &second, point).is_some() {
             return Vec::new();
         }
         return vec![point];
@@ -108,7 +112,7 @@ fn point_tool_preview(state: &GuiState, world: Vec2, camera_scale: f32) -> Vec<P
 }
 
 fn point_on_locus_preview(
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     world: Vec2,
     camera_scale: f32,
 ) -> Vec<ProjectivePoint> {
@@ -130,7 +134,7 @@ fn point_on_locus_preview(
 }
 
 fn intersection_tool_preview(
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     world: Vec2,
     camera_scale: f32,
 ) -> Vec<ProjectivePoint> {
@@ -145,10 +149,10 @@ fn intersection_tool_preview(
         let Some((first, second)) = best_intersection_pair(&snapshot, &candidates) else {
             return Vec::new();
         };
-        let Some(point) = closest_intersection_point(state, &first, &second, world) else {
+        let Some(point) = closest_intersection_point(&state.project, &first, &second, world) else {
             return Vec::new();
         };
-        if existing_intersection(state, &first, &second, point).is_some() {
+        if existing_intersection(&state.project, &first, &second, point).is_some() {
             return Vec::new();
         }
         return vec![point];

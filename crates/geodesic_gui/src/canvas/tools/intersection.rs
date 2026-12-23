@@ -124,14 +124,13 @@ pub(super) fn select_canvas_conic(
 
 /// The intersection branch nearest the cursor for a pair of loci.
 pub(super) fn closest_intersection_point(
-    state: &GuiState,
+    project: &geodesic_document::Project,
     first: &Label,
     second: &Label,
     world: Vec2,
 ) -> Option<ProjectivePoint> {
-    let branch = closest_branch(state, first, second, world);
-    state
-        .project
+    let branch = closest_branch(project, first, second, world);
+    project
         .construction
         .intersection_candidates(first, second)
         .ok()?
@@ -146,11 +145,11 @@ pub(super) fn create_closest_intersection(
     second: Label,
     world: Vec2,
 ) {
-    let Some(point) = closest_intersection_point(state, &first, &second, world) else {
+    let Some(point) = closest_intersection_point(&state.project, &first, &second, world) else {
         "error: intersection is not defined here".clone_into(&mut state.message);
         return;
     };
-    if let Some(existing) = existing_intersection(state, &first, &second, point) {
+    if let Some(existing) = existing_intersection(&state.project, &first, &second, point) {
         state.select_only(existing.clone());
         state.message = format!("selected intersection {existing}");
         return;
@@ -193,14 +192,13 @@ pub(super) fn create_closest_intersection(
 
 /// Finds an existing intersection object of a pair at a given point.
 pub(super) fn existing_intersection(
-    state: &GuiState,
+    project: &geodesic_document::Project,
     first: &Label,
     second: &Label,
     point: ProjectivePoint,
 ) -> Option<Label> {
-    let snapshot = state.project.construction.evaluate().ok()?;
-    state
-        .project
+    let snapshot = project.construction.evaluate().ok()?;
+    project
         .construction
         .definitions()
         .find_map(|(label, definition)| {
@@ -229,13 +227,17 @@ pub(super) fn existing_intersection(
         })
 }
 
-fn closest_branch(state: &GuiState, first: &Label, second: &Label, world: Vec2) -> u32 {
+fn closest_branch(
+    project: &geodesic_document::Project,
+    first: &Label,
+    second: &Label,
+    world: Vec2,
+) -> u32 {
     let cursor = RealAffinePoint {
         x: f64::from(world.x),
         y: f64::from(world.y),
     };
-    state
-        .project
+    project
         .construction
         .intersection_candidates(first, second)
         .unwrap_or_default()

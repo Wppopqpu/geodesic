@@ -427,6 +427,11 @@ fn edit_menu(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
 fn view_menu(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
     ui.menu_button("View", |ui| {
         touch::scrollable_menu(ui, platform, |ui| {
+            let split = state.right_pane_visible();
+            if pane_toggle(ui, platform, split, "Show second pane") {
+                state.set_right_pane_visible(!split);
+            }
+            ui.separator();
             let mut canvas = state.project.canvas;
             let editable = state.project_is_editable();
             let grid = ui.add_enabled(editable, egui::Checkbox::new(&mut canvas.grid, "Show grid"));
@@ -436,6 +441,20 @@ fn view_menu(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
             }
         });
     });
+}
+
+/// A toggle row that is a full finger target on touch.
+fn pane_toggle(ui: &mut egui::Ui, platform: UiPlatform, selected: bool, label: &str) -> bool {
+    let height = if platform.touch {
+        touch::icon_button_size(platform)
+    } else {
+        ui.spacing().interact_size.y
+    };
+    ui.add_sized(
+        egui::vec2(ui.available_width().max(120.0), height),
+        egui::Button::new(label).selected(selected),
+    )
+    .clicked()
 }
 
 /// Shows the SVG viewport next to a hovered export entry.

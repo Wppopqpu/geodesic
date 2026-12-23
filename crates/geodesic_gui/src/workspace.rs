@@ -6,6 +6,7 @@ use geodesic_core::Label;
 use geodesic_document::Project;
 
 use crate::history::{DocumentSnapshot, History};
+use crate::pane::{Pane, PaneSet, PaneSlot};
 
 /// Stable identity of one open document in a [`Workspace`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -37,6 +38,9 @@ pub(crate) struct Document {
     /// Latest evaluated view with any drag preview applied, shared by the
     /// painter, captions, and panels so each frame evaluates it once.
     pub(crate) preview_snapshot: Option<geodesic_core::GeometrySnapshot>,
+    /// Monotonic revision of `preview_snapshot`, so pane paint caches notice a
+    /// shared snapshot change even when the pointer is in the other pane.
+    pub(crate) preview_revision: u64,
     pub(crate) tool_inputs: Vec<Label>,
     /// First object chosen by the marking tool, awaiting its counterpart.
     pub(crate) mark_pending: Option<MarkPending>,
@@ -62,6 +66,7 @@ impl Document {
             selection_anchor: None,
             history: History::default(),
             preview_snapshot: None,
+            preview_revision: 0,
             tool_inputs: Vec::new(),
             mark_pending: None,
             regular_polygon_input: None,
@@ -92,21 +97,23 @@ impl Document {
     }
 }
 
-/// Every open document in tab order and the one shown in the canvas.
+/// Every open document in tab order and the panes showing them.
 ///
-/// The workspace always holds at least one document.
+/// The workspace always holds at least one document. Each pane keeps its own
+/// active document, so the same document can be shown twice; the active document
+/// is the one in the active pane.
 pub(crate) struct Workspace {
     documents: Vec<Document>,
-    /// Index of the active document in `documents`, never out of bounds.
-    active: usize,
+    panes: PaneSet,
     next_id: u64,
 }
 
 impl Default for Workspace {
     fn default() -> Self {
+        let document = DocumentId(1);
         Self {
-            documents: vec![Document::new(DocumentId(1))],
-            active: 0,
+            documents: vec![Document::new(document)],
+            panes: PaneSet::new(document),
             next_id: 2,
         }
     }
@@ -119,25 +126,58 @@ impl Workspace {
         id
     }
 
-    /// Adds a fresh untitled document and shows it.
+    /// Adds a fresh untitled document and shows it in the active pane.
     fn push_untitled(&mut self) -> DocumentId {
         let id = self.allocate_id();
         self.documents.push(Document::new(id));
-        self.active = self.documents.len() - 1;
+        self.panes.assign_active(id);
         id
     }
 
     pub(crate) fn active_id(&self) -> DocumentId {
-        self.documents[self.active].id
+        self.panes.active_id()
     }
 
+    #[allow(
+        clippy::expect_used,
+        reason = "Pane document ids are assigned only from open documents, so the lookup cannot fail."
+    )]
     pub(crate) fn active(&self) -> &Document {
-        &self.documents[self.active]
+        let id = self.active_id();
+        self.documents
+            .iter()
+            .find(|document| document.id == id)
+            .expect("the active pane always shows an open document")
     }
 
+    #[allow(
+        clippy::expect_used,
+        reason = "Pane document ids are assigned only from open documents, so the lookup cannot fail."
+    )]
     pub(crate) fn active_mut(&mut self) -> &mut Document {
-        let active = self.active;
-        &mut self.documents[active]
+        let id = self.active_id();
+        self.documents
+            .iter_mut()
+            .find(|document| document.id == id)
+            .expect("the active pane always shows an open document")
+    }
+
+    /// The two panes and the active one.
+    pub(crate) fn panes(&self) -> &PaneSet {
+        &self.panes
+    }
+
+    pub(crate) fn panes_mut(&mut self) -> &mut PaneSet {
+        &mut self.panes
+    }
+
+    pub(crate) fn pane(&self, slot: PaneSlot) -> &Pane {
+        self.panes.pane(slot)
+    }
+
+    /// Makes one pane active; the active document follows it.
+    pub(crate) fn activate_pane(&mut self, slot: PaneSlot) {
+        self.panes.activate(slot);
     }
 
     /// Open documents in tab order.
@@ -153,12 +193,15 @@ impl Workspace {
         self.documents.iter_mut().find(|document| document.id == id)
     }
 
-    /// Shows one document, if it is still open.
+    /// Shows one document in the active pane, if it is still open.
+    ///
+    /// This is what clicking a tab does: the tab strip is global, so the
+    /// document lands in whichever pane is active.
     pub(crate) fn activate(&mut self, id: DocumentId) -> bool {
-        let Some(index) = self.documents.iter().position(|document| document.id == id) else {
+        if !self.documents.iter().any(|document| document.id == id) {
             return false;
-        };
-        self.active = index;
+        }
+        self.panes.assign_active(id);
         true
     }
 
@@ -180,17 +223,22 @@ impl Workspace {
     }
 
     /// Closes one document, keeping the workspace non-empty.
+    ///
+    /// Every pane showing the closed document moves to its neighbour, so both
+    /// panes keep showing an open document.
     pub(crate) fn close(&mut self, id: DocumentId) -> bool {
         let Some(index) = self.documents.iter().position(|document| document.id == id) else {
             return false;
         };
         self.documents.remove(index);
         if self.documents.is_empty() {
-            self.push_untitled();
-        } else if self.active > index {
-            self.active -= 1;
-        } else if self.active == index {
-            self.active = index.min(self.documents.len() - 1);
+            let id = self.push_untitled();
+            for slot in PaneSlot::ALL {
+                self.panes.assign(slot, id);
+            }
+        } else {
+            let fallback = self.documents[index.min(self.documents.len() - 1)].id;
+            self.panes.replace_document(id, fallback);
         }
         true
     }
@@ -263,6 +311,7 @@ impl Document {
         self.clear_selection();
         self.history = History::default();
         self.preview_snapshot = None;
+        self.preview_revision = self.preview_revision.wrapping_add(1);
         self.tool_inputs.clear();
         self.regular_polygon_input = None;
         self.sync_lisp_draft();
@@ -462,6 +511,8 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::{DocumentId, Workspace};
+    use crate::pane::{PaneSlot, PaneView};
+    use bevy::prelude::Vec2;
     use geodesic_core::Label;
 
     #[test]
@@ -540,12 +591,135 @@ mod tests {
     }
 
     #[test]
+    fn tabs_assign_to_the_active_pane() {
+        let mut workspace = Workspace::default();
+        let first = workspace.active_id();
+        let second = workspace.new_untitled();
+        assert_eq!(workspace.pane(PaneSlot::Left).document, second);
+
+        // The right pane still shows the first document until a tab lands there.
+        workspace.activate_pane(PaneSlot::Right);
+        assert_eq!(workspace.active_id(), first);
+        assert!(workspace.activate(second));
+        assert_eq!(workspace.pane(PaneSlot::Right).document, second);
+        assert_eq!(
+            workspace.pane(PaneSlot::Left).document,
+            second,
+            "the other pane keeps its document",
+        );
+        assert_eq!(workspace.active_id(), second);
+    }
+
+    #[test]
+    fn activating_a_pane_changes_the_active_document() {
+        let mut workspace = Workspace::default();
+        let first = workspace.active_id();
+        let second = workspace.new_untitled();
+        assert_eq!(workspace.active_id(), second);
+
+        workspace.activate_pane(PaneSlot::Right);
+        assert_eq!(workspace.pane(PaneSlot::Right).document, first);
+        assert_eq!(workspace.active_id(), first);
+        assert_eq!(workspace.active().id, first);
+
+        workspace.activate_pane(PaneSlot::Left);
+        assert_eq!(workspace.active_id(), second);
+    }
+
+    #[test]
+    fn the_same_document_can_show_in_both_panes_with_independent_views() {
+        let mut workspace = Workspace::default();
+        let id = workspace.active_id();
+        workspace.panes_mut().set_right_visible(true);
+        workspace.panes_mut().assign(PaneSlot::Right, id);
+
+        workspace.panes_mut().pane_mut(PaneSlot::Left).view = PaneView {
+            translation: Vec2::new(1.0, 2.0),
+            scale: 0.5,
+        };
+        workspace.panes_mut().pane_mut(PaneSlot::Right).view = PaneView {
+            translation: Vec2::new(-3.0, 4.0),
+            scale: 2.0,
+        };
+
+        assert_eq!(workspace.pane(PaneSlot::Left).document, id);
+        assert_eq!(workspace.pane(PaneSlot::Right).document, id);
+        assert_ne!(
+            workspace.pane(PaneSlot::Left).view,
+            workspace.pane(PaneSlot::Right).view,
+        );
+        // Both panes point at the one shared document, not a clone.
+        assert_eq!(
+            workspace.pane(PaneSlot::Left).document,
+            workspace.pane(PaneSlot::Right).document,
+        );
+    }
+
+    #[test]
+    fn panes_keep_independent_pointer_state_for_the_same_document() {
+        let mut workspace = Workspace::default();
+        let id = workspace.active_id();
+        workspace.panes_mut().set_right_visible(true);
+        workspace.panes_mut().assign(PaneSlot::Right, id);
+        workspace
+            .panes_mut()
+            .pane_mut(PaneSlot::Left)
+            .pointer
+            .cursor_world = Some(Vec2::new(1.0, 2.0));
+
+        assert_eq!(
+            workspace.panes().pane(PaneSlot::Left).pointer.cursor_world,
+            Some(Vec2::new(1.0, 2.0)),
+        );
+        assert_eq!(
+            workspace.panes().pane(PaneSlot::Right).pointer.cursor_world,
+            None,
+            "the other pane keeps its own pointer state",
+        );
+        assert_eq!(
+            workspace.pane(PaneSlot::Left).document,
+            workspace.pane(PaneSlot::Right).document,
+            "while both show the same document",
+        );
+    }
+
+    #[test]
+    fn hiding_the_right_pane_returns_activation_to_the_left() {
+        let mut workspace = Workspace::default();
+        workspace.activate_pane(PaneSlot::Right);
+        workspace.panes_mut().set_right_visible(true);
+        assert_eq!(workspace.panes().active_slot(), PaneSlot::Right);
+        workspace.panes_mut().set_right_visible(false);
+        assert_eq!(workspace.panes().active_slot(), PaneSlot::Left);
+    }
+
+    #[test]
+    fn closing_a_document_reassigns_every_pane_showing_it() {
+        let mut workspace = Workspace::default();
+        let first = workspace.active_id();
+        let second = workspace.new_untitled();
+        workspace.panes_mut().set_right_visible(true);
+        workspace.panes_mut().assign(PaneSlot::Left, second);
+        workspace.panes_mut().assign(PaneSlot::Right, second);
+
+        assert!(workspace.close(second));
+
+        assert_eq!(workspace.pane(PaneSlot::Left).document, first);
+        assert_eq!(workspace.pane(PaneSlot::Right).document, first);
+    }
+
+    #[test]
     fn closing_the_last_tab_keeps_one_untitled_document() {
         let mut workspace = Workspace::default();
         let only = workspace.active_id();
+        workspace.panes_mut().set_right_visible(true);
+        workspace.panes_mut().assign(PaneSlot::Right, only);
         assert!(workspace.close(only));
         assert_eq!(workspace.documents().count(), 1);
         assert_ne!(workspace.active_id(), only);
         assert_eq!(workspace.active().title(), "Untitled");
+        for slot in PaneSlot::ALL {
+            assert_eq!(workspace.pane(slot).document, workspace.active_id());
+        }
     }
 }

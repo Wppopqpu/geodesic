@@ -1,6 +1,6 @@
 use crate::command::execute_project_command;
 use crate::state::GuiState;
-use bevy::prelude::{Camera2d, Color, Projection, Query, Transform, Window, With};
+use bevy::prelude::{Color, Query, Window, With};
 use bevy::window::{PrimaryWindow, WindowTheme};
 use bevy_egui::egui;
 
@@ -66,28 +66,23 @@ pub(crate) fn submit_command(state: &mut GuiState) {
 pub(crate) fn draw_axis_labels(
     painter: &egui::Painter,
     canvas_rect: egui::Rect,
-    windows: &Query<&Window, With<PrimaryWindow>>,
-    camera: &Query<(&Transform, &Projection), With<Camera2d>>,
+    pane_view: crate::state::PaneView,
+    palette: CanvasPalette,
     typesetting: &crate::math::MathTypesetting,
     show_axes: bool,
 ) {
     if !show_axes {
         return;
     }
-    let (Ok(window), Ok((transform, Projection::Orthographic(orthographic)))) =
-        (windows.single(), camera.single())
-    else {
-        return;
-    };
     let Some(font) = typesetting.font.as_ref() else {
         return;
     };
     let view = geodesic_presentation::ViewSpec {
-        center_x: f64::from(transform.translation.x),
-        center_y: f64::from(transform.translation.y),
-        half_width: f64::from(window.width() / 2.0 * orthographic.scale),
-        half_height: f64::from(window.height() / 2.0 * orthographic.scale),
-        world_per_pixel: f64::from(orthographic.scale),
+        center_x: f64::from(pane_view.translation.x),
+        center_y: f64::from(pane_view.translation.y),
+        half_width: f64::from(canvas_rect.width() / 2.0 * pane_view.scale),
+        half_height: f64::from(canvas_rect.height() / 2.0 * pane_view.scale),
+        world_per_pixel: f64::from(pane_view.scale),
         chrome: None,
     };
     let area = geodesic_presentation::LabelArea {
@@ -96,7 +91,7 @@ pub(crate) fn draw_axis_labels(
         top: f64::from(canvas_rect.top()),
         bottom: f64::from(canvas_rect.bottom()),
     };
-    let axis_color = canvas_palette(system_theme(windows)).axis_text;
+    let axis_color = palette.axis_text;
     for label in geodesic_presentation::axis_labels(&view, area) {
         let size = crate::math::latex_size(font, &label.text, 11, axis_color).unwrap_or_default();
         let position = clamp_label_position(
@@ -196,7 +191,7 @@ fn resolve_system_theme(
 }
 
 /// Theme-dependent colors of the canvas drawing surface.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CanvasPalette {
     pub(crate) background: Color,
     pub(crate) grid: Color,
@@ -291,10 +286,10 @@ fn palette_hex(color: Color) -> String {
     )
 }
 
-/// Mirrors the live camera and canvas palette into an SVG export view.
+/// Mirrors one pane's view and the canvas palette into an SVG export view.
 pub(crate) fn canvas_view(
-    window: &Window,
-    translation: bevy::math::Vec3,
+    pane_size: bevy::math::Vec2,
+    translation: bevy::math::Vec2,
     scale: f32,
     system_theme: Option<WindowTheme>,
     canvas: geodesic_document::CanvasSettings,
@@ -303,8 +298,8 @@ pub(crate) fn canvas_view(
     geodesic_presentation::ViewSpec {
         center_x: f64::from(translation.x),
         center_y: f64::from(translation.y),
-        half_width: f64::from(window.width() / 2.0 * scale),
-        half_height: f64::from(window.height() / 2.0 * scale),
+        half_width: f64::from(pane_size.x / 2.0 * scale),
+        half_height: f64::from(pane_size.y / 2.0 * scale),
         world_per_pixel: f64::from(scale),
         chrome: Some(geodesic_presentation::CanvasChrome {
             background: palette_hex(palette.background),

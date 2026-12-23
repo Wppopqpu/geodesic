@@ -1,25 +1,100 @@
-//! Bevy mesh submission for the painted canvas.
+//! Bevy mesh submission for the painted canvas panes.
+//!
+//! Each pane owns one mesh entity on its render layer and one paint cache. A
+//! pane's mesh is rebuilt only when its document, view, size, palette or
+//! transient canvas state changes; a document shown in both panes is still
+//! evaluated once and painted twice from the same document.
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
+use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::path_renderer::{CanvasBatch, CanvasMesh};
-use crate::state::{ActiveTool, GuiState};
+use crate::state::{
+    ActiveTool, CanvasScene, Document, DocumentId, GuiState, PanePointer, PaneSlot, PaneView,
+};
 
 use super::paint::paint_scene;
 
-/// Everything outside [`GuiState`] that changes the painted canvas.
-#[derive(Clone, PartialEq)]
+/// Everything outside the document that changes one pane's painted canvas.
+#[derive(Clone, Debug, PartialEq)]
 struct PaintInputs {
-    window_size: Vec2,
-    camera_translation: Vec3,
-    camera_scale: f32,
+    document: DocumentId,
+    document_revision: u64,
+    preview_revision: u64,
+    scene_hash: u64,
+    view_translation: Vec2,
+    view_scale: f32,
+    pane_size: Vec2,
     palette: crate::presentation::CanvasPalette,
 }
 
-/// Remembers the inputs of the last painted frame.
+impl PaintInputs {
+    fn new(
+        document: &Document,
+        pointer: &PanePointer,
+        tool: ActiveTool,
+        view: PaneView,
+        pane_size: Vec2,
+        palette: crate::presentation::CanvasPalette,
+    ) -> Self {
+        Self {
+            document: document.id,
+            document_revision: document.edit_revision,
+            preview_revision: document.preview_revision,
+            scene_hash: scene_hash(document, pointer, tool),
+            view_translation: view.translation,
+            view_scale: view.scale,
+            pane_size,
+            palette,
+        }
+    }
+}
+
+/// Hashes the transient canvas state that is not part of the document revision.
+fn scene_hash(document: &Document, pointer: &PanePointer, tool: ActiveTool) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    tool.hash(&mut hasher);
+    document.selected.hash(&mut hasher);
+    document.extra_selected.hash(&mut hasher);
+    document.tool_inputs.hash(&mut hasher);
+    document
+        .mark_pending
+        .as_ref()
+        .map(|pending| (&pending.label, pending.is_point))
+        .hash(&mut hasher);
+    pointer.hovered.hash(&mut hasher);
+    hash_option_vec2(pointer.cursor_world, &mut hasher);
+    if let Some(marquee) = pointer.marquee {
+        hash_vec2(marquee.start, &mut hasher);
+        hash_vec2(marquee.current, &mut hasher);
+    }
+    pointer.dragging.is_some().hash(&mut hasher);
+    pointer.preview.is_some().hash(&mut hasher);
+    hash_option_vec2(pointer.pan_cursor, &mut hasher);
+    hash_option_vec2(pointer.middle_pan_cursor, &mut hasher);
+    hasher.finish()
+}
+
+fn hash_vec2(value: Vec2, hasher: &mut impl Hasher) {
+    value.x.to_bits().hash(hasher);
+    value.y.to_bits().hash(hasher);
+}
+
+fn hash_option_vec2(value: Option<Vec2>, hasher: &mut impl Hasher) {
+    value.is_some().hash(hasher);
+    if let Some(value) = value {
+        hash_vec2(value, hasher);
+    }
+}
+
+/// One pane's painted mesh and the inputs it was built from.
 #[derive(Default)]
-pub(crate) struct PaintCache {
+pub(crate) struct PanePaint {
+    batch: CanvasBatch,
     inputs: Option<PaintInputs>,
 }
 
@@ -31,72 +106,116 @@ pub(crate) struct PaintCache {
 pub(crate) fn draw_canvas(
     mut commands: Commands,
     windows: Query<&Window, With<PrimaryWindow>>,
-    camera: Query<(&Transform, &Projection), With<Camera2d>>,
     state: Res<GuiState>,
     time: Res<Time>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
-    mut batch: Local<CanvasBatch>,
-    mut cache: Local<PaintCache>,
+    mut paints: Local<[PanePaint; 2]>,
 ) {
     let Ok(window) = windows.single() else {
         return;
     };
-    let Ok((transform, Projection::Orthographic(projection))) = camera.single() else {
-        return;
-    };
     let palette = crate::presentation::canvas_palette(crate::presentation::system_theme(&windows));
-    let inputs = PaintInputs {
-        window_size: window.size(),
-        camera_translation: transform.translation,
-        camera_scale: projection.scale,
-        palette,
-    };
-    if can_reuse_mesh(&batch, &state, state.is_changed(), &cache, &inputs) {
-        return;
+    for slot in state.workspace.panes().visible_slots() {
+        let pane = state.pane(slot);
+        let Some(document) = state.workspace.document(pane.document) else {
+            continue;
+        };
+        if pane.rect.size().min_element() <= 0.0 {
+            continue;
+        }
+        paint_pane(
+            &mut commands,
+            &mut meshes,
+            &mut materials,
+            &mut paints[slot.index()],
+            &state,
+            document,
+            pane,
+            slot,
+            palette,
+            window.scale_factor(),
+            time.elapsed_secs(),
+        );
     }
-    cache.inputs = Some(inputs);
-    batch.painter.clear();
-    batch.painter.set_pixel_scale(window.scale_factor());
-    paint_scene(
-        &mut batch.painter,
-        state.as_ref(),
-        window.size(),
-        transform.translation.truncate(),
-        projection.scale,
+}
+
+/// Repaints one pane when its cached inputs no longer match.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "One pane needs the render assets, its cache, and the document, pane, and frame state."
+)]
+fn paint_pane(
+    commands: &mut Commands<'_, '_>,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<ColorMaterial>,
+    paint: &mut PanePaint,
+    state: &GuiState,
+    document: &Document,
+    pane: &crate::state::Pane,
+    slot: PaneSlot,
+    palette: crate::presentation::CanvasPalette,
+    pixel_scale: f32,
+    time: f32,
+) {
+    let pane_size = pane.rect.size();
+    let inputs = PaintInputs::new(
+        document,
+        &pane.pointer,
+        state.active_tool,
+        pane.view,
+        pane_size,
         palette,
-        time.elapsed_secs(),
     );
-    report_painter_error(&mut batch);
-    if batch.painter.is_empty() {
-        hide_mesh(&mut commands, &batch);
+    if can_reuse_mesh(
+        &paint.batch,
+        state.active_tool,
+        paint.inputs.as_ref(),
+        &inputs,
+    ) {
         return;
     }
-    let mesh = batch.painter.mesh();
-    let mesh_transform = Transform::from_xyz(transform.translation.x, transform.translation.y, 0.0)
-        .with_scale(Vec3::new(projection.scale, projection.scale, 1.0));
+    paint.inputs = Some(inputs);
+    paint.batch.painter.clear();
+    paint.batch.painter.set_pixel_scale(pixel_scale);
+    let scene = CanvasScene::new(document, &pane.pointer, state.active_tool);
+    paint_scene(
+        &mut paint.batch.painter,
+        &scene,
+        pane_size,
+        pane.view.translation,
+        pane.view.scale,
+        palette,
+        time,
+    );
+    report_painter_error(&mut paint.batch);
+    if paint.batch.painter.is_empty() {
+        hide_mesh(commands, &paint.batch);
+        return;
+    }
+    let mesh = paint.batch.painter.mesh();
+    let mesh_transform = Transform::from_xyz(pane.view.translation.x, pane.view.translation.y, 0.0)
+        .with_scale(Vec3::new(pane.view.scale, pane.view.scale, 1.0));
     submit_mesh(
-        &mut commands,
-        &mut meshes,
-        &mut materials,
-        &mut batch,
+        commands,
+        meshes,
+        materials,
+        &mut paint.batch,
         mesh_transform,
         mesh,
+        RenderLayers::layer(slot.index()),
     );
 }
 
-/// Whether the previous frame's mesh still matches the state and camera.
+/// Whether the previous mesh still matches the document and pane state.
 fn can_reuse_mesh(
     batch: &CanvasBatch,
-    state: &GuiState,
-    state_changed: bool,
-    cache: &PaintCache,
+    tool: ActiveTool,
+    cached: Option<&PaintInputs>,
     inputs: &PaintInputs,
 ) -> bool {
-    batch.mesh.is_some()
-        && state.active_tool != ActiveTool::Mark
-        && !state_changed
-        && cache.inputs.as_ref() == Some(inputs)
+    // The mark overlay pulses with time, so it is never cached.
+    batch.mesh.is_some() && tool != ActiveTool::Mark && cached == Some(inputs)
 }
 
 /// Warns once per distinct painter error.
@@ -128,6 +247,7 @@ fn submit_mesh(
     batch: &mut CanvasBatch,
     mesh_transform: Transform,
     mesh: Mesh,
+    layers: RenderLayers,
 ) {
     if let Some(handle) = &batch.mesh {
         if let Some(mut asset) = meshes.get_mut(handle) {
@@ -152,9 +272,103 @@ fn submit_mesh(
                     Mesh2d(handle.clone()),
                     MeshMaterial2d(material),
                     mesh_transform,
+                    layers,
                 ))
                 .id(),
         );
         batch.mesh = Some(handle);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PaintInputs, can_reuse_mesh};
+    use crate::path_renderer::CanvasBatch;
+    use crate::presentation::canvas_palette;
+    use crate::state::{ActiveTool, GuiState, PaneView};
+    use bevy::prelude::Vec2;
+    use bevy::window::WindowTheme;
+    use geodesic_core::Label;
+
+    fn inputs(state: &GuiState, view: PaneView, size: Vec2) -> PaintInputs {
+        let pane = state.pane(crate::state::PaneSlot::Left);
+        PaintInputs::new(
+            state.workspace.active(),
+            &pane.pointer,
+            state.active_tool,
+            view,
+            size,
+            canvas_palette(Some(WindowTheme::Light)),
+        )
+    }
+
+    #[test]
+    fn identical_pane_inputs_reuse_the_mesh() {
+        let state = GuiState::default();
+        let view = PaneView::default();
+        let size = Vec2::new(640.0, 480.0);
+        let first = inputs(&state, view, size);
+        let second = inputs(&state, view, size);
+        assert_eq!(first, second);
+        assert!(can_reuse_mesh(
+            &painted(),
+            ActiveTool::Move,
+            Some(&first),
+            &second
+        ));
+    }
+
+    #[test]
+    fn view_document_and_pointer_changes_invalidate_the_mesh() {
+        let mut state = GuiState::default();
+        let view = PaneView::default();
+        let size = Vec2::new(640.0, 480.0);
+        let base = inputs(&state, view, size);
+
+        let zoomed = PaintInputs::new(
+            state.workspace.active(),
+            &state.pane(crate::state::PaneSlot::Left).pointer,
+            state.active_tool,
+            PaneView {
+                scale: view.scale * 2.0,
+                ..view
+            },
+            size,
+            canvas_palette(Some(WindowTheme::Light)),
+        );
+        assert_ne!(base, zoomed, "a view change repaints");
+
+        let resized = inputs(&state, view, size + Vec2::X);
+        assert_ne!(base, resized, "a pane resize repaints");
+
+        let dark = PaintInputs::new(
+            state.workspace.active(),
+            &state.pane(crate::state::PaneSlot::Left).pointer,
+            state.active_tool,
+            view,
+            size,
+            canvas_palette(Some(WindowTheme::Dark)),
+        );
+        assert_ne!(base, dark, "a palette change repaints");
+
+        state.select_only(Label::parse("A").expect("label"));
+        let selected = inputs(&state, view, size);
+        assert_ne!(base, selected, "a selection change repaints");
+
+        state.sync_lisp_draft();
+        let edited = inputs(&state, view, size);
+        assert_ne!(selected, edited, "a document edit repaints");
+
+        state.active_pane_mut().pointer.cursor_world = Some(Vec2::ONE);
+        let hovered = inputs(&state, view, size);
+        assert_ne!(edited, hovered, "pointer movement repaints");
+    }
+
+    /// A batch that already owns a mesh handle, as after one paint.
+    fn painted() -> CanvasBatch {
+        CanvasBatch {
+            mesh: Some(bevy::prelude::Handle::default()),
+            ..CanvasBatch::default()
+        }
     }
 }

@@ -133,7 +133,7 @@ pub(crate) fn back_surfaces(state: &GuiState, recovery_open: bool) -> BackSurfac
     BackSurfaces {
         completion_open,
         command_bar_visible: state.command_bar_visible,
-        context_menu_open: state.context_menu.is_some(),
+        context_menu_open: state.pointer().context_menu.is_some(),
         dialog_open: state.has_open_dialog() || recovery_open,
     }
 }
@@ -152,8 +152,9 @@ fn apply_back_action(
             request_soft_keyboard(false);
         }
         BackAction::CloseContextMenu => {
-            state.context_menu = None;
-            state.context_click_origin = None;
+            let pointer = state.pointer_mut();
+            pointer.context_menu = None;
+            pointer.context_click_origin = None;
         }
         BackAction::CloseDialog => close_open_dialog(state, recovery),
         BackAction::SaveAndLeave => {

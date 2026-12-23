@@ -111,9 +111,14 @@ pub(crate) fn paint_svg_preview(
     let mut paths = PathPainter::default();
     paths.set_pixel_scale(1.0);
     paths.set_draw_scale(render_scale);
+    let scene = crate::state::CanvasScene::new(
+        &clean,
+        &clean.pane(crate::state::PaneSlot::Left).pointer,
+        clean.active_tool,
+    );
     super::paint::paint_scene(
         &mut paths,
-        &clean,
+        &scene,
         Vec2::new(canvas.x, canvas.y) * render_scale,
         origin,
         export.world_per_pixel as f32 / render_scale,

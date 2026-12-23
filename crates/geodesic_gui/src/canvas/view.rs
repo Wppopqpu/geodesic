@@ -1,8 +1,55 @@
 use bevy::prelude::*;
 
-use crate::state::{GuiState, UiPlatform};
+use crate::state::{GuiState, PaneSlot, UiPlatform};
 
 use super::CANVAS_CHROME_GUTTER;
+
+/// Gap between the two panes, in logical pixels.
+pub(crate) const PANE_GAP: f32 = 2.0;
+
+/// Canvas area left by the toolbar, tab strip, side panels and bottom chrome.
+pub(crate) fn canvas_area(window: &Window, state: &GuiState, platform: UiPlatform) -> Rect {
+    let left = state.algebra_width + CANVAS_CHROME_GUTTER;
+    let right = (window.width() - state.style_width - CANVAS_CHROME_GUTTER).max(left);
+    let top = platform.toolbar_height() + platform.tab_strip_height() + CANVAS_CHROME_GUTTER;
+    let bottom = (window.height() - state.bottom_ui_height - CANVAS_CHROME_GUTTER).max(top);
+    Rect::from_corners(Vec2::new(left, top), Vec2::new(right, bottom))
+}
+
+/// Logical rectangles of the visible panes, in left-to-right order.
+///
+/// The split is fixed: the two panes share the canvas area evenly and the right
+/// entry is absent while the split is hidden.
+pub(crate) fn pane_rects(
+    window: &Window,
+    state: &GuiState,
+    platform: UiPlatform,
+) -> [Option<Rect>; 2] {
+    let area = canvas_area(window, state, platform);
+    if !state.right_pane_visible() {
+        return [Some(area), None];
+    }
+    let width = ((area.width() - PANE_GAP) / 2.0).max(0.0);
+    let left = Rect::from_corners(area.min, area.min + Vec2::new(width, area.height()));
+    let right = Rect::from_corners(
+        Vec2::new(left.max.x + PANE_GAP, area.min.y),
+        Vec2::new(area.max.x.max(left.max.x + PANE_GAP), area.max.y),
+    );
+    [Some(left), Some(right)]
+}
+
+/// The visible pane containing a window position.
+pub(crate) fn pane_at(
+    cursor: Vec2,
+    window: &Window,
+    state: &GuiState,
+    platform: UiPlatform,
+) -> Option<PaneSlot> {
+    let rects = pane_rects(window, state, platform);
+    PaneSlot::ALL
+        .into_iter()
+        .find(|slot| rects[slot.index()].is_some_and(|rect| rect.contains(cursor)))
+}
 
 pub(crate) fn canvas_contains(
     cursor: Vec2,
@@ -10,23 +57,45 @@ pub(crate) fn canvas_contains(
     state: &GuiState,
     platform: UiPlatform,
 ) -> bool {
-    let bottom = window.height() - state.bottom_ui_height;
-    cursor.x > state.algebra_width + CANVAS_CHROME_GUTTER
-        && cursor.x < window.width() - state.style_width - CANVAS_CHROME_GUTTER
-        && cursor.y > platform.toolbar_height() + CANVAS_CHROME_GUTTER
-        && cursor.y < bottom - CANVAS_CHROME_GUTTER
+    pane_at(cursor, window, state, platform).is_some()
 }
 
-pub(crate) fn screen_to_world(
-    cursor: Vec2,
-    window: &Window,
-    translation: Vec3,
-    scale: f32,
-) -> Vec2 {
+/// Window position of a world position through one pane's view.
+#[cfg(test)]
+pub(crate) fn world_to_screen(world: Vec2, rect: Rect, translation: Vec2, scale: f32) -> Vec2 {
+    let center = rect.center();
     Vec2::new(
-        (cursor.x - window.width() / 2.0) * scale + translation.x,
-        (window.height() / 2.0 - cursor.y) * scale + translation.y,
+        (world.x - translation.x) / scale + center.x,
+        center.y - (world.y - translation.y) / scale,
     )
+}
+
+/// World position of a window position through one pane's view.
+pub(crate) fn screen_to_world(cursor: Vec2, rect: Rect, translation: Vec2, scale: f32) -> Vec2 {
+    let center = rect.center();
+    Vec2::new(
+        (cursor.x - center.x) * scale + translation.x,
+        (center.y - cursor.y) * scale + translation.y,
+    )
+}
+
+/// Converts a window cursor position to pane-local canvas pixels, y up.
+pub(crate) fn cursor_to_pane(cursor: Vec2, rect: Rect) -> Vec2 {
+    let center = rect.center();
+    Vec2::new(cursor.x - center.x, center.y - cursor.y)
+}
+
+/// Applies the pane layout to the workspace.
+pub(crate) fn layout_panes(window: &Window, state: &mut GuiState, platform: UiPlatform) {
+    for (slot, rect) in PaneSlot::ALL
+        .into_iter()
+        .zip(pane_rects(window, state, platform))
+    {
+        let Some(rect) = rect else {
+            continue;
+        };
+        state.workspace.panes_mut().set_rect(slot, rect);
+    }
 }
 
 pub(crate) fn next_zoom_scale(current: f32, factor: f32) -> Option<f32> {
@@ -44,7 +113,7 @@ pub(crate) fn next_zoom_scale(current: f32, factor: f32) -> Option<f32> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct ZoomStep {
     pub(super) scale: f32,
-    pub(super) translation: Vec3,
+    pub(super) translation: Vec2,
 }
 
 /// Zooms about a screen anchor, keeping the world point under it fixed.
@@ -53,31 +122,26 @@ pub(super) struct ZoomStep {
 /// way. Returns `None` when the factor would produce an unusable scale.
 pub(super) fn zoom_about(
     anchor: Vec2,
-    window: &Window,
-    translation: Vec3,
+    rect: Rect,
+    translation: Vec2,
     scale: f32,
     factor: f32,
 ) -> Option<ZoomStep> {
     let next_scale = next_zoom_scale(scale, factor)?;
-    let before = screen_to_world(anchor, window, translation, scale);
-    let after = screen_to_world(anchor, window, translation, next_scale);
+    let before = screen_to_world(anchor, rect, translation, scale);
+    let after = screen_to_world(anchor, rect, translation, next_scale);
     let correction = before - after;
     Some(ZoomStep {
         scale: next_scale,
-        translation: Vec3::new(
-            translation.x + correction.x,
-            translation.y + correction.y,
-            translation.z,
-        ),
+        translation: translation + correction,
     })
 }
 
 /// Camera translation after dragging the world under a screen-space delta.
-pub(super) fn pan_camera(translation: Vec3, scale: f32, delta: Vec2) -> Vec3 {
-    Vec3::new(
+pub(super) fn pan_camera(translation: Vec2, scale: f32, delta: Vec2) -> Vec2 {
+    Vec2::new(
         translation.x - delta.x * scale,
         translation.y + delta.y * scale,
-        translation.z,
     )
 }
 

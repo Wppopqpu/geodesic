@@ -1,9 +1,9 @@
-//! Camera requests and keyboard shortcuts for the canvas view.
+//! Camera requests and keyboard shortcuts for the active canvas pane.
 
 use bevy::prelude::*;
 use bevy_egui::EguiContexts;
 
-use crate::state::{ActiveTool, GuiState, ViewRequest};
+use crate::state::{ActiveTool, GuiState, PaneView, ViewRequest};
 
 use super::view::next_zoom_scale;
 
@@ -67,44 +67,36 @@ pub(crate) fn pan_direction(keyboard: &ButtonInput<KeyCode>) -> Vec2 {
     direction.normalize_or_zero()
 }
 
-/// Applies a deferred toolbar request to the camera.
-pub(crate) fn apply_view_requests(
-    mut camera: Query<(&mut Transform, &mut Projection), With<Camera2d>>,
-    mut state: ResMut<GuiState>,
-) {
+/// Applies a deferred toolbar request to the active pane.
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Bevy system resources are passed through ECS wrappers."
+)]
+pub(crate) fn apply_view_requests(mut state: ResMut<GuiState>) {
     let Some(request) = state.view_request.take() else {
         return;
     };
-    let Ok((mut transform, mut projection)) = camera.single_mut() else {
-        return;
-    };
-    let Projection::Orthographic(orthographic) = projection.as_mut() else {
-        return;
-    };
-    apply_view_request(request, &mut transform, orthographic);
+    let mut view = state.view();
+    apply_view_request(request, &mut view);
+    state.set_view(view);
 }
 
 /// Applies one request, clamping zoom to finite positive scales.
-pub(crate) fn apply_view_request(
-    request: ViewRequest,
-    transform: &mut Transform,
-    projection: &mut OrthographicProjection,
-) {
+pub(crate) fn apply_view_request(request: ViewRequest, view: &mut PaneView) {
     match request {
         ViewRequest::ZoomIn => {
-            if let Some(scale) = next_zoom_scale(projection.scale, ZOOM_IN_FACTOR) {
-                projection.scale = scale;
+            if let Some(scale) = next_zoom_scale(view.scale, ZOOM_IN_FACTOR) {
+                view.scale = scale;
             }
         }
         ViewRequest::ZoomOut => {
-            if let Some(scale) = next_zoom_scale(projection.scale, ZOOM_IN_FACTOR.recip()) {
-                projection.scale = scale;
+            if let Some(scale) = next_zoom_scale(view.scale, ZOOM_IN_FACTOR.recip()) {
+                view.scale = scale;
             }
         }
         ViewRequest::Reset => {
-            projection.scale = NORMAL_SCALE;
-            transform.translation.x = 0.0;
-            transform.translation.y = 0.0;
+            view.scale = NORMAL_SCALE;
+            view.translation = Vec2::ZERO;
         }
     }
 }
@@ -118,7 +110,6 @@ pub(crate) fn view_shortcuts(
     keyboard: Res<ButtonInput<KeyCode>>,
     time: Res<Time>,
     mut egui_contexts: EguiContexts,
-    mut camera: Query<(&mut Transform, &mut Projection), With<Camera2d>>,
     mut state: ResMut<GuiState>,
 ) {
     if egui_contexts
@@ -130,18 +121,12 @@ pub(crate) fn view_shortcuts(
     let control = held(&keyboard, [KeyCode::ControlLeft, KeyCode::ControlRight]);
     let alt = held(&keyboard, [KeyCode::AltLeft, KeyCode::AltRight]);
     let meta = held(&keyboard, [KeyCode::SuperLeft, KeyCode::SuperRight]);
-    let Ok((mut transform, mut projection)) = camera.single_mut() else {
-        return;
-    };
-    let Projection::Orthographic(orthographic) = projection.as_mut() else {
-        return;
-    };
+    let mut view = state.view();
     apply_shortcuts(
         &keyboard,
         Modifiers { control, alt, meta },
         &mut state,
-        &mut transform,
-        orthographic,
+        &mut view,
     );
     if !control && !alt && !meta {
         // Escape falls back to the move tool when no text input owns the
@@ -149,13 +134,9 @@ pub(crate) fn view_shortcuts(
         if keyboard.just_pressed(KeyCode::Escape) {
             state.select_tool(ActiveTool::Move);
         }
-        pan_by_held_keys(
-            &keyboard,
-            time.delta_secs(),
-            &mut transform,
-            orthographic.scale,
-        );
+        pan_by_held_keys(&keyboard, time.delta_secs(), &mut view);
     }
+    state.set_view(view);
 }
 
 /// Modifier keys held during one frame.
@@ -176,8 +157,7 @@ fn apply_shortcuts(
     keyboard: &ButtonInput<KeyCode>,
     modifiers: Modifiers,
     state: &mut GuiState,
-    transform: &mut Transform,
-    orthographic: &mut OrthographicProjection,
+    view: &mut PaneView,
 ) {
     for key in keyboard.get_just_pressed() {
         let Some(shortcut) = shortcut_for(*key, modifiers.control, modifiers.alt, modifiers.meta)
@@ -187,25 +167,20 @@ fn apply_shortcuts(
         match shortcut {
             Shortcut::Undo => apply_history_shortcut(state, false),
             Shortcut::Redo => apply_history_shortcut(state, true),
-            Shortcut::ZoomIn => apply_view_request(ViewRequest::ZoomIn, transform, orthographic),
-            Shortcut::ZoomOut => apply_view_request(ViewRequest::ZoomOut, transform, orthographic),
-            Shortcut::Reset => apply_view_request(ViewRequest::Reset, transform, orthographic),
+            Shortcut::ZoomIn => apply_view_request(ViewRequest::ZoomIn, view),
+            Shortcut::ZoomOut => apply_view_request(ViewRequest::ZoomOut, view),
+            Shortcut::Reset => apply_view_request(ViewRequest::Reset, view),
         }
     }
 }
 
-/// Pans the camera from the held h/j/k/l keys.
-fn pan_by_held_keys(
-    keyboard: &ButtonInput<KeyCode>,
-    delta_seconds: f32,
-    transform: &mut Transform,
-    scale: f32,
-) {
+/// Pans the active pane from the held h/j/k/l keys.
+fn pan_by_held_keys(keyboard: &ButtonInput<KeyCode>, delta_seconds: f32, view: &mut PaneView) {
     let direction = pan_direction(keyboard);
     if direction != Vec2::ZERO {
-        let delta = direction * PAN_PIXELS_PER_SECOND * delta_seconds * scale;
-        transform.translation.x += delta.x;
-        transform.translation.y += delta.y;
+        let delta = direction * PAN_PIXELS_PER_SECOND * delta_seconds * view.scale;
+        view.translation.x += delta.x;
+        view.translation.y += delta.y;
     }
 }
 
@@ -233,34 +208,28 @@ mod tests {
     use super::{
         NORMAL_SCALE, Shortcut, ZOOM_IN_FACTOR, apply_view_request, pan_direction, shortcut_for,
     };
-    use crate::state::ViewRequest;
-    use bevy::prelude::{ButtonInput, KeyCode, OrthographicProjection, Transform, Vec2};
+    use crate::state::{PaneView, ViewRequest};
+    use bevy::prelude::{ButtonInput, KeyCode, Vec2};
 
     #[test]
     fn zoom_in_shrinks_and_zoom_out_grows_the_world_span() {
-        let mut transform = Transform::default();
-        let mut projection = OrthographicProjection::default_2d();
-        let initial = projection.scale;
-        apply_view_request(ViewRequest::ZoomIn, &mut transform, &mut projection);
-        assert!((projection.scale - initial * ZOOM_IN_FACTOR).abs() < f32::EPSILON);
-        apply_view_request(ViewRequest::ZoomOut, &mut transform, &mut projection);
-        assert!((projection.scale - initial).abs() < 1e-6);
+        let mut view = PaneView::default();
+        let initial = view.scale;
+        apply_view_request(ViewRequest::ZoomIn, &mut view);
+        assert!((view.scale - initial * ZOOM_IN_FACTOR).abs() < f32::EPSILON);
+        apply_view_request(ViewRequest::ZoomOut, &mut view);
+        assert!((view.scale - initial).abs() < 1e-6);
     }
 
     #[test]
     fn reset_restores_the_default_scale_and_center() {
-        let mut transform =
-            Transform::from_xyz(3.0, -4.0, 1.0).with_scale(bevy::prelude::Vec3::splat(2.0));
-        let mut projection = OrthographicProjection {
+        let mut view = PaneView {
+            translation: Vec2::new(3.0, -4.0),
             scale: 0.5,
-            ..OrthographicProjection::default_2d()
         };
-        apply_view_request(ViewRequest::Reset, &mut transform, &mut projection);
-        assert!((projection.scale - NORMAL_SCALE).abs() < 1e-9);
-        assert_eq!(
-            transform.translation,
-            bevy::prelude::Vec3::new(0.0, 0.0, 1.0),
-        );
+        apply_view_request(ViewRequest::Reset, &mut view);
+        assert!((view.scale - NORMAL_SCALE).abs() < 1e-9);
+        assert_eq!(view.translation, Vec2::ZERO);
     }
 
     #[test]

@@ -28,9 +28,9 @@ mod tests;
 use crate::autosave::RecoveryPrompt;
 use crate::file_service::FileService;
 use crate::presentation::apply_theme;
-use crate::state::{GuiState, UiPlatform};
+use crate::state::{GuiState, PaneSlot, UiPlatform};
 use bevy::ecs::error::Result;
-use bevy::prelude::{Camera2d, Projection, Query, Res, ResMut, Transform, Window, With};
+use bevy::prelude::{Query, Res, ResMut, Window, With};
 use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiContexts, egui};
 
@@ -45,28 +45,26 @@ fn viewport_ui(context: &egui::Context) -> egui::Ui {
     )
 }
 
-/// Mirrors the live camera and canvas palette into an SVG export view.
+/// Mirrors the active pane's view and canvas palette into an SVG export view.
 ///
-/// Falls back to the default view while the window or camera is unavailable,
-/// for example during the first frames of startup.
+/// Falls back to the default view while the window is unavailable, for example
+/// during the first frames of startup.
 fn current_view(
     windows: &Query<&Window, With<PrimaryWindow>>,
-    camera: &Query<(&Transform, &Projection), With<Camera2d>>,
     system_theme: Option<bevy::window::WindowTheme>,
     state: &GuiState,
 ) -> geodesic_presentation::ViewSpec {
-    match (windows.single(), camera.single()) {
-        (Ok(window), Ok((transform, Projection::Orthographic(projection)))) => {
-            crate::presentation::canvas_view(
-                window,
-                transform.translation,
-                projection.scale,
-                system_theme,
-                state.project.canvas,
-            )
-        }
-        _ => geodesic_presentation::ViewSpec::default(),
-    }
+    let Ok(_window) = windows.single() else {
+        return geodesic_presentation::ViewSpec::default();
+    };
+    let pane = state.pane(state.active_slot());
+    crate::presentation::canvas_view(
+        pane.rect.size(),
+        pane.view.translation,
+        pane.view.scale,
+        system_theme,
+        state.project.canvas,
+    )
 }
 
 #[allow(
@@ -77,7 +75,6 @@ fn current_view(
 pub(crate) fn application_chrome(
     mut contexts: EguiContexts,
     windows: Query<&Window, With<PrimaryWindow>>,
-    camera: Query<(&Transform, &Projection), With<Camera2d>>,
     math: Res<crate::math::MathTypesetting>,
     platform: Res<UiPlatform>,
     mut files: ResMut<FileService>,
@@ -90,7 +87,7 @@ pub(crate) fn application_chrome(
     // Touch sizing is applied after the theme so both live in the same pass,
     // and only on touch so desktop keeps egui's defaults.
     touch::apply_touch_style(context, *platform);
-    let view = current_view(&windows, &camera, system_theme, &state);
+    let view = current_view(&windows, system_theme, &state);
     dialogs::show_regular_polygon_dialog(context, &mut state, *platform);
     mark_tool::show_mark_window(context, &mut state, *platform);
     similarity_tool::show_similarity_window(context, &mut state, *platform);
@@ -126,14 +123,7 @@ pub(crate) fn application_chrome(
         *platform,
     );
     command_bar::show_message_bar(&mut viewport_ui, &mut state);
-    show_canvas_overlays(
-        &mut viewport_ui,
-        &mut state,
-        &math,
-        &windows,
-        &camera,
-        *platform,
-    );
+    show_canvas_overlays(&mut viewport_ui, &mut state, &math, &windows, *platform);
     // Every panel has been drawn: hide the IME if no text input kept focus.
     crate::soft_keyboard::finish_text_input_pass(context, *platform);
     Ok(())
@@ -152,28 +142,69 @@ fn show_document_chrome(
     toolbar::show_toolbar(ui, state, files, view, math, platform);
 }
 
-/// Draws the canvas overlays: axis labels, captions, and the view controls.
+/// Draws the canvas overlays for every visible pane: axis labels, captions,
+/// the view controls, and the active-pane indication.
 fn show_canvas_overlays(
     ui: &mut egui::Ui,
     state: &mut GuiState,
     math: &crate::math::MathTypesetting,
     windows: &Query<&Window, With<PrimaryWindow>>,
-    camera: &Query<(&Transform, &Projection), With<Camera2d>>,
     platform: UiPlatform,
 ) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let rects = crate::canvas::pane_rects(window, state, platform);
+    let system_theme = crate::presentation::system_theme(windows);
+    let palette = crate::presentation::canvas_palette(system_theme);
     let caption_color = crate::presentation::egui_color(geodesic_document::flandre::MATHROSE);
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE)
         .show(ui, |ui| {
-            crate::presentation::draw_axis_labels(
-                ui.painter(),
-                ui.max_rect(),
-                windows,
-                camera,
-                math,
-                state.project.canvas.axes,
-            );
-            captions::draw_captions(ui, state, math, windows, camera, caption_color);
-            view_controls::show_view_overlay(ui, state, platform);
+            for slot in PaneSlot::ALL {
+                if slot == PaneSlot::Right && !state.right_pane_visible() {
+                    continue;
+                }
+                let Some(rect) = rects[slot.index()] else {
+                    continue;
+                };
+                let pane_rect = egui::Rect::from_min_max(
+                    egui::pos2(rect.min.x, rect.min.y),
+                    egui::pos2(rect.max.x, rect.max.y),
+                );
+                let view = state.pane(slot).view;
+                if let Some(document) = state.workspace.document(state.pane(slot).document) {
+                    crate::presentation::draw_axis_labels(
+                        ui.painter(),
+                        pane_rect,
+                        view,
+                        palette,
+                        math,
+                        document.project.canvas.axes,
+                    );
+                    captions::draw_captions(ui, document, view, pane_rect, math, caption_color);
+                }
+                view_controls::show_view_overlay(ui, state, platform, pane_rect, slot);
+            }
+            if state.right_pane_visible() {
+                paint_active_pane(ui, state, &rects);
+            }
         });
+}
+
+/// Outlines the active pane so the pane driving the chrome is visible.
+fn paint_active_pane(ui: &egui::Ui, state: &GuiState, rects: &[Option<bevy::math::Rect>; 2]) {
+    let Some(rect) = rects[state.active_slot().index()] else {
+        return;
+    };
+    let rect = egui::Rect::from_min_max(
+        egui::pos2(rect.min.x, rect.min.y),
+        egui::pos2(rect.max.x, rect.max.y),
+    );
+    ui.painter().rect_stroke(
+        rect.shrink(1.0),
+        0.0,
+        egui::Stroke::new(2.0, ui.visuals().selection.stroke.color),
+        egui::StrokeKind::Inside,
+    );
 }

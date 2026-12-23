@@ -29,6 +29,7 @@ mod paint_mesh;
 mod pointer;
 mod preview;
 mod selection;
+mod snapshot;
 mod tools;
 mod view;
 mod view_controls;
@@ -42,16 +43,23 @@ pub(crate) use hit::{line_width_pixels, point_radius_pixels_from_diameter};
 #[cfg(test)]
 pub(crate) use hit::{point_is_hit, point_radius_world, point_selection_radius_world};
 pub(crate) use input::{canvas_input, delete_selection};
-#[cfg(test)]
-pub(crate) use paint::preview_snapshot;
-pub(crate) use paint::refresh_preview_snapshot;
 pub(crate) use paint_mesh::draw_canvas;
 pub(crate) use pointer::{CanvasPointer, TouchPointer, track_canvas_pointer};
 pub(crate) use preview::paint_svg_preview;
 pub(crate) use selection::caption_anchor;
 #[cfg(test)]
 pub(crate) use selection::{context_menu_alternatives, context_menu_is_click, context_menu_target};
+#[cfg(test)]
+pub(crate) use snapshot::preview_snapshot;
+pub(crate) use snapshot::refresh_preview_snapshots;
 pub(crate) use tools::{add_regular_polygon, apply_tool_label, next_tool_label, next_tool_labels};
 #[cfg(test)]
 pub(crate) use view::{canvas_contains, clipped_line, grid_step, next_zoom_scale};
+pub(crate) use view::{layout_panes, pane_rects};
 pub(crate) use view_controls::{apply_view_requests, view_shortcuts};
+
+use crate::state::PaneSlot;
+
+/// Camera entity rendering one canvas pane.
+#[derive(bevy::prelude::Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CanvasCamera(pub(crate) PaneSlot);

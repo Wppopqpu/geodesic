@@ -14,6 +14,7 @@ mod fonts;
 mod history;
 mod lifecycle;
 mod math;
+mod pane;
 mod path_renderer;
 mod presentation;
 mod soft_keyboard;

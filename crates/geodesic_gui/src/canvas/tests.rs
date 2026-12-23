@@ -7,7 +7,7 @@ use super::paint::{paint_arc, paint_conic, paint_sector};
 use super::selection::{canvas_candidates, marquee_captures, select_canvas_object};
 use super::tools::apply_tool_click;
 use crate::path_renderer::PathPainter;
-use crate::state::{ActiveTool, GuiState, SimilaritySourceChoice};
+use crate::state::{ActiveTool, GuiState, PaneView, SimilaritySourceChoice};
 use bevy::prelude::Vec2;
 use bevy::render::mesh::{Indices, Mesh, VertexAttributeValues};
 use bevy_egui::egui;
@@ -34,11 +34,11 @@ fn starting_a_marquee_consumes_the_latched_modifier() {
     let mut state = GuiState::default();
     state.modifier_latch.marquee = true;
     state.modifier_latch.alt = true;
-    let window = bevy::window::Window::default();
+    let rect = bevy::math::Rect::from_corners(Vec2::ZERO, Vec2::new(800.0, 600.0));
 
-    start_marquee(&mut state, Vec2::new(10.0, 20.0), &window);
+    let marquee = start_marquee(&mut state, Vec2::new(10.0, 20.0), rect);
 
-    assert!(state.marquee.is_some());
+    assert_eq!(marquee.start, Vec2::new(-390.0, 280.0));
     assert!(
         !state.modifier_latch.marquee,
         "the marquee latch is one-shot",
@@ -46,6 +46,87 @@ fn starting_a_marquee_consumes_the_latched_modifier() {
     assert!(
         state.modifier_latch.alt,
         "other latches survive the marquee",
+    );
+}
+
+#[test]
+fn pane_rectangles_split_the_canvas_area_when_the_right_pane_is_shown() {
+    use crate::state::UiPlatform;
+    let window = bevy::window::Window::default();
+    let desktop = UiPlatform { touch: false };
+    let mut state = GuiState {
+        algebra_width: 220.0,
+        style_width: 220.0,
+        bottom_ui_height: 44.0,
+        ..GuiState::default()
+    };
+
+    let single = super::view::pane_rects(&window, &state, desktop);
+    let area = single[0].expect("left pane");
+    assert_eq!(single[1], None, "the split is hidden by default");
+    assert_eq!(area.min.x, 224.0);
+    assert_eq!(area.min.y, 64.0 + 26.0 + 4.0);
+    assert_eq!(area.max.x, window.width() - 224.0);
+    assert_eq!(area.max.y, window.height() - 48.0);
+
+    state.set_right_pane_visible(true);
+    let split = super::view::pane_rects(&window, &state, desktop);
+    let left = split[0].expect("left pane");
+    let right = split[1].expect("right pane");
+    assert_eq!(left.min, area.min);
+    assert_eq!(right.max, area.max);
+    assert!((left.max.x + super::view::PANE_GAP - right.min.x).abs() < f32::EPSILON);
+    assert!((left.width() - right.width()).abs() < 1e-4);
+    assert!((left.height() - area.height()).abs() < f32::EPSILON);
+}
+
+#[test]
+fn each_pane_converts_between_screen_and_world_independently() {
+    use super::view::{screen_to_world, world_to_screen};
+    let left = bevy::math::Rect::from_corners(Vec2::ZERO, Vec2::new(400.0, 300.0));
+    let right = bevy::math::Rect::from_corners(Vec2::new(402.0, 0.0), Vec2::new(802.0, 300.0));
+    let views = [
+        (
+            left,
+            PaneView {
+                translation: Vec2::new(3.0, -4.0),
+                scale: 0.5,
+            },
+        ),
+        (
+            right,
+            PaneView {
+                translation: Vec2::new(-7.0, 2.0),
+                scale: 0.25,
+            },
+        ),
+    ];
+    for (rect, view) in views {
+        for screen in [
+            rect.center(),
+            rect.min,
+            rect.max,
+            rect.center() + Vec2::new(17.0, -9.0),
+        ] {
+            let world = screen_to_world(screen, rect, view.translation, view.scale);
+            let recovered = world_to_screen(world, rect, view.translation, view.scale);
+            assert!(
+                (recovered - screen).length() < 1e-4,
+                "{rect:?} {screen:?} -> {world:?} -> {recovered:?}",
+            );
+        }
+    }
+    // The same world point lands at a different window position per pane.
+    let world = Vec2::new(3.0, -4.0);
+    let (left, left_view) = views[0];
+    let (right, right_view) = views[1];
+    assert_eq!(
+        world_to_screen(world, left, left_view.translation, left_view.scale),
+        left.center(),
+    );
+    assert_ne!(
+        world_to_screen(world, right, right_view.translation, right_view.scale),
+        right.center(),
     );
 }
 
@@ -280,7 +361,8 @@ fn polygon_drag_previews_and_commits_one_undo_unit() {
     let label = Label::parse("P").expect("label");
     let target =
         drag_target(&state.project.construction, &label, Vec2::new(2.0, 2.0)).expect("drag target");
-    state.preview = drag_preview(&state.project.construction, &target, Vec2::new(4.0, 5.0));
+    state.pointer_mut().preview =
+        drag_preview(&state.project.construction, &target, Vec2::new(4.0, 5.0));
     let preview = super::preview_snapshot(&state).expect("preview");
     assert_eq!(
         preview.object(&Label::parse("A").expect("label")),
@@ -424,7 +506,7 @@ fn paint_circular_object(object_name: &str, pattern: &str) -> Mesh {
         GeometricObject::Conic(conic) => {
             paint_conic(
                 &mut painter,
-                &state,
+                &state.scene(),
                 &label,
                 conic,
                 Vec2::splat(10.0),
@@ -433,10 +515,17 @@ fn paint_circular_object(object_name: &str, pattern: &str) -> Mesh {
             );
         }
         GeometricObject::CircularArc(arc) => {
-            paint_arc(&mut painter, &state, &label, arc, Vec2::ZERO, 0.1);
+            paint_arc(&mut painter, &state.scene(), &label, arc, Vec2::ZERO, 0.1);
         }
         GeometricObject::CircularSector(sector) => {
-            paint_sector(&mut painter, &state, &label, sector, Vec2::ZERO, 0.1);
+            paint_sector(
+                &mut painter,
+                &state.scene(),
+                &label,
+                sector,
+                Vec2::ZERO,
+                0.1,
+            );
         }
         _ => panic!("unexpected object"),
     }
@@ -717,7 +806,7 @@ fn mark_overlay_does_not_pulse_a_polygon() {
 
     super::marking::paint_overlay(
         &mut painter,
-        &state,
+        &state.scene(),
         &snapshot,
         Vec2::splat(200.0),
         Vec2::ZERO,
@@ -1147,11 +1236,11 @@ fn hidden_reveal_keeps_the_tool_baseline_as_a_floor() {
 
     state.active_tool = ActiveTool::Move;
     assert!((state.hidden_ghost_opacity() - 0.0).abs() < 1e-6);
-    state.cursor_world = Some(Vec2::ZERO);
+    state.pointer_mut().cursor_world = Some(Vec2::ZERO);
     assert!((state.hidden_ghost_opacity() - crate::state::HIDDEN_OBJECT_OPACITY).abs() < 1e-6);
 
     state.active_tool = ActiveTool::Visibility;
-    state.cursor_world = None;
+    state.pointer_mut().cursor_world = None;
     assert!((state.hidden_ghost_opacity() - crate::state::HIDDEN_OBJECT_TOOL_OPACITY).abs() < 1e-6);
 }
 
@@ -1171,7 +1260,7 @@ fn hidden_objects_ghost_only_inside_the_canvas() {
     let hidden = base * f64::from(crate::state::HIDDEN_OBJECT_OPACITY);
     let hidden_tool = base * f64::from(crate::state::HIDDEN_OBJECT_TOOL_OPACITY);
 
-    state.cursor_world = Some(Vec2::ZERO);
+    state.pointer_mut().cursor_world = Some(Vec2::ZERO);
     let in_canvas = painted_alphas(&state, palette);
     assert_alpha(&in_canvas, hidden, true);
     assert_alpha(&in_canvas, hidden_tool, false);
@@ -1182,7 +1271,7 @@ fn hidden_objects_ghost_only_inside_the_canvas() {
 
     // A construction tool keeps no ghost: hidden objects vanish.
     state.active_tool = ActiveTool::Point;
-    state.cursor_world = None;
+    state.pointer_mut().cursor_world = None;
     let tool_outside = painted_alphas(&state, palette);
     assert_alpha(&tool_outside, hidden, false);
 
@@ -1219,14 +1308,14 @@ fn trimmed_line_reveal_follows_the_pointer_only_for_move() {
     let floor = line_opacity * f64::from(super::extent::LINE_REVEAL_MIN_OPACITY);
 
     state.active_tool = ActiveTool::Move;
-    state.cursor_world = None;
+    state.pointer_mut().cursor_world = None;
     assert_alpha(&painted_alphas(&state, palette), floor, false);
 
-    state.cursor_world = Some(Vec2::new(0.0, 10_000.0));
+    state.pointer_mut().cursor_world = Some(Vec2::new(0.0, 10_000.0));
     assert_alpha(&painted_alphas(&state, palette), floor, true);
 
     state.active_tool = ActiveTool::Point;
-    state.cursor_world = None;
+    state.pointer_mut().cursor_world = None;
     assert_alpha(&painted_alphas(&state, palette), floor, true);
 }
 
@@ -1235,7 +1324,7 @@ fn painted_alphas(state: &GuiState, palette: crate::presentation::CanvasPalette)
     let mut painter = PathPainter::default();
     super::paint::paint_scene(
         &mut painter,
-        state,
+        &state.scene(),
         Vec2::splat(200.0),
         Vec2::ZERO,
         20.0,
@@ -1429,7 +1518,7 @@ fn perpendicular_foot_tool_projects_a_point_onto_a_track() {
     state.active_tool = ActiveTool::PerpendicularFoot;
     apply_tool_click(&mut state, Vec2::new(5.0, 5.0), 0.01, false);
     assert_eq!(state.tool_inputs.len(), 1, "{}", state.message);
-    let preview = super::tools::tool_point_preview(&state, Vec2::new(5.0, 0.0), 0.01);
+    let preview = super::tools::tool_point_preview(&state.scene(), Vec2::new(5.0, 0.0), 0.01);
     assert_eq!(preview.len(), 1, "the pending foot is previewed");
     assert!(
         preview[0].is_equivalent_to(ProjectivePoint::real_affine(5.0, 0.0)),
@@ -1690,7 +1779,7 @@ fn point_preview_snaps_to_the_actual_definition() {
         geodesic_io::load("(geodesic 8 (line l 0 1 0) (line m 1 0 0))").expect("project"),
     );
     state.active_tool = ActiveTool::Point;
-    let preview = super::tools::tool_point_preview(&state, Vec2::new(3.0, 0.0), 0.01);
+    let preview = super::tools::tool_point_preview(&state.scene(), Vec2::new(3.0, 0.0), 0.01);
     assert_eq!(preview.len(), 1);
     let Some(GeometricObject::Line(line)) = state
         .project
@@ -1702,7 +1791,7 @@ fn point_preview_snaps_to_the_actual_definition() {
         panic!("line");
     };
     assert!(line.is_incident_with(preview[0]));
-    let preview = super::tools::tool_point_preview(&state, Vec2::ZERO, 0.01);
+    let preview = super::tools::tool_point_preview(&state.scene(), Vec2::ZERO, 0.01);
     assert_eq!(preview.len(), 1);
     assert!(preview[0].is_equivalent_to(ProjectivePoint::real_affine(0.0, 0.0)));
 }
@@ -1713,7 +1802,7 @@ fn point_preview_is_empty_on_an_existing_point() {
     state.replace_project(geodesic_io::load("(geodesic 8 (point A 1 1))").expect("project"));
     state.active_tool = ActiveTool::Point;
     assert_eq!(
-        super::tools::tool_point_preview(&state, Vec2::new(1.0, 1.0), 0.01),
+        super::tools::tool_point_preview(&state.scene(), Vec2::new(1.0, 1.0), 0.01),
         Vec::new(),
     );
 }
@@ -1729,7 +1818,7 @@ fn intersection_preview_lists_remaining_branches() {
     );
     state.active_tool = ActiveTool::Intersection;
     state.tool_inputs.push(Label::parse("l").expect("label"));
-    let preview = super::tools::tool_point_preview(&state, Vec2::new(2.0, 0.0), 0.01);
+    let preview = super::tools::tool_point_preview(&state.scene(), Vec2::new(2.0, 0.0), 0.01);
     assert_eq!(preview.len(), 1, "one branch remains");
     assert!(preview[0].is_equivalent_to(ProjectivePoint::real_affine(0.0, -2.0)));
 }
@@ -1755,15 +1844,15 @@ fn tool_mode_highlights_only_confirmed_inputs_and_hover() {
     let label = Label::parse("A").expect("label");
     state.active_tool = ActiveTool::Line;
     state.select_only(label.clone());
-    assert!(!super::paint::is_highlighted(&state, &label));
+    assert!(!super::paint::is_highlighted(&state.scene(), &label));
     state.tool_inputs.push(label.clone());
-    assert!(super::paint::is_highlighted(&state, &label));
+    assert!(super::paint::is_highlighted(&state.scene(), &label));
     state.tool_inputs.clear();
-    state.hovered.push(label.clone());
-    assert!(super::paint::is_highlighted(&state, &label));
-    state.hovered.clear();
+    state.pointer_mut().hovered.push(label.clone());
+    assert!(super::paint::is_highlighted(&state.scene(), &label));
+    state.pointer_mut().hovered.clear();
     state.active_tool = ActiveTool::Move;
-    assert!(super::paint::is_highlighted(&state, &label));
+    assert!(super::paint::is_highlighted(&state.scene(), &label));
 }
 
 #[test]
@@ -1992,10 +2081,10 @@ fn repeated_tool_inputs_earn_extra_highlight_rings() {
     state.tool_inputs = vec![a.clone(), b.clone(), a.clone()];
     assert_eq!(state.input_ring_count(&a), 2);
     assert_eq!(state.input_ring_count(&b), 1);
-    assert_eq!(super::paint::highlight_rings(&state, &a), 2);
-    assert_eq!(super::paint::highlight_rings(&state, &b), 1);
+    assert_eq!(super::paint::highlight_rings(&state.scene(), &a), 2);
+    assert_eq!(super::paint::highlight_rings(&state.scene(), &b), 1);
     let c = Label::parse("C").expect("label");
-    assert_eq!(super::paint::highlight_rings(&state, &c), 0);
+    assert_eq!(super::paint::highlight_rings(&state.scene(), &c), 0);
 }
 
 #[test]

@@ -6,7 +6,7 @@
 use bevy_egui::egui;
 
 use super::touch;
-use crate::state::{GuiState, UiPlatform, ViewRequest};
+use crate::state::{GuiState, PaneSlot, UiPlatform, ViewRequest};
 
 /// Distance from the canvas corner to the button group.
 const OVERLAY_MARGIN: f32 = 12.0;
@@ -27,20 +27,26 @@ pub(super) fn overlay_anchor(canvas: egui::Rect, margin: f32) -> egui::Pos2 {
     egui::pos2(canvas.right() - margin, canvas.bottom() - margin)
 }
 
-/// Draws the zoom/reset group at the canvas's bottom-right corner.
-pub(super) fn show_view_overlay(ui: &egui::Ui, state: &mut GuiState, platform: UiPlatform) {
-    let anchor = overlay_anchor(ui.max_rect(), OVERLAY_MARGIN);
-    egui::Area::new("canvas_view_controls".into())
+/// Draws one pane's zoom/reset group at its bottom-right corner.
+pub(super) fn show_view_overlay(
+    ui: &egui::Ui,
+    state: &mut GuiState,
+    platform: UiPlatform,
+    canvas: egui::Rect,
+    slot: PaneSlot,
+) {
+    let anchor = overlay_anchor(canvas, OVERLAY_MARGIN);
+    egui::Area::new(egui::Id::new(("canvas_view_controls", slot.index())))
         .order(egui::Order::Foreground)
         .pivot(egui::Align2::RIGHT_BOTTOM)
         .fixed_pos(anchor)
         .show(ui.ctx(), |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| view_buttons(ui, state, platform));
+            egui::Frame::popup(ui.style()).show(ui, |ui| view_buttons(ui, state, platform, slot));
         });
 }
 
-/// One button per deferred view request.
-fn view_buttons(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
+/// One button per deferred view request, applied to the pane that owns it.
+fn view_buttons(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform, slot: PaneSlot) {
     ui.horizontal(|ui| {
         for (icon, request, hint) in [
             (ViewIcon::ZoomOut, ViewRequest::ZoomOut, "Zoom out (-)"),
@@ -51,6 +57,7 @@ fn view_buttons(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
                 .on_hover_text(hint)
                 .clicked()
             {
+                state.activate_pane(slot);
                 state.view_request = Some(request);
             }
         }

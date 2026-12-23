@@ -566,8 +566,8 @@ mod tests {
 
     #[test]
     fn two_finger_pan_follows_the_centroid() {
-        let window = Window::default();
-        let translation = Vec3::new(3.0, 4.0, 0.0);
+        let rect = Rect::from_corners(Vec2::ZERO, Vec2::new(800.0, 600.0));
+        let translation = Vec2::new(3.0, 4.0);
         let scale = 0.5;
         let first = Vec2::new(100.0, 100.0);
         let second = Vec2::new(200.0, 100.0);
@@ -596,16 +596,16 @@ mod tests {
         assert_eq!(gesture.pan, delta);
         assert_eq!(gesture.zoom_factor, 1.0);
 
-        let before = screen_to_world(start_centroid, &window, translation, scale);
+        let before = screen_to_world(start_centroid, rect, translation, scale);
         let moved = pan_camera(translation, scale, gesture.pan);
-        let after = screen_to_world(start_centroid + delta, &window, moved, scale);
+        let after = screen_to_world(start_centroid + delta, rect, moved, scale);
         assert!((before - after).length() < 1e-4);
     }
 
     #[test]
     fn a_pinch_keeps_the_world_under_the_centroid_fixed() {
-        let window = Window::default();
-        let translation = Vec3::new(12.0, -7.0, 0.0);
+        let rect = Rect::from_corners(Vec2::ZERO, Vec2::new(800.0, 600.0));
+        let translation = Vec2::new(12.0, -7.0);
         let scale = 0.02_f32;
         let first = Vec2::new(100.0, 100.0);
         let second = Vec2::new(300.0, 100.0);
@@ -633,18 +633,13 @@ mod tests {
         assert_eq!(gesture.centroid, Vec2::new(210.0, 100.0));
         assert!(gesture.zoom_factor < 1.0, "spreading zooms in");
 
-        let before = screen_to_world(start_centroid, &window, translation, scale);
+        let before = screen_to_world(start_centroid, rect, translation, scale);
         let panned = pan_camera(translation, scale, gesture.pan);
-        let Some(step) = zoom_about(
-            gesture.centroid,
-            &window,
-            panned,
-            scale,
-            gesture.zoom_factor,
-        ) else {
+        let Some(step) = zoom_about(gesture.centroid, rect, panned, scale, gesture.zoom_factor)
+        else {
             panic!("a positive factor must zoom");
         };
-        let after = screen_to_world(gesture.centroid, &window, step.translation, step.scale);
+        let after = screen_to_world(gesture.centroid, rect, step.translation, step.scale);
 
         assert!(step.scale < scale, "a factor below one zooms in");
         assert!((before - after).length() < 1e-3);

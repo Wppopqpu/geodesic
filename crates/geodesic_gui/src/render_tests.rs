@@ -1,7 +1,7 @@
 //! Opt-in GPU regression capture: requires a display and a working GPU adapter.
 
-use crate::canvas::{draw_canvas, refresh_preview_snapshot};
-use crate::state::GuiState;
+use crate::canvas::{draw_canvas, refresh_preview_snapshots};
+use crate::state::{GuiState, PaneSlot, PaneView};
 use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
@@ -185,7 +185,16 @@ fn add_bounded_objects(state: &mut GuiState) {
     }
 }
 
-fn run_capture(state: GuiState, dpi: f32, scale: f32) {
+fn run_capture(mut state: GuiState, dpi: f32, scale: f32) {
+    // The capture has no egui chrome, so the single pane covers the window.
+    state.workspace.panes_mut().set_rect(
+        PaneSlot::Left,
+        bevy::math::Rect::from_corners(Vec2::ZERO, Vec2::new(640.0, 400.0)),
+    );
+    state.workspace.panes_mut().pane_mut(PaneSlot::Left).view = PaneView {
+        translation: Vec2::ZERO,
+        scale,
+    };
     let mut app = App::new();
     let winit = WinitPlugin {
         run_on_any_thread: true,
@@ -216,7 +225,7 @@ fn run_capture(state: GuiState, dpi: f32, scale: f32) {
     })
     .add_systems(
         Update,
-        (refresh_preview_snapshot, draw_canvas, capture_after_warmup).chain(),
+        (refresh_preview_snapshots, draw_canvas, capture_after_warmup).chain(),
     );
     assert_eq!(app.run(), AppExit::Success);
 }

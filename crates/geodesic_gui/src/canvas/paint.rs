@@ -5,10 +5,10 @@ use super::hit::{
 use super::view::{clipped_ray, grid_step};
 use crate::path_renderer::PathPainter;
 use crate::presentation::bevy_color;
-use crate::state::{ActiveTool, DragPreview, GuiState};
+use crate::state::{ActiveTool, CanvasScene};
 use bevy::color::Alpha;
 use bevy::prelude::*;
-use geodesic_core::{GeoCommand, GeometricObject, LocusParameter, ProjectiveLine, ProjectivePoint};
+use geodesic_core::{GeometricObject, ProjectiveLine, ProjectivePoint};
 use geodesic_document::{LinePattern, PointShape};
 
 #[allow(
@@ -28,7 +28,7 @@ pub(super) fn selected_canvas_color(style: &geodesic_document::ObjectStyle) -> C
 /// selected object in the move tool, or the object under the cursor.
 ///
 /// Hover is a transient hint and never counts as a selection.
-pub(super) fn is_highlighted(state: &GuiState, label: &geodesic_core::Label) -> bool {
+pub(super) fn is_highlighted(state: &CanvasScene<'_>, label: &geodesic_core::Label) -> bool {
     let confirmed = state.tool_inputs.contains(label)
         || (state.active_tool == ActiveTool::Mark
             && state
@@ -41,7 +41,7 @@ pub(super) fn is_highlighted(state: &GuiState, label: &geodesic_core::Label) -> 
 
 /// Halo layers for an object: one per repeated tool input, otherwise one when
 /// it is hovered or selected.
-pub(super) fn highlight_rings(state: &GuiState, label: &geodesic_core::Label) -> usize {
+pub(super) fn highlight_rings(state: &CanvasScene<'_>, label: &geodesic_core::Label) -> usize {
     match state.input_ring_count(label) {
         0 => usize::from(is_highlighted(state, label)),
         repeats => repeats,
@@ -84,7 +84,7 @@ fn ring_radius(base: f32, ring: usize) -> f32 {
 )]
 pub(super) fn paint_scene(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     size: Vec2,
     origin: Vec2,
     scale: f32,
@@ -200,7 +200,7 @@ fn paint_marquee(
 /// Paints every evaluated object in the order the painter layers them.
 fn paint_objects(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     snapshot: &geodesic_core::GeometrySnapshot,
     show_hidden: bool,
     half: Vec2,
@@ -215,7 +215,7 @@ fn paint_objects(
 /// Paints filled polygons below every stroke.
 fn paint_filled_polygons(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     snapshot: &geodesic_core::GeometrySnapshot,
     show_hidden: bool,
     origin: Vec2,
@@ -234,7 +234,7 @@ fn paint_filled_polygons(
 /// Paints straight and curved strokes.
 fn paint_strokes(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     snapshot: &geodesic_core::GeometrySnapshot,
     show_hidden: bool,
     half: Vec2,
@@ -285,7 +285,7 @@ fn paint_strokes(
 /// Paints point markers above every stroke.
 fn paint_points(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     snapshot: &geodesic_core::GeometrySnapshot,
     show_hidden: bool,
     half: Vec2,
@@ -299,49 +299,6 @@ fn paint_points(
         if let GeometricObject::Point(point) = object {
             paint_point(painter, state, label, *point, half, origin, scale);
         }
-    }
-}
-
-/// Evaluates the project with any active drag preview applied.
-pub(crate) fn preview_snapshot(state: &GuiState) -> Option<geodesic_core::GeometrySnapshot> {
-    let Some(preview) = state.preview.as_ref() else {
-        return state.project.construction.evaluate().ok();
-    };
-    let command = match preview {
-        DragPreview::Point { label, point } => GeoCommand::MovePoint {
-            label: label.clone(),
-            point: *point,
-        },
-        DragPreview::Line { label, line } => GeoCommand::MoveLine {
-            label: label.clone(),
-            line: *line,
-        },
-        DragPreview::ConstrainedPoint {
-            label, parameter, ..
-        } => GeoCommand::MovePointOnLocus {
-            label: label.clone(),
-            parameter: LocusParameter::real(*parameter),
-        },
-        DragPreview::Polygon { label, delta } => GeoCommand::TranslateFilledPolygon {
-            label: label.clone(),
-            dx: f64::from(delta.x),
-            dy: f64::from(delta.y),
-        },
-    };
-    state.project.construction.evaluate_preview(command).ok()
-}
-
-/// Keeps the shared preview snapshot current for the painter and captions.
-///
-/// It is written only when it changes, so idle frames leave
-/// [`GuiState`] untouched and the canvas can skip rebuilding its mesh.
-pub(crate) fn refresh_preview_snapshot(mut state: ResMut<GuiState>) {
-    if !state.is_changed() && state.preview_snapshot.is_some() {
-        return;
-    }
-    let snapshot = preview_snapshot(&state);
-    if state.preview_snapshot != snapshot {
-        state.preview_snapshot = snapshot;
     }
 }
 
@@ -374,7 +331,7 @@ pub(super) fn affine_view(origin: Vec2, half: Vec2, scale: f32) -> geodesic_core
 
 pub(super) fn paint_filled_polygon(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     label: &geodesic_core::Label,
     polygon: &geodesic_core::FilledPolygon,
     origin: Vec2,
@@ -396,7 +353,7 @@ pub(super) fn paint_filled_polygon(
 
 pub(super) fn paint_bounded_line(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     label: &geodesic_core::Label,
     start: geodesic_core::RealAffinePoint,
     end: geodesic_core::RealAffinePoint,
@@ -626,7 +583,7 @@ fn paint_dashed_segment(
 
 pub(super) fn paint_ray(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     label: &geodesic_core::Label,
     ray: geodesic_core::AffineRay,
     half: Vec2,
@@ -654,7 +611,7 @@ pub(super) fn paint_ray(
 
 pub(super) fn paint_vector(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     label: &geodesic_core::Label,
     vector: geodesic_core::AffineVector,
     origin: Vec2,
@@ -685,7 +642,7 @@ pub(super) fn paint_vector(
 
 pub(super) fn paint_conic(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     label: &geodesic_core::Label,
     conic: geodesic_core::ComplexProjectiveConic,
     half: Vec2,
@@ -712,7 +669,7 @@ pub(super) fn paint_conic(
 /// Paints one sampled conic branch: a dot for a single point, a stroke otherwise.
 fn paint_conic_polyline(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     label: &geodesic_core::Label,
     style: &geodesic_document::ObjectStyle,
     points: &[Vec2],
@@ -750,7 +707,7 @@ fn paint_conic_polyline(
 )]
 fn paint_conic_circle(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     label: &geodesic_core::Label,
     style: &geodesic_document::ObjectStyle,
     circle: geodesic_core::AffineCircle,
@@ -790,7 +747,7 @@ fn paint_conic_circle(
 
 pub(super) fn paint_arc(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     label: &geodesic_core::Label,
     arc: geodesic_core::AffineCircularArc,
     origin: Vec2,
@@ -830,7 +787,7 @@ pub(super) fn paint_arc(
 
 pub(super) fn paint_sector(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     label: &geodesic_core::Label,
     sector: geodesic_core::AffineCircularSector,
     origin: Vec2,
@@ -849,7 +806,7 @@ pub(super) fn paint_sector(
 /// Paints the highlight rings around a sector's arc and radii.
 fn paint_sector_rings(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     label: &geodesic_core::Label,
     style: &geodesic_document::ObjectStyle,
     center: Vec2,
@@ -899,7 +856,7 @@ fn paint_sector_outline(
 /// Draws the actual point a cursor tool would define at 50% opacity.
 fn paint_point_preview(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     half: Vec2,
     origin: Vec2,
     scale: f32,
@@ -934,7 +891,7 @@ fn paint_point_preview(
 )]
 pub(super) fn paint_point(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     label: &geodesic_core::Label,
     point: ProjectivePoint,
     half: Vec2,
@@ -1013,7 +970,7 @@ fn paint_point_marker(
 )]
 pub(super) fn paint_line(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &CanvasScene<'_>,
     snapshot: &geodesic_core::GeometrySnapshot,
     label: &geodesic_core::Label,
     line: ProjectiveLine,

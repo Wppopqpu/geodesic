@@ -1,10 +1,8 @@
-use bevy::prelude::{Camera2d, Projection, Query, Transform, Vec2, Window, With};
-use bevy::window::PrimaryWindow;
 use bevy_egui::egui;
 use geodesic_core::{GeometricObject, GeometrySnapshot, Label, Renderability};
 use geodesic_presentation::{LabelCandidate, LabelDirection, place_labels};
 
-use crate::state::GuiState;
+use crate::state::{Document, PaneView};
 
 /// A caption entry awaiting placement.
 struct Entry<'a> {
@@ -17,21 +15,23 @@ struct Entry<'a> {
 /// Camera transform and viewport of one caption pass.
 #[derive(Clone, Copy)]
 struct CaptionView {
-    origin: Vec2,
+    origin: bevy::math::Vec2,
     scale: f32,
-    half: Vec2,
+    half: egui::Vec2,
+    center: egui::Pos2,
 }
 
 impl CaptionView {
-    fn new(window: &Window, transform: &Transform, scale: f32) -> Self {
+    fn new(rect: egui::Rect, view: PaneView) -> Self {
         Self {
-            origin: transform.translation.truncate(),
-            scale,
-            half: window.size() / 2.0,
+            origin: view.translation,
+            scale: view.scale,
+            half: rect.size() / 2.0,
+            center: rect.center(),
         }
     }
 
-    /// World position in viewport-local pixels, y down.
+    /// World position in window pixels, y down.
     #[allow(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
@@ -40,49 +40,48 @@ impl CaptionView {
     fn to_screen(self, x: f64, y: f64) -> egui::Pos2 {
         egui::pos2(
             ((x - f64::from(self.origin.x)) / f64::from(self.scale) + f64::from(self.half.x))
-                as f32,
+                as f32
+                + self.center.x
+                - self.half.x,
             (f64::from(self.half.y) - (y - f64::from(self.origin.y)) / f64::from(self.scale))
-                as f32,
+                as f32
+                + self.center.y
+                - self.half.y,
         )
     }
 }
 
-/// Draws captions with flandre's automatic direction placement.
+/// Draws one pane's captions with flandre's automatic direction placement.
 pub(super) fn draw_captions(
     ui: &egui::Ui,
-    state: &GuiState,
+    document: &Document,
+    view: PaneView,
+    rect: egui::Rect,
     typesetting: &crate::math::MathTypesetting,
-    windows: &Query<&Window, With<PrimaryWindow>>,
-    camera: &Query<(&Transform, &Projection), With<Camera2d>>,
     color: egui::Color32,
 ) {
-    let (Ok(window), Ok((transform, Projection::Orthographic(projection)))) =
-        (windows.single(), camera.single())
-    else {
-        return;
-    };
     let Some(font) = typesetting.font.as_ref() else {
         return;
     };
     // Follow the shared drag preview, so a caption moves with its object.
-    let Some(snapshot) = state.preview_snapshot.as_ref() else {
+    let Some(snapshot) = document.preview_snapshot.as_ref() else {
         return;
     };
-    let view = CaptionView::new(window, transform, projection.scale);
-    let obstacles = caption_obstacles(state, snapshot, view);
-    let entries = caption_entries(state, snapshot, font, color, view);
+    let view = CaptionView::new(rect, view);
+    let obstacles = caption_obstacles(document, snapshot, view);
+    let entries = caption_entries(document, snapshot, font, color, view);
     paint_captions(ui.painter(), font, &entries, &obstacles, color);
 }
 
 /// Screen positions of visible points, which captions try to avoid.
 fn caption_obstacles(
-    state: &GuiState,
+    document: &Document,
     snapshot: &GeometrySnapshot,
     view: CaptionView,
 ) -> Vec<(f64, f64)> {
     snapshot
         .iter()
-        .filter(|(label, _)| state.project.is_visible(label))
+        .filter(|(label, _)| document.project.is_visible(label))
         .filter_map(|(_, object)| {
             let GeometricObject::Point(point) = object else {
                 return None;
@@ -96,17 +95,17 @@ fn caption_obstacles(
         .collect()
 }
 
-/// Lays out every visible caption of the project.
+/// Lays out every visible caption of the document.
 fn caption_entries<'a>(
-    state: &'a GuiState,
+    document: &'a Document,
     snapshot: &GeometrySnapshot,
     font: &latex_rust::MathFont,
     color: egui::Color32,
     view: CaptionView,
 ) -> Vec<Entry<'a>> {
     let mut entries = Vec::new();
-    for (label, caption) in &state.project.captions {
-        if let Some(entry) = caption_entry(state, snapshot, font, color, view, label, caption) {
+    for (label, caption) in &document.project.captions {
+        if let Some(entry) = caption_entry(document, snapshot, font, color, view, label, caption) {
             entries.push(entry);
         }
     }
@@ -115,7 +114,7 @@ fn caption_entries<'a>(
 
 /// Lays out one caption, or drops it when its object has no anchor.
 fn caption_entry<'a>(
-    state: &GuiState,
+    document: &Document,
     snapshot: &GeometrySnapshot,
     font: &latex_rust::MathFont,
     color: egui::Color32,
@@ -123,20 +122,20 @@ fn caption_entry<'a>(
     label: &Label,
     caption: &'a str,
 ) -> Option<Entry<'a>> {
-    if !state.project.is_visible(label) {
+    if !document.project.is_visible(label) {
         return None;
     }
     let object = snapshot.object(label)?;
     let anchor = crate::canvas::caption_anchor(
-        &state.project,
+        &document.project,
         snapshot,
         label,
         &object,
         view.origin,
         view.scale,
-        view.half,
+        bevy::math::Vec2::new(view.half.x, view.half.y),
     )?;
-    let anchor = egui::pos2(anchor.x + view.half.x, view.half.y - anchor.y);
+    let anchor = egui::pos2(view.center.x + anchor.x, view.center.y - anchor.y);
     let size = geodesic_presentation::CAPTION_FONT_SIZE_PT;
     let (ink, typeset) = crate::math::latex_rect(font, caption, size, color).map_or_else(
         || (plain_text_ink(caption, size), false),

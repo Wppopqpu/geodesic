@@ -257,7 +257,7 @@ fn overlay_candidates(
 /// an unmarked incidence.
 pub(crate) fn paint_overlay(
     painter: &mut PathPainter,
-    state: &GuiState,
+    state: &crate::state::CanvasScene<'_>,
     snapshot: &GeometrySnapshot,
     half: Vec2,
     origin: Vec2,

@@ -5,15 +5,27 @@ use super::selection::{
     context_menu_target, select_canvas_object, select_canvas_object_including_hidden,
 };
 use super::tools::{apply_tool_click, tool_hover_target};
-use super::view::{canvas_contains, pan_camera, screen_to_world, zoom_about};
+use super::view::{
+    canvas_contains, cursor_to_pane, pan_camera, pane_at, screen_to_world, zoom_about,
+};
 use crate::state::{
-    ActiveTool, CanvasContextMenu, DragGesture, GuiState, InputModifiers, UiPlatform,
+    ActiveTool, DragGesture, GuiState, InputModifiers, Marquee, PanePointer, PaneSlot, PaneView,
+    UiPlatform,
 };
 use bevy::input::mouse::{MouseMotion, MouseWheel};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiContexts, egui};
 use geodesic_core::GeoCommand;
+
+/// Everything one canvas input frame must route to a pane.
+struct InputDevices<'a> {
+    window: &'a Window,
+    pointer: &'a CanvasPointer,
+    mouse_buttons: &'a ButtonInput<MouseButton>,
+    keyboard: &'a ButtonInput<KeyCode>,
+    platform: UiPlatform,
+}
 
 #[allow(
     clippy::needless_pass_by_value,
@@ -30,93 +42,268 @@ pub(crate) fn canvas_input(
     mouse_buttons: Res<ButtonInput<MouseButton>>,
     keyboard: Res<ButtonInput<KeyCode>>,
     platform: Res<UiPlatform>,
-    mut camera: Query<(&mut Transform, &mut Projection), With<Camera2d>>,
     mut state: ResMut<GuiState>,
 ) {
     // Always drain raw messages. Otherwise a wheel or motion event received over
     // a sidebar can be applied later when the cursor returns to the canvas.
     let wheel_events: Vec<_> = mouse_wheel.read().copied().collect();
     let motion_events: Vec<_> = mouse_motion.read().copied().collect();
-    if pointer.suppress_single {
-        // A two-finger gesture owns the canvas. Discard the pending
-        // single-finger gesture without committing a click or drag.
-        discard_single_pointer_state(&mut state);
-    }
     let Ok(window) = windows.single() else {
         return;
     };
-    let Some(focus) = pointer_focus(&mut state, window, &pointer, &mut egui_contexts, *platform)
-    else {
-        return;
-    };
-    let Ok((mut transform, mut projection)) = camera.single_mut() else {
-        return;
-    };
-    let Projection::Orthographic(orthographic) = projection.as_mut() else {
-        return;
-    };
-    let mut view = CanvasView {
-        transform: &mut transform,
-        orthographic,
+    let devices = InputDevices {
         window,
+        pointer: &pointer,
+        mouse_buttons: &mouse_buttons,
+        keyboard: &keyboard,
+        platform: *platform,
     };
-    apply_wheel_zoom(&mut view, &wheel_events, focus, &mut state);
-    apply_middle_pan(&mut view, &mouse_buttons, &motion_events, focus, &mut state);
-    let frame = InputFrame::new(&view, &pointer, focus);
-    update_cursor_world(&mut state, &frame);
-    if handle_pointer_gesture(&mut view, &mut state, &frame, *platform) {
+    route_canvas_input(
+        &mut state,
+        &devices,
+        &mut egui_contexts,
+        &wheel_events,
+        &motion_events,
+    );
+}
+
+/// Routes one frame to the pane under the pointer and restores the previous
+/// active pane after a pure hover.
+fn route_canvas_input(
+    state: &mut GuiState,
+    devices: &InputDevices<'_>,
+    egui_contexts: &mut EguiContexts,
+    wheel_events: &[MouseWheel],
+    motion_events: &[MouseMotion],
+) {
+    if devices.pointer.suppress_single {
+        // A two-finger gesture owns the canvas. Discard the pending
+        // single-finger gesture without committing a click or drag.
+        discard_single_pointer_state(&mut state.active_pane_mut().pointer);
+    }
+    let Some(cursor) = devices.pointer.position else {
+        clear_cursor_world(&mut state.active_pane_mut().pointer);
+        return;
+    };
+    let cursor_slot = pane_at(cursor, devices.window, state, devices.platform);
+    let two_finger = devices.pointer.two_finger.is_some();
+    track_gesture_pane(state, two_finger, cursor_slot);
+    let gesture_slot = state
+        .workspace
+        .panes()
+        .gesture_slot()
+        .or(state.gesture_pane);
+    let Some(interaction_slot) = gesture_slot.or(cursor_slot) else {
+        clear_all_pointer_state(state);
+        return;
+    };
+    let pressed = pointer_pressed(devices, two_finger);
+    activate_pressed_pane(state, pressed, gesture_slot, cursor_slot);
+    let previous = state.active_slot();
+    let switched = previous != interaction_slot;
+    if switched {
+        state.activate_pane(interaction_slot);
+    }
+    let restore = switched && !pressed && gesture_slot.is_none();
+    clear_inactive_pointer_state(state, interaction_slot);
+
+    let (mut view, mut pane_pointer, rect) = take_interaction(state, interaction_slot);
+    process_canvas_input(
+        state,
+        devices,
+        egui_contexts,
+        &mut view,
+        &mut pane_pointer,
+        rect,
+        wheel_events,
+        motion_events,
+        restore,
+    );
+    store_interaction(state, interaction_slot, view, pane_pointer);
+    end_gesture_tracking(state, two_finger);
+    if restore {
+        state.activate_pane(previous);
+    }
+}
+
+/// Remembers which pane owns a touch gesture that has no press fields.
+fn track_gesture_pane(state: &mut GuiState, two_finger: bool, cursor_slot: Option<PaneSlot>) {
+    if two_finger
+        && state.gesture_pane.is_none()
+        && let Some(slot) = cursor_slot
+    {
+        state.gesture_pane = Some(slot);
+    }
+}
+
+/// Whether this frame starts or continues a press-like gesture.
+fn pointer_pressed(devices: &InputDevices<'_>, two_finger: bool) -> bool {
+    devices.pointer.primary.just_pressed
+        || devices.pointer.secondary.just_pressed
+        || devices.mouse_buttons.just_pressed(MouseButton::Middle)
+        || two_finger
+        || devices.pointer.long_press.is_some()
+}
+
+/// Activates the pressed pane and dismisses the other pane's overlays.
+fn activate_pressed_pane(
+    state: &mut GuiState,
+    pressed: bool,
+    gesture_slot: Option<PaneSlot>,
+    cursor_slot: Option<PaneSlot>,
+) {
+    if !pressed || gesture_slot.is_some() {
         return;
     }
-    if pointer.suppress_single {
+    let Some(slot) = cursor_slot else {
+        return;
+    };
+    for other in PaneSlot::ALL {
+        if other != slot {
+            let pointer = &mut state.workspace.panes_mut().pane_mut(other).pointer;
+            pointer.context_menu = None;
+            pointer.context_click_origin = None;
+        }
+    }
+    state.activate_pane(slot);
+}
+
+/// Clears every pane's transient pointer state.
+fn clear_all_pointer_state(state: &mut GuiState) {
+    for slot in PaneSlot::ALL {
+        clear_transient_state(&mut state.workspace.panes_mut().pane_mut(slot).pointer);
+    }
+}
+
+/// Clears hover state outside the interaction pane without ending a gesture.
+fn clear_inactive_pointer_state(state: &mut GuiState, interaction_slot: PaneSlot) {
+    for slot in PaneSlot::ALL {
+        if slot == interaction_slot {
+            continue;
+        }
+        let pane = state.workspace.panes_mut().pane_mut(slot);
+        if !pane.pointer.has_gesture() {
+            clear_transient_state(&mut pane.pointer);
+        }
+    }
+}
+
+/// Moves one pane's view and pointer state out so input can borrow the
+/// document separately.
+fn take_interaction(state: &mut GuiState, slot: PaneSlot) -> (PaneView, PanePointer, Rect) {
+    let view = state.pane(slot).view;
+    let rect = state.pane(slot).rect;
+    let pointer = std::mem::take(&mut state.workspace.panes_mut().pane_mut(slot).pointer);
+    (view, pointer, rect)
+}
+
+/// Writes one pane's view and pointer state back after input.
+fn store_interaction(state: &mut GuiState, slot: PaneSlot, view: PaneView, pointer: PanePointer) {
+    let pane = state.workspace.panes_mut().pane_mut(slot);
+    pane.view = view;
+    pane.pointer = pointer;
+}
+
+/// Drops the recorded touch gesture once no gesture remains.
+fn end_gesture_tracking(state: &mut GuiState, two_finger: bool) {
+    if !two_finger && state.workspace.panes().gesture_slot().is_none() {
+        state.gesture_pane = None;
+    }
+}
+
+/// Processes one frame against the interaction pane.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "One frame needs the pane, pointer state, devices, and drained events."
+)]
+fn process_canvas_input(
+    state: &mut GuiState,
+    devices: &InputDevices<'_>,
+    egui_contexts: &mut EguiContexts,
+    view: &mut PaneView,
+    pointer: &mut PanePointer,
+    rect: Rect,
+    wheel_events: &[MouseWheel],
+    motion_events: &[MouseMotion],
+    hover_only: bool,
+) {
+    let Some(focus) = pointer_focus(state, pointer, devices, egui_contexts, rect) else {
+        return;
+    };
+    apply_wheel_zoom(view, rect, wheel_events, focus, pointer);
+    apply_middle_pan(view, pointer, devices.mouse_buttons, motion_events, focus);
+    let frame = InputFrame::new(view, pointer_snapshot(devices.pointer), focus, rect);
+    update_cursor_world(pointer, &frame);
+    if handle_pointer_gesture(view, state, pointer, &frame) {
+        return;
+    }
+    if devices.pointer.suppress_single {
         // The finger left after a pinch or long press is inert until every
         // finger lifts.
         return;
     }
-    handle_tools(&mut view, &mut state, &keyboard, &mut egui_contexts, &frame);
+    handle_tools(
+        state,
+        pointer,
+        devices.keyboard,
+        egui_contexts,
+        &frame,
+        view,
+        hover_only,
+    );
 }
 
-/// The camera and window one canvas input frame draws into.
-struct CanvasView<'a> {
-    transform: &'a mut Transform,
-    orthographic: &'a mut OrthographicProjection,
-    window: &'a Window,
+/// Pointer buttons needed after the pane is resolved.
+#[derive(Clone, Copy)]
+struct PointerSnapshot {
+    primary: ButtonState,
+    secondary: ButtonState,
+    two_finger: Option<TwoFingerDelta>,
+    long_press: Option<Vec2>,
 }
 
-/// Pointer position and canvas membership resolved before the camera is read.
+fn pointer_snapshot(pointer: &CanvasPointer) -> PointerSnapshot {
+    PointerSnapshot {
+        primary: pointer.primary,
+        secondary: pointer.secondary,
+        two_finger: pointer.two_finger,
+        long_press: pointer.long_press,
+    }
+}
+
+/// Pointer position and canvas membership resolved before the pane is read.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct PointerFocus {
     /// Window-space cursor position.
     cursor: Vec2,
-    /// Whether the cursor lies over the canvas area.
+    /// Whether the cursor lies over the interaction pane.
     on_canvas: bool,
 }
 
-/// Everything one canvas input frame works with after the camera is resolved.
-struct InputFrame<'a> {
-    pointer: &'a CanvasPointer,
+/// Everything one canvas input frame works with after the pane is resolved.
+struct InputFrame {
+    pointer: PointerSnapshot,
+    /// The pane's rectangle in window-logical coordinates.
+    rect: Rect,
     /// Window-space cursor position.
     cursor: Vec2,
     /// World-space cursor position.
     world: Vec2,
     /// World units per screen pixel.
     scale: f32,
-    /// Whether the cursor lies over the canvas area.
+    /// Whether the cursor lies over the interaction pane.
     on_canvas: bool,
 }
 
-impl<'a> InputFrame<'a> {
-    /// Resolves the world position of the cursor through the current camera.
-    fn new(view: &CanvasView<'_>, pointer: &'a CanvasPointer, focus: PointerFocus) -> Self {
+impl InputFrame {
+    /// Resolves the world position of the cursor through the pane's view.
+    fn new(view: &PaneView, pointer: PointerSnapshot, focus: PointerFocus, rect: Rect) -> Self {
         Self {
             pointer,
+            rect,
             cursor: focus.cursor,
-            world: screen_to_world(
-                focus.cursor,
-                view.window,
-                view.transform.translation,
-                view.orthographic.scale,
-            ),
-            scale: view.orthographic.scale,
+            world: screen_to_world(focus.cursor, rect, view.translation, view.scale),
+            scale: view.scale,
             on_canvas: focus.on_canvas,
         }
     }
@@ -124,16 +311,13 @@ impl<'a> InputFrame<'a> {
 
 /// Resolves the cursor and decides whether the canvas should receive it.
 fn pointer_focus(
-    state: &mut GuiState,
-    window: &Window,
-    pointer: &CanvasPointer,
+    state: &GuiState,
+    pointer: &mut PanePointer,
+    devices: &InputDevices<'_>,
     egui_contexts: &mut EguiContexts,
-    platform: UiPlatform,
+    rect: Rect,
 ) -> Option<PointerFocus> {
-    let Some(cursor) = pointer.position else {
-        clear_cursor_world(state);
-        return None;
-    };
+    let cursor = devices.pointer.position?;
     // `egui_wants_pointer_input` reflects the previous egui pass. On touch
     // there is no hover, so a tap on a floating window arrives before egui has
     // registered the pointer there. The layer under the pointer is already
@@ -141,150 +325,153 @@ fn pointer_focus(
     let egui_wants_pointer_input = egui_contexts.ctx_mut().is_ok_and(|context| {
         context.egui_wants_pointer_input() || pointer_over_egui(context, cursor)
     });
-    let on_canvas = canvas_contains(cursor, window, state, platform);
-    let gesture_active = state.dragging.is_some()
-        || state.pan_cursor.is_some()
-        || state.middle_pan_cursor.is_some()
-        || state.marquee.is_some()
-        || pointer.two_finger.is_some();
+    let gesture_active = pointer.dragging.is_some()
+        || pointer.pan_cursor.is_some()
+        || pointer.middle_pan_cursor.is_some()
+        || pointer.marquee.is_some()
+        || devices.pointer.two_finger.is_some();
+    // A gesture keeps the pane it started in; otherwise membership follows the
+    // pane under the pointer, which already excludes every chrome panel.
+    let on_canvas = if gesture_active {
+        rect.contains(cursor)
+    } else {
+        canvas_contains(cursor, devices.window, state, devices.platform)
+    };
     // The context menu is an egui overlay on top of the canvas. Let its buttons
     // consume pointer input instead of also selecting or dragging the geometry
     // behind them.
     if egui_wants_pointer_input && !gesture_active {
-        state.hovered.clear();
-        clear_cursor_world(state);
+        pointer.hovered.clear();
+        clear_cursor_world(pointer);
         return None;
     }
     if !on_canvas && !gesture_active {
-        clear_transient_state(state);
+        clear_transient_state(pointer);
         return None;
     }
     Some(PointerFocus { cursor, on_canvas })
 }
 
 /// Drops the pending single-finger gesture while a touch gesture owns the canvas.
-fn discard_single_pointer_state(state: &mut GuiState) {
-    state.dragging = None;
-    state.preview = None;
-    state.pan_cursor = None;
-    state.marquee = None;
-    state.hovered.clear();
+fn discard_single_pointer_state(pointer: &mut PanePointer) {
+    pointer.dragging = None;
+    pointer.preview = None;
+    pointer.pan_cursor = None;
+    pointer.marquee = None;
+    pointer.hovered.clear();
 }
 
-fn clear_cursor_world(state: &mut GuiState) {
-    if state.cursor_world.is_some() {
-        state.cursor_world = None;
+fn clear_cursor_world(pointer: &mut PanePointer) {
+    if pointer.cursor_world.is_some() {
+        pointer.cursor_world = None;
     }
 }
 
 /// Clears the pointer state of a frame that left the canvas.
 ///
-/// Writes only when something is set, so idle frames leave [`GuiState`]
-/// unchanged and the canvas can skip rebuilding its mesh.
-fn clear_transient_state(state: &mut GuiState) {
-    let has_transient_state = state.dragging.is_some()
-        || state.preview.is_some()
-        || state.pan_cursor.is_some()
-        || state.middle_pan_cursor.is_some()
-        || !state.hovered.is_empty()
-        || state.cursor_world.is_some();
+/// Writes only when something is set, so idle frames leave the pane unchanged.
+fn clear_transient_state(pointer: &mut PanePointer) {
+    let has_transient_state = pointer.dragging.is_some()
+        || pointer.preview.is_some()
+        || pointer.pan_cursor.is_some()
+        || pointer.middle_pan_cursor.is_some()
+        || !pointer.hovered.is_empty()
+        || pointer.cursor_world.is_some();
     if has_transient_state {
-        state.dragging = None;
-        state.preview = None;
-        state.pan_cursor = None;
-        state.middle_pan_cursor = None;
-        state.hovered.clear();
-        state.cursor_world = None;
+        pointer.dragging = None;
+        pointer.preview = None;
+        pointer.pan_cursor = None;
+        pointer.middle_pan_cursor = None;
+        pointer.hovered.clear();
+        pointer.cursor_world = None;
     }
 }
 
 /// Zooms about the cursor for every wheel event while it is on the canvas.
 fn apply_wheel_zoom(
-    view: &mut CanvasView<'_>,
+    view: &mut PaneView,
+    rect: Rect,
     wheel_events: &[MouseWheel],
     focus: PointerFocus,
-    state: &mut GuiState,
+    pointer: &mut PanePointer,
 ) {
     if !focus.on_canvas {
         return;
     }
     if !wheel_events.is_empty() {
-        state.context_menu = None;
+        pointer.context_menu = None;
     }
     for event in wheel_events {
         if let Some(step) = zoom_about(
             focus.cursor,
-            view.window,
-            view.transform.translation,
-            view.orthographic.scale,
+            rect,
+            view.translation,
+            view.scale,
             1.0 - event.y * 0.1,
         ) {
-            view.transform.translation = step.translation;
-            view.orthographic.scale = step.scale;
+            view.translation = step.translation;
+            view.scale = step.scale;
         }
     }
 }
 
-/// Pans the camera while the middle mouse button is held.
+/// Pans the pane while the middle mouse button is held.
 fn apply_middle_pan(
-    view: &mut CanvasView<'_>,
+    view: &mut PaneView,
+    pointer: &mut PanePointer,
     mouse_buttons: &ButtonInput<MouseButton>,
     motion_events: &[MouseMotion],
     focus: PointerFocus,
-    state: &mut GuiState,
 ) {
     if mouse_buttons.just_pressed(MouseButton::Middle) && focus.on_canvas {
-        state.middle_pan_cursor = Some(focus.cursor);
+        pointer.middle_pan_cursor = Some(focus.cursor);
     }
-    if mouse_buttons.pressed(MouseButton::Middle) && state.middle_pan_cursor.is_some() {
+    if mouse_buttons.pressed(MouseButton::Middle) && pointer.middle_pan_cursor.is_some() {
         for event in motion_events {
-            view.transform.translation.x -= event.delta.x * view.orthographic.scale;
-            view.transform.translation.y += event.delta.y * view.orthographic.scale;
+            view.translation.x -= event.delta.x * view.scale;
+            view.translation.y += event.delta.y * view.scale;
         }
     }
     if mouse_buttons.just_released(MouseButton::Middle) {
-        state.middle_pan_cursor = None;
+        pointer.middle_pan_cursor = None;
     }
 }
 
-fn update_cursor_world(state: &mut GuiState, frame: &InputFrame<'_>) {
+fn update_cursor_world(pointer: &mut PanePointer, frame: &InputFrame) {
     if frame.on_canvas {
-        if state.cursor_world != Some(frame.world) {
-            state.cursor_world = Some(frame.world);
+        if pointer.cursor_world != Some(frame.world) {
+            pointer.cursor_world = Some(frame.world);
         }
-    } else if state.cursor_world.is_some() {
-        state.cursor_world = None;
+    } else if pointer.cursor_world.is_some() {
+        pointer.cursor_world = None;
     }
 }
 
 /// Applies a two-finger gesture or long press, either of which ends the frame.
 fn handle_pointer_gesture(
-    view: &mut CanvasView<'_>,
+    view: &mut PaneView,
     state: &mut GuiState,
-    frame: &InputFrame<'_>,
-    platform: UiPlatform,
+    pointer: &mut PanePointer,
+    frame: &InputFrame,
 ) -> bool {
     if let Some(gesture) = frame.pointer.two_finger {
+        // The gesture stays with the pane where it started even when the
+        // fingers drift across the divider.
+        apply_two_finger_gesture(view, frame.rect, gesture);
         if frame.on_canvas {
-            apply_two_finger_gesture(view, gesture);
-            state.cursor_world = Some(screen_to_world(
+            pointer.cursor_world = Some(screen_to_world(
                 frame.cursor,
-                view.window,
-                view.transform.translation,
-                view.orthographic.scale,
+                frame.rect,
+                view.translation,
+                view.scale,
             ));
         }
         return true;
     }
     if let Some(position) = frame.pointer.long_press {
-        if canvas_contains(position, view.window, state, platform) {
-            let world = screen_to_world(
-                position,
-                view.window,
-                view.transform.translation,
-                view.orthographic.scale,
-            );
-            open_context_menu(state, position, world, view.orthographic.scale);
+        if frame.rect.contains(position) {
+            let world = screen_to_world(position, frame.rect, view.translation, view.scale);
+            open_context_menu(state, pointer, position, world, view.scale);
         }
         return true;
     }
@@ -293,11 +480,13 @@ fn handle_pointer_gesture(
 
 /// Handles the marking, visibility, context-menu, hover, and move input.
 fn handle_tools(
-    view: &mut CanvasView<'_>,
     state: &mut GuiState,
+    pointer: &mut PanePointer,
     keyboard: &ButtonInput<KeyCode>,
     egui_contexts: &mut EguiContexts,
-    frame: &InputFrame<'_>,
+    frame: &InputFrame,
+    view: &mut PaneView,
+    hover_only: bool,
 ) {
     // The marking tool locks construction, but panning and zooming stay available.
     // Held keys and touch latches feed one modifier source for every decision.
@@ -308,47 +497,49 @@ fn handle_tools(
         state.modifier_latch,
     );
     if state.active_tool == ActiveTool::Mark {
-        handle_marking(view, state, frame, frame.pointer.primary, modifiers.alt);
+        handle_marking(state, pointer, frame, frame.pointer.primary, modifiers.alt);
         return;
     }
     // The show/hide tool only toggles visibility; panning and zooming stay available.
     if state.active_tool == ActiveTool::Visibility {
-        handle_visibility(view, state, frame, frame.pointer.primary);
+        handle_visibility(state, pointer, frame, frame.pointer.primary);
         return;
     }
-    if handle_secondary_button(state, frame) {
+    if handle_secondary_button(state, pointer, frame) {
         return;
     }
-    update_hover_target(state, frame, modifiers.alt);
-    handle_delete_shortcut(state, keyboard, egui_contexts, frame);
-    handle_primary_button(view, state, frame, modifiers);
+    update_hover_target(state, pointer, frame, modifiers.alt);
+    if !hover_only {
+        handle_delete_shortcut(state, keyboard, egui_contexts, frame);
+    }
+    handle_primary_button(view, state, pointer, frame, modifiers);
 }
 
 /// The marking tool: clicks mark incidences, empty presses pan.
 fn handle_marking(
-    view: &mut CanvasView<'_>,
     state: &mut GuiState,
-    frame: &InputFrame<'_>,
+    pointer: &mut PanePointer,
+    frame: &InputFrame,
     primary: ButtonState,
     alt: bool,
 ) {
     if frame.on_canvas && primary.just_pressed {
         if select_canvas_object(&state.project, frame.world, frame.scale).is_some() {
             super::marking::handle_click(state, frame.world, frame.scale, alt);
-            state.pan_cursor = None;
+            pointer.pan_cursor = None;
         } else {
-            state.pan_cursor = Some(frame.cursor);
+            pointer.pan_cursor = Some(frame.cursor);
         }
     }
-    continue_pan(view, state, frame.cursor, primary);
-    state.hovered.clear();
+    continue_pan(state, pointer, frame.cursor, primary);
+    pointer.hovered.clear();
 }
 
 /// The show/hide tool: clicks toggle the object under the cursor.
 fn handle_visibility(
-    view: &mut CanvasView<'_>,
     state: &mut GuiState,
-    frame: &InputFrame<'_>,
+    pointer: &mut PanePointer,
+    frame: &InputFrame,
     primary: ButtonState,
 ) {
     let target = frame
@@ -356,48 +547,57 @@ fn handle_visibility(
         .then(|| select_canvas_object_including_hidden(&state.project, frame.world, frame.scale))
         .flatten();
     let hovered: Vec<_> = target.iter().cloned().collect();
-    if state.hovered != hovered {
-        state.hovered = hovered;
+    if pointer.hovered != hovered {
+        pointer.hovered = hovered;
     }
     if frame.on_canvas && primary.just_pressed {
         if let Some(label) = target {
             state.toggle_visibility(&label);
-            state.pan_cursor = None;
+            pointer.pan_cursor = None;
         } else {
-            state.pan_cursor = Some(frame.cursor);
+            pointer.pan_cursor = Some(frame.cursor);
         }
     }
-    continue_pan(view, state, frame.cursor, primary);
+    continue_pan(state, pointer, frame.cursor, primary);
 }
 
 /// Right-click and long-press context menu handling; returns whether the
 /// frame was consumed.
-fn handle_secondary_button(state: &mut GuiState, frame: &InputFrame<'_>) -> bool {
+fn handle_secondary_button(
+    state: &mut GuiState,
+    pointer: &mut PanePointer,
+    frame: &InputFrame,
+) -> bool {
     let secondary = frame.pointer.secondary;
     if secondary.just_pressed && frame.on_canvas {
-        state.context_click_origin = Some(frame.cursor);
+        pointer.context_click_origin = Some(frame.cursor);
         return true;
     }
     if !secondary.just_released {
         return false;
     }
-    let Some(origin) = state.context_click_origin.take() else {
+    let Some(origin) = pointer.context_click_origin.take() else {
         return true;
     };
     if frame.on_canvas && context_menu_is_click(origin, frame.cursor) {
-        open_context_menu(state, frame.cursor, frame.world, frame.scale);
+        open_context_menu(state, pointer, frame.cursor, frame.world, frame.scale);
     }
     true
 }
 
-fn update_hover_target(state: &mut GuiState, frame: &InputFrame<'_>, alt: bool) {
+fn update_hover_target(
+    state: &mut GuiState,
+    pointer: &mut PanePointer,
+    frame: &InputFrame,
+    alt: bool,
+) {
     let hovered = if frame.on_canvas {
         tool_hover_target(state, frame.world, frame.scale, alt)
     } else {
         Vec::new()
     };
-    if state.hovered != hovered {
-        state.hovered = hovered;
+    if pointer.hovered != hovered {
+        pointer.hovered = hovered;
     }
 }
 
@@ -406,7 +606,7 @@ fn handle_delete_shortcut(
     state: &mut GuiState,
     keyboard: &ButtonInput<KeyCode>,
     egui_contexts: &mut EguiContexts,
-    frame: &InputFrame<'_>,
+    frame: &InputFrame,
 ) {
     let egui_wants_keyboard = egui_contexts
         .ctx_mut()
@@ -427,9 +627,9 @@ fn handle_delete_shortcut(
 /// Returns whether the press belongs to a tool, which ends the frame.
 fn begin_primary_press(
     state: &mut GuiState,
-    frame: &InputFrame<'_>,
+    pointer: &mut PanePointer,
+    frame: &InputFrame,
     modifiers: InputModifiers,
-    window: &Window,
 ) -> bool {
     if state.active_tool != ActiveTool::Move {
         if !state.project_is_editable() {
@@ -440,16 +640,16 @@ fn begin_primary_press(
         apply_tool_click(state, frame.world, frame.scale, modifiers.alt);
         return true;
     }
-    apply_move_press(state, frame, modifiers, window);
+    apply_move_press(state, pointer, frame, modifiers);
     false
 }
 
 /// Selects under the cursor and arms a drag or pan for the Move tool.
 fn apply_move_press(
     state: &mut GuiState,
-    frame: &InputFrame<'_>,
+    pointer: &mut PanePointer,
+    frame: &InputFrame,
     modifiers: InputModifiers,
-    window: &Window,
 ) {
     let extend = modifiers.extend_selection;
     match select_canvas_object(&state.project, frame.world, frame.scale) {
@@ -459,12 +659,14 @@ fn apply_move_press(
             state.selection_anchor = Some(label);
         }
         Some(label) => state.select_only(label),
-        None if modifiers.marquee => start_marquee(state, frame.cursor, window),
+        None if modifiers.marquee => {
+            pointer.marquee = Some(start_marquee(state, frame.cursor, frame.rect));
+        }
         None if !extend => state.clear_selection(),
         None => {}
     }
-    let dragging = state.project_is_editable() && !extend && state.marquee.is_none();
-    state.dragging = dragging
+    let dragging = state.project_is_editable() && !extend && pointer.marquee.is_none();
+    pointer.dragging = dragging
         .then(|| {
             state
                 .selected
@@ -477,45 +679,55 @@ fn apply_move_press(
             target,
             active: false,
         });
-    state.pan_cursor =
-        (state.selected.is_none() && state.marquee.is_none()).then_some(frame.cursor);
+    pointer.pan_cursor =
+        (state.selected.is_none() && pointer.marquee.is_none()).then_some(frame.cursor);
 }
 
 /// Extends the marquee, drag preview, or pan while the primary button is held.
-fn continue_primary_drag(view: &mut CanvasView<'_>, state: &mut GuiState, frame: &InputFrame<'_>) {
-    if let Some(marquee) = state.marquee.as_mut() {
-        marquee.current = cursor_to_canvas(frame.cursor, view.window);
+fn continue_primary_drag(
+    view: &mut PaneView,
+    state: &mut GuiState,
+    pointer: &mut PanePointer,
+    frame: &InputFrame,
+) {
+    if let Some(marquee) = pointer.marquee.as_mut() {
+        marquee.current = cursor_to_pane(frame.cursor, frame.rect);
         return;
     }
-    if let Some(gesture) = state.dragging.as_mut() {
+    if let Some(gesture) = pointer.dragging.as_mut() {
         advance_drag(gesture, frame.cursor);
     }
-    let active_target = state
+    let active_target = pointer
         .dragging
         .as_ref()
         .filter(|gesture| gesture.active)
         .map(|gesture| gesture.target.clone());
     if let Some(target) = active_target {
-        state.preview = drag_preview(&state.project.construction, &target, frame.world);
-    } else if let Some(previous) = state.pan_cursor {
+        pointer.preview = drag_preview(&state.project.construction, &target, frame.world);
+    } else if let Some(previous) = pointer.pan_cursor {
         let delta = frame.cursor - previous;
-        view.transform.translation.x -= delta.x * frame.scale;
-        view.transform.translation.y += delta.y * frame.scale;
-        state.pan_cursor = Some(frame.cursor);
+        view.translation.x -= delta.x * frame.scale;
+        view.translation.y += delta.y * frame.scale;
+        pointer.pan_cursor = Some(frame.cursor);
     }
 }
 
 /// Commits a marquee selection or a finished drag on release.
-fn finish_primary_release(view: &mut CanvasView<'_>, state: &mut GuiState, frame: &InputFrame<'_>) {
-    if let Some(marquee) = state.marquee.take() {
+fn finish_primary_release(
+    view: &mut PaneView,
+    state: &mut GuiState,
+    pointer: &mut PanePointer,
+    frame: &InputFrame,
+) {
+    if let Some(marquee) = pointer.marquee.take() {
         apply_marquee_selection(
             state,
             marquee,
-            view.transform.translation.truncate(),
+            view.translation,
             frame.scale,
-            view.window.size() / 2.0,
+            frame.rect.size() / 2.0,
         );
-    } else if let Some(gesture) = state.dragging.take()
+    } else if let Some(gesture) = pointer.dragging.take()
         && gesture.active
     {
         state.message = apply_drag(&mut state.project.construction, gesture.target, frame.world)
@@ -524,28 +736,29 @@ fn finish_primary_release(view: &mut CanvasView<'_>, state: &mut GuiState, frame
             state.sync_lisp_draft();
         }
     }
-    state.preview = None;
-    state.pan_cursor = None;
+    pointer.preview = None;
+    pointer.pan_cursor = None;
 }
 
 /// Routes a primary press, hold, and release to the selection and drag logic.
 fn handle_primary_button(
-    view: &mut CanvasView<'_>,
+    view: &mut PaneView,
     state: &mut GuiState,
-    frame: &InputFrame<'_>,
+    pointer: &mut PanePointer,
+    frame: &InputFrame,
     modifiers: InputModifiers,
 ) {
     if frame.pointer.primary.just_pressed
         && frame.on_canvas
-        && begin_primary_press(state, frame, modifiers, view.window)
+        && begin_primary_press(state, pointer, frame, modifiers)
     {
         return;
     }
     if frame.pointer.primary.pressed {
-        continue_primary_drag(view, state, frame);
+        continue_primary_drag(view, state, pointer, frame);
     }
     if frame.pointer.primary.just_released {
-        finish_primary_release(view, state, frame);
+        finish_primary_release(view, state, pointer, frame);
     }
 }
 
@@ -582,21 +795,23 @@ pub(super) fn advance_drag(gesture: &mut DragGesture, cursor: Vec2) {
 
 /// Continues a left-button or single-finger pan started on empty canvas.
 fn continue_pan(
-    view: &mut CanvasView<'_>,
     state: &mut GuiState,
+    pointer: &mut PanePointer,
     cursor: Vec2,
     primary: ButtonState,
 ) {
     if primary.pressed
-        && let Some(previous) = state.pan_cursor
+        && let Some(previous) = pointer.pan_cursor
     {
         let delta = cursor - previous;
-        view.transform.translation.x -= delta.x * view.orthographic.scale;
-        view.transform.translation.y += delta.y * view.orthographic.scale;
-        state.pan_cursor = Some(cursor);
+        let mut view = state.view();
+        view.translation.x -= delta.x * view.scale;
+        view.translation.y += delta.y * view.scale;
+        state.set_view(view);
+        pointer.pan_cursor = Some(cursor);
     }
     if primary.just_released {
-        state.pan_cursor = None;
+        pointer.pan_cursor = None;
     }
 }
 
@@ -604,21 +819,17 @@ fn continue_pan(
 ///
 /// Panning keeps the grabbed world point under the centroid, then the anchored
 /// zoom keeps that same point fixed while the finger distance changes.
-fn apply_two_finger_gesture(view: &mut CanvasView<'_>, gesture: TwoFingerDelta) {
-    view.transform.translation = pan_camera(
-        view.transform.translation,
-        view.orthographic.scale,
-        gesture.pan,
-    );
+fn apply_two_finger_gesture(view: &mut PaneView, rect: Rect, gesture: TwoFingerDelta) {
+    view.translation = pan_camera(view.translation, view.scale, gesture.pan);
     if let Some(step) = zoom_about(
         gesture.centroid,
-        view.window,
-        view.transform.translation,
-        view.orthographic.scale,
+        rect,
+        view.translation,
+        view.scale,
         gesture.zoom_factor,
     ) {
-        view.transform.translation = step.translation;
-        view.orthographic.scale = step.scale;
+        view.translation = step.translation;
+        view.scale = step.scale;
     }
 }
 
@@ -626,14 +837,20 @@ fn apply_two_finger_gesture(view: &mut CanvasView<'_>, gesture: TwoFingerDelta) 
 ///
 /// Shared by the right-click release and the touch long press so both open the
 /// same menu with the same selection semantics.
-fn open_context_menu(state: &mut GuiState, position: Vec2, world: Vec2, scale: f32) {
+fn open_context_menu(
+    state: &mut GuiState,
+    pointer: &mut PanePointer,
+    position: Vec2,
+    world: Vec2,
+    scale: f32,
+) {
     let candidates = canvas_candidates(&state.project, world, scale);
     let Some(target) = context_menu_target(state.selected.as_ref(), &candidates) else {
-        state.context_menu = None;
+        pointer.context_menu = None;
         return;
     };
     state.select_only(target.clone());
-    state.context_menu = Some(CanvasContextMenu {
+    pointer.context_menu = Some(crate::state::CanvasContextMenu {
         screen_position: position,
         alternatives: context_menu_alternatives(&candidates, &target),
         target,
@@ -650,24 +867,16 @@ pub(super) fn pointer_over_egui(context: &egui::Context, position: Vec2) -> bool
         .is_some_and(|layer| layer != egui::LayerId::background())
 }
 
-/// Converts a window cursor position to viewport-local canvas pixels.
-pub(super) fn cursor_to_canvas(cursor: Vec2, window: &Window) -> Vec2 {
-    Vec2::new(
-        cursor.x - window.width() / 2.0,
-        window.height() / 2.0 - cursor.y,
-    )
-}
-
 /// Starts a selection rectangle and consumes the latched marquee intent.
 ///
 /// The active rectangle keeps the drag alive, so the latch is one-shot.
-pub(super) fn start_marquee(state: &mut GuiState, cursor: Vec2, window: &Window) {
-    let corner = cursor_to_canvas(cursor, window);
-    state.marquee = Some(crate::state::Marquee {
+pub(super) fn start_marquee(state: &mut GuiState, cursor: Vec2, rect: Rect) -> Marquee {
+    let corner = cursor_to_pane(cursor, rect);
+    state.modifier_latch.marquee = false;
+    Marquee {
         start: corner,
         current: corner,
-    });
-    state.modifier_latch.marquee = false;
+    }
 }
 
 /// Deletes the current selection and its dependents as one undo unit.

@@ -667,10 +667,14 @@ mod tests {
         );
         assert!(!contains(221.0, 200.0, desktop), "panel gutter");
         assert!(contains(225.0, 200.0, desktop), "open canvas");
-        // The touch toolbar is taller, so a point just below the desktop
-        // toolbar is still chrome on the tablet.
-        assert!(contains(500.0, 70.0, desktop));
+        // The tab strip and toolbar stack above the canvas, so a point just
+        // below the desktop toolbar is still chrome.
+        assert!(!contains(500.0, 70.0, desktop));
+        assert!(contains(500.0, 100.0, desktop));
+        // The touch toolbar and tab strip are taller still.
         assert!(!contains(500.0, 70.0, touch));
+        assert!(!contains(500.0, 150.0, touch));
+        assert!(contains(500.0, 160.0, touch));
     }
 
     #[test]
@@ -789,7 +793,7 @@ mod tests {
                 second: geodesic_core::Label::parse("point_b").expect("label"),
             })
             .expect("line");
-        state.preview = Some(crate::state::DragPreview::Point {
+        state.pointer_mut().preview = Some(crate::state::DragPreview::Point {
             label: geodesic_core::Label::parse("point_b").expect("label"),
             point: ProjectivePoint::real_affine(0.0, 1.0),
         });
@@ -1118,7 +1122,7 @@ mod tests {
         );
         let label = Label::parse("P").expect("label");
         let base = geodesic_document::effective_style(&state.project, &label).opacity;
-        state.cursor_world = Some(Vec2::ZERO);
+        state.pointer_mut().cursor_world = Some(Vec2::ZERO);
         let normal = state.display_style(&label).opacity;
         assert!(
             (normal - base * f64::from(crate::state::HIDDEN_OBJECT_OPACITY)).abs() < f64::EPSILON,
