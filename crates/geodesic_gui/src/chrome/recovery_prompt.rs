@@ -5,10 +5,10 @@ use bevy_egui::egui;
 use super::touch;
 use crate::autosave::{RecoveryChoice, RecoveryPrompt, apply_recovery_choice};
 use crate::file_service::FileService;
-use crate::state::{GuiState, UiPlatform};
+use crate::state::{GuiState, TOUCH_TARGET, UiPlatform};
 
 /// Height of a touch control in logical points.
-const TOUCH_CONTROL_HEIGHT: f32 = 44.0;
+const TOUCH_CONTROL_HEIGHT: f32 = TOUCH_TARGET;
 /// Width of one recovery choice button.
 const CHOICE_WIDTH: f32 = 160.0;
 

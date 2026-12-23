@@ -496,8 +496,17 @@ pub(super) fn show_toolbar(
     math: &crate::math::MathTypesetting,
     platform: UiPlatform,
 ) {
+    let frame = super::card_frame(ui)
+        .inner_margin(egui::Margin::symmetric(8, 0))
+        .outer_margin(egui::Margin {
+            left: super::card_margin().left,
+            right: super::card_margin().right,
+            top: 4,
+            bottom: 0,
+        });
     egui::Panel::top("toolbar")
         .exact_size(platform.toolbar_height())
+        .frame(frame)
         .show(ui, |ui| {
             // The menu row owns the full width so File and View read as one
             // group, while the construction tools scroll on their own row.
@@ -510,20 +519,48 @@ pub(super) fn show_toolbar(
         });
 }
 
-fn tool_row(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
-    let context = ui.ctx().clone();
-    ui.horizontal(|ui| {
-        scroll_left_button(ui, state, platform);
-        let (inner_rect, scroll_limit) = tool_scroll(ui, state, platform);
-        sync_toolbar_overflow(state, scroll_limit);
-        scroll_right_button(ui, state, scroll_limit, platform);
-        handle_toolbar_wheel(&context, state, inner_rect, scroll_limit);
-    });
+/// One tool-row scroll pass: viewport, scroll limit, and full content width.
+struct ToolScrollLayout {
+    inner_rect: egui::Rect,
+    scroll_limit: f32,
+    content_width: f32,
 }
 
-/// Scrollable construction-tool row; returns its viewport and scroll limit.
-fn tool_scroll(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) -> (egui::Rect, f32) {
-    let right_button_width = if state.toolbar_overflows {
+fn tool_row(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
+    let context = ui.ctx().clone();
+    if state.toolbar_overflows {
+        ui.horizontal(|ui| {
+            scroll_left_button(ui, state, platform);
+            let layout = tool_scroll(ui, state, platform, false);
+            sync_toolbar_overflow(state, layout.scroll_limit);
+            scroll_right_button(ui, state, layout.scroll_limit, platform);
+            handle_toolbar_wheel(&context, state, layout.inner_rect, layout.scroll_limit);
+        });
+    } else {
+        // The row fits: let the scroll area shrink to its content and center it.
+        // A content wider than the card switches to the scrolling row next frame.
+        ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+            let available = ui.available_width();
+            let layout = tool_scroll(ui, state, platform, true);
+            let overflows = layout.content_width > available + 0.5;
+            state.toolbar_overflows = overflows;
+            if overflows {
+                state.toolbar_scroll_offset = 0.0;
+            } else {
+                state.toolbar_scroll_offset = state.toolbar_scroll_offset.min(layout.scroll_limit);
+            }
+        });
+    }
+}
+
+/// Scrollable construction-tool row.
+fn tool_scroll(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    platform: UiPlatform,
+    centered: bool,
+) -> ToolScrollLayout {
+    let right_button_width = if !centered && state.toolbar_overflows {
         scroll_button_width(platform)
     } else {
         0.0
@@ -531,7 +568,7 @@ fn tool_scroll(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) ->
     let scroll_width = (ui.available_width() - right_button_width).max(0.0);
     let output = egui::ScrollArea::horizontal()
         .id_salt("toolbar_scroll")
-        .auto_shrink([false, false])
+        .auto_shrink([centered, false])
         .vscroll(false)
         .max_width(scroll_width)
         .max_height(tool_row_height(platform))
@@ -546,10 +583,11 @@ fn tool_scroll(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) ->
                 tool_contents(ui, state, platform);
             });
         });
-    (
-        output.inner_rect,
-        toolbar_scroll_limit(output.content_size.x, output.inner_rect.width()),
-    )
+    ToolScrollLayout {
+        inner_rect: output.inner_rect,
+        scroll_limit: toolbar_scroll_limit(output.content_size.x, output.inner_rect.width()),
+        content_width: output.content_size.x,
+    }
 }
 
 /// Records whether the tools overflow and keeps the offset inside the content.

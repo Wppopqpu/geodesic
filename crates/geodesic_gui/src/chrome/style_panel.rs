@@ -1,12 +1,12 @@
 use crate::presentation::{egui_color, hex_color};
-use crate::state::{GuiState, UiPlatform};
+use crate::state::{GuiState, TOUCH_TARGET, UiPlatform};
 use bevy_egui::egui;
 use geodesic_core::Label;
 
 use super::touch;
 
 fn palette_swatch(ui: &mut egui::Ui, color: &str, platform: UiPlatform) -> egui::Response {
-    let size = if platform.touch { 44.0 } else { 18.0 };
+    let size = if platform.touch { TOUCH_TARGET } else { 18.0 };
     ui.add(
         egui::Button::new("")
             .fill(egui_color(color))
@@ -95,46 +95,108 @@ impl StyleEditTarget {
 }
 
 pub(super) fn show_style_panel(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
+    if state.style_collapsed {
+        show_style_rail(ui, state, platform);
+        return;
+    }
     let min_width = if platform.touch { 220.0 } else { 160.0 };
-    egui::Panel::right("style_editor")
+    let frame = super::card_frame(ui).outer_margin(super::card_margin());
+    let panel = egui::Panel::right("style_editor")
         .default_size(state.style_width)
         .min_size(min_width)
         .resizable(true)
-        .show(ui, |ui| {
-            let width = ui.max_rect().width();
-            if (state.style_width - width).abs() > f32::EPSILON {
-                state.style_width = width;
+        .frame(frame)
+        .show(ui, |ui| show_style_contents(ui, state, platform));
+    // The response covers the panel's outer card rect, margins included, so
+    // the persisted width stays the width the canvas layout subtracts.
+    super::sync_panel_width(&mut state.style_width, panel.response.rect.width());
+}
+
+/// Expanded Style panel: header, pinned actions, and the scrolling editor.
+fn show_style_contents(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
+    ui.horizontal(|ui| {
+        ui.heading("Style");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button("▶").on_hover_text("Collapse Style").clicked() {
+                state.style_collapsed = true;
             }
-            ui.heading("Style");
-            ui.separator();
-            let content_height = ui.available_height();
-            egui::ScrollArea::vertical()
-                .id_salt("style_scroll")
-                .auto_shrink([false, false])
-                .hscroll(false)
-                .max_height(content_height)
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
-                .show(ui, |ui| {
-                    if !state.project_is_editable() {
-                        show_draft_warning(ui, state);
-                    } else if let Some(target) = StyleEditTarget::new(state) {
-                        show_selection_header(ui, &target);
-                        show_visibility_toggle(ui, state, &target);
-                        show_preset_controls(ui, state, &target, platform);
-                        let mut style =
-                            geodesic_document::effective_style(&state.project, &target.label);
-                        let changed =
-                            show_style_controls(ui, &mut style, target.category, platform);
-                        show_reset_button(ui, state, &target);
-                        show_caption_editor(ui, state, &target, platform);
-                        show_marks_section(ui, state, &target, platform);
-                        commit_style_changes(ui, state, &target, style, changed);
-                        finish_style_interaction(ui, state);
-                    } else {
-                        ui.label("Select a geometric object to edit its style.");
-                    }
-                });
         });
+    });
+    ui.separator();
+    egui::Panel::bottom("style_actions").show(ui, |ui| {
+        show_delete_action(ui, state, platform);
+    });
+    let content_height = ui.available_height();
+    egui::ScrollArea::vertical()
+        .id_salt("style_scroll")
+        .auto_shrink([false, false])
+        .hscroll(false)
+        .max_height(content_height)
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+        .show(ui, |ui| show_style_editor(ui, state, platform));
+}
+
+/// One frame of the style editor, or the reason it is unavailable.
+fn show_style_editor(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
+    if !state.project_is_editable() {
+        show_draft_warning(ui, state);
+    } else if let Some(target) = StyleEditTarget::new(state) {
+        show_selection_header(ui, &target);
+        show_visibility_toggle(ui, state, &target);
+        show_preset_controls(ui, state, &target, platform);
+        let mut style = geodesic_document::effective_style(&state.project, &target.label);
+        let changed = show_style_controls(ui, &mut style, target.category, platform);
+        show_reset_button(ui, state, &target);
+        show_caption_editor(ui, state, &target, platform);
+        show_marks_section(ui, state, &target, platform);
+        commit_style_changes(ui, state, &target, style, changed);
+        finish_style_interaction(ui, state);
+    } else {
+        ui.label("Select a geometric object to edit its style.");
+    }
+}
+
+/// Narrow rail left by a collapsed Style panel, with its expand affordance.
+fn show_style_rail(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
+    let frame = super::card_frame(ui)
+        .inner_margin(egui::Margin::ZERO)
+        .outer_margin(super::card_margin());
+    egui::Panel::right("style_rail")
+        .exact_size(platform.side_panel_rail_width())
+        .resizable(false)
+        .frame(frame)
+        .show(ui, |ui| {
+            let size = egui::vec2(ui.available_width(), platform.tab_strip_height());
+            if ui
+                .add_sized(size, egui::Button::new("◀"))
+                .on_hover_text("Expand Style")
+                .clicked()
+            {
+                state.style_collapsed = false;
+            }
+        });
+}
+
+/// Footer action which deletes the selected objects.
+fn show_delete_action(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
+    let height = if platform.touch {
+        TOUCH_TARGET
+    } else {
+        ui.spacing().interact_size.y
+    };
+    let button =
+        egui::Button::new("Delete selected").min_size(egui::vec2(ui.available_width(), height));
+    if ui
+        .add_enabled(delete_action_enabled(state), button)
+        .clicked()
+    {
+        crate::canvas::delete_selection(state);
+    }
+}
+
+/// The delete action needs a selection to act on.
+fn delete_action_enabled(state: &GuiState) -> bool {
+    state.selected.is_some()
 }
 
 /// Explains why style edits are blocked and offers to discard the draft.
@@ -673,5 +735,22 @@ fn finish_style_interaction(ui: &egui::Ui, state: &mut GuiState) {
         || ui.memory(|memory| memory.focused().is_some());
     if !interacting {
         state.finish_style_edit();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::delete_action_enabled;
+    use crate::state::GuiState;
+    use geodesic_core::Label;
+
+    #[test]
+    fn delete_action_follows_the_selection() {
+        let mut state = GuiState::default();
+        assert!(!delete_action_enabled(&state), "nothing is selected");
+        state.select_only(Label::parse("A").expect("label"));
+        assert!(delete_action_enabled(&state));
+        state.clear_selection();
+        assert!(!delete_action_enabled(&state));
     }
 }

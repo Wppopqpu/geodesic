@@ -14,19 +14,25 @@ pub(crate) use crate::tool::ActiveTool;
 pub(crate) use crate::workspace::{Document, DocumentId, LispDraftState, MarkPending, Workspace};
 
 pub(crate) const SIDE_PANEL_WIDTH: f32 = 220.0;
+/// Inset of the floating side-panel and toolbar cards from the window edge.
+pub(crate) const SIDE_PANEL_MARGIN: f32 = 6.0;
+/// Collapsed side-panel rail width on desktop.
+pub(crate) const SIDE_PANEL_RAIL_WIDTH: f32 = 30.0;
 /// Two stacked rows: the menu row and the construction-tool row.
 pub(crate) const TOOLBAR_HEIGHT: f32 = 64.0;
 /// Desktop document tab strip; touch uses one [`TOUCH_TARGET`] row.
 pub(crate) const TAB_STRIP_HEIGHT: f32 = 26.0;
 pub(crate) const COMMAND_BAR_HEIGHT: f32 = 44.0;
 /// Minimum finger-sized hit target on touch platforms, in logical points.
-pub(crate) const TOUCH_TARGET: f32 = 44.0;
-/// Touch toolbar: two 44-point rows, their spacing, and the panel margin.
-pub(crate) const TOUCH_TOOLBAR_HEIGHT: f32 = 104.0;
-/// Touch side panels: wide enough for 44-point controls with readable labels.
+pub(crate) const TOUCH_TARGET: f32 = 36.0;
+/// Touch toolbar: two [`TOUCH_TARGET`] rows, their spacing, and the panel margin.
+pub(crate) const TOUCH_TOOLBAR_HEIGHT: f32 = 2.0 * TOUCH_TARGET + 16.0;
+/// Touch side panels: wide enough for readable labels beside 36-point controls.
 pub(crate) const TOUCH_SIDE_PANEL_WIDTH: f32 = 260.0;
-/// Touch command strip: a 44-point input plus the panel margin.
-pub(crate) const TOUCH_COMMAND_BAR_HEIGHT: f32 = 52.0;
+/// Touch command strip: a [`TOUCH_TARGET`] input plus the panel margin.
+pub(crate) const TOUCH_COMMAND_BAR_HEIGHT: f32 = TOUCH_TARGET + 8.0;
+/// Collapsed touch rail: one target plus the card margins around it.
+pub(crate) const TOUCH_SIDE_PANEL_RAIL_WIDTH: f32 = TOUCH_TARGET + 2.0 * SIDE_PANEL_MARGIN;
 pub(crate) const MESSAGE_BAR_VERTICAL_PADDING: f32 = 8.0;
 pub(crate) const LISP_DRAFT_DEBOUNCE_SECONDS: f64 = 0.3;
 /// Opacity multiplier for hidden objects on the canvas.
@@ -156,6 +162,15 @@ impl UiPlatform {
         }
     }
 
+    /// Width of a collapsed side panel rail.
+    pub(crate) const fn side_panel_rail_width(self) -> f32 {
+        if self.touch {
+            TOUCH_SIDE_PANEL_RAIL_WIDTH
+        } else {
+            SIDE_PANEL_RAIL_WIDTH
+        }
+    }
+
     /// Height of the document tab strip: one finger row on touch.
     pub(crate) const fn tab_strip_height(self) -> f32 {
         if self.touch {
@@ -195,6 +210,10 @@ pub(crate) enum ViewRequest {
 /// copy of them on [`GuiState`]; each pane keeps only its document id, view,
 /// pointer state, and rectangle.
 #[derive(Resource)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "GuiState collects independent UI toggles; they are separate flags, not one state machine."
+)]
 pub(crate) struct GuiState {
     /// Every open document and the panes showing them.
     pub(crate) workspace: Workspace,
@@ -210,9 +229,19 @@ pub(crate) struct GuiState {
     pub(crate) message: String,
     pub(crate) algebra_width: f32,
     pub(crate) style_width: f32,
+    /// Whether the algebra panel is folded into its narrow rail.
+    pub(crate) algebra_collapsed: bool,
+    /// Whether the style panel is folded into its narrow rail.
+    pub(crate) style_collapsed: bool,
     /// Draft name for creating or renaming a style preset.
     pub(crate) style_preset_name: String,
     pub(crate) bottom_ui_height: f32,
+    /// Horizontal scroll offset of the document tab strip.
+    pub(crate) tab_scroll_offset: f32,
+    /// Maximum tab-strip scroll offset measured in the previous frame.
+    pub(crate) tab_scroll_limit: f32,
+    /// Document whose tab was last kept in view.
+    pub(crate) tab_scroll_target: Option<DocumentId>,
     /// Horizontal position of the toolbar's overflow viewport in logical pixels.
     pub(crate) toolbar_scroll_offset: f32,
     /// Whether the toolbar's content exceeded its viewport in the previous frame.
@@ -251,8 +280,13 @@ impl Default for GuiState {
             message: String::new(),
             algebra_width: SIDE_PANEL_WIDTH,
             style_width: SIDE_PANEL_WIDTH,
+            algebra_collapsed: false,
+            style_collapsed: false,
             style_preset_name: String::new(),
             bottom_ui_height: 0.0,
+            tab_scroll_offset: 0.0,
+            tab_scroll_limit: 0.0,
+            tab_scroll_target: None,
             toolbar_scroll_offset: 0.0,
             toolbar_overflows: false,
             about_dialog: None,
@@ -340,6 +374,29 @@ impl GuiState {
     pub(crate) fn activate_pane(&mut self, slot: PaneSlot) {
         self.workspace.activate_pane(slot);
     }
+
+    /// Width the algebra panel occupies, honoring its collapsed rail.
+    pub(crate) fn algebra_panel_width(&self, platform: UiPlatform) -> f32 {
+        effective_side_panel_width(
+            self.algebra_collapsed,
+            self.algebra_width,
+            platform.side_panel_rail_width(),
+        )
+    }
+
+    /// Width the style panel occupies, honoring its collapsed rail.
+    pub(crate) fn style_panel_width(&self, platform: UiPlatform) -> f32 {
+        effective_side_panel_width(
+            self.style_collapsed,
+            self.style_width,
+            platform.side_panel_rail_width(),
+        )
+    }
+}
+
+/// Width one side panel occupies: its persisted card width or the rail.
+pub(crate) const fn effective_side_panel_width(collapsed: bool, expanded: f32, rail: f32) -> f32 {
+    if collapsed { rail } else { expanded }
 }
 
 /// The point sequence a rotation tool reads.
@@ -577,7 +634,10 @@ impl GuiState {
 
 #[cfg(test)]
 mod tests {
-    use super::{ActiveTool, GuiState, InputModifiers, ModifierLatch};
+    use super::{
+        ActiveTool, GuiState, InputModifiers, ModifierLatch, SIDE_PANEL_WIDTH, UiPlatform,
+        effective_side_panel_width,
+    };
 
     /// Keyboard `(alt, extend, shift)`, the latch, and the expected effective
     /// `(alt, extend, marquee)` flags.
@@ -698,5 +758,46 @@ mod tests {
         state.modifier_latch.alt = true;
         state.set_active_tool(ActiveTool::Move);
         assert_eq!(state.modifier_latch, ModifierLatch::default());
+    }
+
+    #[test]
+    fn side_panels_start_expanded_and_collapse_without_losing_their_width() {
+        let desktop = UiPlatform { touch: false };
+        let touch = UiPlatform { touch: true };
+        let mut state = GuiState::default();
+        assert!(!state.algebra_collapsed);
+        assert!(!state.style_collapsed);
+        assert_eq!(state.algebra_panel_width(desktop), SIDE_PANEL_WIDTH);
+        assert_eq!(state.style_panel_width(desktop), SIDE_PANEL_WIDTH);
+
+        state.algebra_collapsed = true;
+        state.style_collapsed = true;
+        assert_eq!(
+            state.algebra_panel_width(desktop),
+            desktop.side_panel_rail_width(),
+        );
+        assert_eq!(
+            state.style_panel_width(touch),
+            touch.side_panel_rail_width(),
+        );
+        // The persisted card widths survive the rail.
+        assert_eq!(state.algebra_width, SIDE_PANEL_WIDTH);
+        assert_eq!(state.style_width, SIDE_PANEL_WIDTH);
+
+        state.algebra_collapsed = false;
+        state.style_collapsed = false;
+        assert_eq!(state.algebra_panel_width(touch), SIDE_PANEL_WIDTH);
+        assert_eq!(state.style_panel_width(touch), SIDE_PANEL_WIDTH);
+    }
+
+    #[test]
+    fn a_collapsed_rail_is_a_fraction_of_the_card_on_every_platform() {
+        for platform in [UiPlatform { touch: false }, UiPlatform { touch: true }] {
+            let rail = platform.side_panel_rail_width();
+            assert!(rail > 0.0);
+            assert!(rail < platform.side_panel_width());
+            assert_eq!(effective_side_panel_width(false, 220.0, rail), 220.0);
+            assert_eq!(effective_side_panel_width(true, 220.0, rail), rail);
+        }
     }
 }

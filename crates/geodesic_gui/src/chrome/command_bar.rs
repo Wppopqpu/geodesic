@@ -4,7 +4,7 @@ use crate::command::{
 };
 use crate::presentation::submit_command;
 use crate::soft_keyboard::{keyboard_inset, keyboard_padding, request_soft_keyboard};
-use crate::state::{GuiState, MESSAGE_BAR_VERTICAL_PADDING, UiPlatform};
+use crate::state::{GuiState, MESSAGE_BAR_VERTICAL_PADDING, TOUCH_TARGET, UiPlatform};
 use bevy_egui::egui;
 
 use super::touch;
@@ -12,13 +12,13 @@ use super::touch;
 /// Height reserved under the input for signature help.
 const SIGNATURE_ROW_HEIGHT: f32 = 20.0;
 /// Height of the touch command-mode controls.
-const TOUCH_CONTROL_HEIGHT: f32 = 44.0;
+const TOUCH_CONTROL_HEIGHT: f32 = TOUCH_TARGET;
 /// Gap between the input area and the touch controls.
 const TOUCH_CONTROL_GAP: f32 = 6.0;
 /// Height of the tappable strip which opens the command bar on touch screens.
-const TOUCH_LAUNCHER_HEIGHT: f32 = 44.0;
+const TOUCH_LAUNCHER_HEIGHT: f32 = TOUCH_TARGET;
 /// Launcher panel height: the button plus the panel frame margin.
-const TOUCH_LAUNCHER_PANEL_HEIGHT: f32 = 52.0;
+const TOUCH_LAUNCHER_PANEL_HEIGHT: f32 = TOUCH_LAUNCHER_HEIGHT + 8.0;
 
 pub(super) fn handle_command_bar_shortcuts(context: &egui::Context, state: &mut GuiState) -> bool {
     // A visible but unfocused bar (after clicking the canvas) re-enters on `:`.

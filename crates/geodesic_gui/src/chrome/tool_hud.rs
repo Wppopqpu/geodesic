@@ -3,10 +3,10 @@
 use bevy_egui::egui;
 
 use super::touch;
-use crate::state::{GuiState, ModifierLatch, UiPlatform};
+use crate::state::{GuiState, ModifierLatch, TOUCH_TARGET, UiPlatform};
 
 /// Minimum height of a touch control in logical points (dp at scale one).
-const TOUCH_CONTROL_HEIGHT: f32 = 44.0;
+const TOUCH_CONTROL_HEIGHT: f32 = TOUCH_TARGET;
 
 /// One modifier latch exposed as a HUD button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

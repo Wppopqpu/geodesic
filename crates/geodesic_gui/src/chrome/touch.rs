@@ -14,7 +14,7 @@ use crate::state::{TOUCH_TARGET, UiPlatform};
 /// Horizontal and vertical gap between touch widgets.
 const TOUCH_ITEM_SPACING: egui::Vec2 = egui::vec2(8.0, 8.0);
 /// Inner padding of a touch button around its label.
-const TOUCH_BUTTON_PADDING: egui::Vec2 = egui::vec2(10.0, 8.0);
+const TOUCH_BUTTON_PADDING: egui::Vec2 = egui::vec2(8.0, 6.0);
 /// Margin inside touch windows and menus.
 const TOUCH_FRAME_MARGIN: i8 = 8;
 /// Outer checkbox/radio icon, large enough to read on a tablet.
@@ -158,16 +158,19 @@ pub(super) fn icon_button_size(platform: UiPlatform) -> f32 {
 /// Size of one entry in a toolbar stack dropdown.
 pub(super) fn tool_menu_entry_size(platform: UiPlatform) -> egui::Vec2 {
     if platform.touch {
-        egui::vec2(220.0, TOUCH_TARGET)
+        egui::vec2(200.0, TOUCH_TARGET)
     } else {
         egui::vec2(168.0, 22.0)
     }
 }
 
 /// Icon and label sizes inside a toolbar stack dropdown entry.
+///
+/// The touch text stays at its readable size; only the icon shrinks with the
+/// button, so the smaller target never costs legibility.
 pub(super) fn tool_menu_entry_metrics(platform: UiPlatform) -> (f32, f32, f32) {
     if platform.touch {
-        (22.0, 32.0, 15.0)
+        (18.0, 28.0, 15.0)
     } else {
         (18.0, 24.0, 13.0)
     }
@@ -229,6 +232,22 @@ mod tests {
         assert!(icon_button_size(TOUCH) >= TOUCH_TARGET);
         assert!(tool_menu_entry_size(TOUCH).y >= TOUCH_TARGET);
         assert!(text_edit_min_size(TOUCH).y >= TOUCH_TARGET);
+    }
+
+    #[test]
+    fn touch_targets_are_36_points_everywhere_they_are_derived() {
+        assert_eq!(TOUCH_TARGET, 36.0);
+        let context = egui::Context::default();
+        apply_touch_style(&context, TOUCH);
+        let spacing = context.style_of(context.theme()).spacing.clone();
+        assert_eq!(spacing.interact_size, egui::vec2(36.0, 36.0));
+        assert_eq!(spacing.scroll.bar_width, 36.0);
+        assert_eq!(spacing.scroll.handle_min_length, 36.0);
+        assert_eq!(icon_button_size(TOUCH), 36.0);
+        assert_eq!(tool_menu_entry_size(TOUCH).y, 36.0);
+        assert_eq!(text_edit_min_size(TOUCH).y, 36.0);
+        // The 36-point target must not come from shrinking text.
+        assert!(spacing.button_padding.y < 8.0);
     }
 
     #[test]

@@ -91,50 +91,88 @@ pub(super) fn show_algebra_panel(
     math: &crate::math::MathTypesetting,
     platform: UiPlatform,
 ) {
+    if state.algebra_collapsed {
+        show_algebra_rail(ui, state, platform);
+        return;
+    }
     let min_width = if platform.touch { 220.0 } else { 160.0 };
-    let lisp_height = if platform.touch { 260.0 } else { 240.0 };
-    egui::Panel::left("algebra")
+    let frame = super::card_frame(ui).outer_margin(super::card_margin());
+    let panel = egui::Panel::left("algebra")
         .default_size(state.algebra_width)
         .min_size(min_width)
         .resizable(true)
-        .show(ui, |ui| {
-            let width = ui.max_rect().width();
-            if (state.algebra_width - width).abs() > f32::EPSILON {
-                state.algebra_width = width;
+        .frame(frame)
+        .show(ui, |ui| show_algebra_contents(ui, state, math, platform));
+    // The response covers the panel's outer card rect, margins included, so
+    // the persisted width stays the width the canvas layout subtracts.
+    super::sync_panel_width(&mut state.algebra_width, panel.response.rect.width());
+}
+
+/// Expanded Algebra panel: the Lisp editor above the object list.
+fn show_algebra_contents(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    math: &crate::math::MathTypesetting,
+    platform: UiPlatform,
+) {
+    let lisp_height = if platform.touch { 260.0 } else { 240.0 };
+    egui::Panel::top("lisp_section")
+        .resizable(true)
+        .default_size(lisp_height)
+        .min_size(90.0)
+        .show(ui, |ui| show_lisp_editor(ui, state, platform));
+    ui.horizontal(|ui| {
+        ui.heading("Algebra");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button("◀").on_hover_text("Collapse Algebra").clicked() {
+                state.algebra_collapsed = true;
             }
-            egui::Panel::top("lisp_section")
-                .resizable(true)
-                .default_size(lisp_height)
-                .min_size(90.0)
-                .show(ui, |ui| {
-                    show_lisp_editor(ui, state, platform);
-                });
-            ui.horizontal(|ui| {
-                ui.heading("Algebra");
-                if ui
-                    .add_enabled(
-                        state.selected.is_some(),
-                        egui::Button::new("Delete selected"),
-                    )
-                    .clicked()
-                {
-                    crate::canvas::delete_selection(state);
-                }
-            });
-            ui.separator();
-            let content_height = ui.available_height();
-            egui::ScrollArea::vertical()
-                .id_salt("algebra_scroll")
-                .auto_shrink([false, false])
-                .hscroll(true)
-                .max_height(content_height)
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
-                .show(ui, |ui| match state.project.construction.evaluate() {
-                    Ok(snapshot) => show_algebra_entries(ui, state, math, &snapshot, platform),
-                    Err(error) => {
-                        ui.colored_label(egui::Color32::RED, error.to_string());
-                    }
-                });
+        });
+    });
+    ui.separator();
+    show_algebra_list(ui, state, math, platform);
+}
+
+/// Scrolling list of every evaluated object and its definition.
+fn show_algebra_list(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    math: &crate::math::MathTypesetting,
+    platform: UiPlatform,
+) {
+    let content_height = ui.available_height();
+    egui::ScrollArea::vertical()
+        .id_salt("algebra_scroll")
+        .auto_shrink([false, false])
+        .hscroll(true)
+        .max_height(content_height)
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+        .show(ui, |ui| match state.project.construction.evaluate() {
+            Ok(snapshot) => show_algebra_entries(ui, state, math, &snapshot, platform),
+            Err(error) => {
+                ui.colored_label(egui::Color32::RED, error.to_string());
+            }
+        });
+}
+
+/// Narrow rail left by a collapsed Algebra panel, with its expand affordance.
+fn show_algebra_rail(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
+    let frame = super::card_frame(ui)
+        .inner_margin(egui::Margin::ZERO)
+        .outer_margin(super::card_margin());
+    egui::Panel::left("algebra_rail")
+        .exact_size(platform.side_panel_rail_width())
+        .resizable(false)
+        .frame(frame)
+        .show(ui, |ui| {
+            let size = egui::vec2(ui.available_width(), platform.tab_strip_height());
+            if ui
+                .add_sized(size, egui::Button::new("▶"))
+                .on_hover_text("Expand Algebra")
+                .clicked()
+            {
+                state.algebra_collapsed = false;
+            }
         });
 }
 

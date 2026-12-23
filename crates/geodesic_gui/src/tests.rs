@@ -671,10 +671,11 @@ mod tests {
         // below the desktop toolbar is still chrome.
         assert!(!contains(500.0, 70.0, desktop));
         assert!(contains(500.0, 100.0, desktop));
-        // The touch toolbar and tab strip are taller still.
+        // The touch toolbar and tab strip are taller still: two 36-point
+        // toolbar rows plus a 36-point tab row.
         assert!(!contains(500.0, 70.0, touch));
-        assert!(!contains(500.0, 150.0, touch));
-        assert!(contains(500.0, 160.0, touch));
+        assert!(!contains(500.0, 120.0, touch));
+        assert!(contains(500.0, 135.0, touch));
     }
 
     #[test]

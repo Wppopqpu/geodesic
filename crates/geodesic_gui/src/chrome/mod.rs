@@ -34,6 +34,42 @@ use bevy::prelude::{Query, Res, ResMut, Window, With};
 use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiContexts, egui};
 
+/// Floating card surface shared by the toolbar and the side panels.
+///
+/// The card carries its own fill, a subtle border and shadow, and rounded
+/// corners; the owning panel adds the outer margin which insets it from the
+/// window edge.
+pub(super) fn card_frame(ui: &egui::Ui) -> egui::Frame {
+    let visuals = ui.visuals();
+    egui::Frame::new()
+        .fill(visuals.panel_fill)
+        .stroke(visuals.widgets.noninteractive.bg_stroke)
+        .corner_radius(egui::CornerRadius::same(8))
+        .inner_margin(egui::Margin::symmetric(8, 6))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 1],
+            blur: 4,
+            spread: 0,
+            color: egui::Color32::from_black_alpha(24),
+        })
+}
+
+/// Keeps a side panel's persisted width in step with its measured outer rect.
+pub(super) fn sync_panel_width(width: &mut f32, measured: f32) {
+    if (*width - measured).abs() > f32::EPSILON {
+        *width = measured;
+    }
+}
+
+/// Outer margin which insets a floating card from the window edge.
+pub(super) fn card_margin() -> egui::Margin {
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "The card margin is a small whole number of points."
+    )]
+    egui::Margin::same(crate::state::SIDE_PANEL_MARGIN as i8)
+}
+
 /// Root UI of the application viewport, in the background layer.
 fn viewport_ui(context: &egui::Context) -> egui::Ui {
     egui::Ui::new(

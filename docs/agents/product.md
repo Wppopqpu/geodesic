@@ -26,7 +26,7 @@ decision, and update this file when one changes.
   document has no newer edits.
 - The canvas is a fixed left/right split of at most two panes. The right pane is
   hidden by default and toggled from the View menu; on touch its control is a
-  44-point target. Tabs stay global: clicking a tab assigns that document to the
+  36-point target. Tabs stay global: clicking a tab assigns that document to the
   active pane. Each pane keeps its own shown `DocumentId`, view (camera
   translation and scale), pointer state, and rectangle, so one document can be
   shown in both panes with independent views. Document state (project,
@@ -142,14 +142,14 @@ and broad Classic 6 tool parity are explicitly later milestones.
 
 ## Touch layout
 
-- Every interactive chrome control has at least a 44-point hit target on
+- Every interactive chrome control has at least a 36-point hit target on
   touch-first platforms. One egui style pass, gated by `UiPlatform::touch`,
   sets the target size, padding, spacing, menu margins, scroll-bar width, and
   text sizes; desktop keeps egui's defaults exactly.
 - Hand-painted controls (toolbar icons, stack entries, view buttons, algebra
   rows, palette swatches, text fields) size themselves from the same gated
   value because they ignore the shared style.
-- The touch toolbar uses two 44-point rows, side panels default wider, and
+- The touch toolbar uses two 36-point rows, side panels default wider, and
   floating windows, menus, and prompts constrain themselves to the viewport
   above the IME inset and scroll when taller than it.
 

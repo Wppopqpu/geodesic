@@ -3,7 +3,7 @@
 use bevy_egui::egui;
 
 use super::touch;
-use crate::state::{ActiveTool, GuiState, UiPlatform};
+use crate::state::{ActiveTool, GuiState, TOUCH_TARGET, UiPlatform};
 
 /// Shows the mark-type selector while the marking tool is active.
 pub(super) fn show_mark_window(
@@ -44,7 +44,8 @@ pub(super) fn show_mark_window(
             }
         };
         if platform.touch {
-            let height = (touch::available_rect(context, platform).height() - 120.0).max(44.0);
+            let height =
+                (touch::available_rect(context, platform).height() - 120.0).max(TOUCH_TARGET);
             egui::ScrollArea::vertical()
                 .id_salt("mark_window_scroll")
                 .max_height(height)

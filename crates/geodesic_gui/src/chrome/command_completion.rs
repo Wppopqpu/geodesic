@@ -8,12 +8,12 @@ use std::fmt::Write as _;
 use bevy_egui::egui;
 
 use crate::command::{CompletionItem, CompletionKind, CompletionState};
-use crate::state::{GuiState, UiPlatform};
+use crate::state::{GuiState, TOUCH_TARGET, UiPlatform};
 
 /// Height of one completion row in the popup.
 const COMPLETION_ROW_HEIGHT: f32 = 20.0;
 /// Height of one completion row on touch screens, where rows are tap targets.
-const TOUCH_COMPLETION_ROW_HEIGHT: f32 = 44.0;
+const TOUCH_COMPLETION_ROW_HEIGHT: f32 = TOUCH_TARGET;
 /// Maximum rows shown before the completion list scrolls.
 const MAX_COMPLETION_ROWS: usize = 8;
 /// Maximum rows on touch screens, where each row is much taller.

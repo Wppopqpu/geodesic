@@ -9,8 +9,9 @@ pub(crate) const PANE_GAP: f32 = 2.0;
 
 /// Canvas area left by the toolbar, tab strip, side panels and bottom chrome.
 pub(crate) fn canvas_area(window: &Window, state: &GuiState, platform: UiPlatform) -> Rect {
-    let left = state.algebra_width + CANVAS_CHROME_GUTTER;
-    let right = (window.width() - state.style_width - CANVAS_CHROME_GUTTER).max(left);
+    let left = state.algebra_panel_width(platform) + CANVAS_CHROME_GUTTER;
+    let right =
+        (window.width() - state.style_panel_width(platform) - CANVAS_CHROME_GUTTER).max(left);
     let top = platform.toolbar_height() + platform.tab_strip_height() + CANVAS_CHROME_GUTTER;
     let bottom = (window.height() - state.bottom_ui_height - CANVAS_CHROME_GUTTER).max(top);
     Rect::from_corners(Vec2::new(left, top), Vec2::new(right, bottom))
