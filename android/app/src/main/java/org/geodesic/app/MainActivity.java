@@ -7,6 +7,7 @@ import android.content.res.Configuration;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.view.KeyEvent;
 import android.view.View;
@@ -88,9 +89,11 @@ public class MainActivity extends GameActivity {
                         }
                         takePersistablePermission(uri, data.getFlags());
                         int operation = pendingOperation;
+                        String requestedName = pendingDisplayName;
                         String cachePath = pendingCachePath;
                         clearPending();
-                        fileWorker.execute(() -> completePicker(operation, uri, cachePath));
+                        fileWorker.execute(
+                                () -> completePicker(operation, uri, cachePath, requestedName));
                     });
 
     // Last document per writable kind, so a plain Save writes back without
@@ -266,8 +269,15 @@ public class MainActivity extends GameActivity {
         filePicker.launch(intent);
     }
 
-    /** Runs on the file worker thread after the picker returns a document. */
-    private void completePicker(int operation, Uri uri, String cachePath) {
+    /**
+     * Runs on the file worker thread after the picker returns a document.
+     *
+     * {@code requestedName} is the title the create intent asked for.
+     * DocumentsUI may append the MIME type's default extension to it, which is
+     * undone here when the provider accepted exactly that name.
+     */
+    private void completePicker(
+            int operation, Uri uri, String cachePath, String requestedName) {
         if (operation == -1) {
             deleteCacheFile(cachePath);
             return;
@@ -289,6 +299,13 @@ public class MainActivity extends GameActivity {
                 }
                 nativeFilePickerResult(operation, STATUS_OK, name, cache.getAbsolutePath());
             } else {
+                if (hasAppendedTxt(requestedName, name)) {
+                    Uri renamed = renameDocument(uri, requestedName);
+                    if (renamed != null) {
+                        uri = renamed;
+                        name = displayName(uri);
+                    }
+                }
                 writeCacheToUri(uri, cachePath);
                 if (operation == OP_SAVE
                         || operation == OP_SAVE_AS
@@ -379,6 +396,33 @@ public class MainActivity extends GameActivity {
         }
         String segment = uri.getLastPathSegment();
         return segment == null ? "document" : segment;
+    }
+
+    /**
+     * Whether the provider appended its default ".txt" extension to the name
+     * the create intent requested. A requested name that already ends in
+     * ".txt" is left alone, and so is a name the user edited in the picker,
+     * because the returned name then differs from requested + ".txt".
+     */
+    private static boolean hasAppendedTxt(String requestedName, String returnedName) {
+        return requestedName != null
+                && !requestedName.endsWith(".txt")
+                && returnedName != null
+                && returnedName.equals(requestedName + ".txt");
+    }
+
+    /**
+     * Renames a freshly created document. Returns the renamed document, or
+     * null when the provider does not support renaming; the caller then keeps
+     * the original document and the save still succeeds.
+     */
+    private Uri renameDocument(Uri uri, String requestedName) {
+        try {
+            return DocumentsContract.renameDocument(getContentResolver(), uri, requestedName);
+        } catch (Exception ignored) {
+            // Unsupported providers and revoked permissions keep the old name.
+            return null;
+        }
     }
 
     private void writeCacheToUri(Uri uri, String cachePath) throws IOException {
