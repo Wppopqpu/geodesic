@@ -655,6 +655,16 @@ fn poly_divmod(dividend: &Polynomial, divisor: &Polynomial) -> (Polynomial, Poly
     let Some(leading) = divisor.last().copied() else {
         return (poly_zero(), dividend.clone());
     };
+    // Coefficients are compared relative to the input scale: a conic
+    // normalized so that its constant term is one produces quartics whose
+    // coefficients can all be far below `STANDARD_PRECISION`, and an absolute
+    // trim would discard meaningful remainder terms.
+    let scale = dividend
+        .iter()
+        .chain(divisor)
+        .map(|value| value.norm())
+        .fold(0.0_f64, f64::max);
+    let tolerance = STANDARD_PRECISION * scale;
     let mut remainder = dividend.clone();
     let mut quotient =
         vec![ComplexCoordinate::new(0.0, 0.0); dividend.len().saturating_sub(divisor.len() - 1)];
@@ -667,7 +677,7 @@ fn poly_divmod(dividend: &Polynomial, divisor: &Polynomial) -> (Polynomial, Poly
         }
         while remainder
             .last()
-            .is_some_and(|value| value.norm() <= STANDARD_PRECISION)
+            .is_some_and(|value| value.norm() <= tolerance)
         {
             remainder.pop();
         }
@@ -683,8 +693,7 @@ fn polynomial_gcd(left: &Polynomial, right: &Polynomial) -> Polynomial {
             .iter()
             .chain(&right)
             .map(|value| value.norm())
-            .fold(0.0_f64, f64::max)
-            .max(1.0);
+            .fold(0.0_f64, f64::max);
         let (_, remainder) = poly_divmod(&left, &right);
         if remainder
             .iter()
@@ -955,6 +964,37 @@ mod tests {
             conic_conic(circle(0.0, 0.0, 1.0), circle(0.0, 0.0, 1.0)),
             Err(crate::ProjectiveError::NonUniqueIntersection),
         );
+    }
+
+    #[test]
+    fn two_ellipses_return_four_intersections() {
+        // Reconstructed from the tablet project: ellipse_2 has foci point_1 and
+        // point_2 through point_4, ellipse_3 has foci point_2 and point_3
+        // through point_5.
+        use crate::ProjectivePoint;
+        let point_1 = ProjectivePoint::real_affine(-6.093_999_862_670_898, 1.026_999_592_781_067);
+        let point_2 =
+            ProjectivePoint::real_affine(-7.716_000_080_108_643, -1.787_000_417_709_350_6);
+        let point_3 =
+            ProjectivePoint::real_affine(-2.704_939_842_224_121, -3.621_975_183_486_938_5);
+        let point_4 = ProjectivePoint::real_affine(-4.489_000_320_434_57, 1.711_999_535_560_608);
+        let point_5 = ProjectivePoint::real_affine(-4.703_333_377_838_135, -5.649_884_223_937_988);
+        let ellipse_2 = ComplexProjectiveConic::ellipse_foci_point(point_1, point_2, point_4)
+            .expect("ellipse_2");
+        let ellipse_3 = ComplexProjectiveConic::ellipse_foci_point(point_2, point_3, point_5)
+            .expect("ellipse_3");
+
+        let points = conic_conic(ellipse_2, ellipse_3).expect("intersections");
+        assert_eq!(points.len(), 4, "{points:?}");
+        for point in &points {
+            assert!(ellipse_2.is_incident_with(*point), "{point:?}");
+            assert!(ellipse_3.is_incident_with(*point), "{point:?}");
+        }
+        let real: Vec<_> = points
+            .iter()
+            .map(|point| super::is_real_point(*point))
+            .collect();
+        assert_eq!(real, vec![true, true, false, false], "{points:?}");
     }
 
     #[test]
