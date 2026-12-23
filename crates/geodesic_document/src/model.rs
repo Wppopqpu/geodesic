@@ -73,6 +73,7 @@ impl StyleCategory {
             | ObjectDefinition::Intersection { .. }
             | ObjectDefinition::RemainingIntersection { .. }
             | ObjectDefinition::Midpoint { .. }
+            | ObjectDefinition::PerpendicularFoot { .. }
             | ObjectDefinition::PointOnLocus { .. }
             | ObjectDefinition::ConicCenter { .. }
             | ObjectDefinition::RegularPolygonVertex { .. } => Self::Point,
@@ -87,6 +88,7 @@ impl StyleCategory {
             | ObjectDefinition::AngleBisector { .. }
             | ObjectDefinition::LineAngleBisector { .. } => Self::Line,
             ObjectDefinition::CircleCenterPoint { .. }
+            | ObjectDefinition::CircleDiameter { .. }
             | ObjectDefinition::CircleCenterRadius { .. }
             | ObjectDefinition::CircleThreePoints { .. }
             | ObjectDefinition::ConicFivePoints { .. }

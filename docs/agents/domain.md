@@ -29,6 +29,8 @@ errors.
 | `BuiltinObject` | An immutable projective object supplied by every `Construction`: the circular points `builtin::I = (1 : i : 0)` and `builtin::J = (1 : -i : 0)` and the line at infinity `builtin::infinity_line`. Built-ins are never persisted or undone. |
 | `PointValue` | The projective point an object denotes in a point position: a point itself, or the point at infinity of a directed straight object (line, segment, ray, or vector). This is a notation-level coercion; the object keeps its own kind. |
 | `RemainingIntersection` | A dependent point defined as the n-th canonical intersection of two loci after excluding listed points. Its definition stores the excluded labels explicitly. |
+| `CircleDiameter` | A circle defined by two diameter ends: its center is their midpoint and its radius is half their distance, kept exact in complex affine coordinates. |
+| `PerpendicularFoot` | The orthogonal projection of a point onto the supporting line of a line, segment, or ray; on a bounded track the foot may lie outside it. |
 | `AffineConic` | The supported real affine locus of a projective conic: a circle, ellipse, hyperbola, or parabola, with parametric sampling used by renderers. |
 | `RecoveryCopy` | A project document written automatically to the platform cache directory when a session could not persist its latest edits; the next start offers to restore it. |
 

@@ -69,6 +69,11 @@ fn straight_tool_command(tool: ActiveTool, label: &Label, inputs: &[Label]) -> O
             point: inputs[0].clone(),
             line: inputs[1].clone(),
         },
+        ActiveTool::PerpendicularFoot => GeoCommand::AddPerpendicularFoot {
+            label: label.clone(),
+            point: inputs[0].clone(),
+            line: inputs[1].clone(),
+        },
         _ => return None,
     })
 }
@@ -103,6 +108,11 @@ fn circular_tool_command(tool: ActiveTool, label: &Label, inputs: &[Label]) -> O
             label: label.clone(),
             center: inputs[0].clone(),
             point: inputs[1].clone(),
+        },
+        ActiveTool::CircleDiameter => GeoCommand::AddCircleDiameter {
+            label: label.clone(),
+            first: inputs[0].clone(),
+            second: inputs[1].clone(),
         },
         ActiveTool::CircleThreePoints => GeoCommand::AddCircleThreePoints {
             label: label.clone(),

@@ -185,8 +185,10 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
         | Def::LineAngleBisector { .. }
         | Def::PointOnLocus { .. }
         | Def::ParallelThrough { .. }
-        | Def::PerpendicularThrough { .. } => straight_latex(definition),
+        | Def::PerpendicularThrough { .. }
+        | Def::PerpendicularFoot { .. } => straight_latex(definition),
         Def::CircleCenterPoint { .. }
+        | Def::CircleDiameter { .. }
         | Def::CircleThreePoints { .. }
         | Def::Semicircle { .. }
         | Def::CircularArc { .. }
@@ -240,6 +242,9 @@ fn straight_latex(definition: &ObjectDefinition) -> String {
         ObjectDefinition::PerpendicularThrough { point, line } => {
             call("Perpendicular", &[line, point])
         }
+        ObjectDefinition::PerpendicularFoot { point, line } => {
+            call("PerpendicularFoot", &[line, point])
+        }
         _ => unreachable!("straight_latex receives only straight-line definitions"),
     }
 }
@@ -247,6 +252,9 @@ fn straight_latex(definition: &ObjectDefinition) -> String {
 fn circle_latex(definition: &ObjectDefinition) -> String {
     match definition {
         ObjectDefinition::CircleCenterPoint { center, point } => call("Circle", &[center, point]),
+        ObjectDefinition::CircleDiameter { first, second } => {
+            call("CircleWithDiameter", &[first, second])
+        }
         ObjectDefinition::CircleThreePoints {
             first,
             second,
@@ -640,6 +648,10 @@ mod tests {
                 point: label("A"),
                 line: label("B"),
             },
+            ObjectDefinition::PerpendicularFoot {
+                point: label("A"),
+                line: label("B"),
+            },
             ObjectDefinition::Segment {
                 start: label("A"),
                 end: label("B"),
@@ -705,6 +717,10 @@ mod tests {
             ObjectDefinition::CircleCenterPoint {
                 center: label("A"),
                 point: label("B"),
+            },
+            ObjectDefinition::CircleDiameter {
+                first: label("A"),
+                second: label("B"),
             },
             ObjectDefinition::CircleCenterRadius {
                 center: label("A"),

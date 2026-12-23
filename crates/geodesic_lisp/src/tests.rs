@@ -170,12 +170,12 @@ fn rejects_source_over_the_explicit_limit() {
 #[test]
 fn translates_point_line_primitives_into_one_construction() {
     let mut construction = Construction::new();
-    let source = "(geo::point point_a 0 0) (geo::point point_b 1 1) (geo::line_through diagonal point_a point_b)";
+    let source = "(geo::point point_a 0 0) (geo::point point_b 1 1) (geo::line_through diagonal point_a point_b) (geo::perpendicular_foot foot point_a diagonal)";
     assert_eq!(
         dispatch(source, &mut construction, ScriptLimits::default()).expect("dispatch"),
-        3,
+        4,
     );
-    assert_eq!(evaluated_object_count(&construction), 3);
+    assert_eq!(evaluated_object_count(&construction), 4);
 }
 
 #[test]
@@ -243,17 +243,19 @@ fn dispatches_all_circular_construction_primitives() {
     let mut construction = Construction::new();
     let source = "(geo::point o 0 0) (geo::point a 2 0) (geo::point b 0 2) \
         (geo::point c -2 0) (geo::circle_center_point circle o a) \
+        (geo::circle_diameter diameter o a) \
         (geo::circle_center_radius radius_circle o 2) \
         (geo::circle_three_points three a b c) \
         (geo::circular_arc arc o a b) (geo::circular_sector sector o a b) \
         (geo::semicircle semi a c)";
     assert_eq!(
         dispatch(source, &mut construction, ScriptLimits::default()).expect("circular commands"),
-        10,
+        11,
     );
     let snapshot = construction.evaluate().expect("evaluation");
     for (name, expected) in [
         ("circle", "conic"),
+        ("diameter", "conic"),
         ("radius_circle", "conic"),
         ("three", "conic"),
         ("arc", "arc"),

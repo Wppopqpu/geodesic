@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 use geodesic_core::{
-    GeometricObject, LocusParameter, ProjectivePoint, RealAffinePoint, Renderability,
+    GeometricObject, LocusParameter, ProjectiveLine, ProjectivePoint, RealAffinePoint,
+    Renderability, line_through, perpendicular_foot,
 };
 
 use crate::state::{ActiveTool, GuiState};
@@ -9,7 +10,7 @@ use super::super::selection::{canvas_candidates, select_canvas_point};
 use super::intersection::{
     best_intersection_pair, closest_intersection_point, existing_intersection, is_intersectable,
 };
-use super::locus::{locus_parameter, select_canvas_point_path};
+use super::locus::{locus_parameter, select_canvas_point_path, select_canvas_supporting_locus};
 
 /// Points the active cursor tool would define at a world position.
 ///
@@ -23,7 +24,53 @@ pub(in crate::canvas) fn tool_point_preview(
         ActiveTool::Point => point_tool_preview(state, world, camera_scale),
         ActiveTool::PointOnLocus => point_on_locus_preview(state, world, camera_scale),
         ActiveTool::Intersection => intersection_tool_preview(state, world, camera_scale),
+        ActiveTool::PerpendicularFoot => perpendicular_foot_preview(state, world, camera_scale),
         _ => Vec::new(),
+    }
+}
+
+/// The foot of the perpendicular from the chosen point to the hovered track.
+fn perpendicular_foot_preview(
+    state: &GuiState,
+    world: Vec2,
+    camera_scale: f32,
+) -> Vec<ProjectivePoint> {
+    let Some(point_label) = state.tool_inputs.first() else {
+        return Vec::new();
+    };
+    let Some(line_label) = select_canvas_supporting_locus(&state.project, world, camera_scale)
+    else {
+        return Vec::new();
+    };
+    let Ok(snapshot) = state.project.construction.evaluate() else {
+        return Vec::new();
+    };
+    let Some(point) = snapshot
+        .object(point_label)
+        .and_then(|object| object.point_value())
+    else {
+        return Vec::new();
+    };
+    let Some(line) = snapshot
+        .object(&line_label)
+        .and_then(|object| supporting_line(&object))
+    else {
+        return Vec::new();
+    };
+    perpendicular_foot(point, line).ok().into_iter().collect()
+}
+
+/// The supporting line of a straight evaluated object.
+fn supporting_line(object: &GeometricObject) -> Option<ProjectiveLine> {
+    match object {
+        GeometricObject::Line(line) => Some(*line),
+        GeometricObject::Segment(segment) => {
+            line_through(segment.start.projective(), segment.end.projective()).ok()
+        }
+        GeometricObject::Ray(ray) => {
+            line_through(ray.origin.projective(), ray.through.projective()).ok()
+        }
+        _ => None,
     }
 }
 

@@ -112,7 +112,10 @@ pub(super) fn paint_scene(
     paint_objects(painter, state, snapshot, show_hidden, half, origin, scale);
     if matches!(
         state.active_tool,
-        ActiveTool::Point | ActiveTool::PointOnLocus | ActiveTool::Intersection,
+        ActiveTool::Point
+            | ActiveTool::PointOnLocus
+            | ActiveTool::Intersection
+            | ActiveTool::PerpendicularFoot,
     ) {
         paint_point_preview(painter, state, half, origin, scale);
     }

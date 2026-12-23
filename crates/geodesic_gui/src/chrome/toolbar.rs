@@ -26,11 +26,13 @@ pub(super) const TOOL_STACKS: [&[ActiveTool]; 9] = [
     &[
         ActiveTool::Parallel,
         ActiveTool::Perpendicular,
+        ActiveTool::PerpendicularFoot,
         ActiveTool::PerpendicularBisector,
         ActiveTool::AngleBisector,
     ],
     &[
         ActiveTool::CircleCenterPoint,
+        ActiveTool::CircleDiameter,
         ActiveTool::CircleThreePoints,
         ActiveTool::ConicFivePoints,
         ActiveTool::Ellipse,

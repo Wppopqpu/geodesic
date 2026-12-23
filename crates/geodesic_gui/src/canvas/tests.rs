@@ -448,6 +448,7 @@ fn paint_circular_object(object_name: &str, pattern: &str) -> Mesh {
 fn circular_toolbar_tools_create_single_undoable_constructions() {
     let cases = [
         (ActiveTool::CircleCenterPoint, "circle_1", 2),
+        (ActiveTool::CircleDiameter, "circle_diameter_1", 2),
         (ActiveTool::CircleThreePoints, "circle_three_points_1", 3),
         (ActiveTool::CircularArc, "circular_arc_1", 3),
         (ActiveTool::CircularSector, "circular_sector_1", 3),
@@ -505,9 +506,9 @@ fn evaluated_object(state: &GuiState, label: &Label) -> Option<GeometricObject> 
 /// Whether the created object has the kind a circular tool produces.
 fn tool_object_kind_matches(tool: ActiveTool, object: &GeometricObject) -> bool {
     match tool {
-        ActiveTool::CircleCenterPoint | ActiveTool::CircleThreePoints => {
-            matches!(object, GeometricObject::Conic(_))
-        }
+        ActiveTool::CircleCenterPoint
+        | ActiveTool::CircleDiameter
+        | ActiveTool::CircleThreePoints => matches!(object, GeometricObject::Conic(_)),
         ActiveTool::CircularArc | ActiveTool::Semicircle => {
             matches!(object, GeometricObject::CircularArc(_))
         }
@@ -1337,6 +1338,34 @@ fn midpoint_tool_still_creates_a_point_midpoint() {
         panic!("expected a midpoint: {}", state.message);
     };
     assert!(point.is_equivalent_to(ProjectivePoint::real_affine(2.0, 0.0)));
+}
+
+#[test]
+fn perpendicular_foot_tool_projects_a_point_onto_a_track() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 1 (point O 0 0) (point A 10 0) (point P 5 5) (line_through base O A))",
+        )
+        .expect("project"),
+    );
+    state.active_tool = ActiveTool::PerpendicularFoot;
+    apply_tool_click(&mut state, Vec2::new(5.0, 5.0), 0.01, false);
+    assert_eq!(state.tool_inputs.len(), 1, "{}", state.message);
+    let preview = super::tools::tool_point_preview(&state, Vec2::new(5.0, 0.0), 0.01);
+    assert_eq!(preview.len(), 1, "the pending foot is previewed");
+    assert!(
+        preview[0].is_equivalent_to(ProjectivePoint::real_affine(5.0, 0.0)),
+        "preview: {preview:?}",
+    );
+    apply_tool_click(&mut state, Vec2::new(5.0, 0.0), 0.01, false);
+    let label = Label::parse("perpendicular_foot_1").expect("label");
+    assert_eq!(state.selected.as_ref(), Some(&label), "{}", state.message);
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Point(point)) = snapshot.object(&label) else {
+        panic!("expected a foot point: {}", state.message);
+    };
+    assert!(point.is_equivalent_to(ProjectivePoint::real_affine(5.0, 0.0)));
 }
 
 #[test]

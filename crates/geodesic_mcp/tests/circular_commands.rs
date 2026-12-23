@@ -6,6 +6,7 @@ const FIXTURE: &str = "(geodesic 1 (point O 0 0) (point A 2 0) (point B 0 2))";
 
 const EXPECTED_OBJECTS: &[&str] = &[
     "circle_center_point circle O A",
+    "circle_diameter circle_diameter O A",
     "circle_center_radius circle_radius O 3",
     "circle_three_points circle_three O A B",
     "circular_arc arc O A B",
@@ -35,11 +36,15 @@ fn applies_circular_commands_through_json_rpc() -> TestResult {
     Ok(())
 }
 
-fn circular_commands() -> [(i64, serde_json::Value); 11] {
+fn circular_commands() -> [(i64, serde_json::Value); 12] {
     [
         (
             1,
             serde_json::json!({"op":"add_circle_center_point","label":"circle","center":"O","point":"A"}),
+        ),
+        (
+            13,
+            serde_json::json!({"op":"add_circle_diameter","label":"circle_diameter","first":"O","second":"A"}),
         ),
         (
             2,

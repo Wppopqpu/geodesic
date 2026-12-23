@@ -50,7 +50,10 @@ pub(super) fn next_parameter(state: &GuiState) -> NextParameter {
         tool if tool.is_transform() && state.tool_inputs.is_empty() => NextParameter::Transformable,
         ActiveTool::ReflectLine => NextParameter::SupportingLocus,
         ActiveTool::Midpoint if state.tool_inputs.is_empty() => NextParameter::PointOrConic,
-        ActiveTool::Parallel | ActiveTool::Perpendicular | ActiveTool::Parabola
+        ActiveTool::Parallel
+        | ActiveTool::Perpendicular
+        | ActiveTool::PerpendicularFoot
+        | ActiveTool::Parabola
             if !state.tool_inputs.is_empty() =>
         {
             NextParameter::SupportingLocus
@@ -71,12 +74,14 @@ pub(super) fn next_parameter(state: &GuiState) -> NextParameter {
         | ActiveTool::Dilate => NextParameter::RealAffinePoint,
         ActiveTool::Line
         | ActiveTool::CircleCenterPoint
+        | ActiveTool::CircleDiameter
         | ActiveTool::CircleThreePoints
         | ActiveTool::Ellipse
         | ActiveTool::Hyperbola
         | ActiveTool::ConicFivePoints
         | ActiveTool::Parallel
         | ActiveTool::Perpendicular
+        | ActiveTool::PerpendicularFoot
         | ActiveTool::Parabola
         | ActiveTool::Midpoint => NextParameter::Point,
     }

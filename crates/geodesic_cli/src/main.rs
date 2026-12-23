@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
+mod operation;
 use clap::{Parser, Subcommand};
 use geodesic_core::GeoCommand;
+use operation::Operation;
 use std::fs;
 use std::process::ExitCode;
 
@@ -52,199 +54,6 @@ enum Command {
     },
 }
 
-#[derive(Subcommand)]
-enum Operation {
-    AddPoint {
-        label: String,
-        x: f64,
-        y: f64,
-    },
-    AddComplexPoint {
-        label: String,
-        x_re: f64,
-        x_im: f64,
-        y_re: f64,
-        y_im: f64,
-        z_re: f64,
-        z_im: f64,
-    },
-    AddLineThrough {
-        label: String,
-        first: String,
-        second: String,
-    },
-    MovePoint {
-        label: String,
-        x: f64,
-        y: f64,
-    },
-    MoveLine {
-        label: String,
-        x: f64,
-        y: f64,
-    },
-    AddIntersection {
-        label: String,
-        first: String,
-        second: String,
-        /// 1-based intersection branch; defaults to the first.
-        branch: Option<u32>,
-    },
-    AddParallelThrough {
-        label: String,
-        point: String,
-        line: String,
-    },
-    AddPerpendicularThrough {
-        label: String,
-        point: String,
-        line: String,
-    },
-    AddSegment {
-        label: String,
-        start: String,
-        end: String,
-    },
-    AddRay {
-        label: String,
-        origin: String,
-        through: String,
-    },
-    AddVector {
-        label: String,
-        start: String,
-        end: String,
-    },
-    AddCircleCenterPoint {
-        label: String,
-        center: String,
-        point: String,
-    },
-    AddCircleCenterRadius {
-        label: String,
-        center: String,
-        radius: f64,
-    },
-    AddCircleThreePoints {
-        label: String,
-        first: String,
-        second: String,
-        third: String,
-    },
-    AddCircularArc {
-        label: String,
-        center: String,
-        start: String,
-        end: String,
-    },
-    AddCircularSector {
-        label: String,
-        center: String,
-        start: String,
-        end: String,
-    },
-    AddSemicircle {
-        label: String,
-        start: String,
-        end: String,
-    },
-    AddFilledPolygon {
-        label: String,
-        vertices: Vec<String>,
-    },
-    AddRegularPolygon {
-        label: String,
-        first: String,
-        second: String,
-        sides: u32,
-    },
-    AddPolygonArea {
-        label: String,
-        polygon: String,
-    },
-    TranslateFilledPolygon {
-        label: String,
-        dx: f64,
-        dy: f64,
-    },
-    AddTranslatedPolygon {
-        label: String,
-        polygon: String,
-        dx: f64,
-        dy: f64,
-    },
-    AddReflectedLine {
-        label: String,
-        object: String,
-        axis: String,
-    },
-    AddReflectedPoint {
-        label: String,
-        object: String,
-        center: String,
-    },
-    AddTranslatedObject {
-        label: String,
-        object: String,
-        from: String,
-        to: String,
-    },
-    AddRotated {
-        label: String,
-        object: String,
-        center: String,
-        from: String,
-        to: String,
-    },
-    AddDilated {
-        label: String,
-        object: String,
-        center: String,
-        from: String,
-        to: String,
-    },
-    AddRotatedPairs {
-        label: String,
-        object: String,
-        first: String,
-        first_image: String,
-        second: String,
-        second_image: String,
-    },
-    AddMidpoint {
-        label: String,
-        first: String,
-        second: String,
-    },
-    AddPerpendicularBisector {
-        label: String,
-        first: String,
-        second: String,
-    },
-    AddAngleBisector {
-        label: String,
-        first: String,
-        vertex: String,
-        second: String,
-    },
-    AddLineAngleBisectors {
-        first_label: String,
-        second_label: String,
-        first: String,
-        second: String,
-    },
-    AddPointOnLocus {
-        label: String,
-        locus: String,
-        parameter: f64,
-    },
-    MovePointOnLocus {
-        label: String,
-        parameter: f64,
-    },
-    Undo,
-    Redo,
-}
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match run(cli.command) {
@@ -528,6 +337,14 @@ fn apply_line_operation(
                 line: parse_label(&line)?,
             },
         ),
+        Operation::AddPerpendicularFoot { label, point, line } => apply_relation(
+            project,
+            GeoCommand::AddPerpendicularFoot {
+                label: parse_label(&label)?,
+                point: parse_label(&point)?,
+                line: parse_label(&line)?,
+            },
+        ),
         operation => apply_intersection_operation(project, operation),
     }
 }
@@ -666,14 +483,12 @@ fn apply_circle_operation(
             label,
             center,
             point,
-        } => apply_relation(
-            project,
-            GeoCommand::AddCircleCenterPoint {
-                label: parse_label(&label)?,
-                center: parse_label(&center)?,
-                point: parse_label(&point)?,
-            },
-        ),
+        } => add_circle(project, &label, &center, &point, false),
+        Operation::AddCircleDiameter {
+            label,
+            first,
+            second,
+        } => add_circle(project, &label, &first, &second, true),
         Operation::AddCircleCenterRadius {
             label,
             center,
@@ -702,6 +517,33 @@ fn apply_circle_operation(
         ),
         operation => apply_arc_operation(project, operation),
     }
+}
+
+/// Adds a circle from two points, as center/through or as a diameter.
+fn add_circle(
+    project: &mut geodesic_document::Project,
+    label: &str,
+    first: &str,
+    second: &str,
+    diameter: bool,
+) -> Result<(), String> {
+    let label = parse_label(label)?;
+    let first = parse_label(first)?;
+    let second = parse_label(second)?;
+    let command = if diameter {
+        GeoCommand::AddCircleDiameter {
+            label,
+            first,
+            second,
+        }
+    } else {
+        GeoCommand::AddCircleCenterPoint {
+            label,
+            center: first,
+            point: second,
+        }
+    };
+    apply_relation(project, command)
 }
 
 /// Applies a circular arc, sector, or semicircle construction.

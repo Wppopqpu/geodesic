@@ -219,6 +219,11 @@ fn line_command(
             point: json_label(command, "point")?,
             line: json_label(command, "line")?,
         }),
+        "add_perpendicular_foot" => Ok(GeoCommand::AddPerpendicularFoot {
+            label: json_label(command, "label")?,
+            point: json_label(command, "point")?,
+            line: json_label(command, "line")?,
+        }),
         operation => derived_command(operation, command),
     }
 }
@@ -311,6 +316,11 @@ fn circle_command(
             label: json_label(command, "label")?,
             center: json_label(command, "center")?,
             point: json_label(command, "point")?,
+        }),
+        "add_circle_diameter" => Ok(GeoCommand::AddCircleDiameter {
+            label: json_label(command, "label")?,
+            first: json_label(command, "first")?,
+            second: json_label(command, "second")?,
         }),
         "add_circle_center_radius" => Ok(GeoCommand::AddCircleCenterRadius {
             label: json_label(command, "label")?,

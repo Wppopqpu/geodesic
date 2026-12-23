@@ -264,6 +264,12 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         variadic: false,
     },
     CommandSpec {
+        name: "circle_diameter",
+        usage: "usage: :circle_diameter label first second",
+        arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::Point],
+        variadic: false,
+    },
+    CommandSpec {
         name: "circle_center_radius",
         usage: "usage: :circle_center_radius label center radius",
         arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::Number],
@@ -370,6 +376,12 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
         name: "perpendicular",
         usage: "usage: :perpendicular label point line",
+        arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::StraightLocus],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "perpendicular_foot",
+        usage: "usage: :perpendicular_foot label point line",
         arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::StraightLocus],
         variadic: false,
     },
@@ -524,9 +536,11 @@ pub(crate) fn commands_for_tool(tool: ActiveTool) -> &'static [&'static str] {
         ActiveTool::Vector => &["vector"],
         ActiveTool::Parallel => &["parallel"],
         ActiveTool::Perpendicular => &["perpendicular"],
+        ActiveTool::PerpendicularFoot => &["perpendicular_foot"],
         ActiveTool::PerpendicularBisector => &["perpendicular_bisector"],
         ActiveTool::AngleBisector => &["angle_bisector"],
         ActiveTool::CircleCenterPoint => &["circle_center_point"],
+        ActiveTool::CircleDiameter => &["circle_diameter"],
         ActiveTool::CircleThreePoints => &["circle_three_points"],
         ActiveTool::ConicFivePoints => &["conic_five_points"],
         ActiveTool::Ellipse => &["ellipse"],

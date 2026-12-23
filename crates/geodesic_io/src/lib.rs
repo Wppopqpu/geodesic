@@ -15,10 +15,11 @@ pub use ggb::{ImportError, import_ggb};
 
 /// Current native document schema version.
 ///
-/// Version 11 adds persisted canvas display settings; version 8 adds general
-/// conic constructions and centers; version 7 adds remaining-intersection
+/// Version 12 adds diameter circles and perpendicular feet; version 11 adds
+/// persisted canvas display settings; version 8 adds general conic
+/// constructions and centers; version 7 adds remaining-intersection
 /// definitions; version 6 adds object visibility; version 5 adds explicit
 /// point-trajectory marks; version 4 adds LaTeX captions; version 3 stores
 /// point diameters and line widths independently in PostScript points;
 /// versions 1 and 2 used one shared size value.
-pub const SCHEMA_VERSION: u32 = 11;
+pub const SCHEMA_VERSION: u32 = 12;

@@ -98,6 +98,11 @@ impl Construction {
                     ObjectDefinition::PerpendicularThrough { point, line },
                 )
             }
+            GeoCommand::AddPerpendicularFoot { label, point, line } => {
+                self.require_point(&point)?;
+                self.require_supporting_line(&line)?;
+                self.insert(label, ObjectDefinition::PerpendicularFoot { point, line })
+            }
             GeoCommand::AddLineAngleBisectors {
                 first_label,
                 second_label,

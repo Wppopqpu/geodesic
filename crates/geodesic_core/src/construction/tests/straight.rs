@@ -83,6 +83,76 @@ fn assert_bounded_objects(construction: &Construction) {
 }
 
 #[test]
+fn perpendicular_feet_project_onto_supporting_lines() {
+    let construction = perpendicular_foot_construction();
+    let snapshot = construction.evaluate().expect("evaluation");
+    for (name, expected) in [
+        ("foot_line", (1.0, 0.0)),
+        ("foot_segment", (1.0, 0.0)),
+        // The foot of a point beyond a segment is its projection on the
+        // supporting line, not clamped to the segment.
+        ("foot_beyond_segment", (6.0, 0.0)),
+        ("foot_ray", (6.0, 0.0)),
+    ] {
+        let Some(GeometricObject::Point(point)) = snapshot.object(&label(name)) else {
+            panic!("{name}");
+        };
+        assert!(
+            point.is_equivalent_to(ProjectivePoint::real_affine(expected.0, expected.1)),
+            "{name}: {point:?}",
+        );
+    }
+}
+
+fn perpendicular_foot_construction() -> Construction {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "point_a", 0.0, 0.0);
+    add_point(&mut construction, "point_b", 4.0, 0.0);
+    add_point(&mut construction, "above", 1.0, 3.0);
+    add_point(&mut construction, "beyond", 6.0, 3.0);
+    for command in [
+        GeoCommand::AddLineThrough {
+            label: label("line_ab"),
+            first: label("point_a"),
+            second: label("point_b"),
+        },
+        GeoCommand::AddSegment {
+            label: label("segment_ab"),
+            start: label("point_a"),
+            end: label("point_b"),
+        },
+        GeoCommand::AddRay {
+            label: label("ray_ab"),
+            origin: label("point_a"),
+            through: label("point_b"),
+        },
+        GeoCommand::AddPerpendicularFoot {
+            label: label("foot_line"),
+            point: label("above"),
+            line: label("line_ab"),
+        },
+        GeoCommand::AddPerpendicularFoot {
+            label: label("foot_segment"),
+            point: label("above"),
+            line: label("segment_ab"),
+        },
+        GeoCommand::AddPerpendicularFoot {
+            label: label("foot_beyond_segment"),
+            point: label("beyond"),
+            line: label("segment_ab"),
+        },
+        GeoCommand::AddPerpendicularFoot {
+            label: label("foot_ray"),
+            point: label("beyond"),
+            line: label("ray_ab"),
+        },
+    ] {
+        construction.apply(command).expect("construction");
+    }
+    construction
+}
+
+#[test]
 fn rejects_non_real_points_for_bounded_constructions() {
     let mut construction = Construction::new();
     construction

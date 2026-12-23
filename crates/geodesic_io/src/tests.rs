@@ -215,6 +215,31 @@ fn round_trips_circular_constructions() {
 }
 
 #[test]
+fn round_trips_diameter_circles_and_perpendicular_feet() {
+    let source = "(geodesic 12 (point A 0 0) (point B 4 0) (point P 1 3) (line_through AB A B) (circle_diameter c A B) (perpendicular_foot F P AB))";
+    let project = load(source).expect("project");
+    assert_eq!(evaluated_object_count(&project), 6);
+    let saved = save(&project);
+    assert!(saved.contains("(circle_diameter c A B)"), "{saved}");
+    assert!(saved.contains("(perpendicular_foot F P AB)"), "{saved}");
+    let restored = load(&saved).expect("round trip");
+    assert_eq!(save(&restored), saved, "serialization stays deterministic");
+    assert_eq!(
+        restored.construction.evaluate().expect("evaluation"),
+        project.construction.evaluate().expect("evaluation"),
+    );
+    let Some(geodesic_core::GeometricObject::Point(foot)) = restored
+        .construction
+        .evaluate()
+        .expect("evaluation")
+        .object(&Label::parse("F").expect("label"))
+    else {
+        panic!("perpendicular foot");
+    };
+    assert!(foot.is_equivalent_to(geodesic_core::ProjectivePoint::real_affine(1.0, 0.0)));
+}
+
+#[test]
 fn round_trips_both_line_angle_bisector_outputs_once() {
     let source = "(geodesic 1 (line horizontal 0 1 0) (line vertical 1 0 0) (line_angle_bisectors bisector_sum bisector_difference horizontal vertical))";
     let project = load(source).expect("project");

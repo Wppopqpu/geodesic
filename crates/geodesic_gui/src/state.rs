@@ -512,6 +512,8 @@ pub(crate) enum ActiveTool {
     Parallel,
     /// Construct a perpendicular through a point from a supporting line.
     Perpendicular,
+    /// Construct the foot of the perpendicular from a point to a supporting line.
+    PerpendicularFoot,
     /// Select two points for their midpoint, or a conic for its center.
     Midpoint,
     /// Select two points to create their perpendicular bisector.
@@ -520,6 +522,8 @@ pub(crate) enum ActiveTool {
     AngleBisector,
     /// Select a center and a point on the circle.
     CircleCenterPoint,
+    /// Select two points that are the ends of a diameter.
+    CircleDiameter,
     /// Select three points on a circle.
     CircleThreePoints,
     /// Select five points for a conic.
@@ -566,7 +570,7 @@ const RAY: &[&str] = &[
     "select the origin point",
     "select a point the ray passes through",
 ];
-const PARALLEL: &[&str] = &["select a point", "select a line, segment, or ray"];
+const POINT_AND_LINE: &[&str] = &["select a point", "select a line, segment, or ray"];
 const MIDPOINT: &[&str] = &["select two points or a conic", "select the second point"];
 const ANGLE_BISECTOR: &[&str] = &[
     "select the first point",
@@ -574,6 +578,7 @@ const ANGLE_BISECTOR: &[&str] = &[
     "select the second point",
 ];
 const CIRCLE_CENTER: &[&str] = &["select the center", "select a point on the circle"];
+const CIRCLE_DIAMETER: &[&str] = &["select one end of the diameter", "select the other end"];
 const THREE_POINTS: &[&str] = &[
     "select the first point",
     "select the second point",
@@ -653,7 +658,7 @@ const fn rotate_hint(similarity: SimilaritySourceChoice, step: usize) -> &'stati
 }
 
 impl ActiveTool {
-    pub(crate) const ALL: [Self; 32] = [
+    pub(crate) const ALL: [Self; 34] = [
         Self::Move,
         Self::Point,
         Self::PointOnLocus,
@@ -664,10 +669,12 @@ impl ActiveTool {
         Self::Vector,
         Self::Parallel,
         Self::Perpendicular,
+        Self::PerpendicularFoot,
         Self::Midpoint,
         Self::PerpendicularBisector,
         Self::AngleBisector,
         Self::CircleCenterPoint,
+        Self::CircleDiameter,
         Self::CircleThreePoints,
         Self::ConicFivePoints,
         Self::Ellipse,
@@ -700,10 +707,12 @@ impl ActiveTool {
             Self::Vector => "Vector",
             Self::Parallel => "Parallel",
             Self::Perpendicular => "Perpendicular",
+            Self::PerpendicularFoot => "Perpendicular foot",
             Self::Midpoint => "Midpoint or center",
             Self::PerpendicularBisector => "Perp bisector",
             Self::AngleBisector => "Angle bisector",
             Self::CircleCenterPoint => "Circle",
+            Self::CircleDiameter => "Circle from diameter",
             Self::CircleThreePoints => "Circle through 3 points",
             Self::ConicFivePoints => "Conic through 5 points",
             Self::Ellipse => "Ellipse",
@@ -738,10 +747,12 @@ impl ActiveTool {
             Self::Vector => "Draw a vector from a start to an end point.",
             Self::Parallel => "Draw the parallel to a line through a point.",
             Self::Perpendicular => "Draw the perpendicular to a line through a point.",
+            Self::PerpendicularFoot => "Draw the foot of the perpendicular from a point to a line.",
             Self::Midpoint => "Find the midpoint of two points or the center of a conic.",
             Self::PerpendicularBisector => "Draw the perpendicular bisector of two points.",
             Self::AngleBisector => "Bisect the angle at a vertex through two points.",
             Self::CircleCenterPoint => "Draw a circle from its center and a point on it.",
+            Self::CircleDiameter => "Draw the circle with two points as a diameter.",
             Self::CircleThreePoints => "Draw the circle through three points.",
             Self::ConicFivePoints => "Draw the conic through five points.",
             Self::Ellipse => "Draw an ellipse from its foci and a point.",
@@ -778,9 +789,11 @@ impl ActiveTool {
             | Self::Vector
             | Self::Parallel
             | Self::Perpendicular
+            | Self::PerpendicularFoot
             | Self::Midpoint
             | Self::PerpendicularBisector
             | Self::CircleCenterPoint
+            | Self::CircleDiameter
             | Self::Semicircle
             | Self::Parabola
             | Self::RegularPolygon => 2,
@@ -835,10 +848,13 @@ impl ActiveTool {
             Self::Intersection => hint(step, FIRST_OBJECT),
             Self::Segment | Self::Vector => hint(step, START_END),
             Self::Ray => hint(step, RAY),
-            Self::Parallel | Self::Perpendicular => hint(step, PARALLEL),
+            Self::Parallel | Self::Perpendicular | Self::PerpendicularFoot => {
+                hint(step, POINT_AND_LINE)
+            }
             Self::Midpoint => hint(step, MIDPOINT),
             Self::AngleBisector => hint(step, ANGLE_BISECTOR),
             Self::CircleCenterPoint => hint(step, CIRCLE_CENTER),
+            Self::CircleDiameter => hint(step, CIRCLE_DIAMETER),
             Self::CircleThreePoints => hint(step, THREE_POINTS),
             Self::ConicFivePoints => hint(step, CONIC_FIVE),
             Self::Ellipse => hint(step, ELLIPSE),
@@ -870,10 +886,12 @@ impl ActiveTool {
             Self::Vector => "vector",
             Self::Parallel => "parallel",
             Self::Perpendicular => "perpendicular",
+            Self::PerpendicularFoot => "perpendicular_foot",
             Self::Midpoint => "midpoint",
             Self::PerpendicularBisector => "perpendicular_bisector",
             Self::AngleBisector => "angle_bisector",
             Self::CircleCenterPoint => "circle",
+            Self::CircleDiameter => "circle_diameter",
             Self::CircleThreePoints => "circle_three_points",
             Self::ConicFivePoints => "conic",
             Self::Ellipse => "ellipse",

@@ -29,9 +29,11 @@ impl Construction {
             | GeoCommand::AddPerpendicularBisector { .. } => self.apply_real_affine_points(command),
             GeoCommand::AddParallelThrough { .. }
             | GeoCommand::AddPerpendicularThrough { .. }
+            | GeoCommand::AddPerpendicularFoot { .. }
             | GeoCommand::AddLineAngleBisectors { .. }
             | GeoCommand::AddPointOnLocus { .. } => self.apply_straight_loci(command),
             GeoCommand::AddCircleCenterPoint { .. }
+            | GeoCommand::AddCircleDiameter { .. }
             | GeoCommand::AddCircleCenterRadius { .. }
             | GeoCommand::AddCircleThreePoints { .. } => self.apply_circle(command),
             GeoCommand::AddConicFivePoints { .. }

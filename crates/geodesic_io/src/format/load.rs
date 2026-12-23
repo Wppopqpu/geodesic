@@ -50,6 +50,7 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
         }
         "parallel_through"
         | "perpendicular_through"
+        | "perpendicular_foot"
         | "angle_bisector"
         | "line_angle_bisectors" => load_through_or_bisector(project, name, form),
         "intersection" => load_intersection(project, form),
@@ -57,6 +58,7 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
         "point_on_locus"
         | "point_on_locus_complex"
         | "circle_center_point"
+        | "circle_diameter"
         | "circle_center_radius"
         | "circle_three_points" => load_locus_or_circle(project, name, form),
         "conic_five_points" | "ellipse" | "hyperbola" | "parabola" | "center" => {
@@ -187,6 +189,11 @@ fn load_through_or_bisector(
             point: parse_label(form, 2)?,
             line: parse_label(form, 3)?,
         },
+        "perpendicular_foot" => GeoCommand::AddPerpendicularFoot {
+            label: parse_label(form, 1)?,
+            point: parse_label(form, 2)?,
+            line: parse_label(form, 3)?,
+        },
         "angle_bisector" => GeoCommand::AddAngleBisector {
             label: parse_label(form, 1)?,
             first: parse_label(form, 2)?,
@@ -272,6 +279,11 @@ fn load_locus_or_circle(
             label: parse_label(form, 1)?,
             center: parse_label(form, 2)?,
             point: parse_label(form, 3)?,
+        },
+        "circle_diameter" => GeoCommand::AddCircleDiameter {
+            label: parse_label(form, 1)?,
+            first: parse_label(form, 2)?,
+            second: parse_label(form, 3)?,
         },
         "circle_center_radius" => GeoCommand::AddCircleCenterRadius {
             label: parse_label(form, 1)?,

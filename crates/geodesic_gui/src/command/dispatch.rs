@@ -36,6 +36,9 @@ pub(crate) fn execute_command(
     if let Some(result) = dispatch_conics(construction, command, &fields)? {
         return Ok(result);
     }
+    if let Some(result) = dispatch_conic_loci(construction, command, &fields)? {
+        return Ok(result);
+    }
     if let Some(result) = dispatch_arcs(construction, command, &fields)? {
         return Ok(result);
     }
@@ -277,6 +280,15 @@ fn dispatch_circles(
             },
             "circle",
         ),
+        "circle_diameter" if fields.len() == 4 => apply_relation(
+            construction,
+            GeoCommand::AddCircleDiameter {
+                label: parse_label(fields[1])?,
+                first: parse_label(fields[2])?,
+                second: parse_label(fields[3])?,
+            },
+            "circle",
+        ),
         "circle_center_radius" if fields.len() == 4 => {
             let radius = parse_coordinate(fields[3])?;
             apply_relation(
@@ -298,18 +310,6 @@ fn dispatch_circles(
                 third: parse_label(fields[4])?,
             },
             "circle",
-        ),
-        "conic_five_points" if fields.len() == 7 => apply_relation(
-            construction,
-            GeoCommand::AddConicFivePoints {
-                label: parse_label(fields[1])?,
-                first: parse_label(fields[2])?,
-                second: parse_label(fields[3])?,
-                third: parse_label(fields[4])?,
-                fourth: parse_label(fields[5])?,
-                fifth: parse_label(fields[6])?,
-            },
-            "conic",
         ),
         _ => return Ok(None),
     };
@@ -375,13 +375,25 @@ fn add_regular_polygon(
     })
 }
 
-/// Conics from foci, points, and a directrix.
+/// Conics from foci and points.
 fn dispatch_conics(
     construction: &mut Construction,
     command: &str,
     fields: &[&str],
 ) -> Result<Option<String>, String> {
     let result = match command {
+        "conic_five_points" if fields.len() == 7 => apply_relation(
+            construction,
+            GeoCommand::AddConicFivePoints {
+                label: parse_label(fields[1])?,
+                first: parse_label(fields[2])?,
+                second: parse_label(fields[3])?,
+                third: parse_label(fields[4])?,
+                fourth: parse_label(fields[5])?,
+                fifth: parse_label(fields[6])?,
+            },
+            "conic",
+        ),
         "ellipse" if fields.len() == 5 => apply_relation(
             construction,
             GeoCommand::AddEllipseFociPoint {
@@ -402,6 +414,18 @@ fn dispatch_conics(
             },
             "hyperbola",
         ),
+        _ => return Ok(None),
+    };
+    Ok(Some(result?))
+}
+
+/// Conics from a focus and directrix, and the center of a conic.
+fn dispatch_conic_loci(
+    construction: &mut Construction,
+    command: &str,
+    fields: &[&str],
+) -> Result<Option<String>, String> {
+    let result = match command {
         "parabola" if fields.len() == 4 => apply_relation(
             construction,
             GeoCommand::AddParabolaFocusDirectrix {
@@ -508,6 +532,15 @@ fn dispatch_straight_loci(
                 line: parse_label(fields[3])?,
             },
             "perpendicular line",
+        ),
+        "perpendicular_foot" if fields.len() == 4 => apply_relation(
+            construction,
+            GeoCommand::AddPerpendicularFoot {
+                label: parse_label(fields[1])?,
+                point: parse_label(fields[2])?,
+                line: parse_label(fields[3])?,
+            },
+            "perpendicular foot",
         ),
         _ => return Ok(None),
     };

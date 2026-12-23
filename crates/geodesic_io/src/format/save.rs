@@ -130,11 +130,13 @@ fn dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<Label>
         | ObjectDefinition::LineAngleBisector { .. }
         | ObjectDefinition::ParallelThrough { .. }
         | ObjectDefinition::PerpendicularThrough { .. }
+        | ObjectDefinition::PerpendicularFoot { .. }
         | ObjectDefinition::Ray { .. }
         | ObjectDefinition::PointOnLocus { .. } => {
             straight_dependencies_written(definition, written)
         }
         ObjectDefinition::CircleCenterPoint { .. }
+        | ObjectDefinition::CircleDiameter { .. }
         | ObjectDefinition::CircleCenterRadius { .. }
         | ObjectDefinition::CircleThreePoints { .. }
         | ObjectDefinition::ConicFivePoints { .. }
@@ -188,7 +190,8 @@ fn straight_dependencies_written(definition: &ObjectDefinition, written: &BTreeS
             written_all(written, &[first, second])
         }
         ObjectDefinition::ParallelThrough { point, line }
-        | ObjectDefinition::PerpendicularThrough { point, line } => {
+        | ObjectDefinition::PerpendicularThrough { point, line }
+        | ObjectDefinition::PerpendicularFoot { point, line } => {
             written_all(written, &[point, line])
         }
         ObjectDefinition::Ray { origin, through } => written_all(written, &[origin, through]),
@@ -206,6 +209,9 @@ fn conic_dependencies_written(definition: &ObjectDefinition, written: &BTreeSet<
     match definition {
         ObjectDefinition::CircleCenterPoint { center, point } => {
             written_all(written, &[center, point])
+        }
+        ObjectDefinition::CircleDiameter { first, second } => {
+            written_all(written, &[first, second])
         }
         ObjectDefinition::CircleCenterRadius { center, .. } => written.contains(center),
         ObjectDefinition::CircleThreePoints {
@@ -290,6 +296,7 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
             write_special(output, label, definition);
         }
         ObjectDefinition::CircleCenterPoint { .. }
+        | ObjectDefinition::CircleDiameter { .. }
         | ObjectDefinition::CircleCenterRadius { .. }
         | ObjectDefinition::CircleThreePoints { .. } => write_circle(output, label, definition),
         ObjectDefinition::ConicFivePoints { .. }
@@ -445,6 +452,9 @@ fn write_circle(output: &mut String, label: &Label, definition: &ObjectDefinitio
         ObjectDefinition::CircleCenterPoint { center, point } => {
             let _ = write!(output, " (circle_center_point {label} {center} {point})");
         }
+        ObjectDefinition::CircleDiameter { first, second } => {
+            let _ = write!(output, " (circle_diameter {label} {first} {second})");
+        }
         ObjectDefinition::CircleCenterRadius { center, radius } => {
             let _ = write!(output, " (circle_center_radius {label} {center} {radius})");
         }
@@ -538,6 +548,9 @@ fn write_relation(output: &mut String, label: &Label, definition: &ObjectDefinit
         }
         ObjectDefinition::PerpendicularThrough { point, line } => {
             let _ = write!(output, " (perpendicular_through {label} {point} {line})");
+        }
+        ObjectDefinition::PerpendicularFoot { point, line } => {
+            let _ = write!(output, " (perpendicular_foot {label} {point} {line})");
         }
         ObjectDefinition::Segment { start, end } => {
             let _ = write!(output, " (segment {label} {start} {end})");

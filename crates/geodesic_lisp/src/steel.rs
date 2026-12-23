@@ -26,6 +26,7 @@ fn register_primitive_commands(engine: &mut Engine) {
     engine.register_fn("geo::intersection", geo_relation_indexed);
     engine.register_fn("geo::parallel_through", geo_relation);
     engine.register_fn("geo::perpendicular_through", geo_relation);
+    engine.register_fn("geo::perpendicular_foot", geo_relation);
     engine.register_fn("geo::move_line", geo_move_line);
     engine.register_fn("geo::point_on_locus", geo_point_on_locus);
     engine.register_fn("geo::move_point_on_locus", geo_move_point_on_locus);
@@ -45,6 +46,7 @@ fn register_derived_commands(engine: &mut Engine) {
         "geo::midpoint",
         "geo::perpendicular_bisector",
         "geo::circle_center_point",
+        "geo::circle_diameter",
         "geo::semicircle",
     ] {
         engine.register_fn(name, geo_relation);

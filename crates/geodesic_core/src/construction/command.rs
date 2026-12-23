@@ -70,6 +70,12 @@ pub enum GeoCommand {
         point: Label,
         line: Label,
     },
+    /// Adds the orthogonal projection of a point onto a supporting line.
+    AddPerpendicularFoot {
+        label: Label,
+        point: Label,
+        line: Label,
+    },
     /// Adds a segment bounded by two real finite points.
     AddSegment {
         label: Label,
@@ -93,6 +99,12 @@ pub enum GeoCommand {
         label: Label,
         center: Label,
         point: Label,
+    },
+    /// Adds a complex-projective circle defined by two diameter ends.
+    AddCircleDiameter {
+        label: Label,
+        first: Label,
+        second: Label,
     },
     /// Adds a complex-projective circle defined by its center and a real radius.
     AddCircleCenterRadius {

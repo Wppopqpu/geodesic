@@ -1,0 +1,207 @@
+//! Subcommands accepted by `geodesic apply`.
+
+use clap::Subcommand;
+
+#[derive(Subcommand)]
+pub(crate) enum Operation {
+    AddPoint {
+        label: String,
+        x: f64,
+        y: f64,
+    },
+    AddComplexPoint {
+        label: String,
+        x_re: f64,
+        x_im: f64,
+        y_re: f64,
+        y_im: f64,
+        z_re: f64,
+        z_im: f64,
+    },
+    AddLineThrough {
+        label: String,
+        first: String,
+        second: String,
+    },
+    MovePoint {
+        label: String,
+        x: f64,
+        y: f64,
+    },
+    MoveLine {
+        label: String,
+        x: f64,
+        y: f64,
+    },
+    AddIntersection {
+        label: String,
+        first: String,
+        second: String,
+        /// 1-based intersection branch; defaults to the first.
+        branch: Option<u32>,
+    },
+    AddParallelThrough {
+        label: String,
+        point: String,
+        line: String,
+    },
+    AddPerpendicularThrough {
+        label: String,
+        point: String,
+        line: String,
+    },
+    AddPerpendicularFoot {
+        label: String,
+        point: String,
+        line: String,
+    },
+    AddSegment {
+        label: String,
+        start: String,
+        end: String,
+    },
+    AddRay {
+        label: String,
+        origin: String,
+        through: String,
+    },
+    AddVector {
+        label: String,
+        start: String,
+        end: String,
+    },
+    AddCircleCenterPoint {
+        label: String,
+        center: String,
+        point: String,
+    },
+    AddCircleDiameter {
+        label: String,
+        first: String,
+        second: String,
+    },
+    AddCircleCenterRadius {
+        label: String,
+        center: String,
+        radius: f64,
+    },
+    AddCircleThreePoints {
+        label: String,
+        first: String,
+        second: String,
+        third: String,
+    },
+    AddCircularArc {
+        label: String,
+        center: String,
+        start: String,
+        end: String,
+    },
+    AddCircularSector {
+        label: String,
+        center: String,
+        start: String,
+        end: String,
+    },
+    AddSemicircle {
+        label: String,
+        start: String,
+        end: String,
+    },
+    AddFilledPolygon {
+        label: String,
+        vertices: Vec<String>,
+    },
+    AddRegularPolygon {
+        label: String,
+        first: String,
+        second: String,
+        sides: u32,
+    },
+    AddPolygonArea {
+        label: String,
+        polygon: String,
+    },
+    TranslateFilledPolygon {
+        label: String,
+        dx: f64,
+        dy: f64,
+    },
+    AddTranslatedPolygon {
+        label: String,
+        polygon: String,
+        dx: f64,
+        dy: f64,
+    },
+    AddReflectedLine {
+        label: String,
+        object: String,
+        axis: String,
+    },
+    AddReflectedPoint {
+        label: String,
+        object: String,
+        center: String,
+    },
+    AddTranslatedObject {
+        label: String,
+        object: String,
+        from: String,
+        to: String,
+    },
+    AddRotated {
+        label: String,
+        object: String,
+        center: String,
+        from: String,
+        to: String,
+    },
+    AddDilated {
+        label: String,
+        object: String,
+        center: String,
+        from: String,
+        to: String,
+    },
+    AddRotatedPairs {
+        label: String,
+        object: String,
+        first: String,
+        first_image: String,
+        second: String,
+        second_image: String,
+    },
+    AddMidpoint {
+        label: String,
+        first: String,
+        second: String,
+    },
+    AddPerpendicularBisector {
+        label: String,
+        first: String,
+        second: String,
+    },
+    AddAngleBisector {
+        label: String,
+        first: String,
+        vertex: String,
+        second: String,
+    },
+    AddLineAngleBisectors {
+        first_label: String,
+        second_label: String,
+        first: String,
+        second: String,
+    },
+    AddPointOnLocus {
+        label: String,
+        locus: String,
+        parameter: f64,
+    },
+    MovePointOnLocus {
+        label: String,
+        parameter: f64,
+    },
+    Undo,
+    Redo,
+}

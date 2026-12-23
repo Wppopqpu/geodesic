@@ -20,9 +20,11 @@ pub(super) fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Lab
         | ObjectDefinition::LineAngleBisector { .. }
         | ObjectDefinition::ParallelThrough { .. }
         | ObjectDefinition::PerpendicularThrough { .. }
+        | ObjectDefinition::PerpendicularFoot { .. }
         | ObjectDefinition::Ray { .. }
         | ObjectDefinition::PointOnLocus { .. } => straight_dependencies(definition),
         ObjectDefinition::CircleCenterPoint { .. }
+        | ObjectDefinition::CircleDiameter { .. }
         | ObjectDefinition::CircleCenterRadius { .. }
         | ObjectDefinition::CircleThreePoints { .. }
         | ObjectDefinition::ConicFivePoints { .. }
@@ -66,7 +68,8 @@ fn straight_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
         | ObjectDefinition::PerpendicularBisector { first, second }
         | ObjectDefinition::LineAngleBisector { first, second, .. } => vec![first, second],
         ObjectDefinition::ParallelThrough { point, line }
-        | ObjectDefinition::PerpendicularThrough { point, line } => vec![point, line],
+        | ObjectDefinition::PerpendicularThrough { point, line }
+        | ObjectDefinition::PerpendicularFoot { point, line } => vec![point, line],
         ObjectDefinition::Ray { origin, through } => vec![origin, through],
         ObjectDefinition::PointOnLocus { locus, .. } => vec![locus],
         ObjectDefinition::AngleBisector {
@@ -81,6 +84,7 @@ fn straight_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
 fn conic_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
     match definition {
         ObjectDefinition::CircleCenterPoint { center, point } => vec![center, point],
+        ObjectDefinition::CircleDiameter { first, second } => vec![first, second],
         ObjectDefinition::CircleCenterRadius { center, .. } => vec![center],
         ObjectDefinition::CircleThreePoints {
             first,
@@ -170,6 +174,7 @@ pub(super) fn is_conic(definition: &ObjectDefinition) -> bool {
     matches!(
         definition,
         ObjectDefinition::CircleCenterPoint { .. }
+            | ObjectDefinition::CircleDiameter { .. }
             | ObjectDefinition::CircleCenterRadius { .. }
             | ObjectDefinition::CircleThreePoints { .. }
             | ObjectDefinition::ConicFivePoints { .. }
@@ -187,6 +192,7 @@ pub(super) fn is_point_definition(definition: &ObjectDefinition) -> bool {
             | ObjectDefinition::Intersection { .. }
             | ObjectDefinition::RemainingIntersection { .. }
             | ObjectDefinition::Midpoint { .. }
+            | ObjectDefinition::PerpendicularFoot { .. }
             | ObjectDefinition::PointOnLocus { .. }
             | ObjectDefinition::ConicCenter { .. }
             | ObjectDefinition::RegularPolygonVertex { .. },

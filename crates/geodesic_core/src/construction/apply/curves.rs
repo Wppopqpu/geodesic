@@ -14,6 +14,14 @@ impl Construction {
                 self.require_points([&center, &point])?;
                 self.insert(label, ObjectDefinition::CircleCenterPoint { center, point })
             }
+            GeoCommand::AddCircleDiameter {
+                label,
+                first,
+                second,
+            } => {
+                self.require_points([&first, &second])?;
+                self.insert(label, ObjectDefinition::CircleDiameter { first, second })
+            }
             GeoCommand::AddCircleCenterRadius {
                 label,
                 center,

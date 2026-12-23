@@ -5,6 +5,7 @@ mod conic;
 mod evaluate;
 mod intersection;
 mod object;
+mod supporting_locus;
 mod transform;
 
 #[cfg(test)]

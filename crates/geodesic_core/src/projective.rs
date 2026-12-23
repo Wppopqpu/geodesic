@@ -403,6 +403,36 @@ pub fn perpendicular_through(
     .map_err(|_| ProjectiveError::NonUniqueIntersection)
 }
 
+/// Returns the orthogonal projection of `point` onto `line`.
+///
+/// The result is the intersection of `line` with the Euclidean-affine
+/// perpendicular through `point`, computed directly in homogeneous
+/// coordinates. Callers passing a bounded track give its supporting line, so a
+/// foot on a segment or ray may lie outside the track, matching how
+/// intersections classify points outside a bounded locus.
+///
+/// # Errors
+///
+/// Returns [`ProjectiveError::UndefinedInfinityPoint`] when `line` is the line
+/// at infinity and no finite projection exists.
+#[allow(
+    clippy::many_single_char_names,
+    reason = "The coordinate names mirror the homogeneous point and line equations."
+)]
+pub fn perpendicular_foot(
+    point: ProjectivePoint,
+    line: ProjectiveLine,
+) -> Result<ProjectivePoint, ProjectiveError> {
+    let [x, y, z] = normalized(point.coordinates)?;
+    let [a, b, c] = normalized_oriented(line.coefficients)?;
+    ProjectivePoint::new(
+        b * b * x - a * b * y - a * c * z,
+        a * a * y - a * b * x - b * c * z,
+        (a * a + b * b) * z,
+    )
+    .map_err(|_| ProjectiveError::UndefinedInfinityPoint)
+}
+
 /// Returns the midpoint between two distinct real finite points.
 ///
 /// # Errors

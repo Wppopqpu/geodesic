@@ -70,6 +70,10 @@ const SOURCES: &[(ActiveTool, &str)] = &[
         include_str!("../../icons/perpendicular.geodesic.lisp"),
     ),
     (
+        ActiveTool::PerpendicularFoot,
+        include_str!("../../icons/perpendicular_foot.geodesic.lisp"),
+    ),
+    (
         ActiveTool::Midpoint,
         include_str!("../../icons/midpoint.geodesic.lisp"),
     ),
@@ -84,6 +88,10 @@ const SOURCES: &[(ActiveTool, &str)] = &[
     (
         ActiveTool::CircleCenterPoint,
         include_str!("../../icons/circle_center_point.geodesic.lisp"),
+    ),
+    (
+        ActiveTool::CircleDiameter,
+        include_str!("../../icons/circle_diameter.geodesic.lisp"),
     ),
     (
         ActiveTool::CircleThreePoints,

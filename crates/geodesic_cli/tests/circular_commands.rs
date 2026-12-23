@@ -6,6 +6,7 @@ const FIXTURE: &str = "(geodesic 1 (point O 0 0) (point A 2 0) (point B 0 2))";
 
 const CIRCULAR_OPERATIONS: &[&[&str]] = &[
     &["add-circle-center-point", "circle", "O", "A"],
+    &["add-circle-diameter", "circle_diameter", "O", "A"],
     &["add-circle-center-radius", "circle_radius", "O", "3"],
     &["add-circle-three-points", "circle_three", "O", "A", "B"],
     &["add-circular-arc", "arc", "O", "A", "B"],
@@ -20,6 +21,7 @@ const CIRCULAR_OPERATIONS: &[&[&str]] = &[
 
 const EXPECTED_OBJECTS: &[&str] = &[
     "circle_center_point circle O A",
+    "circle_diameter circle_diameter O A",
     "circle_center_radius circle_radius O 3",
     "circle_three_points circle_three O A B",
     "circular_arc arc O A B",

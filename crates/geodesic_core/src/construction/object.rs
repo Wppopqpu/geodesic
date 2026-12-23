@@ -110,6 +110,28 @@ impl ComplexProjectiveConic {
         Ok(Self::circle(center_x, center_y, radius_squared))
     }
 
+    /// Constructs a circle whose two arguments are the ends of a diameter.
+    ///
+    /// The center is their midpoint and the squared radius is a quarter of
+    /// their squared distance, computed in complex affine coordinates so the
+    /// result stays exact for complex points.
+    pub(crate) fn circle_diameter(
+        first: ProjectivePoint,
+        second: ProjectivePoint,
+    ) -> Result<Self, crate::ProjectiveError> {
+        let (first_x, first_y) = complex_affine_coordinates(first)?;
+        let (second_x, second_y) = complex_affine_coordinates(second)?;
+        let center_x = (first_x + second_x) * 0.5;
+        let center_y = (first_y + second_y) * 0.5;
+        let delta_x = second_x - first_x;
+        let delta_y = second_y - first_y;
+        let radius_squared = (delta_x * delta_x + delta_y * delta_y) * 0.25;
+        if radius_squared.norm() <= STANDARD_PRECISION {
+            return Err(crate::ProjectiveError::DegenerateConic);
+        }
+        Ok(Self::circle(center_x, center_y, radius_squared))
+    }
+
     /// Constructs a circle with a finite complex-affine center and real radius.
     pub(crate) fn circle_center_radius(
         center: ProjectivePoint,
@@ -356,6 +378,12 @@ pub enum ObjectDefinition {
     ParallelThrough { point: Label, line: Label },
     /// A Euclidean-affine perpendicular to an existing line through an existing point.
     PerpendicularThrough { point: Label, line: Label },
+    /// The orthogonal projection of a point onto the supporting line of an
+    /// existing line, segment, or ray.
+    ///
+    /// A foot on a bounded track may lie outside it: the projection uses the
+    /// supporting line, matching how intersections treat bounded tracks.
+    PerpendicularFoot { point: Label, line: Label },
     /// A bounded segment between two real finite points.
     Segment { start: Label, end: Label },
     /// A ray through two real finite points.
@@ -364,6 +392,8 @@ pub enum ObjectDefinition {
     Vector { start: Label, end: Label },
     /// A circle through the circular points at infinity, defined by center and point.
     CircleCenterPoint { center: Label, point: Label },
+    /// A circle through the circular points at infinity with two diameter ends.
+    CircleDiameter { first: Label, second: Label },
     /// A circle through the circular points at infinity, defined by center and radius.
     CircleCenterRadius { center: Label, radius: f64 },
     /// A circle through three projective points.

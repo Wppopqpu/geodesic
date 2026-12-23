@@ -66,12 +66,14 @@ fn parse_command(
         "geo::line_through"
         | "geo::intersection"
         | "geo::parallel_through"
-        | "geo::perpendicular_through" => parse_line_command(fields, source),
+        | "geo::perpendicular_through"
+        | "geo::perpendicular_foot" => parse_line_command(fields, source),
         "geo::move_line" => parse_move_line(fields, source, construction),
         "geo::segment" | "geo::ray" | "geo::vector" => parse_segment_command(fields, source),
-        "geo::circle_center_point" | "geo::circle_center_radius" | "geo::circle_three_points" => {
-            parse_circle_command(fields, source)
-        }
+        "geo::circle_center_point"
+        | "geo::circle_diameter"
+        | "geo::circle_center_radius"
+        | "geo::circle_three_points" => parse_circle_command(fields, source),
         "geo::circular_arc" | "geo::circular_sector" | "geo::semicircle" => {
             parse_arc_command(fields, source)
         }
@@ -308,6 +310,11 @@ fn parse_line_command(fields: &[&str], source: &str) -> Result<GeoCommand, Scrip
                 line: script_label(line)?,
             })
         }
+        ["geo::perpendicular_foot", object, point, line] => Ok(GeoCommand::AddPerpendicularFoot {
+            label: script_label(object)?,
+            point: script_label(point)?,
+            line: script_label(line)?,
+        }),
         _ => Err(ScriptError::Invalid(source.to_owned())),
     }
 }
@@ -393,6 +400,11 @@ fn parse_circle_command(fields: &[&str], source: &str) -> Result<GeoCommand, Scr
                 point: script_label(point)?,
             })
         }
+        ["geo::circle_diameter", object, first, second] => Ok(GeoCommand::AddCircleDiameter {
+            label: script_label(object)?,
+            first: script_label(first)?,
+            second: script_label(second)?,
+        }),
         ["geo::circle_center_radius", object, center, radius] => {
             Ok(GeoCommand::AddCircleCenterRadius {
                 label: script_label(object)?,
@@ -498,12 +510,14 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
         | "geo::intersection"
         | "geo::parallel_through"
         | "geo::perpendicular_through"
+        | "geo::perpendicular_foot"
         | "geo::segment"
         | "geo::ray"
         | "geo::vector"
         | "geo::midpoint"
         | "geo::perpendicular_bisector"
         | "geo::circle_center_point"
+        | "geo::circle_diameter"
         | "geo::semicircle"
         | "geo::circle_center_radius"
         | "geo::circle_three_points"
@@ -622,12 +636,14 @@ fn steel_relation_form(fields: &[&str]) -> Result<String, ScriptError> {
             | "geo::intersection"
             | "geo::parallel_through"
             | "geo::perpendicular_through"
+            | "geo::perpendicular_foot"
             | "geo::segment"
             | "geo::ray"
             | "geo::vector"
             | "geo::midpoint"
             | "geo::perpendicular_bisector"
             | "geo::circle_center_point"
+            | "geo::circle_diameter"
             | "geo::semicircle"),
             object,
             first,

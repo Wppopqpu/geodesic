@@ -143,6 +143,7 @@ fn is_circle(definition: &ObjectDefinition) -> bool {
     matches!(
         definition,
         ObjectDefinition::CircleCenterPoint { .. }
+            | ObjectDefinition::CircleDiameter { .. }
             | ObjectDefinition::CircleCenterRadius { .. }
             | ObjectDefinition::CircleThreePoints { .. },
     )
@@ -196,6 +197,7 @@ fn collect_definition_marks(
         | Def::Semicircle { start, end } => push_points(marks, label, [start, end]),
         Def::Ray { origin, through } => push_points(marks, label, [origin, through]),
         Def::CircleCenterPoint { center, point } => push_points(marks, label, [center, point]),
+        Def::CircleDiameter { first, second } => push_points(marks, label, [first, second]),
         Def::CircleCenterRadius { center, .. } => push(marks, label, center),
         Def::CircleThreePoints {
             first,
@@ -215,6 +217,7 @@ fn collect_definition_marks(
         Def::FilledPolygon { vertices } => push_points(marks, label, vertices),
         Def::AngleBisector { vertex, .. } => push(marks, label, vertex),
         Def::PointOnLocus { locus, .. } => push(marks, locus, label),
+        Def::PerpendicularFoot { line, .. } => push(marks, line, label),
         // Definitions without incidence marks; new variants default to none.
         _ => {}
     }
@@ -502,6 +505,44 @@ mod tests {
         );
         assert!(matches!(duplicate, Err(MarkError::Duplicate(_))));
         validate_marks(&project).expect("valid marks");
+    }
+
+    #[test]
+    fn feet_and_diameter_circles_contribute_automatic_marks() {
+        let mut project = project();
+        project
+            .construction
+            .apply(GeoCommand::AddPoint {
+                label: label("P"),
+                point: ProjectivePoint::real_affine(1.0, 3.0),
+            })
+            .expect("point");
+        project
+            .construction
+            .apply(GeoCommand::AddPerpendicularFoot {
+                label: label("foot"),
+                point: label("P"),
+                line: label("AB"),
+            })
+            .expect("foot");
+        project
+            .construction
+            .apply(GeoCommand::AddCircleDiameter {
+                label: label("circle"),
+                first: label("A"),
+                second: label("B"),
+            })
+            .expect("circle");
+        let marks = automatic_marks(&project.construction);
+        for (track, point) in [("AB", "foot"), ("circle", "A"), ("circle", "B")] {
+            assert!(
+                marks.contains(&super::MarkKey {
+                    track: label(track),
+                    point: label(point),
+                }),
+                "missing {point} on {track}",
+            );
+        }
     }
 
     #[test]

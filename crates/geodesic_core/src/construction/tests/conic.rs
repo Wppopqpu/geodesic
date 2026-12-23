@@ -100,6 +100,89 @@ fn circle_construction_and_incidence_are_invariant_under_point_scaling() {
 }
 
 #[test]
+fn diameter_circles_keep_a_complex_center_and_both_ends_incident() {
+    use num_complex::Complex64;
+
+    let first = ProjectivePoint::new(
+        Complex64::new(1.0, 1.0),
+        Complex64::new(2.0, -1.0),
+        Complex64::new(1.0, 0.0),
+    )
+    .expect("first");
+    let second = ProjectivePoint::new(
+        Complex64::new(3.0, -1.0),
+        Complex64::new(4.0, 2.0),
+        Complex64::new(1.0, 0.0),
+    )
+    .expect("second");
+    let mut construction = Construction::new();
+    for (name, point) in [("first", first), ("second", second)] {
+        construction
+            .apply(GeoCommand::AddPoint {
+                label: label(name),
+                point,
+            })
+            .expect("point");
+    }
+    construction
+        .apply(GeoCommand::AddCircleDiameter {
+            label: label("diameter"),
+            first: label("first"),
+            second: label("second"),
+        })
+        .expect("circle");
+    let snapshot = construction.evaluate().expect("evaluation");
+    let Some(GeometricObject::Conic(circle)) = snapshot.object(&label("diameter")) else {
+        panic!("diameter circle");
+    };
+    let expected_center = ProjectivePoint::new(
+        Complex64::new(2.0, 0.0),
+        Complex64::new(3.0, 0.5),
+        Complex64::new(1.0, 0.0),
+    )
+    .expect("expected center");
+    assert!(
+        circle
+            .center()
+            .expect("center")
+            .is_equivalent_to(expected_center),
+        "complex midpoint must be exact",
+    );
+    assert!(circle.is_incident_with(first));
+    assert!(circle.is_incident_with(second));
+}
+
+#[test]
+fn diameter_circles_with_coincident_ends_are_undefined() {
+    let mut construction = Construction::new();
+    construction
+        .apply(GeoCommand::AddPoint {
+            label: label("A"),
+            point: ProjectivePoint::real_affine(1.0, 2.0),
+        })
+        .expect("point");
+    construction
+        .apply(GeoCommand::AddCircleDiameter {
+            label: label("degenerate"),
+            first: label("A"),
+            second: label("A"),
+        })
+        .expect("definition remains structurally valid");
+    let snapshot = construction.evaluate().expect("evaluation");
+    assert!(snapshot.object(&label("degenerate")).is_none());
+    assert!(snapshot.undefined().any(|(name, error)| {
+        name == &label("degenerate")
+            && matches!(
+                error,
+                crate::EvaluationError::Projective {
+                    source: crate::ProjectiveError::DegenerateConic,
+                    ..
+                }
+            )
+    }));
+}
+
+#[test]
 fn circular_arcs_reject_mismatched_radii_and_persist_valid_objects() {
     let mut construction = Construction::new();
     for (name, x, y) in [
