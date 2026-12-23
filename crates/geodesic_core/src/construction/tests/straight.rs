@@ -181,3 +181,134 @@ fn rejects_non_real_points_for_bounded_constructions() {
         Err(crate::CommandError::NotRealAffinePoint { .. })
     ));
 }
+
+#[test]
+fn triangle_centers_combine_homogeneous_barycentric_weights() {
+    let mut construction = Construction::new();
+    for (name, x, y) in [("A", 0.0, 0.0), ("B", 6.0, 0.0), ("C", 0.0, 6.0)] {
+        add_point(&mut construction, name, x, y);
+    }
+    for (name, weights) in [("centroid", [1.0, 1.0, 1.0]), ("weighted", [1.0, 2.0, 3.0])] {
+        construction
+            .apply(GeoCommand::AddTriangleCenter {
+                label: label(name),
+                first: label("A"),
+                second: label("B"),
+                third: label("C"),
+                weights,
+            })
+            .expect("triangle center");
+    }
+    assert_eq!(
+        point_at(&construction, "centroid").renderability(),
+        crate::Renderability::Renderable(crate::RealAffinePoint { x: 2.0, y: 2.0 }),
+    );
+    // The weights are homogeneous: 1:2:3 divides by the weight sum 6.
+    assert_eq!(
+        point_at(&construction, "weighted").renderability(),
+        crate::Renderability::Renderable(crate::RealAffinePoint { x: 2.0, y: 3.0 }),
+    );
+}
+
+#[test]
+fn triangle_center_allows_collinear_vertices_and_a_zero_weight_sum() {
+    let mut construction = Construction::new();
+    for (name, x, y) in [("A", 0.0, 0.0), ("B", 2.0, 0.0), ("C", 4.0, 0.0)] {
+        add_point(&mut construction, name, x, y);
+    }
+    for (name, weights) in [
+        ("collinear", [1.0, 1.0, 1.0]),
+        ("at_infinity", [1.0, 1.0, -2.0]),
+    ] {
+        construction
+            .apply(GeoCommand::AddTriangleCenter {
+                label: label(name),
+                first: label("A"),
+                second: label("B"),
+                third: label("C"),
+                weights,
+            })
+            .expect("triangle center");
+    }
+    assert_eq!(
+        point_at(&construction, "collinear").renderability(),
+        crate::Renderability::Renderable(crate::RealAffinePoint { x: 2.0, y: 0.0 }),
+    );
+    // A zero weight sum stays a homogeneous point instead of being divided.
+    assert_eq!(
+        point_at(&construction, "at_infinity").renderability(),
+        crate::Renderability::AtInfinity,
+    );
+}
+
+#[test]
+fn triangle_center_near_degenerate_weights_stay_projective() {
+    let mut construction = Construction::new();
+    for (name, x, y) in [("A", 0.0, 0.0), ("B", 6.0, 0.0), ("C", 0.0, 6.0)] {
+        add_point(&mut construction, name, x, y);
+    }
+    construction
+        .apply(GeoCommand::AddTriangleCenter {
+            label: label("near_infinity"),
+            first: label("A"),
+            second: label("B"),
+            third: label("C"),
+            weights: [1.0, 1.0, -2.0 + 1e-12],
+        })
+        .expect("triangle center");
+    assert_eq!(
+        point_at(&construction, "near_infinity").renderability(),
+        crate::Renderability::NumericallyUncertain,
+    );
+}
+
+#[test]
+fn triangle_center_rejects_infinite_vertices_and_reports_zero_weights_undefined() {
+    let mut construction = Construction::new();
+    for (name, x, y) in [("A", 0.0, 0.0), ("B", 2.0, 0.0)] {
+        add_point(&mut construction, name, x, y);
+    }
+    construction
+        .apply(GeoCommand::AddPoint {
+            label: label("at_infinity"),
+            point: ProjectivePoint::new(1.0.into(), 0.0.into(), 0.0.into()).expect("point"),
+        })
+        .expect("point");
+    assert!(matches!(
+        construction.apply(GeoCommand::AddTriangleCenter {
+            label: label("invalid"),
+            first: label("A"),
+            second: label("B"),
+            third: label("at_infinity"),
+            weights: [1.0, 1.0, 1.0],
+        }),
+        Err(crate::CommandError::NotRealAffinePoint { .. })
+    ));
+    assert!(matches!(
+        construction.apply(GeoCommand::AddTriangleCenter {
+            label: label("non_finite"),
+            first: label("A"),
+            second: label("B"),
+            third: label("B"),
+            weights: [f64::NAN, 1.0, 1.0],
+        }),
+        Err(crate::CommandError::WrongObjectKind { .. })
+    ));
+
+    construction
+        .apply(GeoCommand::AddTriangleCenter {
+            label: label("zero"),
+            first: label("A"),
+            second: label("B"),
+            third: label("B"),
+            weights: [0.0, 0.0, 0.0],
+        })
+        .expect("definition");
+    let snapshot = construction.evaluate().expect("evaluation");
+    assert!(snapshot.object(&label("zero")).is_none());
+    assert!(
+        snapshot
+            .undefined()
+            .any(|(undefined, _)| undefined == &label("zero")),
+    );
+}

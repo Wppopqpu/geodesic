@@ -165,6 +165,7 @@ mod tests {
         "circular_sector",
         "semicircle",
         "midpoint",
+        "triangle_center",
         "perpendicular_bisector",
         "perpendicular",
         "perpendicular_foot",
@@ -401,7 +402,7 @@ mod tests {
     fn command_hints_describe_the_expected_arguments() {
         assert_eq!(
             command_hint(":"),
-            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :reflect_line | :reflect_point | :translate | :rotate | :rotate_pairs | :dilate | :circle_center_point | :circle_diameter | :circle_center_radius | :circle_three_points | :conic_five_points | :ellipse | :hyperbola | :parabola | :center | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :perpendicular | :perpendicular_foot | :parallel | :intersection | :intersection_remaining | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :caption | :mark | :unmark | :hide | :show | :undo | :redo",
+            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :reflect_line | :reflect_point | :translate | :rotate | :rotate_pairs | :dilate | :circle_center_point | :circle_diameter | :circle_center_radius | :circle_three_points | :conic_five_points | :ellipse | :hyperbola | :parabola | :center | :circular_arc | :circular_sector | :semicircle | :midpoint | :triangle_center | :perpendicular_bisector | :perpendicular | :perpendicular_foot | :parallel | :intersection | :intersection_remaining | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :caption | :mark | :unmark | :hide | :show | :undo | :redo",
         );
         assert_eq!(
             command_hint(":line diagonal"),
@@ -434,6 +435,29 @@ mod tests {
             execute_command(&mut construction, command).expect("construction");
         }
         assert_eq!(evaluated_object_count(&construction), 9);
+    }
+
+    #[test]
+    fn ex_commands_create_triangle_centers() {
+        let mut construction = Construction::new();
+        for command in [":point A 0 0", ":point B 6 0", ":point C 0 6"] {
+            execute_command(&mut construction, command).expect("point");
+        }
+        execute_command(&mut construction, ":triangle_center centroid A B C 1 2 3")
+            .expect("triangle center");
+        let snapshot = construction.evaluate().expect("snapshot");
+        let Some(GeometricObject::Point(point)) =
+            snapshot.object(&Label::parse("centroid").expect("label"))
+        else {
+            panic!("triangle center");
+        };
+        assert_eq!(
+            point.renderability(),
+            geodesic_core::Renderability::Renderable(geodesic_core::RealAffinePoint {
+                x: 2.0,
+                y: 3.0,
+            }),
+        );
     }
 
     #[test]

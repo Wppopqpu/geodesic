@@ -180,6 +180,7 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
         Def::LineThrough { .. }
         | Def::Ray { .. }
         | Def::Midpoint { .. }
+        | Def::TriangleCenter { .. }
         | Def::PerpendicularBisector { .. }
         | Def::AngleBisector { .. }
         | Def::LineAngleBisector { .. }
@@ -226,6 +227,12 @@ fn straight_latex(definition: &ObjectDefinition) -> String {
         ObjectDefinition::LineThrough { first, second } => call("Line", &[first, second]),
         ObjectDefinition::Ray { origin, through } => call("Ray", &[origin, through]),
         ObjectDefinition::Midpoint { first, second } => call("Midpoint", &[first, second]),
+        ObjectDefinition::TriangleCenter {
+            first,
+            second,
+            third,
+            weights,
+        } => triangle_center_latex(first, second, third, *weights),
         ObjectDefinition::PerpendicularBisector { first, second } => {
             call("PerpBisector", &[first, second])
         }
@@ -390,6 +397,24 @@ fn remaining_intersection_latex(
         r"= \mathrm{{Intersect}}_{{\mathrm{{remaining}}}}\left({},\ {},\ {index}\right){excluded}",
         label_latex(first),
         label_latex(second),
+    )
+}
+
+fn triangle_center_latex(
+    first: &Label,
+    second: &Label,
+    third: &Label,
+    weights: [f64; 3],
+) -> String {
+    let [u, v, w] = weights;
+    format!(
+        r"= \mathrm{{TriangleCenter}}\left({},\ {},\ {};\ {},\ {},\ {}\right)",
+        label_latex(first),
+        label_latex(second),
+        label_latex(third),
+        number(u),
+        number(v),
+        number(w),
     )
 }
 
@@ -667,6 +692,12 @@ mod tests {
             ObjectDefinition::Midpoint {
                 first: label("A"),
                 second: label("B"),
+            },
+            ObjectDefinition::TriangleCenter {
+                first: label("A"),
+                second: label("B"),
+                third: label("C"),
+                weights: [1.0, 2.0, 3.0],
             },
             ObjectDefinition::PerpendicularBisector {
                 first: label("A"),

@@ -301,3 +301,24 @@ fn dispatches_transform_primitives() {
         );
     }
 }
+
+#[test]
+fn constructs_triangle_centers_through_steel_dispatch() {
+    let mut construction = Construction::new();
+    dispatch(
+        "(geo::point A 0 0) (geo::point B 6 0) (geo::point C 0 6) (geo::triangle_center centroid A B C 1 2 3)",
+        &mut construction,
+        ScriptLimits::default(),
+    )
+    .expect("triangle center script");
+    let snapshot = construction.evaluate().expect("evaluation");
+    let Some(geodesic_core::GeometricObject::Point(point)) =
+        snapshot.object(&Label::parse("centroid").expect("label"))
+    else {
+        panic!("triangle center");
+    };
+    assert_eq!(
+        point.renderability(),
+        geodesic_core::Renderability::Renderable(geodesic_core::RealAffinePoint { x: 2.0, y: 3.0 }),
+    );
+}

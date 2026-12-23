@@ -461,6 +461,14 @@ pub enum ObjectDefinition {
     },
     /// The midpoint of two real finite points.
     Midpoint { first: Label, second: Label },
+    /// The homogeneous barycentric combination `u*A + v*B + w*C` of three
+    /// real finite points.
+    TriangleCenter {
+        first: Label,
+        second: Label,
+        third: Label,
+        weights: [f64; 3],
+    },
     /// The perpendicular bisector of two real finite points.
     PerpendicularBisector { first: Label, second: Label },
     /// The internal angle bisector through a real finite vertex.

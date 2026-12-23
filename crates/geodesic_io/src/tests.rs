@@ -208,6 +208,42 @@ fn round_trips_bounded_objects_and_affine_constructions() {
 }
 
 #[test]
+fn round_trips_triangle_centers_after_their_vertices() {
+    let source = "(geodesic 1 (point Z1 0 0) (point Z2 6 0) (point Z3 0 6) (triangle_center A Z1 Z2 Z3 1 2 3) (triangle_center B Z1 Z2 Z3 1 -1 0))";
+    let project = load(source).expect("project");
+    let saved = save(&project);
+    let center = saved.find("(triangle_center A").expect("center form");
+    for vertex in ["(point Z1", "(point Z2", "(point Z3"] {
+        assert!(
+            saved.find(vertex).expect("vertex form") < center,
+            "a vertex must precede its center: {saved}",
+        );
+    }
+    assert!(
+        saved.contains("(triangle_center A Z1 Z2 Z3 1 2 3)"),
+        "{saved}",
+    );
+    let restored = load(&saved).expect("round trip");
+    assert_eq!(save(&restored), saved, "serialization stays deterministic");
+    assert_eq!(
+        restored.construction.evaluate().expect("evaluation"),
+        project.construction.evaluate().expect("evaluation"),
+    );
+    let Some(geodesic_core::GeometricObject::Point(center)) = restored
+        .construction
+        .evaluate()
+        .expect("evaluation")
+        .object(&Label::parse("A").expect("label"))
+    else {
+        panic!("triangle center");
+    };
+    assert_eq!(
+        center.renderability(),
+        geodesic_core::Renderability::Renderable(geodesic_core::RealAffinePoint { x: 2.0, y: 3.0 }),
+    );
+}
+
+#[test]
 fn round_trips_circular_constructions() {
     let project = load("(geodesic 1 (point O 0 0) (point A 2 0) (point B 0 2) (circle_center_point c O A) (circle_center_radius d O 3) (circle_three_points e O A B) (circular_arc arc O A B) (circular_sector sector O A B) (semicircle semi A B))").expect("project");
     let saved = save(&project);

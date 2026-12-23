@@ -181,6 +181,7 @@ fn definition_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
         | ObjectDefinition::Segment { .. }
         | ObjectDefinition::Vector { .. }
         | ObjectDefinition::Midpoint { .. }
+        | ObjectDefinition::TriangleCenter { .. }
         | ObjectDefinition::PerpendicularBisector { .. }
         | ObjectDefinition::AngleBisector { .. }
         | ObjectDefinition::LineAngleBisector { .. }
@@ -237,6 +238,12 @@ fn straight_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
         | ObjectDefinition::PerpendicularThrough { point, line }
         | ObjectDefinition::PerpendicularFoot { point, line } => label_set(&[point, line]),
         ObjectDefinition::Ray { origin, through } => label_set(&[origin, through]),
+        ObjectDefinition::TriangleCenter {
+            first,
+            second,
+            third,
+            ..
+        } => label_set(&[first, second, third]),
         ObjectDefinition::PointOnLocus { locus, .. } => label_set(&[locus]),
         ObjectDefinition::AngleBisector {
             first,
@@ -606,6 +613,9 @@ fn write_relation(output: &mut String, label: &Label, definition: &ObjectDefinit
         ObjectDefinition::Midpoint { first, second } => {
             let _ = write!(output, " (midpoint {label} {first} {second})");
         }
+        ObjectDefinition::TriangleCenter { .. } => {
+            write_triangle_center(output, label, definition);
+        }
         ObjectDefinition::PerpendicularBisector { first, second } => {
             let _ = write!(output, " (perpendicular_bisector {label} {first} {second})");
         }
@@ -621,6 +631,23 @@ fn write_relation(output: &mut String, label: &Label, definition: &ObjectDefinit
         }
         _ => unreachable!("write_definition routes only relations here"),
     }
+}
+
+fn write_triangle_center(output: &mut String, label: &Label, definition: &ObjectDefinition) {
+    let ObjectDefinition::TriangleCenter {
+        first,
+        second,
+        third,
+        weights,
+    } = definition
+    else {
+        unreachable!("write_triangle_center receives only triangle centers");
+    };
+    let [u, v, w] = weights;
+    let _ = write!(
+        output,
+        " (triangle_center {label} {first} {second} {third} {u} {v} {w})",
+    );
 }
 
 #[cfg(test)]

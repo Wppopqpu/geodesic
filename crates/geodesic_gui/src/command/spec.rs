@@ -368,6 +368,20 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         variadic: false,
     },
     CommandSpec {
+        name: "triangle_center",
+        usage: "usage: :triangle_center label first second third u v w",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Number,
+            ArgKind::Number,
+            ArgKind::Number,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
         name: "perpendicular_bisector",
         usage: "usage: :perpendicular_bisector label first second",
         arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::Point],

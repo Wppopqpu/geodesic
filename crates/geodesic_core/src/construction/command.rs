@@ -217,6 +217,15 @@ pub enum GeoCommand {
         first: Label,
         second: Label,
     },
+    /// Adds the barycentric center `u*A + v*B + w*C` of three real finite
+    /// points.
+    AddTriangleCenter {
+        label: Label,
+        first: Label,
+        second: Label,
+        third: Label,
+        weights: [f64; 3],
+    },
     /// Adds the perpendicular bisector of two real finite points.
     AddPerpendicularBisector {
         label: Label,

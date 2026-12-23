@@ -31,7 +31,7 @@ pub use projective::{
     ComplexCoordinate, ProjectiveLine, ProjectivePoint, RealAffineLine, RealAffinePoint,
     Renderability, STANDARD_PRECISION, STANDARD_PRECISION_F32, angle_bisector, line_angle_bisector,
     line_through, midpoint, parallel_through, perpendicular_bisector, perpendicular_foot,
-    perpendicular_through, real_affine_point,
+    perpendicular_through, real_affine_point, triangle_center,
 };
 
 /// Version of the domain kernel.

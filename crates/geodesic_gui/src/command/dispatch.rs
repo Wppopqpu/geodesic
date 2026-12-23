@@ -448,7 +448,7 @@ fn dispatch_conic_loci(
     Ok(Some(result?))
 }
 
-/// Circular arcs, sectors, and the midpoint of two points.
+/// Circular arcs, sectors, and points derived from point triples.
 fn dispatch_arcs(
     construction: &mut Construction,
     command: &str,
@@ -493,9 +493,29 @@ fn dispatch_arcs(
             },
             "midpoint",
         ),
+        "triangle_center" if fields.len() == 8 => add_triangle_center(construction, fields),
         _ => return Ok(None),
     };
     Ok(Some(result?))
+}
+
+/// Adds a barycentric center of three existing points.
+fn add_triangle_center(construction: &mut Construction, fields: &[&str]) -> Result<String, String> {
+    apply_relation(
+        construction,
+        GeoCommand::AddTriangleCenter {
+            label: parse_label(fields[1])?,
+            first: parse_label(fields[2])?,
+            second: parse_label(fields[3])?,
+            third: parse_label(fields[4])?,
+            weights: [
+                parse_coordinate(fields[5])?,
+                parse_coordinate(fields[6])?,
+                parse_coordinate(fields[7])?,
+            ],
+        },
+        "triangle center",
+    )
 }
 
 /// Lines through points and their intersections.

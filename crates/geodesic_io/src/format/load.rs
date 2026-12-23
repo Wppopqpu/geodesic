@@ -45,9 +45,13 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
     match name {
         "point" | "point_complex" => load_point(project, name, form),
         "line" | "line_complex" => load_line(project, name, form),
-        "line_through" | "segment" | "ray" | "vector" | "midpoint" | "perpendicular_bisector" => {
-            load_relation(project, name, form)
-        }
+        "line_through"
+        | "segment"
+        | "ray"
+        | "vector"
+        | "midpoint"
+        | "triangle_center"
+        | "perpendicular_bisector" => load_relation(project, name, form),
         "parallel_through"
         | "perpendicular_through"
         | "perpendicular_foot"
@@ -162,6 +166,13 @@ fn load_relation(
             label: parse_label(form, 1)?,
             first: parse_label(form, 2)?,
             second: parse_label(form, 3)?,
+        },
+        "triangle_center" => GeoCommand::AddTriangleCenter {
+            label: parse_label(form, 1)?,
+            first: parse_label(form, 2)?,
+            second: parse_label(form, 3)?,
+            third: parse_label(form, 4)?,
+            weights: [number(form, 5)?, number(form, 6)?, number(form, 7)?],
         },
         "perpendicular_bisector" => GeoCommand::AddPerpendicularBisector {
             label: parse_label(form, 1)?,

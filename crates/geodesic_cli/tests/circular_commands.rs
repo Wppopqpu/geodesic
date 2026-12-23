@@ -17,6 +17,16 @@ const CIRCULAR_OPERATIONS: &[&[&str]] = &[
     &["add-polygon-area", "area", "poly"],
     &["add-translated-polygon", "image", "poly", "2", "3"],
     &["translate-filled-polygon", "poly", "1", "2"],
+    &[
+        "add-triangle-center",
+        "centroid",
+        "O",
+        "A",
+        "B",
+        "1",
+        "2",
+        "3",
+    ],
 ];
 
 const EXPECTED_OBJECTS: &[&str] = &[
@@ -31,6 +41,7 @@ const EXPECTED_OBJECTS: &[&str] = &[
     "regular_polygon square O A 4",
     "polygon_area area poly",
     "translated_polygon image poly 2 3",
+    "triangle_center centroid O A B 1 2 3",
 ];
 
 #[test]

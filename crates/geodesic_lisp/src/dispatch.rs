@@ -81,6 +81,7 @@ fn parse_command(
         | "geo::perpendicular_bisector"
         | "geo::angle_bisector"
         | "geo::line_angle_bisectors" => parse_bisector_command(fields, source),
+        "geo::triangle_center" => parse_triangle_center_command(fields, source),
         _ => Err(ScriptError::Invalid(source.to_owned())),
     }
 }
@@ -485,6 +486,32 @@ fn parse_bisector_command(fields: &[&str], source: &str) -> Result<GeoCommand, S
     }
 }
 
+fn parse_triangle_center_command(fields: &[&str], source: &str) -> Result<GeoCommand, ScriptError> {
+    match fields {
+        [
+            "geo::triangle_center",
+            object,
+            first,
+            second,
+            third,
+            u,
+            v,
+            w,
+        ] => Ok(GeoCommand::AddTriangleCenter {
+            label: script_label(object)?,
+            first: script_label(first)?,
+            second: script_label(second)?,
+            third: script_label(third)?,
+            weights: [
+                parse_number(u, source)?,
+                parse_number(v, source)?,
+                parse_number(w, source)?,
+            ],
+        }),
+        _ => Err(ScriptError::Invalid(source.to_owned())),
+    }
+}
+
 fn parse_number(value: &str, source: &str) -> Result<f64, ScriptError> {
     value
         .parse()
@@ -524,6 +551,7 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
         | "geo::circular_arc"
         | "geo::circular_sector" => steel_relation_form(fields),
         "geo::angle_bisector" | "geo::line_angle_bisectors" => steel_bisector_form(fields),
+        "geo::triangle_center" => steel_triangle_center_form(fields),
         "geo::move_line" | "geo::reflect_line" | "geo::reflect_point" | "geo::translate" => {
             steel_transform_form(fields)
         }
@@ -690,6 +718,29 @@ fn steel_bisector_form(fields: &[&str]) -> Result<String, ScriptError> {
         ] => Ok(format!(
             r#"(geo::line_angle_bisectors "{first_output}" "{second_output}" "{first}" "{second}")"#,
         )),
+        _ => Err(ScriptError::Invalid(fields.join(" "))),
+    }
+}
+
+fn steel_triangle_center_form(fields: &[&str]) -> Result<String, ScriptError> {
+    match fields {
+        [
+            "geo::triangle_center",
+            object,
+            first,
+            second,
+            third,
+            u,
+            v,
+            w,
+        ] => {
+            let u = parse_number(u, "number")?;
+            let v = parse_number(v, "number")?;
+            let w = parse_number(w, "number")?;
+            Ok(format!(
+                r#"(geo::triangle_center "{object}" "{first}" "{second}" "{third}" {u:?} {v:?} {w:?})"#,
+            ))
+        }
         _ => Err(ScriptError::Invalid(fields.join(" "))),
     }
 }

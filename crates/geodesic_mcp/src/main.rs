@@ -250,6 +250,13 @@ fn derived_command(
             first: json_label(command, "first")?,
             second: json_label(command, "second")?,
         }),
+        "add_triangle_center" => Ok(GeoCommand::AddTriangleCenter {
+            label: json_label(command, "label")?,
+            first: json_label(command, "first")?,
+            second: json_label(command, "second")?,
+            third: json_label(command, "third")?,
+            weights: json_weights(command)?,
+        }),
         "add_perpendicular_bisector" => Ok(GeoCommand::AddPerpendicularBisector {
             label: json_label(command, "label")?,
             first: json_label(command, "first")?,
@@ -406,6 +413,17 @@ fn json_sides(command: &serde_json::Map<String, serde_json::Value>) -> Result<u3
         .map(u32::try_from)
         .and_then(Result::ok)
         .ok_or_else(|| "command.sides must be an unsigned integer".to_owned())
+}
+
+fn json_weights(command: &serde_json::Map<String, serde_json::Value>) -> Result<[f64; 3], String> {
+    command
+        .get("weights")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|weights| match weights.as_slice() {
+            [u, v, w] => Some([u.as_f64()?, v.as_f64()?, w.as_f64()?]),
+            _ => None,
+        })
+        .ok_or_else(|| "command.weights must be three numbers".to_owned())
 }
 
 /// Builds a reflection of an existing object.

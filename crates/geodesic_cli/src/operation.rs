@@ -176,6 +176,15 @@ pub(crate) enum Operation {
         first: String,
         second: String,
     },
+    AddTriangleCenter {
+        label: String,
+        first: String,
+        second: String,
+        third: String,
+        u: f64,
+        v: f64,
+        w: f64,
+    },
     AddPerpendicularBisector {
         label: String,
         first: String,

@@ -65,6 +65,7 @@ fn register_derived_commands(engine: &mut Engine) {
         engine.register_fn(name, geo_angle_bisector);
     }
     engine.register_fn("geo::line_angle_bisectors", geo_line_angle_bisectors);
+    engine.register_fn("geo::triangle_center", geo_triangle_center);
     for name in ["geo::reflect_line", "geo::reflect_point"] {
         engine.register_fn(name, geo_relation);
     }
@@ -88,6 +89,7 @@ fn geo_translated_polygon(_: String, _: String, _: f64, _: f64) {}
 fn geo_angle_bisector(_: String, _: String, _: String, _: String) {}
 fn geo_circle_radius(_: String, _: String, _: f64) {}
 fn geo_line_angle_bisectors(_: String, _: String, _: String, _: String) {}
+fn geo_triangle_center(_: String, _: String, _: String, _: String, _: f64, _: f64, _: f64) {}
 fn geo_move_line(_: String, _: f64, _: f64) {}
 fn geo_point_on_locus(_: String, _: String, _: f64) {}
 fn geo_move_point_on_locus(_: String, _: f64) {}

@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use crate::projective::{
     angle_bisector, line_angle_bisector, line_through, midpoint, parallel_through,
     perpendicular_bisector, perpendicular_foot, perpendicular_through, real_affine_point,
+    triangle_center,
 };
 use crate::{
     EvaluationError, Label, ProjectiveError, ProjectivePoint, RealAffinePoint, STANDARD_PRECISION,
@@ -106,6 +107,7 @@ impl Construction {
             | ObjectDefinition::Ray { .. }
             | ObjectDefinition::Vector { .. }
             | ObjectDefinition::Midpoint { .. }
+            | ObjectDefinition::TriangleCenter { .. }
             | ObjectDefinition::PerpendicularBisector { .. }
             | ObjectDefinition::PerpendicularFoot { .. }
             | ObjectDefinition::PointOnLocus { .. } => {
@@ -260,12 +262,16 @@ impl Construction {
                 Ok(GeometricObject::Vector(AffineVector { start, end }))
             }
             ObjectDefinition::Midpoint { first, second } => Ok(GeometricObject::Point(
-                midpoint(
-                    self.point_dependency(label, first, context)?,
-                    self.point_dependency(label, second, context)?,
-                )
-                .map_err(|source| projective_error(label, source))?,
+                self.midpoint_dependency(label, first, second, context)?,
             )),
+            ObjectDefinition::TriangleCenter {
+                first,
+                second,
+                third,
+                weights,
+            } => Ok(GeometricObject::Point(self.triangle_center_dependency(
+                label, first, second, third, *weights, context,
+            )?)),
             ObjectDefinition::PerpendicularBisector { first, second } => Ok(GeometricObject::Line(
                 perpendicular_bisector(
                     self.point_dependency(label, first, context)?,
@@ -873,6 +879,38 @@ impl Construction {
                 expected: "point or directed straight object",
             }),
         }
+    }
+
+    fn midpoint_dependency(
+        &self,
+        label: &Label,
+        first: &Label,
+        second: &Label,
+        context: &mut EvaluationContext,
+    ) -> Result<ProjectivePoint, EvaluationError> {
+        midpoint(
+            self.point_dependency(label, first, context)?,
+            self.point_dependency(label, second, context)?,
+        )
+        .map_err(|source| projective_error(label, source))
+    }
+
+    fn triangle_center_dependency(
+        &self,
+        label: &Label,
+        first: &Label,
+        second: &Label,
+        third: &Label,
+        weights: [f64; 3],
+        context: &mut EvaluationContext,
+    ) -> Result<ProjectivePoint, EvaluationError> {
+        triangle_center(
+            self.point_dependency(label, first, context)?,
+            self.point_dependency(label, second, context)?,
+            self.point_dependency(label, third, context)?,
+            weights,
+        )
+        .map_err(|source| projective_error(label, source))
     }
 
     fn supporting_locus_dependency(

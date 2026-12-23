@@ -452,6 +452,39 @@ pub fn midpoint(
     ))
 }
 
+/// Returns the homogeneous barycentric combination `u*A + v*B + w*C`.
+///
+/// Each vertex is converted to its finite real affine representative
+/// `(x, y, 1)`, so a vertex at infinity has no barycentric representative and
+/// makes the construction undefined. The weights are homogeneous barycentric
+/// coordinates and need not sum to one: a zero weight sum is still a valid
+/// homogeneous point (a point at infinity), and the result is never divided.
+/// Collinear vertices are allowed; the result is simply the weighted
+/// combination.
+///
+/// # Errors
+///
+/// Returns [`ProjectiveError::NonRealAffinePoint`] when a vertex is not a real
+/// finite affine point, and [`ProjectiveError::ZeroCoordinates`] or
+/// [`ProjectiveError::NonFiniteCoordinates`] when the combination is all zero
+/// or not finite.
+pub fn triangle_center(
+    first: ProjectivePoint,
+    second: ProjectivePoint,
+    third: ProjectivePoint,
+    weights: [f64; 3],
+) -> Result<ProjectivePoint, ProjectiveError> {
+    let first = real_affine_point(first)?;
+    let second = real_affine_point(second)?;
+    let third = real_affine_point(third)?;
+    let [u, v, w] = weights;
+    ProjectivePoint::new(
+        (u * first.x + v * second.x + w * third.x).into(),
+        (u * first.y + v * second.y + w * third.y).into(),
+        (u + v + w).into(),
+    )
+}
+
 /// Returns the real-affine perpendicular bisector of two distinct points.
 ///
 /// # Errors

@@ -67,6 +67,13 @@ impl Construction {
                 self.require_real_affine_points([&first, &second])?;
                 self.insert(label, ObjectDefinition::Midpoint { first, second })
             }
+            GeoCommand::AddTriangleCenter {
+                label,
+                first,
+                second,
+                third,
+                weights,
+            } => self.add_triangle_center(label, first, second, third, weights),
             GeoCommand::AddPerpendicularBisector {
                 label,
                 first,
@@ -125,6 +132,32 @@ impl Construction {
             }
             _ => unreachable!("apply_straight_loci receives only locus-based line commands"),
         }
+    }
+
+    fn add_triangle_center(
+        &mut self,
+        label: Label,
+        first: Label,
+        second: Label,
+        third: Label,
+        weights: [f64; 3],
+    ) -> Result<(), CommandError> {
+        if !weights.iter().all(|weight| weight.is_finite()) {
+            return Err(CommandError::WrongObjectKind {
+                label,
+                expected: "finite barycentric weights",
+            });
+        }
+        self.require_real_affine_points([&first, &second, &third])?;
+        self.insert(
+            label,
+            ObjectDefinition::TriangleCenter {
+                first,
+                second,
+                third,
+                weights,
+            },
+        )
     }
 
     fn add_line_angle_bisectors(

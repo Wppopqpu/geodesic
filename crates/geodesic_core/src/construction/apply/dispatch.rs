@@ -26,6 +26,7 @@ impl Construction {
             | GeoCommand::AddRay { .. }
             | GeoCommand::AddVector { .. }
             | GeoCommand::AddMidpoint { .. }
+            | GeoCommand::AddTriangleCenter { .. }
             | GeoCommand::AddPerpendicularBisector { .. } => self.apply_real_affine_points(command),
             GeoCommand::AddParallelThrough { .. }
             | GeoCommand::AddPerpendicularThrough { .. }
