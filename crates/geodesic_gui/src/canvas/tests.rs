@@ -667,6 +667,86 @@ fn marking_candidates_include_automatic_and_numeric_incidences() {
 }
 
 #[test]
+fn mark_candidates_exclude_polygons_in_either_role() {
+    let project = geodesic_io::load(
+        "(geodesic 6 (point A 0 0) (point B 4 0) (point C 0 4) (point D 1 1) (point E 9 9) (filled_polygon P A B C) (line_through AB A B) (mark P E ignored) (mark AB P ignored))",
+    )
+    .expect("project");
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    let polygon = Label::parse("P").expect("label");
+    let inside = snapshot
+        .object(&Label::parse("D").expect("label"))
+        .and_then(|object| object.point_value())
+        .expect("point D");
+    assert!(
+        snapshot
+            .object(&polygon)
+            .expect("polygon")
+            .is_incident_with(inside),
+        "D lies inside the polygon, so only the tool exclusion hides the pair",
+    );
+
+    let candidates = super::marking::incidence_candidates(&project, &snapshot);
+
+    assert!(
+        candidates
+            .iter()
+            .all(|candidate| candidate.key.track != polygon && candidate.key.point != polygon),
+        "polygon candidates: {candidates:?}",
+    );
+    assert!(
+        project
+            .marks
+            .keys()
+            .any(|key| key.track == polygon || key.point == polygon),
+        "the document keeps its explicit polygon marks",
+    );
+}
+
+#[test]
+fn mark_overlay_does_not_pulse_a_polygon() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 5 (point A 0 0) (point B 4 0) (point C 0 4) (point D 1 1) (filled_polygon P A B C))",
+        )
+        .expect("project"),
+    );
+    let snapshot = state.project.construction.evaluate().expect("snapshot");
+    let mut painter = PathPainter::default();
+
+    super::marking::paint_overlay(
+        &mut painter,
+        &state,
+        &snapshot,
+        Vec2::splat(200.0),
+        Vec2::ZERO,
+        20.0,
+        0.0,
+    );
+
+    assert_eq!(painter.mesh().count_vertices(), 0);
+}
+
+#[test]
+fn clicking_a_polygon_in_mark_mode_selects_nothing() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        geodesic_io::load(
+            "(geodesic 5 (point A 0 0) (point B 4 0) (point C 0 4) (filled_polygon P A B C))",
+        )
+        .expect("project"),
+    );
+    state.active_tool = ActiveTool::Mark;
+
+    super::marking::handle_click(&mut state, Vec2::new(1.0, 1.0), 0.01, false);
+
+    assert!(state.mark_pending.is_none(), "{}", state.message);
+    assert!(state.project.marks.is_empty(), "{}", state.message);
+    assert!(state.message.contains("no object"), "{}", state.message);
+}
+
+#[test]
 fn hidden_points_leave_extent_and_discovery() {
     let project = geodesic_io::load(
         "(geodesic 6 (point A 0 0) (point B 4 0) (line_through AB A B) (hide B))",

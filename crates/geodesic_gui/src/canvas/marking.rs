@@ -15,7 +15,7 @@ use crate::state::{GuiState, MarkPending};
 use super::extent::line_extension;
 use super::hit::line_is_hit;
 use super::paint::{affine_to_screen, affine_view, canvas_color};
-use super::selection::select_canvas_object;
+use super::selection::canvas_candidates;
 
 /// One point-trajectory pair the marking tool can show or mark.
 #[derive(Clone, Debug, PartialEq)]
@@ -25,7 +25,21 @@ pub(crate) struct IncidenceCandidate {
     pub(crate) origin: Option<MarkOrigin>,
 }
 
+/// Whether a label evaluates to a filled polygon.
+///
+/// Polygons are excluded from the Mark tool in either role, while other
+/// canvas features keep their polygon incidence and hit testing.
+fn is_polygon(snapshot: &GeometrySnapshot, label: &Label) -> bool {
+    matches!(
+        snapshot.object(label),
+        Some(GeometricObject::FilledPolygon(_)),
+    )
+}
+
 /// Every recorded mark plus every numerically incident pair in the snapshot.
+///
+/// Pairs involving a polygon are excluded, including explicit marks kept in
+/// the document from before polygons were removed from the tool.
 pub(crate) fn incidence_candidates(
     project: &Project,
     snapshot: &GeometrySnapshot,
@@ -33,7 +47,9 @@ pub(crate) fn incidence_candidates(
     let mut candidates: BTreeMap<MarkKey, Option<MarkOrigin>> = merged_marks(project)
         .into_iter()
         .filter(|(key, _)| {
-            project.is_visible(&key.track)
+            !is_polygon(snapshot, &key.track)
+                && !is_polygon(snapshot, &key.point)
+                && project.is_visible(&key.track)
                 && project.is_visible(&key.point)
                 && snapshot.object(&key.track).is_some()
                 && snapshot.object(&key.point).is_some()
@@ -41,11 +57,11 @@ pub(crate) fn incidence_candidates(
         .map(|(key, origin)| (key, Some(origin)))
         .collect();
     for (track_label, track) in snapshot.iter() {
-        if !project.is_visible(track_label) {
+        if !project.is_visible(track_label) || is_polygon(snapshot, track_label) {
             continue;
         }
         for (point_label, point) in snapshot.iter() {
-            if !project.is_visible(point_label) {
+            if !project.is_visible(point_label) || is_polygon(snapshot, point_label) {
                 continue;
             }
             let GeometricObject::Point(point) = point else {
@@ -188,22 +204,28 @@ fn record_mark(state: &mut GuiState, pair: MarkKey) {
 
 /// Prefers the ordinary hit target, then falls back to the full supporting
 /// line so incidences outside the trimmed extent remain reachable.
+///
+/// Polygons are skipped, so a polygon under the cursor is never selected as a
+/// mark role even when it overlaps another hit object.
 fn click_target(
     state: &GuiState,
     snapshot: &GeometrySnapshot,
     world: Vec2,
     scale: f32,
 ) -> Option<Label> {
-    select_canvas_object(&state.project, world, scale).or_else(|| {
-        snapshot.iter().find_map(|(label, object)| match object {
-            GeometricObject::Line(line)
-                if state.project.is_visible(label) && line_is_hit(*line, world, scale) =>
-            {
-                Some(label.clone())
-            }
-            _ => None,
+    canvas_candidates(&state.project, world, scale)
+        .into_iter()
+        .find(|label| !is_polygon(snapshot, label))
+        .or_else(|| {
+            snapshot.iter().find_map(|(label, object)| match object {
+                GeometricObject::Line(line)
+                    if state.project.is_visible(label) && line_is_hit(*line, world, scale) =>
+                {
+                    Some(label.clone())
+                }
+                _ => None,
+            })
         })
-    })
 }
 
 /// Keeps the candidates the pulsing overlay should emphasize.
@@ -284,7 +306,7 @@ pub(crate) fn paint_overlay(
             continue;
         };
         let color = jittered_color(canvas_color(&state.display_style(&label)), pulse);
-        hint_track(painter, object, &hint.points, half, origin, scale, color);
+        hint_track(painter, &object, &hint.points, half, origin, scale, color);
     }
 }
 
@@ -297,7 +319,7 @@ struct TrackHint {
 
 fn hint_track(
     painter: &mut PathPainter,
-    object: GeometricObject,
+    object: &GeometricObject,
     points: &[ProjectivePoint],
     half: Vec2,
     origin: Vec2,
@@ -307,7 +329,7 @@ fn hint_track(
     let at = |point: geodesic_core::RealAffinePoint| affine_to_screen(point, origin, scale);
     match object {
         GeometricObject::Line(line) => {
-            hint_marked_line(painter, line, points, origin, scale, color);
+            hint_marked_line(painter, *line, points, origin, scale, color);
         }
         GeometricObject::Segment(segment) => {
             hint_line(painter, at(segment.start), at(segment.end), color);
@@ -315,8 +337,8 @@ fn hint_track(
         GeometricObject::Vector(vector) => {
             hint_line(painter, at(vector.start), at(vector.end), color);
         }
-        GeometricObject::Ray(ray) => hint_ray(painter, ray, half, origin, scale, color),
-        GeometricObject::Conic(conic) => hint_conic(painter, conic, half, origin, scale, color),
+        GeometricObject::Ray(ray) => hint_ray(painter, *ray, half, origin, scale, color),
+        GeometricObject::Conic(conic) => hint_conic(painter, *conic, half, origin, scale, color),
         GeometricObject::CircularArc(arc) => {
             hint_arc(painter, at(arc.center), at(arc.start), at(arc.end), color);
         }
@@ -329,15 +351,10 @@ fn hint_track(
                 color,
             );
         }
-        GeometricObject::FilledPolygon(polygon) => {
-            let vertices: Vec<Vec2> = polygon
-                .vertices()
-                .iter()
-                .map(|vertex| at(*vertex))
-                .collect();
-            hint_polygon(painter, &vertices, color);
-        }
-        GeometricObject::Point(_) | GeometricObject::Measurement(_) => {}
+        // Polygons never reach the overlay: mark candidates exclude them.
+        GeometricObject::Point(_)
+        | GeometricObject::Measurement(_)
+        | GeometricObject::FilledPolygon(_) => {}
     }
 }
 
@@ -451,12 +468,6 @@ fn hint_sector(painter: &mut PathPainter, center: Vec2, start: Vec2, end: Vec2, 
     painter.arc(center, start, end, 1.5, color);
     painter.line(center, start, 1.5, color);
     painter.line(center, end, 1.5, color);
-}
-
-fn hint_polygon(painter: &mut PathPainter, vertices: &[Vec2], color: Color) {
-    if vertices.len() >= 2 {
-        painter.polygon_outline(vertices, 1.5, color);
-    }
 }
 
 #[cfg(test)]

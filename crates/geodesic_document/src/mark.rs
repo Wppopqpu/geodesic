@@ -128,6 +128,13 @@ pub fn automatic_marks(construction: &Construction) -> BTreeSet<MarkKey> {
             push(&mut marks, label, &circular_j);
         }
     }
+    // Polygons never participate in the Mark tool, so they contribute no
+    // automatic marks even when another definition would imply one.
+    marks.retain(|key| {
+        construction
+            .definition(&key.track)
+            .is_none_or(|definition| !is_polygon(definition))
+    });
     marks
 }
 
@@ -146,6 +153,16 @@ fn is_circle(definition: &ObjectDefinition) -> bool {
             | ObjectDefinition::CircleDiameter { .. }
             | ObjectDefinition::CircleCenterRadius { .. }
             | ObjectDefinition::CircleThreePoints { .. },
+    )
+}
+
+/// Whether a definition evaluates to a filled polygon.
+fn is_polygon(definition: &ObjectDefinition) -> bool {
+    matches!(
+        definition,
+        ObjectDefinition::FilledPolygon { .. }
+            | ObjectDefinition::TranslatedPolygon { .. }
+            | ObjectDefinition::RegularPolygon { .. },
     )
 }
 
@@ -180,7 +197,7 @@ fn collect_definition_marks(
     use ObjectDefinition as Def;
 
     match definition {
-        Def::LineThrough { first, second } | Def::RegularPolygon { first, second, .. } => {
+        Def::LineThrough { first, second } => {
             push_points(marks, label, [first, second]);
         }
         Def::Intersection { first, second, .. }
@@ -214,7 +231,6 @@ fn collect_definition_marks(
         Def::CircularSector { center, start, end } => {
             push_points(marks, label, [center, start, end]);
         }
-        Def::FilledPolygon { vertices } => push_points(marks, label, vertices),
         Def::AngleBisector { vertex, .. } => push(marks, label, vertex),
         Def::PointOnLocus { locus, .. } => push(marks, locus, label),
         Def::PerpendicularFoot { line, .. } => push(marks, line, label),
@@ -432,6 +448,46 @@ mod tests {
                 .into_iter()
                 .map(|key| (key, MarkOrigin::Automatic))
                 .collect(),
+        );
+    }
+
+    #[test]
+    fn polygons_contribute_no_automatic_marks() {
+        let mut project = project();
+        project
+            .construction
+            .apply(GeoCommand::AddPoint {
+                label: label("C"),
+                point: ProjectivePoint::real_affine(0.0, 4.0),
+            })
+            .expect("point");
+        project
+            .construction
+            .apply(GeoCommand::AddFilledPolygon {
+                label: label("polygon"),
+                vertices: vec![label("A"), label("B"), label("C")],
+            })
+            .expect("polygon");
+        project
+            .construction
+            .apply(GeoCommand::AddRegularPolygon {
+                label: label("regular"),
+                first: label("A"),
+                second: label("B"),
+                sides: 4,
+            })
+            .expect("regular polygon");
+
+        let marks = automatic_marks(&project.construction);
+        for track in ["polygon", "regular"] {
+            assert!(
+                marks.iter().all(|key| key.track != label(track)),
+                "expected no automatic marks on {track}",
+            );
+        }
+        assert!(
+            marks.iter().any(|key| key.track == label("AB")),
+            "non-polygon automatic marks remain",
         );
     }
 
