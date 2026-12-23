@@ -89,11 +89,11 @@ fn circle_construction_and_incidence_are_invariant_under_point_scaling() {
             };
             assert!(
                 circle.is_incident_with(point(2.0, 0.0)),
-                "{name}: scaled incident point"
+                "{name}: scaled incident point",
             );
             assert!(
                 !circle.is_incident_with(point(10.0, 10.0)),
-                "{name}: scaled non-incident point"
+                "{name}: scaled non-incident point",
             );
         }
     }
@@ -270,7 +270,7 @@ fn open_conic_branches_span_the_view() {
                 assert!(
                     point.x.abs() >= view.half_width - 1e-9
                         || point.y.abs() >= view.half_height - 1e-9,
-                    "{shape:?} ends inside the view at {point:?}"
+                    "{shape:?} ends inside the view at {point:?}",
                 );
             }
         }
@@ -289,6 +289,6 @@ fn open_conic_branches_span_the_view() {
         .fold(f64::INFINITY, f64::min);
     assert!(
         min_x <= -view.half_width,
-        "the far branch must reach the left view edge, got {min_x}"
+        "the far branch must reach the left view edge, got {min_x}",
     );
 }

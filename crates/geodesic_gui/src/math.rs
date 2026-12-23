@@ -186,9 +186,9 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
             second,
             branch,
         } => format!(
-            "= \\mathrm{{Intersect}}\\left({},\\ {},\\ {branch}\\right)",
+            r"= \mathrm{{Intersect}}\left({},\ {},\ {branch}\right)",
             label_latex(first),
-            label_latex(second)
+            label_latex(second),
         ),
         ObjectDefinition::RemainingIntersection {
             first,
@@ -200,16 +200,16 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
                 .iter()
                 .map(label_latex)
                 .collect::<Vec<_>>()
-                .join(",\\ ");
+                .join(r",\ ");
             let excluded = if excluded.is_empty() {
                 String::new()
             } else {
-                format!("\\setminus\\left\\{{{excluded}\\right\\}}")
+                format!(r"\setminus\left\{{{excluded}\right\}}")
             };
             format!(
-                "= \\mathrm{{Intersect}}_{{\\mathrm{{remaining}}}}\\left({},\\ {},\\ {index}\\right){excluded}",
+                r"= \mathrm{{Intersect}}_{{\mathrm{{remaining}}}}\left({},\ {},\ {index}\right){excluded}",
                 label_latex(first),
-                label_latex(second)
+                label_latex(second),
             )
         }
         ObjectDefinition::ParallelThrough { point, line } => call("Parallel", &[line, point]),
@@ -217,11 +217,11 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
             call("Perpendicular", &[line, point])
         }
         ObjectDefinition::Segment { start, end } => {
-            format!("= \\overline{{{}{}}}", label_latex(start), label_latex(end))
+            format!(r"= \overline{{{}{}}}", label_latex(start), label_latex(end))
         }
         ObjectDefinition::Ray { origin, through } => call("Ray", &[origin, through]),
         ObjectDefinition::Vector { start, end } => {
-            format!("= \\vec{{{}{}}}", label_latex(start), label_latex(end))
+            format!(r"= \vec{{{}{}}}", label_latex(start), label_latex(end))
         }
         ObjectDefinition::Midpoint { first, second } => call("Midpoint", &[first, second]),
         ObjectDefinition::PerpendicularBisector { first, second } => {
@@ -238,9 +238,9 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
         ObjectDefinition::PointOnLocus { locus, .. } => call("Point", &[locus]),
         ObjectDefinition::CircleCenterPoint { center, point } => call("Circle", &[center, point]),
         ObjectDefinition::CircleCenterRadius { center, radius } => format!(
-            "= \\mathrm{{Circle}}\\left({},\\ {}\\right)",
+            r"= \mathrm{{Circle}}\left({},\ {}\right)",
             label_latex(center),
-            number(*radius)
+            number(*radius),
         ),
         ObjectDefinition::CircleThreePoints {
             first,
@@ -279,26 +279,26 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
             second,
             sides,
         } => format!(
-            "= \\mathrm{{RegularPolygon}}\\left({},\\ {},\\ {}\\right)",
+            r"= \mathrm{{RegularPolygon}}\left({},\ {},\ {}\right)",
             label_latex(first),
             label_latex(second),
-            sides
+            sides,
         ),
         ObjectDefinition::RegularPolygonVertex { polygon, index } => format!(
-            "= \\mathrm{{Vertex}}\\left({},\\ {index}\\right)",
-            label_latex(polygon)
+            r"= \mathrm{{Vertex}}\left({},\ {index}\right)",
+            label_latex(polygon),
         ),
         ObjectDefinition::PolygonArea { polygon } => call("Area", &[polygon]),
         ObjectDefinition::Transformed { object, transform } => format!(
-            "= \\mathrm{{Transform}}\\left({};\\ {}\\right)",
+            r"= \mathrm{{Transform}}\left({};\ {}\right)",
             label_latex(object),
-            transform_latex(transform)
+            transform_latex(transform),
         ),
         ObjectDefinition::TranslatedPolygon { polygon, dx, dy } => format!(
-            "= \\mathrm{{Translate}}\\left({};\\ {},\\ {}\\right)",
+            r"= \mathrm{{Translate}}\left({};\ {},\ {}\right)",
             label_latex(polygon),
             number(*dx),
-            number(*dy)
+            number(*dy),
         ),
     };
     format!("{name} {relation}")
@@ -307,27 +307,27 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
 fn transform_latex(transform: &geodesic_core::TransformDefinition) -> String {
     use geodesic_core::TransformDefinition as T;
     let pair = |first: &Label, second: &Label| {
-        format!("{},\\ {}", label_latex(first), label_latex(second))
+        format!(r"{},\ {}", label_latex(first), label_latex(second))
     };
     match transform {
         T::ReflectLine { axis } => {
-            format!("\\mathrm{{Reflect}}\\left({}\\right)", label_latex(axis))
+            format!(r"\mathrm{{Reflect}}\left({}\right)", label_latex(axis))
         }
         T::ReflectPoint { center } => {
-            format!("\\mathrm{{HalfTurn}}\\left({}\\right)", label_latex(center))
+            format!(r"\mathrm{{HalfTurn}}\left({}\right)", label_latex(center))
         }
         T::Translate { from, to } => {
-            format!("\\mathrm{{Translate}}\\left({}\\right)", pair(from, to))
+            format!(r"\mathrm{{Translate}}\left({}\right)", pair(from, to))
         }
         T::Rotate { center, from, to } => format!(
-            "\\mathrm{{Rotate}}\\left({};\\ {}\\right)",
+            r"\mathrm{{Rotate}}\left({};\ {}\right)",
             label_latex(center),
-            pair(from, to)
+            pair(from, to),
         ),
         T::Dilate { center, from, to } => format!(
-            "\\mathrm{{Dilate}}\\left({};\\ {}\\right)",
+            r"\mathrm{{Dilate}}\left({};\ {}\right)",
             label_latex(center),
-            pair(from, to)
+            pair(from, to),
         ),
         T::RotatePairs {
             first,
@@ -335,9 +335,9 @@ fn transform_latex(transform: &geodesic_core::TransformDefinition) -> String {
             second,
             second_image,
         } => format!(
-            "\\mathrm{{Rotate}}\\left({};\\ {}\\right)",
+            r"\mathrm{{Rotate}}\left({};\ {}\right)",
             pair(first, first_image),
-            pair(second, second_image)
+            pair(second, second_image),
         ),
     }
 }
@@ -345,16 +345,16 @@ fn transform_latex(transform: &geodesic_core::TransformDefinition) -> String {
 fn call(name: &str, labels: &[&Label]) -> String {
     let arguments: Vec<_> = labels.iter().map(|label| label_latex(label)).collect();
     format!(
-        "= \\mathrm{{{name}}}\\left({}\\right)",
-        arguments.join(",\\ ")
+        r"= \mathrm{{{name}}}\left({}\right)",
+        arguments.join(r",\ "),
     )
 }
 
 fn call_many(name: &str, labels: &[Label]) -> String {
     let arguments: Vec<_> = labels.iter().map(label_latex).collect();
     format!(
-        "= \\mathrm{{{name}}}\\left({}\\right)",
-        arguments.join(",\\ ")
+        r"= \mathrm{{{name}}}\left({}\right)",
+        arguments.join(r",\ "),
     )
 }
 
@@ -368,7 +368,7 @@ pub(crate) fn label_latex(label: &Label) -> String {
     {
         return text.to_owned();
     }
-    format!("\\text{{{}}}", text.replace('_', "\\_"))
+    format!(r"\text{{{}}}", text.replace('_', r"\_"))
 }
 
 fn point_latex(point: &ProjectivePoint) -> String {
@@ -377,16 +377,16 @@ fn point_latex(point: &ProjectivePoint) -> String {
         let x = x / z;
         let y = y / z;
         return format!(
-            "\\left({},\\ {}\\right)",
+            r"\left({},\ {}\right)",
             complex(x.re, x.im),
-            complex(y.re, y.im)
+            complex(y.re, y.im),
         );
     }
     format!(
-        "\\left({} : {} : {}\\right)",
+        r"\left({} : {} : {}\right)",
         complex(x.re, x.im),
         complex(y.re, y.im),
-        complex(z.re, z.im)
+        complex(z.re, z.im),
     )
 }
 
@@ -396,7 +396,7 @@ fn line_latex(line: &ProjectiveLine) -> String {
         "{}x + {}y + {} = 0",
         complex(a.re, a.im),
         complex(b.re, b.im),
-        complex(c.re, c.im)
+        complex(c.re, c.im),
     )
 }
 
@@ -447,10 +447,10 @@ mod tests {
     #[test]
     fn labels_stay_math_italic_only_when_they_are_one_letter() {
         assert_eq!(label_latex(&label("A")), "A");
-        assert_eq!(label_latex(&label("point_a")), "\\text{point\\_a}");
+        assert_eq!(label_latex(&label("point_a")), r"\text{point\_a}");
         assert_eq!(
             label_latex(&label("builtin::infinity_line")),
-            "\\text{builtin::infinity\\_line}"
+            r"\text{builtin::infinity\_line}",
         );
     }
 
@@ -464,10 +464,7 @@ mod tests {
                     .expect("line"),
             ),
         );
-        assert!(
-            latex.contains("\\text{builtin::infinity\\_line}"),
-            "{latex}"
-        );
+        assert!(latex.contains(r"\text{builtin::infinity\_line}"), "{latex}");
         latex_rust::parse(&latex).unwrap_or_else(|error| panic!("{latex} does not parse: {error}"));
     }
 

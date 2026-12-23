@@ -1,4 +1,4 @@
-//! Explicit point–trajectory marks and the incidence marks implied by a
+//! Explicit point-trajectory marks and the incidence marks implied by a
 //! construction.
 //!
 //! Only explicit marks are persisted. Automatic marks are derived from
@@ -25,7 +25,7 @@ pub enum MarkKind {
     Ignored,
 }
 
-/// The point–trajectory pair a mark records.
+/// The point-trajectory pair a mark records.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MarkKey {
     /// The trajectory object.
@@ -108,7 +108,7 @@ pub enum MarkError {
     Missing(MarkKey),
 }
 
-/// Returns every point–trajectory incidence guaranteed by a construction
+/// Returns every point-trajectory incidence guaranteed by a construction
 /// definition.
 ///
 /// These are syntactic guarantees, not numeric checks: a definition may
@@ -144,7 +144,7 @@ fn is_circle(definition: &ObjectDefinition) -> bool {
         definition,
         ObjectDefinition::CircleCenterPoint { .. }
             | ObjectDefinition::CircleCenterRadius { .. }
-            | ObjectDefinition::CircleThreePoints { .. }
+            | ObjectDefinition::CircleThreePoints { .. },
     )
 }
 
@@ -361,9 +361,11 @@ fn require_label(project: &Project, label: &Label) -> Result<(), MarkError> {
 pub fn validate_marks(project: &Project) -> Result<(), ProjectError> {
     for key in project.marks.keys() {
         require_label(project, &key.track)
-            .map_err(|error| ProjectError::Invalid(error.to_string()))?;
+            .map_err(|error| error.to_string())
+            .map_err(ProjectError::Invalid)?;
         require_label(project, &key.point)
-            .map_err(|error| ProjectError::Invalid(error.to_string()))?;
+            .map_err(|error| error.to_string())
+            .map_err(ProjectError::Invalid)?;
     }
     Ok(())
 }
@@ -434,7 +436,7 @@ mod tests {
                     track: label(track),
                     point: label(point),
                 }),
-                "expected mark of {point} on {track}"
+                "expected mark of {point} on {track}",
             );
         }
         assert_eq!(marks.len(), 4);
@@ -443,7 +445,7 @@ mod tests {
             marks
                 .into_iter()
                 .map(|key| (key, MarkOrigin::Automatic))
-                .collect()
+                .collect(),
         );
     }
 
@@ -463,7 +465,7 @@ mod tests {
                 track: label("AB"),
                 point: label("A")
             }),
-            Some(&MarkOrigin::Automatic)
+            Some(&MarkOrigin::Automatic),
         );
     }
 
@@ -545,7 +547,7 @@ mod tests {
                         track: label(track),
                         point: label(point),
                     }),
-                    "missing {point} on {track}"
+                    "missing {point} on {track}",
                 );
             }
         }
@@ -581,11 +583,11 @@ mod tests {
             .expect("circle");
         assert_eq!(
             marked_intersections(&project, &label("line"), &label("circle")),
-            Vec::new()
+            Vec::new(),
         );
         assert_eq!(
             marked_intersections(&project, &label("circle"), &label(LINE_AT_INFINITY)),
-            vec![label(CIRCULAR_POINT_I), label(CIRCULAR_POINT_J)]
+            vec![label(CIRCULAR_POINT_I), label(CIRCULAR_POINT_J)],
         );
     }
 }

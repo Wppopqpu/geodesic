@@ -451,21 +451,21 @@ mod tests {
         assert_eq!(
             resolve_touch(&mut touch, TouchPhase::Started, start),
             resolve_mouse(Some(start), &mouse),
-            "touch down must match a left press"
+            "touch down must match a left press",
         );
 
         mouse.clear();
         assert_eq!(
             resolve_touch(&mut touch, TouchPhase::Moved, moved),
             resolve_mouse(Some(moved), &mouse),
-            "touch move must match a held left button"
+            "touch move must match a held left button",
         );
 
         mouse.release(MouseButton::Left);
         assert_eq!(
             resolve_touch(&mut touch, TouchPhase::Ended, moved),
             resolve_mouse(Some(moved), &mouse),
-            "touch lift must match a left release"
+            "touch lift must match a left release",
         );
 
         // The frame after the release falls back to the (absent) mouse pointer.
@@ -486,7 +486,7 @@ mod tests {
         mouse.release(MouseButton::Left);
         assert_eq!(
             resolve_touch(&mut touch, TouchPhase::Canceled, position),
-            resolve_mouse(Some(position), &mouse)
+            resolve_mouse(Some(position), &mouse),
         );
     }
 
@@ -515,7 +515,7 @@ mod tests {
         let gesture = frame.two_finger;
         assert_eq!(
             gesture.map(|gesture| gesture.centroid),
-            Some(Vec2::new(150.0, 100.0))
+            Some(Vec2::new(150.0, 100.0)),
         );
         assert_eq!(gesture.map(|gesture| gesture.pan), Some(Vec2::ZERO));
         assert_eq!(gesture.map(|gesture| gesture.zoom_factor), Some(1.0));
@@ -619,11 +619,11 @@ mod tests {
         let pinch_start = touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 2, second)]);
         assert_eq!(
             pinch_start.two_finger.map(|gesture| gesture.pan),
-            Some(Vec2::ZERO)
+            Some(Vec2::ZERO),
         );
         assert_eq!(
             pinch_start.two_finger.map(|gesture| gesture.zoom_factor),
-            Some(1.0)
+            Some(1.0),
         );
         assert_eq!(pinch_start.primary, ButtonState::default());
 
@@ -636,12 +636,12 @@ mod tests {
         );
         assert_eq!(
             moved.two_finger.map(|gesture| gesture.pan),
-            Some(Vec2::new(20.0, 0.0))
+            Some(Vec2::new(20.0, 0.0)),
         );
         assert!(
             moved
                 .two_finger
-                .is_some_and(|gesture| gesture.zoom_factor < 1.0)
+                .is_some_and(|gesture| gesture.zoom_factor < 1.0),
         );
 
         let lift = touch_frame(
@@ -656,7 +656,7 @@ mod tests {
         assert_eq!(
             lift.primary,
             ButtonState::default(),
-            "no click from the remaining finger"
+            "no click from the remaining finger",
         );
 
         let remaining_move = touch_frame(
@@ -674,11 +674,11 @@ mod tests {
         let restart = touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 3, second)]);
         assert_eq!(
             restart.two_finger.map(|gesture| gesture.pan),
-            Some(Vec2::ZERO)
+            Some(Vec2::ZERO),
         );
         assert_eq!(
             restart.two_finger.map(|gesture| gesture.zoom_factor),
-            Some(1.0)
+            Some(1.0),
         );
 
         let final_lift = touch_frame(
@@ -694,7 +694,7 @@ mod tests {
         let fresh = touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 4, first)]);
         assert!(
             fresh.primary.just_pressed,
-            "a new touch starts single-finger input again"
+            "a new touch starts single-finger input again",
         );
     }
 
@@ -739,7 +739,7 @@ mod tests {
         touch_frame(&mut touch, &[touch_event(TouchPhase::Started, 1, position)]);
         assert_eq!(
             advance(&mut touch, Duration::from_millis(250)).long_press,
-            None
+            None,
         );
 
         let recognized = advance(&mut touch, Duration::from_millis(250));
@@ -748,7 +748,7 @@ mod tests {
         assert_eq!(
             advance(&mut touch, Duration::from_millis(250)).long_press,
             None,
-            "a hold is recognized only once"
+            "a hold is recognized only once",
         );
     }
 
@@ -784,7 +784,7 @@ mod tests {
         assert!(
             advance(&mut touch, Duration::from_millis(500))
                 .long_press
-                .is_some()
+                .is_some(),
         );
 
         let release = touch_frame(&mut touch, &[touch_event(TouchPhase::Ended, 1, position)]);
@@ -823,7 +823,7 @@ mod tests {
             let converted = physical / scale_factor;
             assert!(
                 (converted - logical).abs().max_element() < 1e-3,
-                "scale factor {scale_factor}"
+                "scale factor {scale_factor}",
             );
 
             let mut touch = TouchPointer::default();
@@ -832,7 +832,7 @@ mod tests {
             assert_eq!(
                 resolve_touch(&mut touch, TouchPhase::Started, converted),
                 resolve_mouse(Some(logical), &mouse),
-                "high-DPI touch must hit-test where the mouse would at scale {scale_factor}"
+                "high-DPI touch must hit-test where the mouse would at scale {scale_factor}",
             );
         }
     }

@@ -208,20 +208,20 @@ fn render_with_styles(
     let width_px = (right - left) / view.world_per_pixel;
     let height_px = (top - bottom) / view.world_per_pixel;
     let mut svg = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width_px}\" height=\"{height_px}\" viewBox=\"{} {} {} {}\">",
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width_px}" height="{height_px}" viewBox="{} {} {} {}">"#,
         left,
         -top,
         right - left,
-        top - bottom
+        top - bottom,
     );
     if let Some(chrome) = &view.chrome {
         let _ = write!(
             svg,
-            "<rect x=\"{left}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\" />",
+            r#"<rect x="{left}" y="{}" width="{}" height="{}" fill="{}" />"#,
             -top,
             right - left,
             top - bottom,
-            chrome.background
+            chrome.background,
         );
         write_grid_and_axes(&mut svg, view);
         write_axis_labels(&mut svg, view);
@@ -241,9 +241,9 @@ fn render_with_styles(
                 .join(" ");
             let _ = write!(
                 svg,
-                "<polygon id=\"{label}\" points=\"{points}\" fill=\"{}\" fill-opacity=\"{}\" fill-rule=\"evenodd\" stroke=\"none\" />",
+                r#"<polygon id="{label}" points="{points}" fill="{}" fill-opacity="{}" fill-rule="evenodd" stroke="none" />"#,
                 style.color,
-                style.opacity * 0.25
+                style.opacity * 0.25,
             );
         }
     }
@@ -328,16 +328,16 @@ fn write_grid_and_axes(svg: &mut String, view: &ViewSpec) {
             let x = index as f64 * step;
             let _ = write!(
                 svg,
-                "<line x1=\"{x}\" y1=\"{}\" x2=\"{x}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"{stroke}\" />",
-                -top, -bottom, chrome.grid
+                r#"<line x1="{x}" y1="{}" x2="{x}" y2="{}" stroke="{}" stroke-width="{stroke}" />"#,
+                -top, -bottom, chrome.grid,
             );
         }
         for index in (bottom / step).ceil() as i64..=(top / step).floor() as i64 {
             let y = index as f64 * step;
             let _ = write!(
                 svg,
-                "<line x1=\"{left}\" y1=\"{}\" x2=\"{right}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"{stroke}\" />",
-                -y, -y, chrome.grid
+                r#"<line x1="{left}" y1="{}" x2="{right}" y2="{}" stroke="{}" stroke-width="{stroke}" />"#,
+                -y, -y, chrome.grid,
             );
         }
     }
@@ -347,15 +347,15 @@ fn write_grid_and_axes(svg: &mut String, view: &ViewSpec) {
     if bottom <= 0.0 && top >= 0.0 {
         let _ = write!(
             svg,
-            "<line x1=\"{left}\" y1=\"0\" x2=\"{right}\" y2=\"0\" stroke=\"{}\" stroke-width=\"{stroke}\" />",
-            chrome.axes
+            r#"<line x1="{left}" y1="0" x2="{right}" y2="0" stroke="{}" stroke-width="{stroke}" />"#,
+            chrome.axes,
         );
     }
     if left <= 0.0 && right >= 0.0 {
         let _ = write!(
             svg,
-            "<line x1=\"0\" y1=\"{}\" x2=\"0\" y2=\"{}\" stroke=\"{}\" stroke-width=\"{stroke}\" />",
-            -top, -bottom, chrome.axes
+            r#"<line x1="0" y1="{}" x2="0" y2="{}" stroke="{}" stroke-width="{stroke}" />"#,
+            -top, -bottom, chrome.axes,
         );
     }
 }
@@ -408,14 +408,14 @@ fn write_conic(
     if let AffineConic::Circle(circle) = shape {
         let _ = write!(
             svg,
-            "<circle id=\"{label}\" cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-opacity=\"{}\"{} />",
+            r#"<circle id="{label}" cx="{}" cy="{}" r="{}" fill="none" stroke="{}" stroke-width="{}" stroke-opacity="{}"{} />"#,
             circle.center.x,
             -circle.center.y,
             circle.radius,
             style.color,
             line_width(&style, view),
             style.opacity,
-            dash_attributes(&style, view)
+            dash_attributes(&style, view),
         );
         return;
     }
@@ -442,19 +442,19 @@ fn write_conic(
         for dot in dots {
             let _ = write!(
                 svg,
-                "<circle id=\"{label}\" cx=\"{}\" cy=\"{}\" r=\"1.5\" fill=\"{}\" fill-opacity=\"{}\" />",
-                dot.x, -dot.y, style.color, style.opacity
+                r#"<circle id="{label}" cx="{}" cy="{}" r="1.5" fill="{}" fill-opacity="{}" />"#,
+                dot.x, -dot.y, style.color, style.opacity,
             );
         }
         return;
     }
     let _ = write!(
         svg,
-        "<path id=\"{label}\" d=\"{path}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-opacity=\"{}\"{} />",
+        r#"<path id="{label}" d="{path}" fill="none" stroke="{}" stroke-width="{}" stroke-opacity="{}"{} />"#,
         style.color,
         line_width(&style, view),
         style.opacity,
-        dash_attributes(&style, view)
+        dash_attributes(&style, view),
     );
 }
 
@@ -484,13 +484,13 @@ fn write_line(
     let style = style_for(project, label);
     let _ = write!(
         svg,
-        "<line id=\"{label}\" x1=\"{x1}\" y1=\"{}\" x2=\"{x2}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"{}\" stroke-opacity=\"{}\"{} />",
+        r#"<line id="{label}" x1="{x1}" y1="{}" x2="{x2}" y2="{}" stroke="{}" stroke-width="{}" stroke-opacity="{}"{} />"#,
         -y1,
         -y2,
         style.color,
         line_width(&style, view),
         style.opacity,
-        dash_attributes(&style, view)
+        dash_attributes(&style, view),
     );
 }
 
@@ -572,7 +572,7 @@ fn write_arc(
     let fill_opacity = if filled { style.opacity * 0.25 } else { 0.0 };
     let _ = write!(
         svg,
-        "<path id=\"{label}\" d=\"M {} {} A {} {} 0 {} 0 {} {}{}\" fill=\"{fill}\" fill-opacity=\"{fill_opacity}\" stroke=\"{}\" stroke-width=\"{}\" stroke-opacity=\"{}\"{} />",
+        r#"<path id="{label}" d="M {} {} A {} {} 0 {} 0 {} {}{}" fill="{fill}" fill-opacity="{fill_opacity}" stroke="{}" stroke-width="{}" stroke-opacity="{}"{} />"#,
         start.x,
         -start.y,
         radius,
@@ -588,7 +588,7 @@ fn write_arc(
         style.color,
         line_width(&style, view),
         style.opacity,
-        dash_attributes(&style, view)
+        dash_attributes(&style, view),
     );
 }
 
@@ -618,7 +618,7 @@ fn write_bounded_line(
     let style = style_for(project, label);
     let _ = write!(
         svg,
-        "<line id=\"{label}\" x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"{}\" stroke-opacity=\"{}\"{} />",
+        r#"<line id="{label}" x1="{}" y1="{}" x2="{}" y2="{}" stroke="{}" stroke-width="{}" stroke-opacity="{}"{} />"#,
         start.x,
         -start.y,
         end.x,
@@ -626,7 +626,7 @@ fn write_bounded_line(
         style.color,
         line_width(&style, view),
         style.opacity,
-        dash_attributes(&style, view)
+        dash_attributes(&style, view),
     );
 }
 
@@ -634,13 +634,13 @@ fn dash_attributes(style: &ObjectStyle, view: &ViewSpec) -> String {
     match style.line_pattern {
         LinePattern::Solid => String::new(),
         LinePattern::Dashed => format!(
-            " stroke-dasharray=\"{} {}\"",
+            r#" stroke-dasharray="{} {}""#,
             view.points_to_world(flandre::DASHED_BP.0),
-            view.points_to_world(flandre::DASHED_BP.1)
+            view.points_to_world(flandre::DASHED_BP.1),
         ),
         LinePattern::Dotted => format!(
-            " stroke-dasharray=\"0 {}\" stroke-linecap=\"round\"",
-            view.points_to_world(flandre::DOTTED_BP.1)
+            r#" stroke-dasharray="0 {}" stroke-linecap="round""#,
+            view.points_to_world(flandre::DOTTED_BP.1),
         ),
     }
 }
@@ -658,19 +658,19 @@ fn write_point(
         PointShape::Circle => {
             let _ = write!(
                 svg,
-                "<circle id=\"{label}\" cx=\"{x}\" cy=\"{y}\" r=\"{radius}\" fill=\"{}\" fill-opacity=\"{}\"/>",
-                style.color, style.opacity
+                r#"<circle id="{label}" cx="{x}" cy="{y}" r="{radius}" fill="{}" fill-opacity="{}"/>"#,
+                style.color, style.opacity,
             );
         }
         PointShape::Square => {
             let side = radius * 2.0;
             let _ = write!(
                 svg,
-                "<rect id=\"{label}\" x=\"{}\" y=\"{}\" width=\"{side}\" height=\"{side}\" fill=\"{}\" fill-opacity=\"{}\"/>",
+                r#"<rect id="{label}" x="{}" y="{}" width="{side}" height="{side}" fill="{}" fill-opacity="{}"/>"#,
                 x - radius,
                 y - radius,
                 style.color,
-                style.opacity
+                style.opacity,
             );
         }
         PointShape::Diamond | PointShape::Triangle => {
@@ -680,7 +680,7 @@ fn write_point(
                     y - radius,
                     x + radius,
                     y + radius,
-                    x - radius
+                    x - radius,
                 )
             } else {
                 format!(
@@ -689,13 +689,13 @@ fn write_point(
                     x + radius,
                     y + radius,
                     x - radius,
-                    y + radius
+                    y + radius,
                 )
             };
             let _ = write!(
                 svg,
-                "<polygon id=\"{label}\" points=\"{points}\" fill=\"{}\" fill-opacity=\"{}\"/>",
-                style.color, style.opacity
+                r#"<polygon id="{label}" points="{points}" fill="{}" fill-opacity="{}"/>"#,
+                style.color, style.opacity,
             );
         }
     }
@@ -727,7 +727,7 @@ fn write_vector_head(
     let offset_y = dx * head / 2.0;
     let _ = write!(
         svg,
-        "<polygon id=\"{label}_head\" points=\"{},{} {},{} {},{}\" fill=\"{}\" fill-opacity=\"{}\"/>",
+        r#"<polygon id="{label}_head" points="{},{} {},{} {},{}" fill="{}" fill-opacity="{}"/>"#,
         end.x,
         -end.y,
         base_x + offset_x,
@@ -735,7 +735,7 @@ fn write_vector_head(
         base_x - offset_x,
         -(base_y - offset_y),
         style.color,
-        style.opacity
+        style.opacity,
     );
 }
 

@@ -1,8 +1,8 @@
+use crate::steel::validate_with_steel;
+use crate::{ScriptError, ScriptLimits};
 use geodesic_core::{
     Construction, GeoCommand, Label, LocusParameter, ProjectivePoint, TransformDefinition,
 };
-
-use crate::{ScriptError, ScriptLimits, steel::validate_with_steel};
 
 /// Executes registered `geo::point` commands incrementally; prior commands persist on failure.
 ///
@@ -31,7 +31,7 @@ pub fn dispatch(
             .split_whitespace()
             .collect();
         let command = parse_command(&fields, form.trim(), construction)?;
-        validate_with_steel(&steel_form(&fields)?)?;
+        validate_with_steel(steel_form(&fields)?)?;
         construction.apply(command)?;
         applied += 1;
     }
@@ -48,7 +48,9 @@ fn parse_command(
     construction: &Construction,
 ) -> Result<GeoCommand, ScriptError> {
     let label = |value: &&str| {
-        Label::parse(*value).map_err(|error| ScriptError::Invalid(error.to_string()))
+        Label::parse(*value)
+            .map_err(|error| error.to_string())
+            .map_err(ScriptError::Invalid)
     };
     match fields {
         ["geo::translated_polygon", object, polygon, dx, dy] => {
@@ -199,7 +201,8 @@ fn parse_command(
                     parse_number(z_im, source)?,
                 ),
             )
-            .map_err(|error| ScriptError::Invalid(error.to_string()))?,
+            .map_err(|error| error.to_string())
+            .map_err(ScriptError::Invalid)?,
         }),
         ["geo::line_through", object, first, second] => Ok(GeoCommand::AddLineThrough {
             label: label(object)?,
@@ -210,7 +213,8 @@ fn parse_command(
             let label = label(object)?;
             let line = match construction
                 .evaluate()
-                .map_err(|error| ScriptError::Invalid(error.to_string()))?
+                .map_err(|error| error.to_string())
+                .map_err(ScriptError::Invalid)?
                 .object(&label)
             {
                 Some(geodesic_core::GeometricObject::Line(line)) => line,
@@ -226,12 +230,12 @@ fn parse_command(
                     | geodesic_core::GeometricObject::Measurement(_),
                 ) => {
                     return Err(ScriptError::Invalid(format!(
-                        "object `{label}` is not a line"
+                        "object `{label}` is not a line",
                     )));
                 }
                 None => {
                     return Err(ScriptError::Invalid(format!(
-                        "object label `{label}` does not exist"
+                        "object label `{label}` does not exist",
                     )));
                 }
             };
@@ -244,7 +248,8 @@ fn parse_command(
                     ),
                     line,
                 )
-                .map_err(|error| ScriptError::Invalid(error.to_string()))?,
+                .map_err(|error| error.to_string())
+                .map_err(ScriptError::Invalid)?,
             })
         }
         ["geo::intersection", object, first, second] => Ok(GeoCommand::AddIntersection {
@@ -379,60 +384,60 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
             let dx = parse_number(dx, "number")?;
             let dy = parse_number(dy, "number")?;
             Ok(format!(
-                "(geo::translated_polygon \"{object}\" \"{polygon}\" {dx:?} {dy:?})"
+                r#"(geo::translated_polygon "{object}" "{polygon}" {dx:?} {dy:?})"#,
             ))
         }
         ["geo::translate_filled_polygon", object, dx, dy] => {
             let dx = parse_number(dx, "number")?;
             let dy = parse_number(dy, "number")?;
             Ok(format!(
-                "(geo::translate_filled_polygon \"{object}\" {dx:?} {dy:?})"
+                r#"(geo::translate_filled_polygon "{object}" {dx:?} {dy:?})"#,
             ))
         }
         ["geo::polygon_area", object, polygon] => {
-            Ok(format!("(geo::polygon_area \"{object}\" \"{polygon}\")"))
+            Ok(format!(r#"(geo::polygon_area "{object}" "{polygon}")"#))
         }
         ["geo::regular_polygon", object, first, second, sides] => {
             let sides: u32 = sides
                 .parse()
                 .map_err(|_| ScriptError::Invalid(fields.join(" ")))?;
             Ok(format!(
-                "(geo::regular_polygon \"{object}\" \"{first}\" \"{second}\" {sides})"
+                r#"(geo::regular_polygon "{object}" "{first}" "{second}" {sides})"#,
             ))
         }
         ["geo::filled_polygon", object, first, second, third, ..] => Ok(format!(
-            "(geo::filled_polygon \"{object}\" \"{first}\" \"{second}\" \"{third}\")"
+            r#"(geo::filled_polygon "{object}" "{first}" "{second}" "{third}")"#,
         )),
         ["geo::point_on_locus", object, locus, parameter] => {
             let parameter = parse_number(parameter, "number")?;
             Ok(format!(
-                "(geo::point_on_locus \"{object}\" \"{locus}\" {parameter:?})"
+                r#"(geo::point_on_locus "{object}" "{locus}" {parameter:?})"#,
             ))
         }
         ["geo::move_point_on_locus", object, parameter] => {
             let parameter = parse_number(parameter, "number")?;
             Ok(format!(
-                "(geo::move_point_on_locus \"{object}\" {parameter:?})"
+                r#"(geo::move_point_on_locus "{object}" {parameter:?})"#,
             ))
         }
         ["geo::point_on_locus_complex", object, locus, re, im] => {
             let re = parse_number(re, "number")?;
             let im = parse_number(im, "number")?;
             Ok(format!(
-                "(geo::point_on_locus_complex \"{object}\" \"{locus}\" {re:?} {im:?})"
+                r#"(geo::point_on_locus_complex "{object}" "{locus}" {re:?} {im:?})"#,
             ))
         }
         ["geo::move_point_on_locus_complex", object, re, im] => {
             let re = parse_number(re, "number")?;
             let im = parse_number(im, "number")?;
             Ok(format!(
-                "(geo::move_point_on_locus_complex \"{object}\" {re:?} {im:?})"
+                r#"(geo::move_point_on_locus_complex "{object}" {re:?} {im:?})"#,
             ))
         }
         ["geo::point", label, x, y] => {
             let x = parse_number(x, "number")?;
             let y = parse_number(y, "number")?;
-            Ok(format!("(geo::point \"{label}\" {x:?} {y:?})"))
+            Ok(format!(r#"(geo::point "{label}" {x:?} {y:?})"#))
         }
         [
             "geo::point_complex",
@@ -451,7 +456,7 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
             let z_re = parse_number(z_re, "number")?;
             let z_im = parse_number(z_im, "number")?;
             Ok(format!(
-                "(geo::point_complex \"{label}\" {x_re:?} {x_im:?} {y_re:?} {y_im:?} {z_re:?} {z_im:?})"
+                r#"(geo::point_complex "{label}" {x_re:?} {x_im:?} {y_re:?} {y_im:?} {z_re:?} {z_im:?})"#,
             ))
         }
         [
@@ -469,19 +474,19 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
             object,
             first,
             second,
-        ] => Ok(format!("({name} \"{object}\" \"{first}\" \"{second}\")")),
+        ] => Ok(format!(r#"({name} "{object}" "{first}" "{second}")"#)),
         ["geo::intersection", object, first, second, branch] => {
             let branch: u32 = branch
                 .parse()
                 .map_err(|_| ScriptError::Invalid(fields.join(" ")))?;
             Ok(format!(
-                "(geo::intersection \"{object}\" \"{first}\" \"{second}\" {branch})"
+                r#"(geo::intersection "{object}" "{first}" "{second}" {branch})"#,
             ))
         }
         ["geo::circle_center_radius", object, center, radius] => {
             let radius = parse_number(radius, "number")?;
             Ok(format!(
-                "(geo::circle_center_radius \"{object}\" \"{center}\" {radius:?})"
+                r#"(geo::circle_center_radius "{object}" "{center}" {radius:?})"#,
             ))
         }
         [
@@ -491,10 +496,10 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
             second,
             third,
         ] => Ok(format!(
-            "({name} \"{object}\" \"{first}\" \"{second}\" \"{third}\")"
+            r#"({name} "{object}" "{first}" "{second}" "{third}")"#,
         )),
         ["geo::angle_bisector", object, first, vertex, second] => Ok(format!(
-            "(geo::angle_bisector \"{object}\" \"{first}\" \"{vertex}\" \"{second}\")"
+            r#"(geo::angle_bisector "{object}" "{first}" "{vertex}" "{second}")"#,
         )),
         [
             "geo::line_angle_bisectors",
@@ -503,12 +508,12 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
             first,
             second,
         ] => Ok(format!(
-            "(geo::line_angle_bisectors \"{first_output}\" \"{second_output}\" \"{first}\" \"{second}\")"
+            r#"(geo::line_angle_bisectors "{first_output}" "{second_output}" "{first}" "{second}")"#,
         )),
         ["geo::move_line", label, x, y] => {
             let x = parse_number(x, "number")?;
             let y = parse_number(y, "number")?;
-            Ok(format!("(geo::move_line \"{label}\" {x:?} {y:?})"))
+            Ok(format!(r#"(geo::move_line "{label}" {x:?} {y:?})"#))
         }
         [
             name @ ("geo::reflect_line" | "geo::reflect_point"),
@@ -516,10 +521,10 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
             source_object,
             parameter,
         ] => Ok(format!(
-            "({name} \"{object}\" \"{source_object}\" \"{parameter}\")"
+            r#"({name} "{object}" "{source_object}" "{parameter}")"#,
         )),
         ["geo::translate", object, source_object, from, to] => Ok(format!(
-            "(geo::translate \"{object}\" \"{source_object}\" \"{from}\" \"{to}\")"
+            r#"(geo::translate "{object}" "{source_object}" "{from}" "{to}")"#,
         )),
         [
             name @ ("geo::rotate" | "geo::dilate"),
@@ -529,7 +534,7 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
             from,
             to,
         ] => Ok(format!(
-            "({name} \"{object}\" \"{source_object}\" \"{center}\" \"{from}\" \"{to}\")"
+            r#"({name} "{object}" "{source_object}" "{center}" "{from}" "{to}")"#,
         )),
         [
             "geo::rotate_pairs",
@@ -540,7 +545,7 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
             second,
             second_image,
         ] => Ok(format!(
-            "(geo::rotate_pairs \"{object}\" \"{source_object}\" \"{first}\" \"{first_image}\" \"{second}\" \"{second_image}\")"
+            r#"(geo::rotate_pairs "{object}" "{source_object}" "{first}" "{first_image}" "{second}" "{second_image}")"#,
         )),
         _ => Err(ScriptError::Invalid(fields.join(" "))),
     }

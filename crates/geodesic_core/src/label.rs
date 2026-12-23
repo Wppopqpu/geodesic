@@ -1,6 +1,6 @@
-use std::{fmt, str::FromStr};
-
 use crate::LabelError;
+use std::fmt;
+use std::str::FromStr;
 
 /// A unique, public case-preserving ASCII geometric-object identity.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -78,7 +78,7 @@ mod tests {
         ] {
             assert!(
                 Label::parse(value).is_ok(),
-                "expected {value:?} to be valid"
+                "expected {value:?} to be valid",
             );
         }
     }
@@ -91,7 +91,7 @@ mod tests {
         ] {
             assert!(
                 Label::parse(value).is_err(),
-                "expected {value:?} to be invalid"
+                "expected {value:?} to be invalid",
             );
         }
     }
@@ -100,7 +100,7 @@ mod tests {
     fn treats_case_as_part_of_the_public_identity() {
         assert_ne!(
             Label::parse("A").expect("label"),
-            Label::parse("a").expect("label")
+            Label::parse("a").expect("label"),
         );
     }
 }

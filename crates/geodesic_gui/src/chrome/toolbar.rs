@@ -1,12 +1,8 @@
-use bevy_egui::egui;
-
-use crate::{
-    document,
-    file_service::{FileService, FileTarget, apply_outcome},
-    state::{AboutDialog, ActiveTool, GuiState, TOOLBAR_HEIGHT},
-};
-
 use super::tool_icons::IconPainter;
+use crate::document;
+use crate::file_service::{FileService, FileTarget, apply_outcome};
+use crate::state::{AboutDialog, ActiveTool, GuiState, TOOLBAR_HEIGHT};
+use bevy_egui::egui;
 
 pub(super) const TOOL_STACKS: [&[ActiveTool]; 9] = [
     &[ActiveTool::Move],
@@ -176,7 +172,7 @@ fn tool_hover_text(tool: ActiveTool) -> String {
             "{}\n{}\n:{}",
             tool.name(),
             tool.documentation(),
-            commands.join("  :")
+            commands.join("  :"),
         )
     }
 }

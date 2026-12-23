@@ -5,11 +5,11 @@
 //! and a conic the order follows the line parameter; for two conics a rational
 //! parameterization of the first fixes a deterministic order.
 
+use super::ComplexProjectiveConic;
+use super::object::determinant3;
 use crate::{
     ComplexCoordinate, ProjectiveError, ProjectiveLine, ProjectivePoint, STANDARD_PRECISION,
 };
-
-use super::{ComplexProjectiveConic, object::determinant3};
 
 type Homogeneous = [ComplexCoordinate; 3];
 
@@ -953,7 +953,7 @@ mod tests {
     fn identical_circles_are_not_a_unique_intersection() {
         assert_eq!(
             conic_conic(circle(0.0, 0.0, 1.0), circle(0.0, 0.0, 1.0)),
-            Err(crate::ProjectiveError::NonUniqueIntersection)
+            Err(crate::ProjectiveError::NonUniqueIntersection),
         );
     }
 

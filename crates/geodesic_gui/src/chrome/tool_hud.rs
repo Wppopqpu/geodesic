@@ -86,7 +86,7 @@ mod tests {
         assert_eq!(
             UiPlatform::from_target().touch,
             cfg!(target_os = "android"),
-            "the startup mode follows the build target"
+            "the startup mode follows the build target",
         );
     }
 
@@ -100,7 +100,7 @@ mod tests {
                 assert_eq!(
                     other.is_on(latch),
                     other == control,
-                    "{other:?} changed with {control:?}"
+                    "{other:?} changed with {control:?}",
                 );
             }
             control.toggle(&mut latch);

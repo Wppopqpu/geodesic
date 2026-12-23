@@ -1,7 +1,5 @@
-use std::{
-    io::{BufRead, BufReader, Write},
-    process::{Command, Stdio},
-};
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
 
 #[test]
 fn applies_circular_commands_through_json_rpc() {
@@ -92,7 +90,7 @@ fn applies_circular_commands_through_json_rpc() {
     writeln!(
         stdin,
         "{}",
-        serde_json::json!({"jsonrpc":"2.0","id":10,"method":"eval","params":{"project":project}})
+        serde_json::json!({"jsonrpc":"2.0","id":10,"method":"eval","params":{"project":project}}),
     )
     .expect("eval");
     stdin.flush().expect("flush");

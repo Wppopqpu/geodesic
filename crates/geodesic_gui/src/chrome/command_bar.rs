@@ -1,15 +1,11 @@
-use std::fmt::Write as _;
-
-use bevy_egui::egui;
-
-use crate::{
-    command::{
-        CompletionItem, CompletionKind, CompletionState, command_completions, history_next,
-        history_previous, replace_completion,
-    },
-    presentation::submit_command,
-    state::{COMMAND_BAR_HEIGHT, GuiState, MESSAGE_BAR_VERTICAL_PADDING},
+use crate::command::{
+    CompletionItem, CompletionKind, CompletionState, command_completions, history_next,
+    history_previous, replace_completion,
 };
+use crate::presentation::submit_command;
+use crate::state::{COMMAND_BAR_HEIGHT, GuiState, MESSAGE_BAR_VERTICAL_PADDING};
+use bevy_egui::egui;
+use std::fmt::Write as _;
 
 /// Height reserved under the input for signature help.
 const SIGNATURE_ROW_HEIGHT: f32 = 20.0;
@@ -94,7 +90,7 @@ fn signature_text(completions: &CompletionState) -> Option<String> {
             |index| {
                 format!(
                     "{}  ·  argument {index}: {}",
-                    signature.usage, signature.argument_hint
+                    signature.usage, signature.argument_hint,
                 )
             },
         )
@@ -351,7 +347,7 @@ fn completion_row(ui: &mut egui::Ui, item: &CompletionItem, selected: bool) -> e
         CompletionKind::Object => {
             let mut text = item.label.clone();
             if let Some(caption) = &item.caption {
-                let _ = write!(text, "  \"{caption}\"");
+                let _ = write!(text, r#"  "{caption}""#);
             }
             if !item.summary.is_empty() {
                 let _ = write!(text, "  {}", item.summary);
@@ -379,7 +375,7 @@ fn show_completion_docs(
         }
         CompletionKind::Object => {
             if let Some(caption) = &item.caption {
-                ui.label(format!("caption: \"{caption}\""));
+                ui.label(format!(r#"caption: "{caption}""#));
             }
             let color = ui.visuals().text_color();
             crate::math::paint_latex(
@@ -511,13 +507,13 @@ mod tests {
         );
         assert!(
             !state.command_bar_visible,
-            "Enter submits and closes the bar"
+            "Enter submits and closes the bar",
         );
         assert!(
             state
                 .project
                 .construction
-                .contains_label(&geodesic_core::Label::parse("A").expect("label"))
+                .contains_label(&geodesic_core::Label::parse("A").expect("label")),
         );
     }
 
@@ -556,7 +552,7 @@ mod tests {
         for height in &heights {
             assert!(
                 (height - first).abs() < 0.5,
-                "popup height grows: {heights:?}"
+                "popup height grows: {heights:?}",
             );
         }
     }

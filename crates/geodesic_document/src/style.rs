@@ -36,7 +36,7 @@ pub fn validate_style_references(project: &Project) -> Result<(), ProjectError> 
     for preset in project.category_presets.values() {
         if !project.style_presets.contains_key(preset) {
             return Err(ProjectError::Invalid(format!(
-                "unknown style preset `{preset}`"
+                "unknown style preset `{preset}`",
             )));
         }
     }
@@ -52,7 +52,7 @@ fn validate_binding_target(project: &Project, binding: &StyleBinding) -> Result<
         && !project.style_presets.contains_key(label)
     {
         return Err(ProjectError::Invalid(format!(
-            "unknown style preset `{label}`"
+            "unknown style preset `{label}`",
         )));
     }
     Ok(())
@@ -65,7 +65,7 @@ fn validate_preset_chain(
 ) -> Result<(), ProjectError> {
     if !visiting.insert(label.clone()) {
         return Err(ProjectError::Invalid(format!(
-            "style fallback cycle at `{label}`"
+            "style fallback cycle at `{label}`",
         )));
     }
     let binding = project

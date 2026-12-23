@@ -1,16 +1,11 @@
 //! Desktop file backend using native `rfd` dialogs.
 
-use std::{
-    collections::VecDeque,
-    fs,
-    path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard, PoisonError},
-};
-
-use crate::{
-    document::{self, PROJECT_EXTENSION},
-    file_service::{FileBackend, FileKind, FileOutcome, FileRequest, FileTarget},
-};
+use crate::document::{self, PROJECT_EXTENSION};
+use crate::file_service::{FileBackend, FileKind, FileOutcome, FileRequest, FileTarget};
+use std::collections::VecDeque;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Native desktop dialogs.
 ///
@@ -152,10 +147,10 @@ fn native_project_path(path: &Path) -> PathBuf {
 
 /// Human-readable document name without its directory.
 fn display_name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
+    match path.file_name() {
+        Some(name) => name.to_string_lossy().into_owned(),
+        None => path.display().to_string(),
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -171,19 +166,19 @@ mod tests {
     fn native_projects_use_the_compound_lisp_extension() {
         assert_eq!(
             native_project_path(&PathBuf::from("diagram")),
-            PathBuf::from("diagram.geodesic.lisp")
+            PathBuf::from("diagram.geodesic.lisp"),
         );
         assert_eq!(
             native_project_path(&PathBuf::from("diagram.geodesic.lisp")),
-            PathBuf::from("diagram.geodesic.lisp")
+            PathBuf::from("diagram.geodesic.lisp"),
         );
         assert_eq!(
             native_project_path(&PathBuf::from("diagram.lisp")),
-            PathBuf::from("diagram.geodesic.lisp")
+            PathBuf::from("diagram.geodesic.lisp"),
         );
         assert_eq!(
             native_project_path(&PathBuf::from("diagram.txt")),
-            PathBuf::from("diagram.geodesic.lisp")
+            PathBuf::from("diagram.geodesic.lisp"),
         );
     }
 }

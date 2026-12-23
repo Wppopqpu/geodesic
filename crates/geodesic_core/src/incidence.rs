@@ -1,4 +1,4 @@
-//! Point–trajectory incidence for evaluated geometric objects.
+//! Point-trajectory incidence for evaluated geometric objects.
 
 use std::f64::consts::TAU;
 
@@ -54,7 +54,8 @@ pub fn marked_line_span(
     let mut parameters = points
         .into_iter()
         .filter(|point| line.is_incident_with(*point))
-        .filter_map(|point| real_affine_point(point).ok())
+        .map(real_affine_point)
+        .filter_map(Result::ok)
         .filter_map(|point| line.affine_parameter(point));
     let first = parameters.next()?;
     let (low, high) = parameters.fold((first, first), |(low, high), parameter| {
@@ -63,11 +64,13 @@ pub fn marked_line_span(
     let start = line
         .affine_point_at((low - extension).into())
         .ok()
-        .and_then(|point| real_affine_point(point).ok())?;
+        .map(real_affine_point)
+        .and_then(Result::ok)?;
     let end = line
         .affine_point_at((high + extension).into())
         .ok()
-        .and_then(|point| real_affine_point(point).ok())?;
+        .map(real_affine_point)
+        .and_then(Result::ok)?;
     Some((start, end))
 }
 
@@ -231,11 +234,11 @@ mod tests {
         });
         assert!(
             sector.is_incident_with(point(0.0, 0.0)),
-            "the apex is contained"
+            "the apex is contained",
         );
         assert!(
             sector.is_incident_with(point(0.5, 0.5)),
-            "the interior is contained"
+            "the interior is contained",
         );
         assert!(!sector.is_incident_with(point(-1.0, 0.0)));
     }

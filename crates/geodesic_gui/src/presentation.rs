@@ -1,8 +1,8 @@
+use crate::command::execute_project_command;
+use crate::state::GuiState;
 use bevy::prelude::{Camera2d, Color, Projection, Query, Transform, Window, With};
 use bevy::window::{PrimaryWindow, WindowTheme};
 use bevy_egui::egui;
-
-use crate::{command::execute_project_command, state::GuiState};
 
 pub(crate) fn wrapped_text_height(
     context: &egui::Context,
@@ -287,7 +287,7 @@ fn palette_hex(color: Color) -> String {
         "#{:02x}{:02x}{:02x}",
         channel(color.red),
         channel(color.green),
-        channel(color.blue)
+        channel(color.blue),
     )
 }
 
@@ -343,7 +343,7 @@ mod tests {
                 || Some(WindowTheme::Light),
                 || Some(WindowTheme::Light),
             ),
-            Some(WindowTheme::Dark)
+            Some(WindowTheme::Dark),
         );
         assert_eq!(
             resolve_system_theme(
@@ -351,11 +351,11 @@ mod tests {
                 || Some(WindowTheme::Dark),
                 || { Some(WindowTheme::Light) }
             ),
-            Some(WindowTheme::Dark)
+            Some(WindowTheme::Dark),
         );
         assert_eq!(
             resolve_system_theme(None, || None, || Some(WindowTheme::Light)),
-            Some(WindowTheme::Light)
+            Some(WindowTheme::Light),
         );
         assert_eq!(resolve_system_theme(None, || None, || None), None);
     }
@@ -388,15 +388,15 @@ mod tests {
     fn desktop_theme_follows_the_color_scheme_then_the_gtk_theme() {
         assert_eq!(
             theme_from_desktop(Some("Adwaita-dark"), Some("'prefer-dark'")),
-            Some(WindowTheme::Dark)
+            Some(WindowTheme::Dark),
         );
         assert_eq!(
             theme_from_desktop(Some("Adwaita-dark"), Some("'prefer-light'")),
-            Some(WindowTheme::Light)
+            Some(WindowTheme::Light),
         );
         assert_eq!(
             theme_from_desktop(Some("Adwaita-dark"), None),
-            Some(WindowTheme::Dark)
+            Some(WindowTheme::Dark),
         );
         assert_eq!(theme_from_desktop(Some("Adwaita"), None), None);
         assert_eq!(theme_from_desktop(None, Some("'default'")), None);
@@ -407,7 +407,7 @@ mod tests {
         assert_eq!(resolved_visuals(Some(WindowTheme::Dark)), egui::Theme::Dark);
         assert_eq!(
             resolved_visuals(Some(WindowTheme::Light)),
-            egui::Theme::Light
+            egui::Theme::Light,
         );
         assert_eq!(resolved_visuals(None), egui::Theme::Light);
     }

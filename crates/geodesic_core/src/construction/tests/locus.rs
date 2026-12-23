@@ -27,7 +27,7 @@ fn point_on_locus_tracks_parent_and_clamps_bounded_parameters() {
         .expect("point on segment");
     assert_eq!(
         point_at(&construction, "on_segment").renderability(),
-        crate::Renderability::Renderable(crate::RealAffinePoint { x: 2.0, y: 0.0 })
+        crate::Renderability::Renderable(crate::RealAffinePoint { x: 2.0, y: 0.0 }),
     );
     construction
         .apply(GeoCommand::MovePoint {
@@ -37,7 +37,7 @@ fn point_on_locus_tracks_parent_and_clamps_bounded_parameters() {
         .expect("move parent");
     assert_eq!(
         point_at(&construction, "on_segment").renderability(),
-        crate::Renderability::Renderable(crate::RealAffinePoint { x: 4.0, y: 0.0 })
+        crate::Renderability::Renderable(crate::RealAffinePoint { x: 4.0, y: 0.0 }),
     );
     construction
         .apply(GeoCommand::MovePointOnLocus {
@@ -47,7 +47,7 @@ fn point_on_locus_tracks_parent_and_clamps_bounded_parameters() {
         .expect("move constrained");
     assert_eq!(
         point_at(&construction, "on_segment").renderability(),
-        crate::Renderability::Renderable(crate::RealAffinePoint { x: 1.0, y: 0.0 })
+        crate::Renderability::Renderable(crate::RealAffinePoint { x: 1.0, y: 0.0 }),
     );
 }
 
@@ -80,7 +80,7 @@ fn point_on_locus_extends_lines_to_complex_parameters_only() {
     let point = point_at(&construction, "on_line");
     assert_eq!(
         point.coordinates()[1],
-        num_complex::Complex64::new(0.0, 0.5)
+        num_complex::Complex64::new(0.0, 0.5),
     );
     assert_eq!(point.renderability(), crate::Renderability::NonReal);
     construction
@@ -91,7 +91,7 @@ fn point_on_locus_extends_lines_to_complex_parameters_only() {
         .expect("move constrained");
     assert_eq!(
         point_at(&construction, "on_line").coordinates()[1],
-        num_complex::Complex64::new(1.0, 0.25)
+        num_complex::Complex64::new(1.0, 0.25),
     );
     assert!(
         construction
@@ -99,7 +99,7 @@ fn point_on_locus_extends_lines_to_complex_parameters_only() {
                 label: label("on_line"),
                 parameter: LocusParameter::complex(f64::NAN, 0.0),
             })
-            .is_err()
+            .is_err(),
     );
 
     construction
@@ -156,7 +156,7 @@ fn point_on_locus_stays_on_the_same_side_when_its_line_translates() {
     };
     assert_eq!(
         position(&construction),
-        crate::RealAffinePoint { x: 2.0, y: -1.0 }
+        crate::RealAffinePoint { x: 2.0, y: -1.0 },
     );
     construction
         .apply(GeoCommand::MoveLine {
@@ -166,7 +166,7 @@ fn point_on_locus_stays_on_the_same_side_when_its_line_translates() {
         .expect("move line");
     assert_eq!(
         position(&construction),
-        crate::RealAffinePoint { x: 1.0, y: -1.0 }
+        crate::RealAffinePoint { x: 1.0, y: -1.0 },
     );
 }
 
@@ -203,13 +203,13 @@ fn point_on_locus_follows_a_rotating_line_without_flipping() {
         };
         assert!(
             (point.x.hypot(point.y) - 1.0).abs() < 1e-9,
-            "locus point must stay on the unit circle at angle {angle}"
+            "locus point must stay on the unit circle at angle {angle}",
         );
         if let Some(previous) = previous {
             let previous: crate::RealAffinePoint = previous;
             assert!(
                 previous.distance_to(point) < 0.05,
-                "locus point jumped at angle {angle}: {previous:?} -> {point:?}"
+                "locus point jumped at angle {angle}: {previous:?} -> {point:?}",
             );
         }
         previous = Some(point);
@@ -259,7 +259,7 @@ fn point_on_locus_follows_a_line_whose_defining_point_crosses_a_seam() {
             let previous: crate::RealAffinePoint = previous;
             assert!(
                 previous.distance_to(point) < 0.5,
-                "locus point jumped at x={x}: {previous:?} -> {point:?}"
+                "locus point jumped at x={x}: {previous:?} -> {point:?}",
             );
         }
         previous = Some(point);
@@ -291,7 +291,7 @@ fn point_on_locus_accepts_circles_with_angle_parameters() {
         .expect("point on circle");
     assert_eq!(
         point_at(&construction, "on_circle").renderability(),
-        crate::Renderability::Renderable(crate::RealAffinePoint { x: 4.0, y: 2.0 })
+        crate::Renderability::Renderable(crate::RealAffinePoint { x: 4.0, y: 2.0 }),
     );
     construction
         .apply(GeoCommand::MovePointOnLocus {
@@ -323,6 +323,6 @@ fn point_on_locus_accepts_circles_with_angle_parameters() {
     };
     assert!(
         conic.is_incident_with(complex_point),
-        "complex angle must stay on the circle"
+        "complex angle must stay on the circle",
     );
 }

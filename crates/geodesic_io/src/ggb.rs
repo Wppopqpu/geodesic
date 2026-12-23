@@ -29,15 +29,19 @@ impl From<geodesic_core::CommandError> for ImportError {
 /// Returns an error for malformed ZIP/XML input or invalid supported objects.
 pub fn import_ggb(bytes: &[u8]) -> Result<(Project, CompatibilityReport), ImportError> {
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
-        .map_err(|error| ImportError::Archive(error.to_string()))?;
+        .map_err(|error| error.to_string())
+        .map_err(ImportError::Archive)?;
     let mut xml = String::new();
     archive
         .by_name("geogebra.xml")
-        .map_err(|error| ImportError::Archive(error.to_string()))?
+        .map_err(|error| error.to_string())
+        .map_err(ImportError::Archive)?
         .read_to_string(&mut xml)
-        .map_err(|error| ImportError::Archive(error.to_string()))?;
+        .map_err(|error| error.to_string())
+        .map_err(ImportError::Archive)?;
     let document = roxmltree::Document::parse(&xml)
-        .map_err(|error| ImportError::Archive(error.to_string()))?;
+        .map_err(|error| error.to_string())
+        .map_err(ImportError::Archive)?;
     let mut project = Project::default();
     let mut report = CompatibilityReport {
         ignored_ggb_script: document
@@ -63,7 +67,8 @@ pub fn import_ggb(bytes: &[u8]) -> Result<(Project, CompatibilityReport), Import
                 project.construction.apply(GeoCommand::AddPoint {
                     label,
                     point: ProjectivePoint::new(x.into(), y.into(), z.into())
-                        .map_err(|error| ProjectError::Invalid(error.to_string()))?,
+                        .map_err(|error| error.to_string())
+                        .map_err(ProjectError::Invalid)?,
                 })?;
                 true
             }
@@ -74,7 +79,8 @@ pub fn import_ggb(bytes: &[u8]) -> Result<(Project, CompatibilityReport), Import
                 project.construction.apply(GeoCommand::AddLine {
                     label,
                     line: ProjectiveLine::new(x.into(), y.into(), z.into())
-                        .map_err(|error| ProjectError::Invalid(error.to_string()))?,
+                        .map_err(|error| error.to_string())
+                        .map_err(ProjectError::Invalid)?,
                 })?;
                 true
             }
@@ -264,7 +270,8 @@ fn mark_unsupported_command(report: &mut CompatibilityReport, node: roxmltree::N
         attribute
             .name()
             .strip_prefix('a')
-            .is_some_and(|index| index.parse::<usize>().is_ok())
+            .map(str::parse::<usize>)
+            .is_some_and(|index| index.is_ok())
     }) {
         let label = attribute.value();
         if let Some(existing) = report

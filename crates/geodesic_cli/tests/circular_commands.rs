@@ -1,8 +1,6 @@
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::Command,
-};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 #[test]
 fn applies_circular_commands_through_the_command_line() -> Result<(), Box<dyn std::error::Error>> {
@@ -37,7 +35,7 @@ fn applies_circular_commands_through_the_command_line() -> Result<(), Box<dyn st
         assert!(
             output.status.success(),
             "stderr: {}",
-            String::from_utf8_lossy(&output.stderr)
+            String::from_utf8_lossy(&output.stderr),
         );
         let response: serde_json::Value =
             serde_json::from_slice(&output.stdout).expect("JSON response");

@@ -219,7 +219,7 @@ mod tests {
         assert!((projection.scale - NORMAL_SCALE).abs() < 1e-9);
         assert_eq!(
             transform.translation,
-            bevy::prelude::Vec3::new(0.0, 0.0, 1.0)
+            bevy::prelude::Vec3::new(0.0, 0.0, 1.0),
         );
     }
 
@@ -227,25 +227,25 @@ mod tests {
     fn shortcuts_require_their_modifiers() {
         assert_eq!(
             shortcut_for(KeyCode::KeyU, false, false, false),
-            Some(Shortcut::Undo)
+            Some(Shortcut::Undo),
         );
         assert_eq!(shortcut_for(KeyCode::KeyU, true, false, false), None);
         assert_eq!(
             shortcut_for(KeyCode::KeyR, true, false, false),
-            Some(Shortcut::Redo)
+            Some(Shortcut::Redo),
         );
         assert_eq!(shortcut_for(KeyCode::KeyR, false, false, false), None);
         assert_eq!(
             shortcut_for(KeyCode::Equal, false, false, false),
-            Some(Shortcut::ZoomIn)
+            Some(Shortcut::ZoomIn),
         );
         assert_eq!(
             shortcut_for(KeyCode::Minus, false, false, false),
-            Some(Shortcut::ZoomOut)
+            Some(Shortcut::ZoomOut),
         );
         assert_eq!(
             shortcut_for(KeyCode::Digit0, false, false, false),
-            Some(Shortcut::Reset)
+            Some(Shortcut::Reset),
         );
         assert_eq!(shortcut_for(KeyCode::Digit0, true, false, false), None);
     }

@@ -1,0 +1,54 @@
+# Dylint builds each lint library from source against a pinned nightly driver.
+[workspace.metadata.dylint]
+libraries = [
+    { git = "https://github.com/KSXGitHub/perfectionist" },
+]
+
+[perfectionist]
+disable = [
+    # The project standardizes on thiserror for domain errors.
+    "thiserror_usage",
+    # Geometry code uses x, y, t, i, ... as ordinary math names.
+    "single_letter_closure_param",
+    "single_letter_const_generic",
+    "single_letter_const_item",
+    "single_letter_function_param",
+    "single_letter_generic",
+    "single_letter_let_binding",
+    "single_letter_static_item",
+    # Unit tests are deliberately kept inline with their modules.
+    "excessive_inline_tests",
+    # Stylistic preferences that do not match the established code.
+    "map_or",
+    "map_or_else",
+    "named_prelude_imports",
+    # Dylint runs on a plain rustc driver, where clippy lints never fire, so
+    # every clippy suppression would be reported as dead. Clippy runs as its
+    # own gate and is the authority on those attributes.
+    "allow_attributes",
+    # Inline `#[cfg(test)]` modules import their parent with `use super::*;`.
+    "wildcard_imports",
+    # Boolean/Option parameters deliberately select behavior per call site
+    # (undo/redo, arc/sector, Some/None project); collapsing them would
+    # duplicate the shared bodies.
+    "constant_branch_parameter",
+    # Module trees declare `mod` items first and re-export below; forcing
+    # re-exports above private modules would invert the established layout.
+    "arbitrary_source_item_ordering",
+    # GUI systems, painters, and command dispatchers are inherently long and
+    # stateful; the project budgets size at file granularity instead, with
+    # `overly_long_file` below.
+    "overly_long_function",
+    "excessive_cognitive_complexity",
+    "too_many_local_bindings",
+    "excessive_nesting",
+    # GuiState is the single aggregate of application state held as a Bevy
+    # resource; splitting it would scatter state the UI reads together.
+    "too_many_struct_fields",
+]
+
+# Large modules are accepted up to 1000 lines of code; test files are exempt
+# because the workspace keeps unit tests inline with the modules they cover.
+["perfectionist::overly_long_file"]
+max_lines = 1000
+exempt_tests = true

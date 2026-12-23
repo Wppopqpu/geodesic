@@ -17,7 +17,7 @@ use super::hit::line_is_hit;
 use super::paint::{affine_to_screen, affine_view, canvas_color};
 use super::selection::select_canvas_object;
 
-/// One point–trajectory pair the marking tool can show or mark.
+/// One point-trajectory pair the marking tool can show or mark.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct IncidenceCandidate {
     pub(crate) key: MarkKey,
@@ -84,7 +84,7 @@ pub(crate) fn handle_click(state: &mut GuiState, world: Vec2, scale: f32, alt: b
     };
     let object = snapshot.object(&label);
     let is_point = matches!(object, Some(GeometricObject::Point(_)))
-        || (alt && object.is_some_and(|object| object.point_value().is_some()));
+        || (alt && object.map(|object| object.point_value()).is_some());
     let Some(pending) = state.mark_pending.clone() else {
         state.mark_pending = Some(MarkPending {
             label: label.clone(),
@@ -92,7 +92,7 @@ pub(crate) fn handle_click(state: &mut GuiState, world: Vec2, scale: f32, alt: b
         });
         state.message = format!(
             "mark: selected {label}; click a {}",
-            if is_point { "trajectory" } else { "point" }
+            if is_point { "trajectory" } else { "point" },
         );
         return;
     };

@@ -102,7 +102,7 @@ fn accepts_parameter(
         NextParameter::RealAffinePoint => matches!(object, Some(GeometricObject::Point(_))),
         NextParameter::SupportingLocus => matches!(
             object,
-            Some(GeometricObject::Line(_) | GeometricObject::Segment(_) | GeometricObject::Ray(_))
+            Some(GeometricObject::Line(_) | GeometricObject::Segment(_) | GeometricObject::Ray(_)),
         ),
         NextParameter::Locus => matches!(
             object,
@@ -111,13 +111,13 @@ fn accepts_parameter(
                     | GeometricObject::Segment(_)
                     | GeometricObject::Ray(_)
                     | GeometricObject::Conic(_)
-            )
+            ),
         ),
         NextParameter::PointOrConic => {
             matches!(
                 object,
-                Some(GeometricObject::Point(_) | GeometricObject::Conic(_))
-            ) || (alt && object.is_some_and(|object| object.point_value().is_some()))
+                Some(GeometricObject::Point(_) | GeometricObject::Conic(_)),
+            ) || (alt && object.map(GeometricObject::point_value).is_some())
         }
         NextParameter::FilledPolygon => is_area_target(state, label),
         NextParameter::Transformable => object.is_some_and(is_transformable_object),
@@ -135,7 +135,7 @@ fn is_transformable_object(object: &GeometricObject) -> bool {
             | GeometricObject::Ray(_)
             | GeometricObject::Vector(_)
             | GeometricObject::Conic(_)
-            | GeometricObject::FilledPolygon(_)
+            | GeometricObject::FilledPolygon(_),
     )
 }
 
@@ -168,7 +168,7 @@ pub(super) fn tool_hover_target(
     if state.tool_inputs.is_empty()
         && matches!(
             state.active_tool,
-            ActiveTool::Point | ActiveTool::Intersection
+            ActiveTool::Point | ActiveTool::Intersection,
         )
     {
         let intersectable: Vec<_> = candidates
@@ -198,7 +198,7 @@ pub(super) fn is_area_target(state: &GuiState, label: &geodesic_core::Label) -> 
                 && matches!(
                     definition,
                     ObjectDefinition::FilledPolygon { .. }
-                        | ObjectDefinition::RegularPolygon { .. }
+                        | ObjectDefinition::RegularPolygon { .. },
                 )
         })
 }
@@ -581,17 +581,18 @@ fn intersection_tool_preview(
     };
     let Some(second) = canvas_candidates(&state.project, world, camera_scale)
         .into_iter()
-        .find(|label| label != first && is_intersectable(&snapshot, label))
+        .filter(|label| label != first)
+        .find(|label| is_intersectable(&snapshot, label))
     else {
         return Vec::new();
     };
     let excluded = geodesic_document::marked_intersections(&state.project, first, &second);
-    state
+    let remaining = state
         .project
         .construction
         .remaining_intersection_candidates(first, &second, &excluded)
-        .map(|remaining| remaining.into_iter().map(|(_, point)| point).collect())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    remaining.into_iter().map(|(_, point)| point).collect()
 }
 
 /// Evaluates a locus parameter on an evaluated supporting object.
@@ -675,7 +676,7 @@ fn is_intersectable(snapshot: &GeometrySnapshot, label: &Label) -> bool {
                 | GeometricObject::Segment(_)
                 | GeometricObject::Ray(_)
                 | GeometricObject::Conic(_)
-        )
+        ),
     )
 }
 
@@ -722,7 +723,8 @@ fn select_point_input(
             .find(|label| {
                 snapshot
                     .object(label)
-                    .is_some_and(|object| object.point_value().is_some())
+                    .map(|object| object.point_value())
+                    .is_some()
             })
     })
 }
@@ -906,7 +908,7 @@ fn create_all_intersections(state: &mut GuiState, first: Label, second: Label) {
                     .iter()
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
-                    .join(" ")
+                    .join(" "),
             );
             state.sync_lisp_draft();
         }
@@ -952,7 +954,7 @@ fn create_all_intersections_exact(state: &mut GuiState, first: Label, second: La
                     .iter()
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
-                    .join(" ")
+                    .join(" "),
             );
             state.sync_lisp_draft();
         }
@@ -968,7 +970,7 @@ pub(super) fn select_canvas_supporting_locus(
     let label = select_canvas_object(project, world, camera_scale)?;
     matches!(
         project.construction.evaluate().ok()?.object(&label),
-        Some(GeometricObject::Line(_) | GeometricObject::Segment(_) | GeometricObject::Ray(_))
+        Some(GeometricObject::Line(_) | GeometricObject::Segment(_) | GeometricObject::Ray(_)),
     )
     .then_some(label)
 }
@@ -986,7 +988,7 @@ pub(super) fn select_canvas_point_path(
                 | GeometricObject::Segment(_)
                 | GeometricObject::Ray(_)
                 | GeometricObject::Conic(_)
-        )
+        ),
     )
     .then_some(label)
 }
@@ -1367,7 +1369,7 @@ fn finish_generic_tool(state: &mut GuiState, inputs: &[Label], world: Vec2) {
             state.select_only(label.clone());
             state.message = format!(
                 "created {} {label}",
-                state.active_tool.name().to_lowercase()
+                state.active_tool.name().to_lowercase(),
             );
             state.sync_lisp_draft();
         }

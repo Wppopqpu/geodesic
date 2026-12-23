@@ -1,17 +1,16 @@
-use bevy::prelude::*;
-use bevy::{color::Alpha, window::PrimaryWindow};
-use geodesic_core::{GeoCommand, GeometricObject, LocusParameter, ProjectiveLine, ProjectivePoint};
-use geodesic_document::{LinePattern, PointShape};
-
-use crate::path_renderer::{CanvasBatch, CanvasMesh, PathPainter};
-use crate::presentation::bevy_color;
-use crate::state::{ActiveTool, DragPreview, GuiState};
-
 use super::hit::{
     bp_to_pixels, line_width_pixels, point_radius_pixels, point_radius_pixels_from_diameter,
     selection_highlight_radius, selection_highlight_width,
 };
 use super::view::{clipped_ray, grid_step};
+use crate::path_renderer::{CanvasBatch, CanvasMesh, PathPainter};
+use crate::presentation::bevy_color;
+use crate::state::{ActiveTool, DragPreview, GuiState};
+use bevy::color::Alpha;
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use geodesic_core::{GeoCommand, GeometricObject, LocusParameter, ProjectiveLine, ProjectivePoint};
+use geodesic_document::{LinePattern, PointShape};
 
 #[allow(
     clippy::cast_possible_truncation,
@@ -311,7 +310,7 @@ pub(super) fn paint_scene(
     }
     if matches!(
         state.active_tool,
-        ActiveTool::Point | ActiveTool::PointOnLocus | ActiveTool::Intersection
+        ActiveTool::Point | ActiveTool::PointOnLocus | ActiveTool::Intersection,
     ) {
         paint_point_preview(painter, state, half, origin, scale);
     }

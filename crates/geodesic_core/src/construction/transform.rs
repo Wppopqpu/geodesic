@@ -598,7 +598,7 @@ mod tests {
             ComplexAffineTransform::half_turn(point(0.0, 0.0))
                 .expect("half turn")
                 .apply(&GeometricObject::Measurement(1.0)),
-            Err(TransformError::UnsupportedObject)
+            Err(TransformError::UnsupportedObject),
         );
     }
 }

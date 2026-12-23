@@ -1,5 +1,6 @@
-use super::{ViewSpec, export_view, render, render_project_for_export, render_project_in_view};
+use super::{export_view, render, render_project_for_export, render_project_in_view};
 use geodesic_core::{Construction, GeoCommand, Label, ProjectiveLine, ProjectivePoint};
+use geodesic_presentation::ViewSpec;
 #[test]
 fn renders_real_geometry_and_hides_non_real_points() {
     let mut construction = Construction::new();
@@ -27,8 +28,8 @@ fn renders_real_geometry_and_hides_non_real_points() {
         })
         .expect("command");
     let svg = render(&construction.evaluate().expect("evaluation"));
-    assert!(svg.contains("id=\"point_a\""));
-    assert!(svg.contains("id=\"axis\""));
+    assert!(svg.contains(r#"id="point_a""#));
+    assert!(svg.contains(r#"id="axis""#));
     assert!(!svg.contains("complex_point"));
 }
 
@@ -63,10 +64,10 @@ fn line_visibility_uses_normalized_core_classification() {
             .filter(|(label, _)| !construction.is_builtin(label))
             .count(),
         4,
-        "hidden objects remain in the model"
+        "hidden objects remain in the model",
     );
     let svg = render(&snapshot);
-    assert!(svg.contains("id=\"phase_real\""));
+    assert!(svg.contains(r#"id="phase_real""#));
     for hidden in ["complex_line", "uncertain_line", "infinite_line"] {
         assert!(!svg.contains(hidden));
     }
@@ -76,11 +77,11 @@ fn line_visibility_uses_normalized_core_classification() {
 fn renders_circular_paths_and_omits_complex_circles() {
     let project = geodesic_io::load("(geodesic 1 (point O 0 0) (point A 2 0) (point B 0 2) (point_complex C 1 1 0 0 1 0) (circle_center_point circle O A) (circle_center_point hidden O C) (circular_arc small O A B) (circular_arc large O B A) (circular_sector sector O A B))").expect("project");
     let svg = super::render_project(&project).expect("svg");
-    assert!(svg.contains("<circle id=\"circle\" cx=\"0\" cy=\"-0\" r=\"2\""));
-    assert!(!svg.contains("id=\"hidden\""));
-    assert!(svg.contains("id=\"small\" d=\"M 2 -0 A 2 2 0 0 0 0 -2\" fill=\"none\""));
-    assert!(svg.contains("id=\"large\" d=\"M 0 -2 A 2 2 0 1 0 2 -0\" fill=\"none\""));
-    assert!(svg.contains("id=\"sector\" d=\"M 2 -0 A 2 2 0 0 0 0 -2 L 0 -0 Z\""));
+    assert!(svg.contains(r#"<circle id="circle" cx="0" cy="-0" r="2""#));
+    assert!(!svg.contains(r#"id="hidden""#));
+    assert!(svg.contains(r#"id="small" d="M 2 -0 A 2 2 0 0 0 0 -2" fill="none""#));
+    assert!(svg.contains(r#"id="large" d="M 0 -2 A 2 2 0 1 0 2 -0" fill="none""#));
+    assert!(svg.contains(r#"id="sector" d="M 2 -0 A 2 2 0 0 0 0 -2 L 0 -0 Z""#));
 }
 
 #[test]
@@ -91,35 +92,38 @@ fn renders_bounded_lines_and_a_vector_head() {
     .expect("project");
     let svg = super::render_project(&project).expect("svg");
     for id in ["segment_ab", "ray_ab", "vector_ab", "vector_ab_head"] {
-        assert!(svg.contains(&format!("id=\"{id}\"")), "missing {id}");
+        assert!(svg.contains(&format!(r#"id="{id}""#)), "missing {id}");
     }
 }
 
 #[test]
 fn applies_persisted_direct_style_to_svg() {
-    let project =
-        geodesic_io::load("(geodesic 3 (point point_a 0 0) (style point_a \"#ff0000\" 4 2 0.5))")
-            .expect("project");
+    let project = geodesic_io::load(
+        r##"(geodesic 3 (point point_a 0 0) (style point_a "#ff0000" 4 2 0.5))"##,
+    )
+    .expect("project");
     let svg = super::render_project(&project).expect("render");
     let view = ViewSpec::default();
-    let radius = (4.0 * f64::from(super::LOGICAL_PIXELS_PER_BP) / 2.0).clamp(1.0, 9.0)
+    let radius = (4.0 * f64::from(geodesic_presentation::LOGICAL_PIXELS_PER_BP) / 2.0)
+        .clamp(1.0, 9.0)
         * view.world_per_pixel;
     assert!(
         svg.contains(&format!(
-            "r=\"{radius}\" fill=\"#ff0000\" fill-opacity=\"0.5\""
+            r##"r="{radius}" fill="#ff0000" fill-opacity="0.5""##
         )),
-        "missing point style: {svg}"
+        "missing point style: {svg}",
     );
 }
 
 #[test]
 fn applies_style_preset_when_no_direct_override_exists() {
-    let project = geodesic_io::load("(geodesic 3 (point point_a 0 0) (style_preset emphasis \"#00ff00\" 6 3 1) (style_use point_a emphasis))").expect("project");
+    let project = geodesic_io::load(r##"(geodesic 3 (point point_a 0 0) (style_preset emphasis "#00ff00" 6 3 1) (style_use point_a emphasis))"##).expect("project");
     let svg = super::render_project(&project).expect("render");
     let view = ViewSpec::default();
-    let radius = (6.0 * f64::from(super::LOGICAL_PIXELS_PER_BP) / 2.0).clamp(1.0, 9.0)
+    let radius = (6.0 * f64::from(geodesic_presentation::LOGICAL_PIXELS_PER_BP) / 2.0)
+        .clamp(1.0, 9.0)
         * view.world_per_pixel;
-    assert!(svg.contains(&format!("r=\"{radius}\" fill=\"#00ff00\"")));
+    assert!(svg.contains(&format!(r##"r="{radius}" fill="#00ff00""##)));
 }
 
 #[test]
@@ -133,7 +137,7 @@ fn view_box_tracks_the_view() {
         ..ViewSpec::default()
     };
     let svg = render_project_in_view(&project, &view).expect("svg");
-    assert!(svg.contains("viewBox=\"-2 -6 6 8\""), "{svg}");
+    assert!(svg.contains(r#"viewBox="-2 -6 6 8""#), "{svg}");
 }
 
 #[test]
@@ -150,11 +154,12 @@ fn strokes_scale_with_the_view() {
     )
     .expect("far");
     let width = |svg: &str| {
-        svg.split("id=\"s\"")
+        svg.split(r#"id="s""#)
             .nth(1)
-            .and_then(|rest| rest.split("stroke-width=\"").nth(1))
+            .and_then(|rest| rest.split(r#"stroke-width=""#).nth(1))
             .and_then(|rest| rest.split('"').next())
-            .and_then(|value| value.parse::<f64>().ok())
+            .map(str::parse::<f64>)
+            .and_then(Result::ok)
             .expect("stroke width")
     };
     assert!((width(&far) - 2.0 * width(&near)).abs() < 1e-9);
@@ -180,9 +185,9 @@ fn chrome_is_only_drawn_when_requested() {
         },
     )
     .expect("themed");
-    assert!(themed.contains("fill=\"#f7f7fa\""));
-    assert!(themed.contains("stroke=\"#e0e0e6\""));
-    assert!(themed.contains("stroke=\"#595966\""));
+    assert!(themed.contains(r##"fill="#f7f7fa""##));
+    assert!(themed.contains(r##"stroke="#e0e0e6""##));
+    assert!(themed.contains(r##"stroke="#595966""##));
     assert!(themed.contains("<g transform="), "axis labels are typeset");
 }
 
@@ -208,34 +213,34 @@ fn hidden_grid_and_axes_are_not_drawn() {
         .expect("svg")
     };
     let both = render(true, true);
-    assert!(both.contains("stroke=\"#e0e0e6\""));
-    assert!(both.contains("stroke=\"#595966\""));
+    assert!(both.contains(r##"stroke="#e0e0e6""##));
+    assert!(both.contains(r##"stroke="#595966""##));
     let no_grid = render(false, true);
-    assert!(!no_grid.contains("stroke=\"#e0e0e6\""));
-    assert!(no_grid.contains("stroke=\"#595966\""));
+    assert!(!no_grid.contains(r##"stroke="#e0e0e6""##));
+    assert!(no_grid.contains(r##"stroke="#595966""##));
     let no_axes = render(true, false);
-    assert!(no_axes.contains("stroke=\"#e0e0e6\""));
-    assert!(!no_axes.contains("stroke=\"#595966\""));
+    assert!(no_axes.contains(r##"stroke="#e0e0e6""##));
+    assert!(!no_axes.contains(r##"stroke="#595966""##));
     assert!(!no_axes.contains("<g transform="), "no axis labels");
 }
 
 #[test]
 fn renders_latex_captions_as_vector_paths() {
     let project =
-        geodesic_io::load("(geodesic 4 (point A 1 2) (caption A \"x^2\"))").expect("project");
+        geodesic_io::load(r#"(geodesic 4 (point A 1 2) (caption A "x^2"))"#).expect("project");
     let svg = super::render_project(&project).expect("render");
-    assert!(svg.contains("<g id=\"caption-A\""), "{svg}");
+    assert!(svg.contains(r#"<g id="caption-A""#), "{svg}");
     assert!(svg.contains("<path"), "{svg}");
     assert!(
         svg.to_lowercase().contains("a52d55"),
-        "captions use flandre's mathrose: {svg}"
+        "captions use flandre's mathrose: {svg}",
     );
 }
 
 #[test]
 fn skips_captions_that_cannot_be_typeset() {
     let project =
-        geodesic_io::load("(geodesic 4 (point A 1 2) (caption A \"\\\\frac{\"))").expect("project");
+        geodesic_io::load(r#"(geodesic 4 (point A 1 2) (caption A "\\frac{"))"#).expect("project");
     let svg = super::render_project(&project).expect("render");
     assert!(!svg.contains("caption-A"), "{svg}");
     assert!(svg.ends_with("</svg>"));
@@ -243,15 +248,16 @@ fn skips_captions_that_cannot_be_typeset() {
 
 fn line_attributes(svg: &str, id: &str) -> (f64, f64, f64, f64) {
     let element = svg
-        .split(&format!("id=\"{id}\""))
+        .split(&format!(r#"id="{id}""#))
         .nth(1)
         .expect("line element");
     let attribute = |name: &str| -> f64 {
         element
-            .split(&format!("{name}=\""))
+            .split(&format!(r#"{name}=""#))
             .nth(1)
             .and_then(|rest| rest.split('"').next())
-            .and_then(|value| value.parse().ok())
+            .map(str::parse)
+            .and_then(Result::ok)
             .unwrap_or_else(|| panic!("missing {name} in {element}"))
     };
     (
@@ -264,7 +270,7 @@ fn line_attributes(svg: &str, id: &str) -> (f64, f64, f64, f64) {
 
 fn line_extension() -> f64 {
     3.0 * geodesic_document::flandre::ORDINARY_POINT_DIAMETER_BP
-        * f64::from(super::LOGICAL_PIXELS_PER_BP)
+        * f64::from(geodesic_presentation::LOGICAL_PIXELS_PER_BP)
         * 0.02
 }
 
@@ -296,14 +302,14 @@ fn ignored_only_marks_hide_the_line() {
     let project = geodesic_io::load("(geodesic 5 (point P 2 0) (line l 0 1 0) (mark l P ignored))")
         .expect("project");
     let svg = super::render_project(&project).expect("svg");
-    assert!(!svg.contains("id=\"l\""), "{svg}");
+    assert!(!svg.contains(r#"id="l""#), "{svg}");
 }
 
 #[test]
 fn unmarked_line_is_omitted_from_a_project() {
     let project = geodesic_io::load("(geodesic 5 (line l 0 1 0))").expect("project");
     let svg = super::render_project(&project).expect("svg");
-    assert!(!svg.contains("id=\"l\""), "{svg}");
+    assert!(!svg.contains(r#"id="l""#), "{svg}");
 }
 
 #[test]
@@ -337,15 +343,15 @@ fn hidden_points_do_not_trim_lines() {
 #[test]
 fn hidden_objects_are_not_drawn() {
     let project = geodesic_io::load(
-        "(geodesic 6 (point A 0 0) (point B 1 0) (circle_center_point c A B) (line l 0 1 0) (caption B \"ghost\") (hide l) (hide B) (hide c))",
+        r#"(geodesic 6 (point A 0 0) (point B 1 0) (circle_center_point c A B) (line l 0 1 0) (caption B "ghost") (hide l) (hide B) (hide c))"#,
     )
     .expect("project");
     let svg = super::render_project(&project).expect("svg");
-    assert!(!svg.contains("id=\"l\""), "{svg}");
-    assert!(!svg.contains("id=\"B\""), "{svg}");
-    assert!(!svg.contains("id=\"c\""), "{svg}");
+    assert!(!svg.contains(r#"id="l""#), "{svg}");
+    assert!(!svg.contains(r#"id="B""#), "{svg}");
+    assert!(!svg.contains(r#"id="c""#), "{svg}");
     assert!(!svg.contains("caption-B"), "{svg}");
-    assert!(svg.contains("id=\"A\""), "{svg}");
+    assert!(svg.contains(r#"id="A""#), "{svg}");
 }
 
 #[test]
@@ -358,7 +364,7 @@ fn export_view_expands_to_content_outside_the_base() {
     assert!(
         (view.half_width - 20.32).abs() < 1e-9,
         "{}",
-        view.half_width
+        view.half_width,
     );
 }
 
@@ -391,7 +397,7 @@ fn export_view_normalizes_pixel_scale() {
     assert_eq!(normal, zoomed);
     assert_eq!(
         normal.world_per_pixel,
-        geodesic_presentation::NORMAL_WORLD_PER_PIXEL
+        geodesic_presentation::NORMAL_WORLD_PER_PIXEL,
     );
 
     let empty = geodesic_document::Project::default();
@@ -416,7 +422,7 @@ fn svg_root_size_matches_normal_scale() {
     let svg = super::render_project(&project).expect("svg");
     let root = svg.split('>').next().expect("root element");
     let value = |name: &str| -> String {
-        root.split(&format!("{name}=\""))
+        root.split(&format!(r#"{name}=""#))
             .nth(1)
             .and_then(|rest| rest.split('"').next())
             .unwrap_or_else(|| panic!("missing {name} in {root}"))
@@ -426,8 +432,9 @@ fn svg_root_size_matches_normal_scale() {
     let height: f64 = value("height").parse().expect("height");
     let view_box: Vec<f64> = value("viewBox")
         .split_whitespace()
-        .map(|part| part.parse().expect("viewBox component"))
-        .collect();
+        .map(str::parse)
+        .collect::<Result<_, _>>()
+        .expect("viewBox component");
     let normal = geodesic_presentation::NORMAL_WORLD_PER_PIXEL;
     assert!((width - view_box[2] / normal).abs() < 1e-9, "{root}");
     assert!((height - view_box[3] / normal).abs() < 1e-9, "{root}");
@@ -455,11 +462,11 @@ fn strokes_and_margins_use_normal_scale() {
     // extent keeps one pixel of half height before the margin.
     assert!(
         (view.half_width - (2.0 + 16.0 * 0.02)).abs() < 1e-9,
-        "{view:?}"
+        "{view:?}",
     );
     assert!(
         (view.half_height - (0.02 + 16.0 * 0.02)).abs() < 1e-9,
-        "{view:?}"
+        "{view:?}",
     );
 }
 
@@ -474,14 +481,14 @@ fn export_view_includes_caption_text() {
     let plain_snapshot = plain.construction.evaluate().expect("snapshot");
     let without_text = super::export_view(&plain, &plain_snapshot, &base);
     let captioned =
-        geodesic_io::load("(geodesic 6 (point A 0 0) (caption A \"x\"))").expect("project");
+        geodesic_io::load(r#"(geodesic 6 (point A 0 0) (caption A "x"))"#).expect("project");
     let captioned_snapshot = captioned.construction.evaluate().expect("snapshot");
     let with_text = super::export_view(&captioned, &captioned_snapshot, &base);
     assert!(
         with_text.half_height > without_text.half_height,
         "{} vs {}",
         with_text.half_height,
-        without_text.half_height
+        without_text.half_height,
     );
 }
 
@@ -497,6 +504,6 @@ fn renders_general_conics_as_paths() {
         ..ViewSpec::default()
     };
     let svg = render_project_in_view(&project, &view).expect("render");
-    assert!(svg.contains("id=\"E\""), "{svg}");
+    assert!(svg.contains(r#"id="E""#), "{svg}");
     assert!(svg.contains("<path"), "{svg}");
 }

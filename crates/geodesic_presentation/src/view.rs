@@ -89,7 +89,7 @@ impl ViewSpec {
     }
 }
 
-/// Clips a segment to an axis-aligned viewport with Liang–Barsky.///
+/// Clips a segment to an axis-aligned viewport with Liang-Barsky.///
 /// `bounds` is `(left, right, bottom, top)` in the same coordinate system as
 /// the endpoints. Returns the visible endpoint pair, or `None` when the
 /// segment lies entirely outside.

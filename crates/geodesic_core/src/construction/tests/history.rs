@@ -33,7 +33,7 @@ fn restores_commands_through_undo_and_redo() {
             .iter()
             .filter(|(label, _)| !construction.is_builtin(label))
             .count(),
-        0
+        0,
     );
     assert!(construction.can_redo());
     construction.redo().expect("redo");
@@ -43,7 +43,7 @@ fn restores_commands_through_undo_and_redo() {
             .iter()
             .filter(|(label, _)| !construction.is_builtin(label))
             .count(),
-        1
+        1,
     );
 }
 
@@ -65,12 +65,12 @@ fn moves_a_free_point_and_records_the_change() {
     let point = point_at(&construction, "point_a");
     assert_eq!(
         point.renderability(),
-        crate::Renderability::Renderable(crate::RealAffinePoint { x: 2.0, y: 3.0 })
+        crate::Renderability::Renderable(crate::RealAffinePoint { x: 2.0, y: 3.0 }),
     );
     construction.undo().expect("undo move");
     assert_eq!(
         point_at(&construction, "point_a").renderability(),
-        crate::Renderability::Renderable(crate::RealAffinePoint { x: 0.0, y: 0.0 })
+        crate::Renderability::Renderable(crate::RealAffinePoint { x: 0.0, y: 0.0 }),
     );
 }
 
@@ -93,11 +93,11 @@ fn moves_a_free_line_and_records_the_change() {
         .expect("move");
 
     assert!(
-        line_at(&construction, "vertical").is_incident_with(ProjectivePoint::real_affine(3.0, 0.0))
+        line_at(&construction, "vertical").is_incident_with(ProjectivePoint::real_affine(3.0, 0.0)),
     );
     construction.undo().expect("undo move");
     assert!(
-        line_at(&construction, "vertical").is_incident_with(ProjectivePoint::real_affine(1.0, 0.0))
+        line_at(&construction, "vertical").is_incident_with(ProjectivePoint::real_affine(1.0, 0.0)),
     );
 }
 
@@ -164,7 +164,7 @@ fn two_line_angle_bisectors_share_undo_and_delete_as_a_group() {
             .evaluate()
             .expect("evaluation")
             .object(&label("dependent"))
-            .is_some()
+            .is_some(),
     );
 }
 
@@ -247,7 +247,7 @@ fn preview_evaluates_a_command_without_committing_it() {
         preview.object(&label("A")),
         Some(GeometricObject::Point(ProjectivePoint::real_affine(
             3.0, 4.0
-        )))
+        ))),
     );
     assert_eq!(
         construction
@@ -256,7 +256,7 @@ fn preview_evaluates_a_command_without_committing_it() {
             .object(&label("A")),
         Some(GeometricObject::Point(ProjectivePoint::real_affine(
             0.0, 0.0
-        )))
+        ))),
     );
     assert_eq!(construction.undo_len(), 1);
 }

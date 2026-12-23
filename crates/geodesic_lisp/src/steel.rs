@@ -1,11 +1,9 @@
-use steel::{
-    SteelErr,
-    steel_vm::{engine::Engine, register_fn::RegisterFn},
-};
-
 use crate::ScriptError;
+use steel::SteelErr;
+use steel::steel_vm::engine::Engine;
+use steel::steel_vm::register_fn::RegisterFn;
 
-pub(super) fn validate_with_steel(source: &str) -> Result<(), ScriptError> {
+pub(super) fn validate_with_steel(source: String) -> Result<(), ScriptError> {
     fn geo_point(_: String, _: f64, _: f64) {}
     fn geo_point_complex(_: String, _: f64, _: f64, _: f64, _: f64, _: f64, _: f64) {}
     fn geo_relation(_: String, _: String, _: String) {}
@@ -74,7 +72,7 @@ pub(super) fn validate_with_steel(source: &str) -> Result<(), ScriptError> {
     }
     engine.register_fn("geo::rotate_pairs", geo_six_labels);
     engine
-        .compile_and_run_raw_program(source.to_owned())
+        .compile_and_run_raw_program(source)
         .map(|_| ())
         .map_err(|error| steel_error(&error))
 }

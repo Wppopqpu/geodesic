@@ -167,7 +167,8 @@ static ICONS: LazyLock<Vec<(ActiveTool, Vec<IconPrimitive>)>> = LazyLock::new(||
             match icon_from_source(source) {
                 Ok(primitives) => Some((tool, primitives)),
                 Err(error) => {
-                    warn!("could not build {} icon: {error}", tool.name());
+                    let name = tool.name();
+                    warn!("could not build {name} icon: {error}");
                     None
                 }
             }
@@ -515,12 +516,12 @@ mod tests {
                     .count(),
                 1,
                 "{} needs exactly one icon source",
-                tool.name()
+                tool.name(),
             );
             assert!(
                 !tool_icon(tool).is_empty(),
                 "{} produced no primitives",
-                tool.name()
+                tool.name(),
             );
         }
     }

@@ -21,11 +21,11 @@ fn showing_the_length_editor_does_not_snap_a_default_style() {
     output.textures_delta.clear();
     assert!(
         !changed,
-        "merely showing the editor must not report a change"
+        "merely showing the editor must not report a change",
     );
     assert!(
         (value - 2.1).abs() < f64::EPSILON,
-        "value was snapped to {value}"
+        "value was snapped to {value}",
     );
 }
 

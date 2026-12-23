@@ -453,7 +453,7 @@ pub(crate) enum ActiveTool {
     Dilate,
     /// Measure the area of a filled polygon.
     PolygonArea,
-    /// Record point–trajectory incidences on the canvas.
+    /// Record point-trajectory incidences on the canvas.
     Mark,
     /// Show or hide objects by clicking them.
     Visibility,
@@ -608,7 +608,7 @@ impl ActiveTool {
     pub(crate) const fn is_transform(self) -> bool {
         matches!(
             self,
-            Self::ReflectLine | Self::ReflectPoint | Self::Translate | Self::Rotate | Self::Dilate
+            Self::ReflectLine | Self::ReflectPoint | Self::Translate | Self::Rotate | Self::Dilate,
         )
     }
 
@@ -1228,7 +1228,7 @@ mod tests {
             assert_eq!(
                 (modifiers.alt, modifiers.extend_selection, modifiers.marquee),
                 case.expected,
-                "case: {name}"
+                "case: {name}",
             );
         }
     }

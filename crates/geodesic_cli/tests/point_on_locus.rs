@@ -1,4 +1,6 @@
-use std::{fs, path::PathBuf, process::Command};
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
 
 #[test]
 fn applies_point_on_locus_commands_through_the_command_line() {
@@ -20,12 +22,12 @@ fn applies_point_on_locus_commands_through_the_command_line() {
     assert!(
         create.status.success(),
         "stderr: {}",
-        String::from_utf8_lossy(&create.stderr)
+        String::from_utf8_lossy(&create.stderr),
     );
     let updated = String::from_utf8(create.stdout).expect("utf8");
     assert!(
         updated.contains("(point_on_locus on_line my_line 0.5)"),
-        "missing created point_on_locus: {updated}"
+        "missing created point_on_locus: {updated}",
     );
 
     fs::write(&project, updated).expect("update fixture");
@@ -38,12 +40,12 @@ fn applies_point_on_locus_commands_through_the_command_line() {
     assert!(
         move_it.status.success(),
         "stderr: {}",
-        String::from_utf8_lossy(&move_it.stderr)
+        String::from_utf8_lossy(&move_it.stderr),
     );
     let updated = String::from_utf8(move_it.stdout).expect("utf8");
     assert!(
         updated.contains("(point_on_locus on_line my_line 0.75)"),
-        "parameter not moved: {updated}"
+        "parameter not moved: {updated}",
     );
 
     let _ = fs::remove_dir_all(&directory);

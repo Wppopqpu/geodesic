@@ -8,7 +8,7 @@ fn main() {
             Err(error) => {
                 println!(
                     "{}",
-                    error_response(serde_json::Value::Null, -32700, error.to_string())
+                    error_response(serde_json::Value::Null, -32700, error.to_string()),
                 );
                 continue;
             }
@@ -304,7 +304,8 @@ fn apply_request(
             sides: command
                 .get("sides")
                 .and_then(serde_json::Value::as_u64)
-                .and_then(|sides| u32::try_from(sides).ok())
+                .map(u32::try_from)
+                .and_then(Result::ok)
                 .ok_or_else(|| "command.sides must be an unsigned integer".to_owned())?,
         },
         "add_midpoint" => geodesic_core::GeoCommand::AddMidpoint {
@@ -370,7 +371,8 @@ fn json_branch(command: &serde_json::Map<String, serde_json::Value>) -> Result<u
         None | Some(serde_json::Value::Null) => Ok(1),
         Some(value) => value
             .as_u64()
-            .and_then(|branch| u32::try_from(branch).ok())
+            .map(u32::try_from)
+            .and_then(Result::ok)
             .ok_or_else(|| "command.branch must be an unsigned integer".to_owned()),
     }
 }

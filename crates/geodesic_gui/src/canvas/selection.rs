@@ -288,7 +288,7 @@ fn select_canvas_object_with(
                         if matches!(
                             conic.renderability(),
                             geodesic_core::ConicRenderability::Renderable(shape)
-                                if conic_is_hit(shape, world, camera_scale)
+                                if conic_is_hit(shape, world, camera_scale),
                         ) =>
                     {
                         Some(label.clone())
@@ -418,7 +418,7 @@ pub(super) fn canvas_candidates(
                         world,
                         point_radius_pixels(project, label),
                         camera_scale,
-                    )
+                    ),
             ),
             GeometricObject::Line(line) => super::extent::marked_line_is_hit(
                 project,
@@ -438,7 +438,7 @@ pub(super) fn canvas_candidates(
             GeometricObject::Conic(conic) => matches!(
                 conic.renderability(),
                 geodesic_core::ConicRenderability::Renderable(shape)
-                    if conic_is_hit(shape, world, camera_scale)
+                    if conic_is_hit(shape, world, camera_scale),
             ),
             GeometricObject::CircularArc(arc) => {
                 arc_is_hit(arc.center, arc.start, arc.end, world, camera_scale)

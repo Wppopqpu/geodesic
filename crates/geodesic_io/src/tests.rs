@@ -35,7 +35,7 @@ fn filled_polygon_round_trips_without_creating_edges() {
             .iter()
             .filter(|(label, _)| !project.construction.is_builtin(label))
             .count(),
-        4
+        4,
     );
     assert!(matches!(
         snapshot.object(&Label::parse("P").expect("label")),
@@ -49,7 +49,7 @@ fn translated_polygon_round_trips_after_its_source() {
     let saved = save(&project);
     assert!(
         saved.find("filled_polygon Z").expect("source")
-            < saved.find("translated_polygon D").expect("image")
+            < saved.find("translated_polygon D").expect("image"),
     );
     assert_eq!(load(&saved).expect("round trip"), project);
     assert_eq!(
@@ -58,7 +58,7 @@ fn translated_polygon_round_trips_after_its_source() {
             .evaluate()
             .expect("snapshot")
             .object(&Label::parse("area").expect("label")),
-        Some(geodesic_core::GeometricObject::Measurement(6.0))
+        Some(geodesic_core::GeometricObject::Measurement(6.0)),
     );
 }
 
@@ -83,7 +83,7 @@ fn temporarily_nonreal_polygon_vertex_survives_save_and_reload() {
     let restored = load(&saved).expect("undefined polygon should remain loadable");
     assert_eq!(
         restored.construction.evaluate().expect("snapshot"),
-        project.construction.evaluate().expect("snapshot")
+        project.construction.evaluate().expect("snapshot"),
     );
 }
 
@@ -119,13 +119,13 @@ fn imports_polygon_only_when_no_additional_outputs_would_be_lost() {
         report
             .placeholders
             .iter()
-            .any(|item| item.label == "Q" && item.dependencies == ["A", "B", "C"])
+            .any(|item| item.label == "Q" && item.dependencies == ["A", "B", "C"]),
     );
     assert!(
         report
             .placeholders
             .iter()
-            .any(|item| item.label == "edge" && item.definition_summary == "Polygon")
+            .any(|item| item.label == "edge" && item.definition_summary == "Polygon"),
     );
 }
 
@@ -148,34 +148,34 @@ fn imports_single_output_regular_polygon() {
         .expect("snapshot")
         .object(&Label::parse("P").expect("label"));
     assert!(
-        matches!(polygon, Some(geodesic_core::GeometricObject::FilledPolygon(polygon)) if polygon.vertices().len() == 4)
+        matches!(polygon, Some(geodesic_core::GeometricObject::FilledPolygon(polygon)) if polygon.vertices().len() == 4),
     );
     assert_eq!(report.placeholders.len(), 0);
 }
 
 #[test]
 fn round_trips_without_executing_scripts() {
-    let source = "(geodesic 1 (point point_a 0 0) (point point_b 1 1) (line_through diagonal point_a point_b) (script \"on_open\" \"(geo::point late 4 2)\"))";
+    let source = r#"(geodesic 1 (point point_a 0 0) (point point_b 1 1) (line_through diagonal point_a point_b) (script "on_open" "(geo::point late 4 2)"))"#;
     let project = load(source).expect("valid data document");
     assert_eq!(project.scripts.len(), 1);
     assert_eq!(evaluated_object_count(&project), 3);
     assert_eq!(
         load(&save(&project)).expect("saved project is valid"),
-        project
+        project,
     );
 }
 
 #[test]
 fn serializes_top_level_forms_on_indented_lines_without_reformatting_script_text() {
     let project =
-        load("(geodesic 1 (point point_a 0 0) (script \"on_open\" \"(geo::point late 4 2)\"))")
+        load(r#"(geodesic 1 (point point_a 0 0) (script "on_open" "(geo::point late 4 2)"))"#)
             .expect("project");
     assert_eq!(
         save(&project),
         format!(
             "(geodesic {}\n  (point point_a 0 0)\n  (script \"on_open\" \"(geo::point late 4 2)\")\n)",
             crate::SCHEMA_VERSION
-        )
+        ),
     );
 }
 
@@ -198,7 +198,7 @@ fn round_trips_bounded_objects_and_affine_constructions() {
     assert_eq!(save(&restored), saved, "serialization stays deterministic");
     assert_eq!(
         restored.construction.evaluate().expect("evaluation"),
-        project.construction.evaluate().expect("evaluation")
+        project.construction.evaluate().expect("evaluation"),
     );
 }
 
@@ -210,7 +210,7 @@ fn round_trips_circular_constructions() {
     assert_eq!(save(&restored), saved);
     assert_eq!(
         restored.construction.evaluate().expect("restored"),
-        project.construction.evaluate().expect("original")
+        project.construction.evaluate().expect("original"),
     );
 }
 
@@ -236,7 +236,7 @@ fn round_trips_intersection_branches_and_defaults_legacy_forms_to_the_first() {
     let restored = load(&saved).expect("round trip");
     assert_eq!(
         restored.construction.definitions().collect::<Vec<_>>(),
-        project.construction.definitions().collect::<Vec<_>>()
+        project.construction.definitions().collect::<Vec<_>>(),
     );
 }
 
@@ -256,7 +256,7 @@ fn round_trips_complex_locus_parameters() {
     let saved = save(&project);
     assert!(
         saved.contains("point_on_locus_complex constrained line 0.5 0.25"),
-        "unexpected serialization: {saved}"
+        "unexpected serialization: {saved}",
     );
     assert_eq!(load(&saved).expect("round trip"), project);
 }
@@ -273,7 +273,7 @@ fn round_trips_latex_captions() {
     let saved = save(&project);
     assert!(
         saved.contains(r#"(caption a "\\alpha + \\beta")"#),
-        "unexpected serialization: {saved}"
+        "unexpected serialization: {saved}",
     );
     assert_eq!(load(&saved).expect("round trip"), project);
 }
@@ -297,7 +297,7 @@ fn canvas_settings_round_trip_only_when_non_default() {
     let saved = save(&project);
     assert!(
         saved.contains("(canvas grid on axes on)"),
-        "unexpected serialization: {saved}"
+        "unexpected serialization: {saved}",
     );
     assert_eq!(load(&saved).expect("round trip"), project);
 }
@@ -393,7 +393,7 @@ fn imports_circle_commands_and_preserves_unsupported_radius_references() {
                 snapshot.object(&Label::parse(label).expect("label")),
                 Some(geodesic_core::GeometricObject::Conic(_))
             ),
-            "{label}"
+            "{label}",
         );
     }
 }
@@ -465,27 +465,27 @@ fn imports_bounded_constructions_from_geogebra_commands() {
 
 #[test]
 fn persists_validated_direct_and_named_styles() {
-    let project = load("(geodesic 1 (point point_a 0 0) (style point_a \"#ff0000\" 0.3 0.5) (style_preset emphasis \"#00ff00\" 0.2 1))").expect("project");
+    let project = load(r##"(geodesic 1 (point point_a 0 0) (style point_a "#ff0000" 0.3 0.5) (style_preset emphasis "#00ff00" 0.2 1))"##).expect("project");
     assert_eq!(
         effective_style(&project, &Label::parse("point_a").expect("label")).color,
-        "#ff0000"
+        "#ff0000",
     );
     assert_eq!(load(&save(&project)).expect("round trip"), project);
 }
 
 #[test]
 fn resolves_presets_and_prefers_direct_overrides() {
-    let project = load("(geodesic 1 (point point_a 0 0) (style_preset emphasis \"#00ff00\" 0.2 1) (style_use point_a emphasis) (style point_a \"#ff0000\" 0.3 0.5))").expect("project");
+    let project = load(r##"(geodesic 1 (point point_a 0 0) (style_preset emphasis "#00ff00" 0.2 1) (style_use point_a emphasis) (style point_a "#ff0000" 0.3 0.5))"##).expect("project");
     assert_eq!(
         effective_style(&project, &Label::parse("point_a").expect("label")).color,
-        "#ff0000"
+        "#ff0000",
     );
     assert_eq!(load(&save(&project)).expect("round trip"), project);
 }
 
 #[test]
 fn resolves_complete_fallbacks_from_the_category_default() {
-    let project = load("(geodesic 1 (point point_a 0 0) (style_preset warm \"#ff0000\" 0.3 0.5) (style_preset_use emphasis warm) (style_category point emphasis))").expect("project");
+    let project = load(r##"(geodesic 1 (point point_a 0 0) (style_preset warm "#ff0000" 0.3 0.5) (style_preset_use emphasis warm) (style_category point emphasis))"##).expect("project");
     let label = Label::parse("point_a").expect("label");
     let style = effective_style(&project, &label);
     assert_eq!(style.color, "#ff0000");
@@ -499,7 +499,7 @@ fn resolves_complete_fallbacks_from_the_category_default() {
 #[test]
 fn persists_independent_point_and_line_lengths() {
     let project = load(
-        "(geodesic 3 (point point_a 0 0) (style point_a \"#5A235F\" 3.5 1.05 0.9 circle solid))",
+        r##"(geodesic 3 (point point_a 0 0) (style point_a "#5A235F" 3.5 1.05 0.9 circle solid))"##,
     )
     .expect("project");
     let style = effective_style(&project, &Label::parse("point_a").expect("label"));
@@ -508,8 +508,8 @@ fn persists_independent_point_and_line_lengths() {
     assert_eq!(style.opacity, 0.9);
     let saved = save(&project);
     assert!(
-        saved.contains("(style point_a \"#5A235F\" 3.5 1.05 0.9 circle solid)"),
-        "{saved}"
+        saved.contains(r##"(style point_a "#5A235F" 3.5 1.05 0.9 circle solid)"##),
+        "{saved}",
     );
     assert_eq!(load(&saved).expect("round trip"), project);
 }
@@ -522,20 +522,20 @@ fn default_styles_follow_flandre_pens() {
     assert_eq!(point.color, geodesic_document::flandre::PLUM);
     assert_eq!(
         point.point_diameter,
-        geodesic_document::flandre::DEFAULT_POINT_DIAMETER_BP
+        geodesic_document::flandre::DEFAULT_POINT_DIAMETER_BP,
     );
     assert_eq!(point.opacity, geodesic_document::flandre::OPACITY);
     let line = effective_style(&project, &Label::parse("l").expect("label"));
     assert_eq!(line.color, geodesic_document::flandre::PLUM);
     assert_eq!(
         line.line_width,
-        geodesic_document::flandre::DEFAULT_LINE_WIDTH_BP
+        geodesic_document::flandre::DEFAULT_LINE_WIDTH_BP,
     );
     let conic = effective_style(&project, &Label::parse("c").expect("label"));
     assert_eq!(conic.color, geodesic_document::flandre::ROSE);
     assert_eq!(
         conic.line_width,
-        geodesic_document::flandre::DEFAULT_HIGHLIGHT_LINE_WIDTH_BP
+        geodesic_document::flandre::DEFAULT_HIGHLIGHT_LINE_WIDTH_BP,
     );
 }
 
@@ -562,14 +562,14 @@ fn renames_and_deletes_style_presets_with_references() {
         project
             .object_styles
             .get(&Label::parse("a").expect("label")),
-        Some(&geodesic_document::StyleBinding::Fallback(renamed.clone()))
+        Some(&geodesic_document::StyleBinding::Fallback(renamed.clone())),
     );
     assert_eq!(
         project
             .category_presets
             .get(&geodesic_document::StyleCategory::Point)
             .cloned(),
-        Some(renamed.clone())
+        Some(renamed.clone()),
     );
     assert!(!geodesic_document::rename_style_preset(
         &mut project,
@@ -583,7 +583,7 @@ fn renames_and_deletes_style_presets_with_references() {
     assert!(project.category_presets.is_empty());
     assert_eq!(
         load(&save(&project)).expect("references were cleaned up"),
-        project
+        project,
     );
 }
 
@@ -598,7 +598,7 @@ fn resolved_style_preset_follows_fallback_chains() {
     .expect("project");
     assert_eq!(
         geodesic_document::resolved_style_preset(&project, &Label::parse("a").expect("label")),
-        Some(Label::parse("base").expect("label"))
+        Some(Label::parse("base").expect("label")),
     );
 }
 
@@ -613,25 +613,27 @@ fn resolved_style_preset_falls_back_to_the_category_default() {
     .expect("project");
     assert_eq!(
         geodesic_document::resolved_style_preset(&project, &Label::parse("l").expect("label")),
-        Some(Label::parse("main").expect("label"))
+        Some(Label::parse("main").expect("label")),
     );
 }
 
 #[test]
 fn resolved_style_preset_is_none_for_direct_styles() {
-    let project = load("(geodesic 3 (point a 0 0) (style a \"#ff0000\" 7 2.1 0.9 circle solid))")
-        .expect("project");
+    let project =
+        load(r##"(geodesic 3 (point a 0 0) (style a "#ff0000" 7 2.1 0.9 circle solid))"##)
+            .expect("project");
     assert_eq!(
         geodesic_document::resolved_style_preset(&project, &Label::parse("a").expect("label")),
-        None
+        None,
     );
 }
 
 #[test]
 fn persists_complete_point_and_line_appearance() {
-    let project =
-        load("(geodesic 1 (point point_a 0 0) (style point_a \"#ff0000\" 0.3 0.5 diamond dashed))")
-            .expect("project");
+    let project = load(
+        r##"(geodesic 1 (point point_a 0 0) (style point_a "#ff0000" 0.3 0.5 diamond dashed))"##,
+    )
+    .expect("project");
     let style = effective_style(&project, &Label::parse("point_a").expect("label"));
     assert_eq!(style.point_shape, geodesic_document::PointShape::Diamond);
     assert_eq!(style.line_pattern, geodesic_document::LinePattern::Dashed);
@@ -657,7 +659,7 @@ fn round_trips_explicit_marks_without_persisting_automatic_ones() {
     assert!(saved.contains("(mark AB C ignored)"), "{saved}");
     assert!(
         !saved.contains("(mark AB A)") && !saved.contains("(mark AB B)"),
-        "automatic marks must not be persisted: {saved}"
+        "automatic marks must not be persisted: {saved}",
     );
     assert_eq!(load(&saved).expect("round trip"), project);
 }
@@ -715,7 +717,7 @@ fn builtins_are_not_persisted() {
     assert!(
         restored
             .construction
-            .is_builtin(&Label::parse(geodesic_core::CIRCULAR_POINT_I).expect("label"))
+            .is_builtin(&Label::parse(geodesic_core::CIRCULAR_POINT_I).expect("label")),
     );
 }
 
@@ -726,7 +728,7 @@ fn round_trips_remaining_intersections_with_explicit_exclusions() {
     let saved = save(&project);
     assert!(
         saved.contains("(intersection_remaining x2 l c 1 x1)"),
-        "{saved}"
+        "{saved}",
     );
     assert_eq!(load(&saved).expect("round trip"), project);
 }
@@ -744,12 +746,12 @@ fn round_trips_marks_on_builtin_labels() {
     let saved = save(&project);
     assert!(
         saved.contains("(mark builtin::infinity_line builtin::I)"),
-        "{saved}"
+        "{saved}",
     );
     let restored = load(&saved).expect("round trip");
     assert_eq!(
         restored.marks.get(&key),
-        Some(&geodesic_document::MarkKind::Ordinary)
+        Some(&geodesic_document::MarkKind::Ordinary),
     );
 }
 
@@ -761,7 +763,7 @@ fn round_trips_general_conic_constructions() {
     let restored = load(&saved).expect("round trip");
     assert_eq!(
         restored.construction.definitions().collect::<Vec<_>>(),
-        project.construction.definitions().collect::<Vec<_>>()
+        project.construction.definitions().collect::<Vec<_>>(),
     );
     assert!(saved.contains("(conic_five_points"), "{saved}");
     assert!(saved.contains("(ellipse ell"), "{saved}");
@@ -784,7 +786,7 @@ fn round_trips_regular_polygon_vertices() {
     let restored = load(&saved).expect("round trip");
     assert_eq!(
         restored.construction.definitions().collect::<Vec<_>>(),
-        project.construction.definitions().collect::<Vec<_>>()
+        project.construction.definitions().collect::<Vec<_>>(),
     );
     let snapshot = restored.construction.evaluate().expect("snapshot");
     for name in ["C", "D"] {
@@ -820,6 +822,6 @@ fn round_trips_transformed_objects() {
     let restored = load(&saved).expect("round trip");
     assert_eq!(
         restored.construction.definitions().collect::<Vec<_>>(),
-        project.construction.definitions().collect::<Vec<_>>()
+        project.construction.definitions().collect::<Vec<_>>(),
     );
 }

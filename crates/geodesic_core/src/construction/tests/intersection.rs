@@ -46,7 +46,7 @@ fn evaluates_a_line_and_intersection_from_dependencies() {
     };
     assert_eq!(
         crossing.renderability(),
-        crate::Renderability::Renderable(crate::RealAffinePoint { x: 1.0, y: 1.0 })
+        crate::Renderability::Renderable(crate::RealAffinePoint { x: 1.0, y: 1.0 }),
     );
 }
 
@@ -195,7 +195,7 @@ fn line_and_circle_intersections_fill_every_branch() {
         .expect("line");
     assert_eq!(
         construction.intersection_branch_limit(&label("axis"), &label("circle")),
-        Ok(2)
+        Ok(2),
     );
     construction
         .apply(GeoCommand::AddIntersections {
@@ -220,7 +220,7 @@ fn line_and_circle_intersections_fill_every_branch() {
         construction
             .definitions()
             .all(|(existing, _)| existing != &label("left") && existing != &label("right")),
-        "both branches share one undo unit"
+        "both branches share one undo unit",
     );
 }
 
@@ -352,7 +352,7 @@ fn bounded_loci_keep_branch_numbers_when_one_point_is_outside() {
         construction
             .intersection_candidates(&label("segment"), &label("circle"))
             .expect("candidates"),
-        vec![(2, point_at(&construction, "inside"))]
+        vec![(2, point_at(&construction, "inside"))],
     );
 }
 
@@ -379,7 +379,7 @@ fn non_real_line_circle_intersections_stay_in_the_snapshot() {
         assert_eq!(
             point_at(&construction, name).renderability(),
             crate::Renderability::NonReal,
-            "complex intersections remain available to algebra and scripts"
+            "complex intersections remain available to algebra and scripts",
         );
     }
 }

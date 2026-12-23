@@ -227,10 +227,10 @@ pub(super) fn write_math_at(
     let Some(body) = svg_group(&document) else {
         return;
     };
-    let id = id.map_or_else(String::new, |id| format!(" id=\"{id}\""));
+    let id = id.map_or_else(String::new, |id| format!(r#" id="{id}""#));
     let _ = write!(
         svg,
-        "<g{id} transform=\"translate({x} {y}) scale({world_per_pixel})\">{body}</g>"
+        r#"<g{id} transform="translate({x} {y}) scale({world_per_pixel})">{body}</g>"#,
     );
 }
 

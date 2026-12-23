@@ -4,16 +4,15 @@
 //! MSAA. All dimensions here are logical pixels. Closed fill paths and open
 //! stroke paths remain separate so viewport clipping never invents a border.
 
-use bevy::{
-    asset::RenderAssetUsages,
-    prelude::*,
-    render::mesh::{Indices, PrimitiveTopology},
-};
+use bevy::asset::RenderAssetUsages;
+use bevy::prelude::*;
+use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy_egui::egui;
+use lyon_tessellation::path::math::point;
+use lyon_tessellation::path::{Path, Winding};
 use lyon_tessellation::{
     BuffersBuilder, FillOptions, FillTessellator, FillVertex, StrokeOptions, StrokeTessellator,
     StrokeVertex, VertexBuffers,
-    path::{Path, Winding, math::point},
 };
 
 /// Maximum flattening deviation in physical pixels (not a geometric error bound).
@@ -364,7 +363,7 @@ mod tests {
                 .geometry
                 .vertices
                 .iter()
-                .all(|vertex| (vertex.color[3] - 0.2).abs() < f32::EPSILON)
+                .all(|vertex| (vertex.color[3] - 0.2).abs() < f32::EPSILON),
         );
         assert!(painter.error().is_none());
     }
@@ -379,7 +378,7 @@ mod tests {
                 .geometry
                 .vertices
                 .iter()
-                .all(|vertex| (vertex.position[1].abs() - 1.25).abs() < 0.001)
+                .all(|vertex| (vertex.position[1].abs() - 1.25).abs() < 0.001),
         );
     }
 
@@ -398,7 +397,7 @@ mod tests {
                 .geometry
                 .vertices
                 .iter()
-                .all(|vertex| vertex.position.iter().all(|value| value.is_finite()))
+                .all(|vertex| vertex.position.iter().all(|value| value.is_finite())),
         );
         assert!(area(&painter) > 250.0);
     }
@@ -413,7 +412,7 @@ mod tests {
         assert!(
             mesh.vertices
                 .iter()
-                .all(|vertex| vertex.pos.x.is_finite() && vertex.pos.y.is_finite())
+                .all(|vertex| vertex.pos.x.is_finite() && vertex.pos.y.is_finite()),
         );
     }
 }

@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use clap::{Parser, Subcommand};
-use std::{fs, process::ExitCode};
+use std::fs;
+use std::process::ExitCode;
 #[derive(Parser)]
 #[command(name = "geodesic")]
 struct Cli {
@@ -18,7 +19,7 @@ enum Command {
         #[arg(short, long)]
         output: Option<String>,
     },
-    /// Imports a read-only `.ggb` archive and prints native project data.
+    /// Imports a read-only .ggb archive and prints native project data.
     Import { archive: String },
     /// Evaluates a project and prints a stable object summary.
     Eval {

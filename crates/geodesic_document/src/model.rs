@@ -281,12 +281,12 @@ pub fn validate_visibility(project: &Project) -> Result<(), ProjectError> {
     for label in &project.hidden {
         if project.construction.is_builtin(label) {
             return Err(ProjectError::Invalid(format!(
-                "built-in object `{label}` cannot be hidden"
+                "built-in object `{label}` cannot be hidden",
             )));
         }
         if !project.construction.contains_label(label) {
             return Err(ProjectError::Invalid(format!(
-                "hidden object `{label}` does not exist"
+                "hidden object `{label}` does not exist",
             )));
         }
     }
@@ -311,7 +311,7 @@ mod tests {
                 grid: true,
                 axes: true,
             },
-            CanvasSettings::default()
+            CanvasSettings::default(),
         );
     }
 }

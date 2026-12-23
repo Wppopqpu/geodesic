@@ -21,16 +21,13 @@ pub(crate) use context_menu::context_menu_lost_focus;
 #[cfg(test)]
 mod tests;
 
-use bevy::window::PrimaryWindow;
-use bevy::{
-    ecs::error::Result,
-    prelude::{Camera2d, Projection, Query, Res, ResMut, Transform, Window, With},
-};
-use bevy_egui::{EguiContexts, egui};
-
 use crate::file_service::FileService;
 use crate::presentation::apply_theme;
 use crate::state::{GuiState, UiPlatform};
+use bevy::ecs::error::Result;
+use bevy::prelude::{Camera2d, Projection, Query, Res, ResMut, Transform, Window, With};
+use bevy::window::PrimaryWindow;
+use bevy_egui::{EguiContexts, egui};
 
 #[allow(
     clippy::needless_pass_by_value,

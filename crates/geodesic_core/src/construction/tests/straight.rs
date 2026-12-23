@@ -52,7 +52,7 @@ fn evaluates_bounded_objects_and_affine_constructions() {
     }
     let snapshot = construction.evaluate().expect("evaluation");
     assert!(
-        matches!(snapshot.object(&label("segment_ab")), Some(GeometricObject::Segment(segment)) if segment.start == crate::RealAffinePoint { x: 0.0, y: 0.0 } && segment.end == crate::RealAffinePoint { x: 4.0, y: 0.0 })
+        matches!(snapshot.object(&label("segment_ab")), Some(GeometricObject::Segment(segment)) if segment.start == crate::RealAffinePoint { x: 0.0, y: 0.0 } && segment.end == crate::RealAffinePoint { x: 4.0, y: 0.0 }),
     );
     assert!(matches!(
         snapshot.object(&label("ray_ab")),
@@ -64,13 +64,13 @@ fn evaluates_bounded_objects_and_affine_constructions() {
     ));
     assert_eq!(
         point_at(&construction, "mid_ab").renderability(),
-        crate::Renderability::Renderable(crate::RealAffinePoint { x: 2.0, y: 0.0 })
+        crate::Renderability::Renderable(crate::RealAffinePoint { x: 2.0, y: 0.0 }),
     );
     assert!(
-        line_at(&construction, "perp_ab").is_incident_with(ProjectivePoint::real_affine(2.0, 10.0))
+        line_at(&construction, "perp_ab").is_incident_with(ProjectivePoint::real_affine(2.0, 10.0)),
     );
     assert!(
-        line_at(&construction, "angle").is_incident_with(ProjectivePoint::real_affine(2.0, 1.0))
+        line_at(&construction, "angle").is_incident_with(ProjectivePoint::real_affine(2.0, 1.0)),
     );
     construction.undo().expect("undo");
     assert!(
@@ -78,7 +78,7 @@ fn evaluates_bounded_objects_and_affine_constructions() {
             .evaluate()
             .expect("evaluation")
             .object(&label("angle"))
-            .is_none()
+            .is_none(),
     );
 }
 

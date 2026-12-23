@@ -5,7 +5,8 @@
 //! document. Gradle consumes the PNGs from `generated/res`; see
 //! `android/app/build.gradle`.
 
-use std::{env, fs, path::PathBuf};
+use std::path::PathBuf;
+use std::{env, fs};
 
 /// Project document the icon is rendered from, relative to the crate root.
 const PROJECT_DOCUMENT: &str = "../../assets/main.geodesic.lisp";

@@ -41,11 +41,11 @@ fn starting_a_marquee_consumes_the_latched_modifier() {
     assert!(state.marquee.is_some());
     assert!(
         !state.modifier_latch.marquee,
-        "the marquee latch is one-shot"
+        "the marquee latch is one-shot",
     );
     assert!(
         state.modifier_latch.alt,
-        "other latches survive the marquee"
+        "other latches survive the marquee",
     );
 }
 
@@ -187,7 +187,7 @@ fn polygon_tool_closes_on_first_vertex_and_undoes_as_one_action() {
             .evaluate()
             .expect("snapshot")
             .object(&label)
-            .is_none()
+            .is_none(),
     );
     state.project.construction.redo().expect("redo");
     assert!(
@@ -197,7 +197,7 @@ fn polygon_tool_closes_on_first_vertex_and_undoes_as_one_action() {
             .evaluate()
             .expect("snapshot")
             .object(&label)
-            .is_some()
+            .is_some(),
     );
 }
 
@@ -220,7 +220,7 @@ fn point_on_locus_tool_selects_supporting_locus_on_first_click() {
                 .object(&label),
             Some(GeometricObject::Point(_))
         ),
-        "first click on a line should create a constrained point"
+        "first click on a line should create a constrained point",
     );
 }
 
@@ -244,7 +244,7 @@ fn point_on_locus_tool_accepts_a_circle() {
                 .object(&label),
             Some(GeometricObject::Point(_))
         ),
-        "clicking a circle should create a constrained point"
+        "clicking a circle should create a constrained point",
     );
 }
 
@@ -262,7 +262,7 @@ fn regular_polygon_tool_waits_for_side_count_after_two_points() {
         Some((
             Label::parse("A").expect("label"),
             Label::parse("B").expect("label")
-        ))
+        )),
     );
     assert_eq!(state.regular_polygon_sides, 4);
     assert_eq!(state.project.construction.definitions().count(), 2);
@@ -286,7 +286,7 @@ fn polygon_drag_previews_and_commits_one_undo_unit() {
         preview.object(&Label::parse("A").expect("label")),
         Some(GeometricObject::Point(
             geodesic_core::ProjectivePoint::real_affine(2.0, 3.0)
-        ))
+        )),
     );
     assert_eq!(
         state
@@ -297,12 +297,12 @@ fn polygon_drag_previews_and_commits_one_undo_unit() {
             .object(&Label::parse("A").expect("label")),
         Some(GeometricObject::Point(
             geodesic_core::ProjectivePoint::real_affine(0.0, 0.0)
-        ))
+        )),
     );
     apply_drag(&mut state.project.construction, target, Vec2::new(4.0, 5.0)).expect("commit drag");
     assert_eq!(
         state.project.construction.evaluate().expect("snapshot"),
-        preview
+        preview,
     );
     state.project.construction.undo().expect("undo drag");
     assert_eq!(
@@ -314,7 +314,7 @@ fn polygon_drag_previews_and_commits_one_undo_unit() {
             .object(&Label::parse("A").expect("label")),
         Some(GeometricObject::Point(
             geodesic_core::ProjectivePoint::real_affine(0.0, 0.0)
-        ))
+        )),
     );
 }
 
@@ -336,7 +336,7 @@ fn area_tool_selects_filled_region_and_creates_measurement() {
             .evaluate()
             .expect("snapshot")
             .object(&Label::parse("area_1").expect("label")),
-        Some(GeometricObject::Measurement(50.0))
+        Some(GeometricObject::Measurement(50.0)),
     );
     state.project.construction.undo().expect("undo");
     assert!(
@@ -346,7 +346,7 @@ fn area_tool_selects_filled_region_and_creates_measurement() {
             .evaluate()
             .expect("snapshot")
             .object(&Label::parse("area_1").expect("label"))
-            .is_none()
+            .is_none(),
     );
 }
 
@@ -389,7 +389,7 @@ fn circular_canvas_strokes_apply_patterns_and_sector_opacity() {
         let mut areas = Vec::new();
         for pattern in ["solid", "dashed", "dotted"] {
             let source = format!(
-                "(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10) (circle_center_point circle O A) (circular_arc arc O A B) (circular_sector sector O A B) (style {object_name} \"#ff0000\" 0.15 0.8 circle {pattern}))"
+                r##"(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10) (circle_center_point circle O A) (circular_arc arc O A B) (circular_sector sector O A B) (style {object_name} "#ff0000" 0.15 0.8 circle {pattern}))"##,
             );
             let mut state = GuiState::default();
             state.replace_project(geodesic_io::load(&source).expect("project"));
@@ -428,13 +428,13 @@ fn circular_canvas_strokes_apply_patterns_and_sector_opacity() {
             if object_name == "sector" {
                 assert!(
                     stroke_area(&mesh, 0.2) > 7000.0,
-                    "sector fill missing for {pattern}"
+                    "sector fill missing for {pattern}",
                 );
             }
         }
         assert!(
             areas[0] > areas[1] && areas[1] > areas[2] && areas[2] > 0.0,
-            "{object_name}: {areas:?}"
+            "{object_name}: {areas:?}",
         );
     }
 }
@@ -468,7 +468,7 @@ fn circular_toolbar_tools_create_single_undoable_constructions() {
                         .expect("snapshot")
                         .object(&label)
                         .is_none(),
-                    "{tool:?} created an object too early"
+                    "{tool:?} created an object too early",
                 );
             }
         }
@@ -477,7 +477,7 @@ fn circular_toolbar_tools_create_single_undoable_constructions() {
             state.selected.as_ref(),
             Some(&label),
             "{tool:?}: {}",
-            state.message
+            state.message,
         );
         let snapshot = state.project.construction.evaluate().expect("snapshot");
         let object = snapshot.object(&label).expect("created object");
@@ -490,20 +490,20 @@ fn circular_toolbar_tools_create_single_undoable_constructions() {
                 ActiveTool::CircularSector => matches!(object, GeometricObject::CircularSector(_)),
                 _ => false,
             },
-            "unexpected object for {tool:?}: {object:?}"
+            "unexpected object for {tool:?}: {object:?}",
         );
         crate::command::execute_command(&mut state.project.construction, ":undo").expect("undo");
         let undone = state.project.construction.evaluate().expect("snapshot");
         assert!(
             undone.object(&label).is_none(),
-            "{tool:?} must be removed by one undo"
+            "{tool:?} must be removed by one undo",
         );
         for point in ["O", "A", "B"] {
             assert!(
                 undone
                     .object(&Label::parse(point).expect("point label"))
                     .is_some(),
-                "{tool:?} removed input {point}"
+                "{tool:?} removed input {point}",
             );
         }
         crate::command::execute_command(&mut state.project.construction, ":redo").expect("redo");
@@ -527,14 +527,14 @@ fn sector_interior_and_radial_edges_are_selectable() {
         assert_eq!(
             select_canvas_object(&project, cursor, 0.01),
             Some(sector.clone()),
-            "cursor {cursor:?}"
+            "cursor {cursor:?}",
         );
         assert!(canvas_candidates(&project, cursor, 0.01).contains(&sector));
     }
     for cursor in [Vec2::new(-3.0, 3.0), Vec2::new(8.0, 8.0)] {
         assert!(
             !canvas_candidates(&project, cursor, 0.01).contains(&sector),
-            "cursor {cursor:?}"
+            "cursor {cursor:?}",
         );
     }
 }
@@ -554,7 +554,7 @@ fn circle_and_arc_selection_respects_stroke_and_sweep() {
         assert_eq!(
             candidates.contains(&circle),
             circle_hit,
-            "circle at {cursor:?}"
+            "circle at {cursor:?}",
         );
         assert_eq!(candidates.contains(&arc), arc_hit, "arc at {cursor:?}");
     }
@@ -602,7 +602,7 @@ fn line_extent_prefers_marks_and_hides_ignored_only_lines() {
     };
     assert_eq!(
         super::extent::line_extent(&ignored, &snapshot, &label, line, 1.0),
-        super::extent::LineExtent::Hidden
+        super::extent::LineExtent::Hidden,
     );
 }
 
@@ -626,11 +626,11 @@ fn marking_candidates_include_automatic_and_numeric_incidences() {
     };
     assert_eq!(
         find("A"),
-        Some(Some(geodesic_document::MarkOrigin::Automatic))
+        Some(Some(geodesic_document::MarkOrigin::Automatic)),
     );
     assert_eq!(
         find("B"),
-        Some(Some(geodesic_document::MarkOrigin::Automatic))
+        Some(Some(geodesic_document::MarkOrigin::Automatic)),
     );
     assert_eq!(find("C"), Some(None), "C is incident but not a dependency");
 }
@@ -659,7 +659,7 @@ fn hidden_points_leave_extent_and_discovery() {
     assert!(
         !candidates
             .iter()
-            .any(|candidate| candidate.key.point == hidden)
+            .any(|candidate| candidate.key.point == hidden),
     );
 }
 
@@ -725,30 +725,30 @@ fn preview_captions_follow_svg_placement() {
     // The viewport center maps to the thumbnail center.
     assert_eq!(
         super::preview::caption_position((0.0, 0.0), &view, 1.0, rect),
-        egui::pos2(100.0, 100.0)
+        egui::pos2(100.0, 100.0),
     );
     // One world unit right and one up is 50 pixels each way, doubled here.
     assert_eq!(
         super::preview::caption_position((1.0, -1.0), &view, 2.0, rect),
-        egui::pos2(200.0, 0.0)
+        egui::pos2(200.0, 0.0),
     );
     assert_eq!(super::preview::caption_font_size(1.0), 16);
     assert_eq!(super::preview::caption_font_size(0.5), 8);
     assert_eq!(super::preview::caption_font_size(0.0), 1);
 
     let project =
-        geodesic_io::load("(geodesic 6 (point A 0 0) (caption A \"x\"))").expect("project");
+        geodesic_io::load(r#"(geodesic 6 (point A 0 0) (caption A "x"))"#).expect("project");
     let snapshot = project.construction.evaluate().expect("snapshot");
     assert_eq!(
         geodesic_svg::caption_placements(&project, &snapshot, &view).len(),
-        1
+        1,
     );
-    let hidden = geodesic_io::load("(geodesic 6 (point A 0 0) (caption A \"x\") (hide A))")
+    let hidden = geodesic_io::load(r#"(geodesic 6 (point A 0 0) (caption A "x") (hide A))"#)
         .expect("project");
     let hidden_snapshot = hidden.construction.evaluate().expect("snapshot");
     assert_eq!(
         geodesic_svg::caption_placements(&hidden, &hidden_snapshot, &view),
-        Vec::new()
+        Vec::new(),
     );
 }
 
@@ -770,7 +770,7 @@ fn svg_preview_mirrors_the_canvas_y_axis() {
     assert_eq!(
         mesh.indices,
         vec![0, 2, 1],
-        "winding is reversed with the mirror"
+        "winding is reversed with the mirror",
     );
 }
 
@@ -801,11 +801,11 @@ fn hidden_line_segments_are_the_complement_of_the_trimmed_span() {
     let extension = super::extent::line_extension(1.0) as f32;
     assert!(
         (segments[0].1.x + 1.0 + extension).abs() < 1e-4,
-        "{segments:?}"
+        "{segments:?}",
     );
     assert!(
         (segments[1].0.x - 1.0 - extension).abs() < 1e-4,
-        "{segments:?}"
+        "{segments:?}",
     );
 }
 
@@ -819,13 +819,13 @@ fn reveal_factor_fades_with_distance() {
     let on_visible = super::extent::reveal_factor(Some(Vec2::ZERO), Vec2::ZERO, 1.0, &segments);
     assert!(
         (on_visible - 1.0).abs() < 1e-6,
-        "the cursor on the visible part still reveals the hidden parts: {on_visible}"
+        "the cursor on the visible part still reveals the hidden parts: {on_visible}",
     );
     let along_line =
         super::extent::reveal_factor(Some(Vec2::new(1000.0, 0.0)), Vec2::ZERO, 1.0, &segments);
     assert!(
         (along_line - 1.0).abs() < 1e-6,
-        "distance is measured to the line, not to the hidden parts: {along_line}"
+        "distance is measured to the line, not to the hidden parts: {along_line}",
     );
     let middle =
         super::extent::reveal_factor(Some(Vec2::new(0.0, 14.0)), Vec2::ZERO, 1.0, &segments);
@@ -834,7 +834,7 @@ fn reveal_factor_fades_with_distance() {
     assert_eq!(far, 0.0);
     assert_eq!(
         super::extent::reveal_factor(None, Vec2::ZERO, 1.0, &segments),
-        0.0
+        0.0,
     );
 }
 
@@ -858,7 +858,7 @@ fn trimmed_continuation_stays_hittable_along_the_line() {
                 Vec2::new(x, 0.0),
                 0.02,
             ),
-            "hidden continuation at {x} must stay selectable"
+            "hidden continuation at {x} must stay selectable",
         );
     }
     assert!(!super::extent::marked_line_is_hit(
@@ -886,14 +886,14 @@ fn intersection_tool_uses_a_line_hidden_extension() {
         state.tool_inputs,
         vec![Label::parse("AB").expect("label")],
         "{}",
-        state.message
+        state.message,
     );
     super::tools::apply_tool_click(&mut state, Vec2::new(0.0, 1.5), 0.02, false);
     assert_eq!(
         state.project.construction.definitions().count(),
         7,
         "{}",
-        state.message
+        state.message,
     );
 }
 
@@ -915,7 +915,7 @@ fn intersection_tool_reaches_far_along_an_angle_bisector() {
         state.project.construction.definitions().count(),
         8,
         "{}",
-        state.message
+        state.message,
     );
 }
 
@@ -964,7 +964,7 @@ fn intersection_tool_on_a_crossing_defines_the_closest_branch() {
         state.project.construction.definitions().count(),
         4,
         "a direct click defines one branch: {}",
-        state.message
+        state.message,
     );
     let label = Label::parse("intersection_1").expect("label");
     let Some(GeometricObject::Point(point)) = state
@@ -994,7 +994,7 @@ fn unmarked_lines_are_fully_hidden_but_revealable() {
     assert!(
         super::extent::rendered_line(&project, &snapshot, &label, line, half, Vec2::ZERO, 1.0)
             .is_none(),
-        "an unmarked project line has no visible extent"
+        "an unmarked project line has no visible extent",
     );
     let segments = super::extent::hidden_line_segments(
         &project,
@@ -1031,7 +1031,7 @@ fn hidden_reveal_keeps_the_tool_baseline_as_a_floor() {
     assert!((far - active).abs() < 1e-6, "a far pointer keeps the floor");
     assert!(
         near > far,
-        "a near pointer must reveal more than the baseline"
+        "a near pointer must reveal more than the baseline",
     );
     assert!((near - super::extent::reveal_opacity(1.0)).abs() < 1e-6);
 
@@ -1113,7 +1113,7 @@ fn hidden_objects_ghost_only_inside_the_canvas() {
     let outside = alphas(&state);
     assert!(
         outside.iter().all(|alpha| *alpha > 0.5),
-        "hidden objects must vanish outside the canvas with the Move tool: {outside:?}"
+        "hidden objects must vanish outside the canvas with the Move tool: {outside:?}",
     );
 
     let mut preview = GuiState {
@@ -1124,7 +1124,7 @@ fn hidden_objects_ghost_only_inside_the_canvas() {
     let preview_alphas = alphas(&preview);
     assert!(
         preview_alphas.iter().all(|alpha| *alpha > 0.5),
-        "the SVG preview must not paint hidden objects"
+        "the SVG preview must not paint hidden objects",
     );
 }
 
@@ -1157,13 +1157,13 @@ fn intersection_tool_selects_an_existing_crossing_instead_of_duplicating_it() {
         state.project.construction.definitions().count(),
         7,
         "{}",
-        state.message
+        state.message,
     );
     assert_eq!(state.selection(), vec![Label::parse("X").expect("label")]);
     assert!(
         state.message.contains("selected intersection"),
         "{}",
-        state.message
+        state.message,
     );
 }
 
@@ -1183,7 +1183,7 @@ fn intersection_tool_completes_only_the_remaining_branch() {
         state.project.construction.definitions().count(),
         5,
         "{}",
-        state.message
+        state.message,
     );
     let snapshot = state.project.construction.evaluate().expect("snapshot");
     let created = Label::parse("intersection_1").expect("label");
@@ -1213,7 +1213,7 @@ fn alt_click_marks_a_line_as_its_point_at_infinity() {
             .as_ref()
             .is_some_and(|pending| pending.is_point),
         "{}",
-        state.message
+        state.message,
     );
     super::marking::handle_click(&mut state, Vec2::new(0.5, 1.0), 0.01, false);
     let key = geodesic_document::MarkKey {
@@ -1224,7 +1224,7 @@ fn alt_click_marks_a_line_as_its_point_at_infinity() {
         state.project.marks.get(&key),
         Some(&geodesic_document::MarkKind::Ordinary),
         "{}",
-        state.message
+        state.message,
     );
 }
 
@@ -1364,7 +1364,7 @@ fn conic_five_points_tool_creates_a_conic() {
             Some(GeometricObject::Conic(_))
         ),
         "{}",
-        state.message
+        state.message,
     );
 }
 
@@ -1464,7 +1464,7 @@ fn point_tool_ignores_an_existing_point() {
     assert!(
         state.message.contains("already exists"),
         "{}",
-        state.message
+        state.message,
     );
 }
 
@@ -1477,11 +1477,11 @@ fn point_tool_hover_highlights_only_loci() {
     state.active_tool = ActiveTool::Point;
     assert_eq!(
         super::tools::tool_hover_target(&state, Vec2::new(5.0, 5.0), 0.01, false),
-        Vec::new()
+        Vec::new(),
     );
     assert_eq!(
         super::tools::tool_hover_target(&state, Vec2::ZERO, 0.01, false),
-        vec![Label::parse("l").expect("label")]
+        vec![Label::parse("l").expect("label")],
     );
 }
 
@@ -1493,16 +1493,16 @@ fn alt_makes_a_line_a_point_candidate_only_for_point_parameters() {
     state.active_tool = ActiveTool::Line;
     assert_eq!(
         super::tools::tool_hover_target(&state, Vec2::ZERO, 0.01, false),
-        Vec::new()
+        Vec::new(),
     );
     assert_eq!(
         super::tools::tool_hover_target(&state, Vec2::ZERO, 0.01, true),
-        line
+        line,
     );
     state.active_tool = ActiveTool::Segment;
     assert_eq!(
         super::tools::tool_hover_target(&state, Vec2::ZERO, 0.01, true),
-        Vec::new()
+        Vec::new(),
     );
 }
 
@@ -1516,12 +1516,12 @@ fn midpoint_tool_hover_switches_from_conic_to_point() {
     state.active_tool = ActiveTool::Midpoint;
     assert_eq!(
         super::tools::tool_hover_target(&state, Vec2::new(2.0, 0.0), 0.01, false),
-        vec![Label::parse("c").expect("label")]
+        vec![Label::parse("c").expect("label")],
     );
     state.tool_inputs.push(Label::parse("P").expect("label"));
     assert_eq!(
         super::tools::tool_hover_target(&state, Vec2::new(2.0, 0.0), 0.01, false),
-        Vec::new()
+        Vec::new(),
     );
 }
 
@@ -1556,7 +1556,7 @@ fn point_preview_is_empty_on_an_existing_point() {
     state.active_tool = ActiveTool::Point;
     assert_eq!(
         super::tools::tool_point_preview(&state, Vec2::new(1.0, 1.0), 0.01),
-        Vec::new()
+        Vec::new(),
     );
 }
 
@@ -1623,7 +1623,7 @@ fn algebra_click_becomes_a_tool_input() {
     assert!(
         snapshot
             .object(&Label::parse("line_1").expect("label"))
-            .is_some()
+            .is_some(),
     );
 }
 
@@ -1675,7 +1675,7 @@ fn algebra_clicks_feed_the_intersection_tool() {
             .evaluate()
             .expect("snapshot")
             .object(&Label::parse("intersection_1").expect("label"))
-            .is_some()
+            .is_some(),
     );
 }
 
@@ -1714,7 +1714,7 @@ fn conic_locus_parameter_is_refined_between_samples() {
         let distance = point.distance_to(target);
         assert!(
             distance < 1e-5,
-            "parameter {value} recovered {distance} away"
+            "parameter {value} recovered {distance} away",
         );
     }
 }
@@ -1770,7 +1770,7 @@ fn rotation_tool_follows_the_selected_point_sequence() {
     };
     assert!(
         point.is_equivalent_to(ProjectivePoint::real_affine(-2.0, 2.0)),
-        "{point:?}"
+        "{point:?}",
     );
 }
 
@@ -1805,7 +1805,7 @@ fn every_tool_step_has_a_specific_hint() {
                 assert!(!hint.is_empty(), "{tool:?} step {step}");
                 assert!(
                     !hint.contains("point(s)"),
-                    "{tool:?} step {step} kept a generic hint: {hint}"
+                    "{tool:?} step {step} kept a generic hint: {hint}",
                 );
             }
         }
@@ -1845,22 +1845,22 @@ fn hints_describe_the_actual_input_kind() {
     let similarity = SimilaritySourceChoice::CenterPair;
     assert_eq!(
         ActiveTool::Parallel.input_hint(0, similarity),
-        "select a point"
+        "select a point",
     );
     assert_eq!(
         ActiveTool::Parallel.input_hint(1, similarity),
-        "select a line, segment, or ray"
+        "select a line, segment, or ray",
     );
     assert_eq!(
         ActiveTool::Parabola.input_hint(1, similarity),
-        "select the directrix line"
+        "select the directrix line",
     );
     assert_eq!(
         ActiveTool::AngleBisector.input_hint(1, similarity),
-        "select the vertex"
+        "select the vertex",
     );
     assert_eq!(
         ActiveTool::PointOnLocus.input_hint(0, similarity),
-        "select a line, segment, ray, or circle"
+        "select a line, segment, ray, or circle",
     );
 }

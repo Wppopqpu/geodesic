@@ -1,12 +1,9 @@
 use crate::{
-    CIRCULAR_POINT_I, CIRCULAR_POINT_J, CommandError, EvaluationError, LINE_AT_INFINITY,
-    ProjectiveError, Renderability,
+    CIRCULAR_POINT_I, CIRCULAR_POINT_J, CommandError, Construction, EvaluationError, GeoCommand,
+    GeometricObject, LINE_AT_INFINITY, ProjectiveError, ProjectivePoint, Renderability,
 };
 
-use super::{
-    Construction, GeoCommand, GeometricObject, ProjectivePoint, add_circle, add_point, label,
-    line_at, point_at,
-};
+use super::{add_circle, add_point, label, line_at, point_at};
 
 #[test]
 fn builtins_exist_without_commands_and_are_immutable() {
@@ -62,12 +59,12 @@ fn a_circle_meets_the_line_at_infinity_in_the_circular_points() {
     assert!(
         candidates
             .iter()
-            .any(|(_, point)| point.is_equivalent_to(circular_i))
+            .any(|(_, point)| point.is_equivalent_to(circular_i)),
     );
     assert!(
         candidates
             .iter()
-            .any(|(_, point)| point.is_equivalent_to(circular_j))
+            .any(|(_, point)| point.is_equivalent_to(circular_j)),
     );
 }
 
@@ -92,7 +89,7 @@ fn directed_objects_stand_for_their_point_at_infinity() {
         })
         .expect("line through a line's infinity point");
     assert!(
-        line_at(&construction, "parallel").is_incident_with(ProjectivePoint::real_affine(5.0, 3.0))
+        line_at(&construction, "parallel").is_incident_with(ProjectivePoint::real_affine(5.0, 3.0)),
     );
 
     construction
@@ -111,7 +108,7 @@ fn directed_objects_stand_for_their_point_at_infinity() {
         .expect("segment direction");
     assert!(
         line_at(&construction, "parallel_segment")
-            .is_incident_with(ProjectivePoint::real_affine(-4.0, 3.0))
+            .is_incident_with(ProjectivePoint::real_affine(-4.0, 3.0)),
     );
 
     assert!(matches!(
@@ -141,7 +138,7 @@ fn directed_objects_stand_for_their_point_at_infinity() {
                         source: ProjectiveError::UndefinedInfinityPoint,
                         ..
                     }
-                ))
+                )),
     );
 }
 
@@ -181,7 +178,7 @@ fn remaining_intersections_skip_excluded_points_and_keep_branch_order() {
                 &[label("first"), label("second")],
             )
             .expect("none left"),
-        Vec::new()
+        Vec::new(),
     );
 }
 
@@ -217,7 +214,7 @@ fn remaining_intersection_out_of_range_is_undefined() {
                         source: ProjectiveError::IntersectionBranchMissing,
                         ..
                     }
-                ))
+                )),
     );
 }
 

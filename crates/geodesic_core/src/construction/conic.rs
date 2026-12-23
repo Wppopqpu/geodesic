@@ -1,16 +1,13 @@
 //! General projective conics: construction, center, affine classification,
 //! and parametric sampling.
 
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
-
+use super::object::normalized_real_coefficients;
+use super::{AffineCircle, ComplexProjectiveConic, ConicRenderability};
 use crate::{
     ComplexCoordinate, LocusParameter, ProjectiveError, ProjectivePoint, RealAffinePoint,
     Renderability, STANDARD_PRECISION, real_affine_point,
 };
-
-use super::{
-    AffineCircle, ComplexProjectiveConic, ConicRenderability, object::normalized_real_coefficients,
-};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 /// A rectangular window in the real affine chart used to bound sampling.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AffineView {
@@ -1207,12 +1204,12 @@ mod tests {
         };
         assert!(
             (line_contains(lines.first, 1.0, 1.0) && line_contains(lines.second, 1.0, -1.0))
-                || (line_contains(lines.first, 1.0, -1.0) && line_contains(lines.second, 1.0, 1.0))
+                || (line_contains(lines.first, 1.0, -1.0) && line_contains(lines.second, 1.0, 1.0)),
         );
         assert!(
             pair.center()
                 .expect("center")
-                .is_equivalent_to(point(0.0, 0.0))
+                .is_equivalent_to(point(0.0, 0.0)),
         );
 
         let parallel = conic([1.0, 0.0, 0.0, 0.0, 0.0, -1.0]);
@@ -1220,12 +1217,12 @@ mod tests {
         else {
             panic!(
                 "expected parallel lines, got {:?}",
-                parallel.renderability()
+                parallel.renderability(),
             );
         };
         assert!(
             (line_contains(lines.first, 1.0, 0.0) && line_contains(lines.second, -1.0, 0.0))
-                || (line_contains(lines.first, -1.0, 0.0) && line_contains(lines.second, 1.0, 0.0))
+                || (line_contains(lines.first, -1.0, 0.0) && line_contains(lines.second, 1.0, 0.0)),
         );
 
         let double = conic([1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
@@ -1239,7 +1236,7 @@ mod tests {
         else {
             panic!(
                 "expected an isolated point, got {:?}",
-                isolated.renderability()
+                isolated.renderability(),
             );
         };
         assert!(value.x.abs() < 1e-8 && value.y.abs() < 1e-8);

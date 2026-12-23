@@ -66,7 +66,7 @@ fn transformed_points_follow_the_transform_objects() {
         let image = point_at(&construction, "p_image");
         assert!(
             image.is_equivalent_to(ProjectivePoint::real_affine(expected.0, expected.1)),
-            "expected {expected:?}, got {image:?}"
+            "expected {expected:?}, got {image:?}",
         );
     }
 }
@@ -174,7 +174,7 @@ fn two_point_pairs_determine_the_similarity() {
     let image = point_at(&construction, "p_image");
     assert!(
         image.is_equivalent_to(ProjectivePoint::real_affine(-2.0, 4.0)),
-        "{image:?}"
+        "{image:?}",
     );
 }
 
@@ -208,6 +208,6 @@ fn a_center_that_coincides_with_its_point_is_undefined() {
                 ..
             }
         ),
-        "{error}"
+        "{error}",
     );
 }

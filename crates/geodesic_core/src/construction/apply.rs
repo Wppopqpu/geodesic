@@ -937,7 +937,7 @@ impl Construction {
                 | super::GeometricObject::FilledPolygon(_)
                 | super::GeometricObject::Measurement(_) => None,
             });
-        match point.and_then(|point| crate::real_affine_point(point).ok()) {
+        match point.map(crate::real_affine_point).and_then(Result::ok) {
             Some(_) => Ok(()),
             None => Err(CommandError::NotRealAffinePoint {
                 label: label.clone(),
@@ -1082,7 +1082,7 @@ fn is_supporting_line(definition: &ObjectDefinition) -> bool {
             | ObjectDefinition::AngleBisector { .. }
             | ObjectDefinition::LineAngleBisector { .. }
             | ObjectDefinition::Segment { .. }
-            | ObjectDefinition::Ray { .. }
+            | ObjectDefinition::Ray { .. },
     )
 }
 
@@ -1095,7 +1095,7 @@ fn is_conic(definition: &ObjectDefinition) -> bool {
             | ObjectDefinition::ConicFivePoints { .. }
             | ObjectDefinition::EllipseFociPoint { .. }
             | ObjectDefinition::HyperbolaFociPoint { .. }
-            | ObjectDefinition::ParabolaFocusDirectrix { .. }
+            | ObjectDefinition::ParabolaFocusDirectrix { .. },
     )
 }
 
@@ -1109,7 +1109,7 @@ fn is_point_definition(definition: &ObjectDefinition) -> bool {
             | ObjectDefinition::Midpoint { .. }
             | ObjectDefinition::PointOnLocus { .. }
             | ObjectDefinition::ConicCenter { .. }
-            | ObjectDefinition::RegularPolygonVertex { .. }
+            | ObjectDefinition::RegularPolygonVertex { .. },
     )
 }
 

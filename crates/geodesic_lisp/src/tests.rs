@@ -33,7 +33,7 @@ fn constructs_filled_polygon_through_steel_dispatch() {
             .evaluate()
             .expect("snapshot")
             .object(&Label::parse("area").expect("label")),
-        Some(geodesic_core::GeometricObject::Measurement(6.0))
+        Some(geodesic_core::GeometricObject::Measurement(6.0)),
     );
     assert!(matches!(
         construction
@@ -55,7 +55,7 @@ fn script_translates_a_filled_polygon_through_the_shared_command() {
             .object(&Label::parse("A").expect("label")),
         Some(geodesic_core::GeometricObject::Point(
             geodesic_core::ProjectivePoint::real_affine(1.0, 2.0)
-        ))
+        )),
     );
     let Some(geodesic_core::GeometricObject::FilledPolygon(image)) = construction
         .evaluate()
@@ -66,7 +66,7 @@ fn script_translates_a_filled_polygon_through_the_shared_command() {
     };
     assert_eq!(
         image.vertices()[0],
-        geodesic_core::RealAffinePoint { x: 3.0, y: 5.0 }
+        geodesic_core::RealAffinePoint { x: 3.0, y: 5.0 },
     );
 }
 
@@ -110,7 +110,7 @@ fn dispatches_complex_locus_parameters_through_steel() {
     // The line is x = 0; parameter t maps to (0, t, 1).
     assert_eq!(
         point.coordinates()[1],
-        geodesic_core::ComplexCoordinate::new(0.5, 0.25)
+        geodesic_core::ComplexCoordinate::new(0.5, 0.25),
     );
 }
 
@@ -123,7 +123,7 @@ fn keeps_prior_commands_when_later_command_fails() {
             &mut construction,
             ScriptLimits::default()
         )
-        .is_err()
+        .is_err(),
     );
     assert_eq!(
         construction
@@ -132,13 +132,13 @@ fn keeps_prior_commands_when_later_command_fails() {
             .iter()
             .filter(|(label, _)| !construction.is_builtin(label))
             .count(),
-        1
+        1,
     );
 }
 
 #[test]
 fn dispatches_only_matching_project_event_scripts() {
-    let project = geodesic_io::load("(geodesic 1 (script \"on_open\" \"(geo::point point_a 0 0)\") (script \"on_save\" \"(geo::point point_b 1 1)\"))").expect("project");
+    let project = geodesic_io::load(r#"(geodesic 1 (script "on_open" "(geo::point point_a 0 0)") (script "on_save" "(geo::point point_b 1 1)"))"#).expect("project");
     let mut construction = Construction::new();
     assert_eq!(
         dispatch_event(
@@ -148,7 +148,7 @@ fn dispatches_only_matching_project_event_scripts() {
             ScriptLimits::default()
         )
         .expect("dispatch"),
-        1
+        1,
     );
     assert_eq!(evaluated_object_count(&construction), 1);
 }
@@ -173,7 +173,7 @@ fn translates_point_line_primitives_into_one_construction() {
     let source = "(geo::point point_a 0 0) (geo::point point_b 1 1) (geo::line_through diagonal point_a point_b)";
     assert_eq!(
         dispatch(source, &mut construction, ScriptLimits::default()).expect("dispatch"),
-        3
+        3,
     );
     assert_eq!(evaluated_object_count(&construction), 3);
 }
@@ -187,7 +187,7 @@ fn dispatches_indexed_intersection_primitives() {
     assert_eq!(
         dispatch(source, &mut construction, ScriptLimits::default())
             .expect("intersection commands"),
-        7
+        7,
     );
     let snapshot = construction.evaluate().expect("evaluation");
     for name in ["first", "second"] {
@@ -234,7 +234,7 @@ fn retains_complex_points_outside_the_canvas_chart() {
         .object(&Label::parse("complex_point").expect("label"))
         .expect("point");
     assert!(
-        matches!(point, geodesic_core::GeometricObject::Point(point) if matches!(point.renderability(), geodesic_core::Renderability::NonReal))
+        matches!(point, geodesic_core::GeometricObject::Point(point) if matches!(point.renderability(), geodesic_core::Renderability::NonReal)),
     );
 }
 
@@ -249,7 +249,7 @@ fn dispatches_all_circular_construction_primitives() {
         (geo::semicircle semi a c)";
     assert_eq!(
         dispatch(source, &mut construction, ScriptLimits::default()).expect("circular commands"),
-        10
+        10,
     );
     let snapshot = construction.evaluate().expect("evaluation");
     for (name, expected) in [
@@ -271,7 +271,7 @@ fn dispatches_all_circular_construction_primitives() {
                         "sector"
                     )
             ),
-            "unexpected result for {name}: {object:?}"
+            "unexpected result for {name}: {object:?}",
         );
     }
 }
@@ -286,7 +286,7 @@ fn dispatches_transform_primitives() {
         (geo::rotate_pairs r7 p a b o a)";
     assert_eq!(
         dispatch(source, &mut construction, ScriptLimits::default()).expect("transform commands"),
-        11
+        11,
     );
     let snapshot = construction.evaluate().expect("evaluation");
     for name in ["r1", "r2", "r3", "r4", "r6", "r7"] {
@@ -295,7 +295,7 @@ fn dispatches_transform_primitives() {
                 snapshot.object(&Label::parse(name).expect("label")),
                 Some(geodesic_core::GeometricObject::Point(_))
             ),
-            "{name}"
+            "{name}",
         );
     }
 }

@@ -1,7 +1,5 @@
-use std::{
-    io::{BufRead, BufReader, Write},
-    process::{Command, Stdio},
-};
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
 
 #[test]
 fn applies_point_on_locus_commands_through_json_rpc() {
@@ -37,7 +35,7 @@ fn applies_point_on_locus_commands_through_json_rpc() {
     );
     assert!(
         project.contains("(point_on_locus on_line my_line 0.5)"),
-        "missing created point_on_locus: {project}"
+        "missing created point_on_locus: {project}",
     );
 
     project = request(
@@ -47,7 +45,7 @@ fn applies_point_on_locus_commands_through_json_rpc() {
     );
     assert!(
         project.contains("(point_on_locus on_line my_line 0.75)"),
-        "parameter not moved: {project}"
+        "parameter not moved: {project}",
     );
 
     drop(stdin);

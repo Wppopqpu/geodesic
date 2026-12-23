@@ -6,9 +6,9 @@
 //! archive, not UTF-8 text, and Android returns content URIs rather than
 //! filesystem paths.
 
+use crate::document;
+use crate::state::GuiState;
 use bevy::prelude::Resource;
-
-use crate::{document, state::GuiState};
 
 /// The kind of file interaction behind a request or outcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,18 +251,14 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        collections::VecDeque,
-        sync::{Arc, Mutex},
-    };
-
-    use geodesic_document::Project;
-
     use super::{
         FileBackend, FileKind, FileOutcome, FileRequest, FileService, FileTarget, apply_outcome,
         lock,
     };
     use crate::state::GuiState;
+    use geodesic_document::Project;
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
 
     /// Backend whose outcomes the test completes by hand.
     #[derive(Default, Clone)]
@@ -323,7 +319,7 @@ mod tests {
             service.poll(),
             Some(FileOutcome::Cancelled {
                 kind: FileKind::Open
-            })
+            }),
         );
         assert!(!service.is_busy());
         assert!(service.request_export(
@@ -348,7 +344,7 @@ mod tests {
                 suggested_name: "diagram.geodesic.lisp".to_owned(),
                 contents: b"project".to_vec(),
                 target: FileTarget::Current,
-            }]
+            }],
         );
     }
 
@@ -367,7 +363,7 @@ mod tests {
         assert_eq!(state.project, project);
         assert_eq!(
             state.document_name.as_deref(),
-            Some("diagram.geodesic.lisp")
+            Some("diagram.geodesic.lisp"),
         );
         assert!(state.message.contains("opened diagram.geodesic.lisp"));
     }
@@ -403,7 +399,7 @@ mod tests {
         );
         assert_eq!(
             state.document_name.as_deref(),
-            Some("diagram.geodesic.lisp")
+            Some("diagram.geodesic.lisp"),
         );
         assert_eq!(state.message, "ready");
     }
@@ -432,7 +428,7 @@ mod tests {
         );
         assert_eq!(
             state.document_name.as_deref(),
-            Some("diagram.geodesic.lisp")
+            Some("diagram.geodesic.lisp"),
         );
         assert_eq!(state.message, "saved diagram.geodesic.lisp");
 
@@ -445,7 +441,7 @@ mod tests {
         assert_eq!(state.message, "exported diagram.svg");
         assert_eq!(
             state.document_name.as_deref(),
-            Some("diagram.geodesic.lisp")
+            Some("diagram.geodesic.lisp"),
         );
     }
 }

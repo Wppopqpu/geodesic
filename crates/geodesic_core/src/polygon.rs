@@ -277,7 +277,7 @@ mod tests {
             .map(|(x, y)| ProjectivePoint::real_affine(x, y));
         assert_eq!(
             FilledPolygon::new(&points).expect("polygon").area(),
-            Err(PolygonError::SelfIntersecting)
+            Err(PolygonError::SelfIntersecting),
         );
     }
 
@@ -292,7 +292,7 @@ mod tests {
                 .expect("area")
                 - 12.0)
                 .abs()
-                < STANDARD_PRECISION
+                < STANDARD_PRECISION,
         );
     }
 
@@ -310,7 +310,7 @@ mod tests {
             assert_eq!(
                 polygon.contains(RealAffinePoint { x, y }),
                 expected,
-                "({x}, {y})"
+                "({x}, {y})",
             );
         }
         assert_eq!(polygon.vertices().len(), 5);
@@ -321,7 +321,7 @@ mod tests {
         let origin = ProjectivePoint::real_affine(0.0, 0.0);
         assert_eq!(
             FilledPolygon::new(&[origin, origin]),
-            Err(PolygonError::TooFewVertices)
+            Err(PolygonError::TooFewVertices),
         );
         let infinity = ProjectivePoint::new(1.0.into(), 0.0.into(), 0.0.into()).expect("point");
         let non_real = ProjectivePoint::new(
@@ -364,7 +364,7 @@ mod tests {
         {
             assert!(
                 actual.distance_to(RealAffinePoint { x, y }) < 1e-8,
-                "{actual:?}"
+                "{actual:?}",
             );
         }
         assert_eq!(
@@ -373,7 +373,7 @@ mod tests {
                 ProjectivePoint::real_affine(1.0, 0.0),
                 2
             ),
-            Err(PolygonError::InvalidVertexCount)
+            Err(PolygonError::InvalidVertexCount),
         );
         assert_eq!(
             FilledPolygon::regular(
@@ -381,7 +381,7 @@ mod tests {
                 ProjectivePoint::real_affine(0.0, 0.0),
                 4
             ),
-            Err(PolygonError::Degenerate)
+            Err(PolygonError::Degenerate),
         );
     }
 
@@ -402,14 +402,14 @@ mod tests {
                     .expect("area")
                     - 12.0)
                     .abs()
-                    < 1e-8
+                    < 1e-8,
             );
         }
         let bow = [(0.0, 0.0), (4.0, 4.0), (0.0, 4.0), (4.0, 0.0)]
             .map(|(x, y)| ProjectivePoint::real_affine(x, y));
         assert_eq!(
             FilledPolygon::new(&bow).expect("polygon").area(),
-            Err(PolygonError::SelfIntersecting)
+            Err(PolygonError::SelfIntersecting),
         );
     }
 }

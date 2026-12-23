@@ -905,7 +905,7 @@ fn is_recoverably_undefined(error: &EvaluationError) -> bool {
         EvaluationError::Projective { .. }
             | EvaluationError::Polygon { .. }
             | EvaluationError::MissingPolygonVertex { .. }
-            | EvaluationError::UndefinedDependency { .. }
+            | EvaluationError::UndefinedDependency { .. },
     )
 }
 

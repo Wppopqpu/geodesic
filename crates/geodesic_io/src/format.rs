@@ -1,17 +1,15 @@
-use std::{collections::BTreeSet, fmt::Write};
-
+use crate::SCHEMA_VERSION;
 use geodesic_core::{
     GeoCommand, Label, LocusParameter, ObjectDefinition, ProjectiveLine, ProjectivePoint,
     TransformDefinition,
 };
-
 use geodesic_document::{
     CanvasSettings, LinePattern, MarkKey, MarkKind, ObjectStyle, PointShape, Project, ProjectError,
     Script, StyleBinding, StyleCategory, validate_marks, validate_style_references,
     validate_visibility,
 };
-
-use crate::SCHEMA_VERSION;
+use std::collections::BTreeSet;
+use std::fmt::Write;
 
 /// Serializes a project into canonical deterministic S-expression text.
 #[must_use]
@@ -33,9 +31,9 @@ pub fn save(project: &Project) -> String {
         }
     }
     for script in &project.scripts {
-        let escaped = script.source.replace('\\', "\\\\").replace('"', "\\\"");
-        let event = script.event.replace('\\', "\\\\").replace('"', "\\\"");
-        let _ = write!(output, " (script \"{event}\" \"{escaped}\")");
+        let escaped = script.source.replace('\\', r"\\").replace('"', r#"\""#);
+        let event = script.event.replace('\\', r"\\").replace('"', r#"\""#);
+        let _ = write!(output, r#" (script "{event}" "{escaped}")"#);
     }
     for (label, binding) in &project.object_styles {
         write_style_binding(&mut output, "style", label, binding);
@@ -53,8 +51,8 @@ pub fn save(project: &Project) -> String {
         let _ = write!(output, " (style_category {category} {preset})");
     }
     for (label, caption) in &project.captions {
-        let escaped = caption.replace('\\', "\\\\").replace('"', "\\\"");
-        let _ = write!(output, " (caption {label} \"{escaped}\")");
+        let escaped = caption.replace('\\', r"\\").replace('"', r#"\""#);
+        let _ = write!(output, r#" (caption {label} "{escaped}")"#);
     }
     let exists = |label: &geodesic_core::Label| project.construction.contains_label(label);
     for (key, kind) in &project.marks {
@@ -80,7 +78,7 @@ pub fn save(project: &Project) -> String {
             output,
             " (canvas grid {} axes {})",
             state(project.canvas.grid),
-            state(project.canvas.axes)
+            state(project.canvas.axes),
         );
     }
     output.push(')');
@@ -130,7 +128,7 @@ fn pretty_document(document: &str) -> String {
     format!(
         "{}\n  {}\n)",
         document[..header_end].trim_end(),
-        forms.join("\n  ")
+        forms.join("\n  "),
     )
 }
 
@@ -139,8 +137,9 @@ fn pretty_document(document: &str) -> String {
 /// # Errors
 /// Returns a detailed schema or construction validation error.
 pub fn load(source: &str) -> Result<Project, ProjectError> {
-    let value =
-        lexpr::from_str(source).map_err(|error| ProjectError::Invalid(error.to_string()))?;
+    let value = lexpr::from_str(source)
+        .map_err(|error| error.to_string())
+        .map_err(ProjectError::Invalid)?;
     let root = list(&value, "document")?;
     if root.len() < 2 || symbol(&root[0])? != "geodesic" {
         return Err(ProjectError::Invalid(
@@ -181,7 +180,8 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
                 num_complex::Complex64::new(number(form, 4)?, number(form, 5)?),
                 num_complex::Complex64::new(number(form, 6)?, number(form, 7)?),
             )
-            .map_err(|error| ProjectError::Invalid(error.to_string()))?,
+            .map_err(|error| error.to_string())
+            .map_err(ProjectError::Invalid)?,
         })?,
         "line" => project.construction.apply(GeoCommand::AddLine {
             label: parse_label(form, 1)?,
@@ -190,7 +190,8 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
                 number(form, 3)?.into(),
                 number(form, 4)?.into(),
             )
-            .map_err(|error| ProjectError::Invalid(error.to_string()))?,
+            .map_err(|error| error.to_string())
+            .map_err(ProjectError::Invalid)?,
         })?,
         "line_complex" => project.construction.apply(GeoCommand::AddLine {
             label: parse_label(form, 1)?,
@@ -199,7 +200,8 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
                 num_complex::Complex64::new(number(form, 4)?, number(form, 5)?),
                 num_complex::Complex64::new(number(form, 6)?, number(form, 7)?),
             )
-            .map_err(|error| ProjectError::Invalid(error.to_string()))?,
+            .map_err(|error| error.to_string())
+            .map_err(ProjectError::Invalid)?,
         })?,
         "line_through" => project.construction.apply(GeoCommand::AddLineThrough {
             label: parse_label(form, 1)?,
@@ -233,7 +235,8 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
                 .iter()
                 .map(|value| {
                     Label::parse(symbol(value)?)
-                        .map_err(|error| ProjectError::Invalid(error.to_string()))
+                        .map_err(|error| error.to_string())
+                        .map_err(ProjectError::Invalid)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             project
@@ -480,7 +483,7 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
                 "polygon" => StyleCategory::Polygon,
                 other => {
                     return Err(ProjectError::Invalid(format!(
-                        "unknown style category `{other}`"
+                        "unknown style category `{other}`",
                     )));
                 }
             };
@@ -500,7 +503,7 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
                     "ignored" => MarkKind::Ignored,
                     other => {
                         return Err(ProjectError::Invalid(format!(
-                            "unknown mark kind `{other}`"
+                            "unknown mark kind `{other}`",
                         )));
                     }
                 }
@@ -525,7 +528,7 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
                     "off" => false,
                     other => {
                         return Err(ProjectError::Invalid(format!(
-                            "unknown canvas setting value `{other}`"
+                            "unknown canvas setting value `{other}`",
                         )));
                     }
                 };
@@ -534,7 +537,7 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
                     "axes" => project.canvas.axes = shown,
                     other => {
                         return Err(ProjectError::Invalid(format!(
-                            "unknown canvas setting `{other}`"
+                            "unknown canvas setting `{other}`",
                         )));
                     }
                 }
@@ -542,7 +545,7 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
         }
         other => {
             return Err(ProjectError::Invalid(format!(
-                "unknown or malformed form `{other}`"
+                "unknown or malformed form `{other}`",
             )));
         }
     }
@@ -669,13 +672,13 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
         } => {
             let _ = write!(
                 output,
-                " (regular_polygon {label} {first} {second} {sides})"
+                " (regular_polygon {label} {first} {second} {sides})",
             );
         }
         ObjectDefinition::RegularPolygonVertex { polygon, index } => {
             let _ = write!(
                 output,
-                " (regular_polygon_vertex {label} {polygon} {index})"
+                " (regular_polygon_vertex {label} {polygon} {index})",
             );
         }
         ObjectDefinition::Transformed { object, transform } => {
@@ -702,7 +705,7 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
                 let _ = write!(
                     output,
                     " (point_complex {label} {} {} {} {} {} {})",
-                    x.re, x.im, y.re, y.im, z.re, z.im
+                    x.re, x.im, y.re, y.im, z.re, z.im,
                 );
             }
         }
@@ -717,7 +720,7 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
                 let _ = write!(
                     output,
                     " (line_complex {label} {} {} {} {} {} {})",
-                    a.re, a.im, b.re, b.im, c.re, c.im
+                    a.re, a.im, b.re, b.im, c.re, c.im,
                 );
             }
         }
@@ -739,7 +742,7 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
         } => {
             let _ = write!(
                 output,
-                " (intersection_remaining {label} {first} {second} {index}"
+                " (intersection_remaining {label} {first} {second} {index}",
             );
             for excluded in excluded {
                 let _ = write!(output, " {excluded}");
@@ -774,7 +777,7 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
         } => {
             let _ = write!(
                 output,
-                " (angle_bisector {label} {first} {vertex} {second})"
+                " (angle_bisector {label} {first} {vertex} {second})",
             );
         }
         ObjectDefinition::LineAngleBisector {
@@ -786,7 +789,7 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
         } if group == label && matches!(branch, geodesic_core::LineAngleBisectorBranch::Sum) => {
             let _ = write!(
                 output,
-                " (line_angle_bisectors {label} {peer} {first} {second})"
+                " (line_angle_bisectors {label} {peer} {first} {second})",
             );
         }
         ObjectDefinition::LineAngleBisector { .. } => {}
@@ -795,14 +798,14 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
                 let _ = write!(
                     output,
                     " (point_on_locus {label} {locus} {})",
-                    parameter.real_part()
+                    parameter.real_part(),
                 );
             } else {
                 let value = parameter.value();
                 let _ = write!(
                     output,
                     " (point_on_locus_complex {label} {locus} {} {})",
-                    value.re, value.im
+                    value.re, value.im,
                 );
             }
         }
@@ -819,7 +822,7 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
         } => {
             let _ = write!(
                 output,
-                " (circle_three_points {label} {first} {second} {third})"
+                " (circle_three_points {label} {first} {second} {third})",
             );
         }
         ObjectDefinition::ConicFivePoints {
@@ -831,7 +834,7 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
         } => {
             let _ = write!(
                 output,
-                " (conic_five_points {label} {first} {second} {third} {fourth} {fifth})"
+                " (conic_five_points {label} {first} {second} {third} {fourth} {fifth})",
             );
         }
         ObjectDefinition::EllipseFociPoint {
@@ -841,7 +844,7 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
         } => {
             let _ = write!(
                 output,
-                " (ellipse {label} {first_focus} {second_focus} {point})"
+                " (ellipse {label} {first_focus} {second_focus} {point})",
             );
         }
         ObjectDefinition::HyperbolaFociPoint {
@@ -851,7 +854,7 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
         } => {
             let _ = write!(
                 output,
-                " (hyperbola {label} {first_focus} {second_focus} {point})"
+                " (hyperbola {label} {first_focus} {second_focus} {point})",
             );
         }
         ObjectDefinition::ParabolaFocusDirectrix { focus, directrix } => {
@@ -915,7 +918,7 @@ fn parse_transform(value: &lexpr::Value) -> Result<TransformDefinition, ProjectE
         },
         other => {
             return Err(ProjectError::Invalid(format!(
-                "unknown or malformed transform `{other}`"
+                "unknown or malformed transform `{other}`",
             )));
         }
     };
@@ -948,7 +951,7 @@ fn write_transform(output: &mut String, transform: &TransformDefinition) {
         } => {
             let _ = write!(
                 output,
-                "(rotate_pairs {first} {first_image} {second} {second_image})"
+                "(rotate_pairs {first} {first_image} {second} {second_image})",
             );
         }
     }
@@ -978,7 +981,9 @@ fn parse_label(form: &[lexpr::Value], index: usize) -> Result<Label, ProjectErro
     let value = form
         .get(index)
         .ok_or_else(|| ProjectError::Invalid("missing label".into()))?;
-    Label::parse(symbol(value)?).map_err(|error| ProjectError::Invalid(error.to_string()))
+    Label::parse(symbol(value)?)
+        .map_err(|error| error.to_string())
+        .map_err(ProjectError::Invalid)
 }
 
 fn parse_style(form: &[lexpr::Value]) -> Result<ObjectStyle, ProjectError> {
@@ -1038,7 +1043,7 @@ fn parse_style(form: &[lexpr::Value]) -> Result<ObjectStyle, ProjectError> {
             "triangle" => PointShape::Triangle,
             other => {
                 return Err(ProjectError::Invalid(format!(
-                    "unknown point shape `{other}`"
+                    "unknown point shape `{other}`",
                 )));
             }
         };
@@ -1048,7 +1053,7 @@ fn parse_style(form: &[lexpr::Value]) -> Result<ObjectStyle, ProjectError> {
             "dotted" => LinePattern::Dotted,
             other => {
                 return Err(ProjectError::Invalid(format!(
-                    "unknown line pattern `{other}`"
+                    "unknown line pattern `{other}`",
                 )));
             }
         };
@@ -1072,7 +1077,7 @@ fn write_style_binding(output: &mut String, form: &str, label: &Label, binding: 
             };
             let _ = write!(
                 output,
-                " ({form} {label} \"{}\" {} {} {} {point_shape} {line_pattern})",
+                r#" ({form} {label} "{}" {} {} {} {point_shape} {line_pattern})"#,
                 style.color, style.point_diameter, style.line_width, style.opacity,
             );
         }

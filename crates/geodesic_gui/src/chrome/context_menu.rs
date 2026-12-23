@@ -51,7 +51,7 @@ pub(super) fn show_context_menu(context: &egui::Context, state: &mut GuiState) {
                         state.select_only(menu.target.clone());
                         state.message = format!(
                             "selected {}; edit its style in the Style panel",
-                            menu.target
+                            menu.target,
                         );
                         close = true;
                     }
@@ -60,7 +60,7 @@ pub(super) fn show_context_menu(context: &egui::Context, state: &mut GuiState) {
                         .button(format!(
                             "{} {}",
                             if visible { "Hide" } else { "Show" },
-                            menu.target
+                            menu.target,
                         ))
                         .clicked()
                     {

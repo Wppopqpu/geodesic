@@ -235,7 +235,7 @@ mod tests {
             snapshot
                 .undefined()
                 .any(|(undefined, _)| undefined == &label),
-            "expected k to be undefined"
+            "expected k to be undefined",
         );
         let latex = definition_latex(&project, &label);
         assert!(latex.contains('k'), "{latex}");

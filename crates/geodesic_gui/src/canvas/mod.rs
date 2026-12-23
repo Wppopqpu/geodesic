@@ -40,8 +40,7 @@ pub(crate) use hit::line_is_hit;
 pub(crate) use hit::{line_width_pixels, point_radius_pixels_from_diameter};
 #[cfg(test)]
 pub(crate) use hit::{point_is_hit, point_radius_world, point_selection_radius_world};
-pub(crate) use input::canvas_input;
-pub(crate) use input::delete_selection;
+pub(crate) use input::{canvas_input, delete_selection};
 #[cfg(test)]
 pub(crate) use paint::preview_snapshot;
 pub(crate) use paint::{draw_canvas, refresh_preview_snapshot};
@@ -52,7 +51,5 @@ pub(crate) use selection::caption_anchor;
 pub(crate) use selection::{context_menu_alternatives, context_menu_is_click, context_menu_target};
 pub(crate) use tools::{add_regular_polygon, apply_tool_label, next_tool_label, next_tool_labels};
 #[cfg(test)]
-pub(crate) use view::grid_step;
-#[cfg(test)]
-pub(crate) use view::{canvas_contains, clipped_line, next_zoom_scale};
+pub(crate) use view::{canvas_contains, clipped_line, grid_step, next_zoom_scale};
 pub(crate) use view_controls::{apply_view_requests, view_shortcuts};

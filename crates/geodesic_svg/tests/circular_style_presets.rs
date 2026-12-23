@@ -18,7 +18,7 @@ fn conic_category_preset_and_object_overrides_reach_svg() {
     .expect("project");
     let svg = geodesic_svg::render_project(&project).expect("svg");
     let element = |label: &str| {
-        let marker = format!("id=\"{label}\"");
+        let marker = format!(r#"id="{label}""#);
         svg.split(&marker)
             .nth(1)
             .expect("object in svg")
@@ -31,32 +31,35 @@ fn conic_category_preset_and_object_overrides_reach_svg() {
     let view = geodesic_presentation::ViewSpec::default();
     let units = |points: f64| view.points_to_world(points);
     let dashed = format!(
-        "stroke-dasharray=\"{} {}\"",
+        r#"stroke-dasharray="{} {}""#,
         units(geodesic_document::flandre::DASHED_BP.0),
-        units(geodesic_document::flandre::DASHED_BP.1)
+        units(geodesic_document::flandre::DASHED_BP.1),
     );
 
     for label in ["circle", "semi"] {
         let shape = element(label);
-        assert!(shape.contains("stroke=\"#123456\""), "{label}: {shape}");
+        assert!(shape.contains(r##"stroke="#123456""##), "{label}: {shape}");
         assert!(
-            shape.contains(&format!("stroke-width=\"{}\"", units(2.5))),
-            "{label}: {shape}"
+            shape.contains(&format!(r#"stroke-width="{}""#, units(2.5))),
+            "{label}: {shape}",
         );
-        assert!(shape.contains("stroke-opacity=\"0.8\""), "{label}: {shape}");
+        assert!(
+            shape.contains(r#"stroke-opacity="0.8""#),
+            "{label}: {shape}",
+        );
         assert!(shape.contains(&dashed), "{label}: {shape}");
     }
     let arc = element("arc");
-    assert!(arc.contains("stroke=\"#abcdef\""));
+    assert!(arc.contains(r##"stroke="#abcdef""##));
     assert!(arc.contains(&format!(
-        "stroke-dasharray=\"0 {}\"",
+        r#"stroke-dasharray="0 {}""#,
         units(geodesic_document::flandre::DOTTED_BP.1)
     )));
-    assert!(arc.contains("stroke-linecap=\"round\""));
+    assert!(arc.contains(r#"stroke-linecap="round""#));
     let sector = element("sector");
-    assert!(sector.contains("fill=\"#ff0000\""));
-    assert!(sector.contains("fill-opacity=\"0.1\""));
-    assert!(sector.contains(&format!("stroke-width=\"{}\"", units(5.0))));
+    assert!(sector.contains(r##"fill="#ff0000""##));
+    assert!(sector.contains(r#"fill-opacity="0.1""#));
+    assert!(sector.contains(&format!(r#"stroke-width="{}""#, units(5.0))));
     assert!(!sector.contains("stroke-dasharray"));
-    assert!(element("A").contains(&format!("fill=\"{}\"", geodesic_document::flandre::PLUM)));
+    assert!(element("A").contains(&format!(r#"fill="{}""#, geodesic_document::flandre::PLUM)));
 }

@@ -1,18 +1,13 @@
 //! Opt-in GPU regression capture: requires a display and a working GPU adapter.
 
-use bevy::{
-    app::AppExit,
-    prelude::*,
-    render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
-    window::WindowResolution,
-    winit::WinitPlugin,
-};
+use crate::canvas::{draw_canvas, refresh_preview_snapshot};
+use crate::state::GuiState;
+use bevy::app::AppExit;
+use bevy::prelude::*;
+use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
+use bevy::window::WindowResolution;
+use bevy::winit::WinitPlugin;
 use geodesic_core::{ComplexCoordinate, GeoCommand, Label, ProjectiveLine, ProjectivePoint};
-
-use crate::{
-    canvas::{draw_canvas, refresh_preview_snapshot},
-    state::GuiState,
-};
 
 #[test]
 #[ignore = "requires a display/GPU; saves a reviewable canvas screenshot"]
@@ -23,11 +18,13 @@ use crate::{
 fn capture_canvas_paths() {
     let dpi = std::env::var("GEODESIC_TEST_DPI")
         .ok()
-        .and_then(|v| v.parse::<f32>().ok())
+        .map(|v| v.parse::<f32>())
+        .and_then(Result::ok)
         .unwrap_or(1.0);
     let scale = std::env::var("GEODESIC_TEST_ZOOM")
         .ok()
-        .and_then(|v| v.parse::<f32>().ok())
+        .map(|v| v.parse::<f32>())
+        .and_then(Result::ok)
         .unwrap_or(0.02);
     let mut state = GuiState::default();
     for (name, x, y, size, color, opacity) in [
@@ -232,7 +229,8 @@ fn capture_after_warmup(
 fn verify_pixels(image: &Image) {
     let dpi = std::env::var("GEODESIC_TEST_DPI")
         .ok()
-        .and_then(|v| v.parse::<f32>().ok())
+        .map(|v| v.parse::<f32>())
+        .and_then(Result::ok)
         .unwrap_or(1.0);
     let pixel = |x: f32, y: f32| {
         image

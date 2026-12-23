@@ -201,7 +201,7 @@ pub(crate) fn execute_command(
             .map(|vertices| {
                 format!(
                     "created regular polygon with {} vertex points",
-                    vertices.len()
+                    vertices.len(),
                 )
             })
         }
@@ -470,7 +470,11 @@ fn execute_remaining_intersection(state: &mut GuiState, remainder: &str) -> Resu
     let first = parse_label(first)?;
     let second = parse_label(second)?;
     let mut rest = fields.peekable();
-    let index = match rest.peek().and_then(|token| token.parse::<u32>().ok()) {
+    let index = match rest
+        .peek()
+        .map(|token| token.parse::<u32>())
+        .and_then(Result::ok)
+    {
         Some(index) => {
             rest.next();
             Some(index)
@@ -523,14 +527,14 @@ fn execute_remaining_intersection(state: &mut GuiState, remainder: &str) -> Resu
             .map_err(|error| error.to_string())?;
         return Ok(format!(
             "created {} remaining intersections",
-            remaining.len()
+            remaining.len(),
         ));
     };
     let limit = usize::try_from(index).unwrap_or(usize::MAX);
     if index == 0 || limit > remaining.len() {
         return Err(format!(
             "remaining index must be between 1 and {}",
-            remaining.len()
+            remaining.len(),
         ));
     }
     state
@@ -579,15 +583,15 @@ fn resolve_caption_references(project: &Project, source: &str) -> Result<String,
             .collect();
         let replacement = match matches.as_slice() {
             [label] => label.to_string(),
-            [] => return Err(format!("no object has caption \"{}\"", token.text)),
+            [] => return Err(format!(r#"no object has caption "{}""#, token.text)),
             many => {
                 return Err(format!(
-                    "caption \"{}\" is ambiguous: {}",
+                    r#"caption "{}" is ambiguous: {}"#,
                     token.text,
                     many.iter()
                         .map(ToString::to_string)
                         .collect::<Vec<_>>()
-                        .join(", ")
+                        .join(", "),
                 ));
             }
         };
@@ -666,7 +670,7 @@ pub(crate) fn execute_project_command(
                 "added"
             } else {
                 "removed"
-            }
+            },
         ));
     }
     if command != "caption" {
@@ -755,7 +759,7 @@ impl ArgKind {
                     GeometricObject::Line(_)
                         | GeometricObject::Segment(_)
                         | GeometricObject::Ray(_)
-                )
+                ),
             ),
             Self::PointPath => matches!(
                 object,
@@ -764,7 +768,7 @@ impl ArgKind {
                         | GeometricObject::Segment(_)
                         | GeometricObject::Ray(_)
                         | GeometricObject::Conic(_)
-                )
+                ),
             ),
             Self::Conic => matches!(object, Some(GeometricObject::Conic(_))),
             Self::ConstrainedPoint => {
@@ -785,7 +789,7 @@ impl ArgKind {
                     candidate == label
                         && matches!(
                             definition,
-                            ObjectDefinition::FreePoint(_) | ObjectDefinition::FreeLine(_)
+                            ObjectDefinition::FreePoint(_) | ObjectDefinition::FreeLine(_),
                         )
                 }),
         }
@@ -1451,19 +1455,19 @@ fn caption_items(
                 .filter(|other| *other == caption)
                 .count()
                 > 1;
-            let escaped = caption.replace('\\', "\\\\").replace('"', "\\\"");
+            let escaped = caption.replace('\\', r"\\").replace('"', r#"\""#);
             CompletionItem {
-                insert: format!("\"{escaped}\""),
+                insert: format!(r#""{escaped}""#),
                 label: label.to_string(),
                 caption: Some(caption.clone()),
                 summary: "caption".to_owned(),
-                definition: format!("caption \"{caption}\""),
+                definition: format!(r#"caption "{caption}""#),
                 documentation: if shared {
                     format!(
-                        "Caption \"{caption}\" is shared by several objects; a quoted reference would be ambiguous."
+                        r#"Caption "{caption}" is shared by several objects; a quoted reference would be ambiguous."#,
                     )
                 } else {
-                    format!("Quoted caption reference \"{caption}\" resolves to object {label}.")
+                    format!(r#"Quoted caption reference "{caption}" resolves to object {label}."#)
                 },
                 kind: CompletionKind::Object,
             }
@@ -1480,9 +1484,9 @@ fn object_item(project: &Project, label: &Label, object: &GeometricObject) -> Co
     let latex = definition.map_or_else(
         || {
             format!(
-                "{} = \\mathrm{{{}}}",
+                r"{} = \mathrm{{{}}}",
                 crate::math::label_latex(label),
-                object_kind(object)
+                object_kind(object),
             )
         },
         |definition| crate::math::algebra_latex(label, definition),
@@ -1490,7 +1494,7 @@ fn object_item(project: &Project, label: &Label, object: &GeometricObject) -> Co
     let caption = project.captions.get(label).cloned();
     let caption_text = caption
         .as_ref()
-        .map_or_else(String::new, |caption| format!(" caption: \"{caption}\""));
+        .map_or_else(String::new, |caption| format!(r#" caption: "{caption}""#));
     CompletionItem {
         insert: label.to_string(),
         label: label.to_string(),

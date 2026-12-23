@@ -1,13 +1,3 @@
-use bevy::prelude::*;
-use bevy::{
-    input::mouse::{MouseMotion, MouseWheel},
-    window::PrimaryWindow,
-};
-use bevy_egui::{EguiContexts, egui};
-use geodesic_core::GeoCommand;
-
-use crate::state::{ActiveTool, CanvasContextMenu, DragGesture, GuiState, InputModifiers};
-
 use super::drag::{apply_drag, drag_preview, drag_target};
 use super::pointer::{ButtonState, CanvasPointer, TwoFingerDelta};
 use super::selection::{
@@ -16,6 +6,12 @@ use super::selection::{
 };
 use super::tools::{apply_tool_click, tool_hover_target};
 use super::view::{canvas_contains, pan_camera, screen_to_world, zoom_about};
+use crate::state::{ActiveTool, CanvasContextMenu, DragGesture, GuiState, InputModifiers};
+use bevy::input::mouse::{MouseMotion, MouseWheel};
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use bevy_egui::{EguiContexts, egui};
+use geodesic_core::GeoCommand;
 
 #[allow(
     clippy::needless_pass_by_value,
@@ -83,13 +79,13 @@ pub(crate) fn canvas_input(
     if !cursor_is_on_canvas && !canvas_gesture_active {
         // Write only when something is set, so idle frames leave `GuiState`
         // unchanged and the canvas can skip rebuilding its mesh.
-        if state.dragging.is_some()
+        let has_transient_state = state.dragging.is_some()
             || state.preview.is_some()
             || state.pan_cursor.is_some()
             || state.middle_pan_cursor.is_some()
             || !state.hovered.is_empty()
-            || state.cursor_world.is_some()
-        {
+            || state.cursor_world.is_some();
+        if has_transient_state {
             state.dragging = None;
             state.preview = None;
             state.pan_cursor = None;
@@ -256,10 +252,12 @@ pub(crate) fn canvas_input(
     let egui_wants_keyboard = egui_contexts
         .ctx_mut()
         .is_ok_and(|context| context.egui_wants_keyboard_input());
+    let delete_pressed =
+        keyboard.just_pressed(KeyCode::Delete) || keyboard.just_pressed(KeyCode::Backspace);
     if cursor_is_on_canvas
         && !egui_wants_keyboard
         && state.active_tool == ActiveTool::Move
-        && (keyboard.just_pressed(KeyCode::Delete) || keyboard.just_pressed(KeyCode::Backspace))
+        && delete_pressed
     {
         delete_selection(state.as_mut());
     }

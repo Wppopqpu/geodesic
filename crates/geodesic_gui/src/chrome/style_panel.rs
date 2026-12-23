@@ -1,10 +1,7 @@
+use crate::presentation::{egui_color, hex_color};
+use crate::state::GuiState;
 use bevy_egui::egui;
 use geodesic_core::Label;
-
-use crate::{
-    presentation::{egui_color, hex_color},
-    state::GuiState,
-};
 
 fn palette_swatch(ui: &mut egui::Ui, color: &str) -> egui::Response {
     ui.add(
@@ -226,7 +223,7 @@ fn show_edited_preset(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEdi
         "category default"
     };
     ui.weak(format!(
-        "Editing preset {preset} ({origin}): every user changes together."
+        "Editing preset {preset} ({origin}): every user changes together.",
     ));
     ui.horizontal(|ui| {
         if ui
@@ -472,7 +469,7 @@ fn show_caption_editor(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEd
         .unwrap_or_default();
     let response = ui.add(
         egui::TextEdit::singleline(&mut caption)
-            .hint_text("e.g. \\alpha + \\beta")
+            .hint_text(r"e.g. \alpha + \beta")
             .desired_width(f32::INFINITY),
     );
     if response.changed() {

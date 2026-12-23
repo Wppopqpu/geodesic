@@ -58,7 +58,7 @@ pub(super) fn show_regular_polygon_dialog(context: &egui::Context, state: &mut G
                         state.select_only(label.clone());
                         state.message = format!(
                             "created regular polygon {label} with {} vertex points",
-                            vertices.len()
+                            vertices.len(),
                         );
                         state.sync_lisp_draft();
                     }

@@ -61,14 +61,14 @@ mod tests {
             construction.evaluate().expect("snapshot").object(&point),
             Some(GeometricObject::Point(ProjectivePoint::real_affine(
                 2.0, 3.0
-            )))
+            ))),
         );
         execute_command(&mut construction, ":undo").expect("undo");
         assert_eq!(
             construction.evaluate().expect("snapshot").object(&point),
             Some(GeometricObject::Point(ProjectivePoint::real_affine(
                 0.0, 0.0
-            )))
+            ))),
         );
     }
 
@@ -95,7 +95,7 @@ mod tests {
                     .expect("evaluation")
                     .object(&label)
                     .is_none(),
-                "{label} should be removed by undo"
+                "{label} should be removed by undo",
             );
         }
         for label in ["circle", "arc", "sector", "semi"] {
@@ -106,7 +106,7 @@ mod tests {
                     .evaluate()
                     .expect("evaluation")
                     .object(&label)
-                    .is_some()
+                    .is_some(),
             );
         }
     }
@@ -146,11 +146,11 @@ mod tests {
                 "perpendicular",
                 "parallel",
                 "point_on_locus"
-            ]
+            ],
         );
         assert_eq!(
             completion_inserts(command_completions(&project, ":un")),
-            vec!["unmark", "undo"]
+            vec!["unmark", "undo"],
         );
         assert_eq!(
             completion_inserts(command_completions(&project, ":")),
@@ -200,7 +200,7 @@ mod tests {
                 "show",
                 "undo",
                 "redo"
-            ]
+            ],
         );
     }
 
@@ -216,12 +216,12 @@ mod tests {
         assert!(
             item.documentation.contains("Draw an infinite line"),
             "{}",
-            item.documentation
+            item.documentation,
         );
         assert!(
             item.documentation.contains("Arguments:"),
             "{}",
-            item.documentation
+            item.documentation,
         );
     }
 
@@ -239,7 +239,7 @@ mod tests {
         let snapshot = construction.evaluate().expect("snapshot");
         assert!(
             matches!(snapshot.object(&label), Some(GeometricObject::Point(_))),
-            "constrained point should evaluate"
+            "constrained point should evaluate",
         );
     }
 
@@ -251,7 +251,7 @@ mod tests {
 
         assert_eq!(
             completion_inserts(command_completions(&project, ":line diagonal point_")),
-            vec!["point_a", "point_b"]
+            vec!["point_a", "point_b"],
         );
         let new_labels = completion_inserts(command_completions(&project, ":point "));
         assert!(new_labels.contains(&"point_1".to_owned()), "{new_labels:?}");
@@ -259,11 +259,11 @@ mod tests {
             new_labels
                 .iter()
                 .all(|label| label != "point_a" && label != "point_b"),
-            "existing labels are not new labels: {new_labels:?}"
+            "existing labels are not new labels: {new_labels:?}",
         );
         assert_eq!(
             completion_inserts(command_completions(&project, ":move point_")),
-            vec!["point_a", "point_b"]
+            vec!["point_a", "point_b"],
         );
     }
 
@@ -294,7 +294,7 @@ mod tests {
 
         assert_eq!(
             completion_inserts(command_completions(&project, ":center x ")),
-            vec!["c"]
+            vec!["c"],
         );
     }
 
@@ -322,12 +322,12 @@ mod tests {
     fn completion_replaces_only_the_current_token() {
         assert_eq!(
             replace_completion(":line diagonal point_", "point_a"),
-            ":line diagonal point_a"
+            ":line diagonal point_a",
         );
         assert_eq!(replace_completion(":po", "point"), ":point");
         assert_eq!(
             replace_completion(":point point_a  ", "point_b"),
-            ":point point_a  point_b"
+            ":point point_a  point_b",
         );
     }
 
@@ -338,20 +338,20 @@ mod tests {
         execute_project_command(&mut state, ":point B 2 0").expect("point");
         execute_project_command(&mut state, r#":caption A "J""#).expect("caption");
 
-        let completions = command_completions(&state.project, ":segment s \"");
+        let completions = command_completions(&state.project, r#":segment s ""#);
         assert!(
             completions
                 .items
                 .iter()
-                .any(|item| item.insert == "\"J\"" && item.label == "A"),
+                .any(|item| item.insert == r#""J""# && item.label == "A"),
             "{:?}",
-            completions.items
+            completions.items,
         );
 
-        execute_project_command(&mut state, ":segment s \"J\" B").expect("caption reference");
+        execute_project_command(&mut state, r#":segment s "J" B"#).expect("caption reference");
         let saved = geodesic_io::save(&state.project);
         assert!(saved.contains("(segment s A B)"), "{saved}");
-        assert!(!saved.contains("(segment s \"J\""), "{saved}");
+        assert!(!saved.contains(r#"(segment s "J""#), "{saved}");
     }
 
     #[test]
@@ -362,7 +362,7 @@ mod tests {
         execute_project_command(&mut state, r#":caption A "J""#).expect("caption");
         execute_project_command(&mut state, r#":caption B "J""#).expect("caption");
         let error =
-            execute_project_command(&mut state, ":segment s \"J\" A").expect_err("ambiguous");
+            execute_project_command(&mut state, r#":segment s "J" A"#).expect_err("ambiguous");
         assert!(error.contains("ambiguous"), "{error}");
     }
 
@@ -375,7 +375,7 @@ mod tests {
         let label = Label::parse("A").expect("label");
         assert_eq!(
             state.project.captions.get(&label).map(String::as_str),
-            Some("J")
+            Some("J"),
         );
     }
 
@@ -383,15 +383,15 @@ mod tests {
     fn command_hints_describe_the_expected_arguments() {
         assert_eq!(
             command_hint(":"),
-            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :reflect_line | :reflect_point | :translate | :rotate | :rotate_pairs | :dilate | :circle_center_point | :circle_center_radius | :circle_three_points | :conic_five_points | :ellipse | :hyperbola | :parabola | :center | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :perpendicular | :parallel | :intersection | :intersection_remaining | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :caption | :mark | :unmark | :hide | :show | :undo | :redo"
+            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :reflect_line | :reflect_point | :translate | :rotate | :rotate_pairs | :dilate | :circle_center_point | :circle_center_radius | :circle_three_points | :conic_five_points | :ellipse | :hyperbola | :parabola | :center | :circular_arc | :circular_sector | :semicircle | :midpoint | :perpendicular_bisector | :perpendicular | :parallel | :intersection | :intersection_remaining | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :caption | :mark | :unmark | :hide | :show | :undo | :redo",
         );
         assert_eq!(
             command_hint(":line diagonal"),
-            "usage: :line label point_a point_b"
+            "usage: :line label point_a point_b",
         );
         assert_eq!(
             command_hint(":unknown"),
-            "unknown command; use a geometry command or :move, :undo, :redo"
+            "unknown command; use a geometry command or :move, :undo, :redo",
         );
     }
 
@@ -441,7 +441,7 @@ mod tests {
                 .iter()
                 .filter(|(label, _)| !construction.is_builtin(label))
                 .count(),
-            9
+            9,
         );
         assert!(matches!(
             evaluation.object(&geodesic_core::Label::parse("circle").expect("label")),
@@ -548,7 +548,7 @@ mod tests {
                 scale,
             ));
             assert!(
-                (crate::point_selection_radius_world(diameter, scale) / scale - 15.0).abs() < 1e-5
+                (crate::point_selection_radius_world(diameter, scale) / scale - 15.0).abs() < 1e-5,
             );
         }
     }
@@ -575,7 +575,7 @@ mod tests {
         assert_eq!(rgb("#1565c0"), [21, 101, 192]);
         assert_eq!(
             hex_color(bevy_egui::egui::Color32::from_rgb(255, 0, 16)),
-            "#ff0010"
+            "#ff0010",
         );
     }
 
@@ -691,15 +691,15 @@ mod tests {
 
         assert_eq!(
             crate::canvas::context_menu_target(Some(&line), &candidates),
-            Some(line.clone())
+            Some(line.clone()),
         );
         assert_eq!(
             crate::canvas::context_menu_target(None, &candidates),
-            Some(point_a.clone())
+            Some(point_a.clone()),
         );
         assert_eq!(
             crate::canvas::context_menu_alternatives(&candidates, &line),
-            vec![point_a, point_b]
+            vec![point_a, point_b],
         );
     }
 
@@ -753,7 +753,7 @@ mod tests {
         assert!(state.project_is_editable());
         assert_eq!(
             state.lisp_draft.source,
-            format!("(geodesic {})", geodesic_io::SCHEMA_VERSION)
+            format!("(geodesic {})", geodesic_io::SCHEMA_VERSION),
         );
     }
 
@@ -795,7 +795,7 @@ mod tests {
         assert!(!line.is_incident_with(ProjectivePoint::real_affine(4.0, 0.0)));
         assert_eq!(
             state.project.construction, formal_construction,
-            "preview is not committed"
+            "preview is not committed",
         );
     }
 
@@ -814,7 +814,7 @@ mod tests {
         assert!(state.undo_last());
         assert!(
             state.project.object_styles.is_empty(),
-            "one drag is one undo unit"
+            "one drag is one undo unit",
         );
         assert!(!state.undo_last());
         assert!(state.redo_last());
@@ -844,7 +844,7 @@ mod tests {
             state.project.object_styles.get(&label),
             Some(&geodesic_document::StyleBinding::Concrete(
                 geodesic_document::ObjectStyle::default()
-            ))
+            )),
         );
         assert!(state.undo_last());
         assert!(state.project.object_styles.is_empty());
@@ -883,7 +883,7 @@ mod tests {
                 .project
                 .construction
                 .definitions()
-                .all(|(label, _)| label != &second)
+                .all(|(label, _)| label != &second),
         );
         assert!(state.undo_last());
         assert!(state.project.object_styles.is_empty());
@@ -922,7 +922,7 @@ mod tests {
         let label = Label::parse("A").expect("label");
         assert_eq!(
             state.project.captions.get(&label),
-            Some(&r"\alpha + \beta".to_owned())
+            Some(&r"\alpha + \beta".to_owned()),
         );
         execute_project_command(&mut state, ":caption A").expect("clear");
         assert!(state.project.captions.is_empty());
@@ -937,7 +937,7 @@ mod tests {
                 assert!(
                     crate::command::has_command(name),
                     "{} -> {name}",
-                    tool.name()
+                    tool.name(),
                 );
             }
         }
@@ -1002,7 +1002,7 @@ mod tests {
                 snapshot
                     .object(&Label::parse(label).expect("label"))
                     .is_some(),
-                "{label}"
+                "{label}",
             );
         }
     }
@@ -1033,7 +1033,7 @@ mod tests {
         assert!(point.x.abs() < 1e-9);
         assert!(
             (point.y - 2.0).abs() < 1e-9,
-            "branch 2 is the second solution along the line, got {point:?}"
+            "branch 2 is the second solution along the line, got {point:?}",
         );
     }
 
@@ -1110,17 +1110,17 @@ mod tests {
         state.cursor_world = Some(Vec2::ZERO);
         let normal = state.display_style(&label).opacity;
         assert!(
-            (normal - base * f64::from(crate::state::HIDDEN_OBJECT_OPACITY)).abs() < f64::EPSILON
+            (normal - base * f64::from(crate::state::HIDDEN_OBJECT_OPACITY)).abs() < f64::EPSILON,
         );
         state.active_tool = crate::state::ActiveTool::Visibility;
         let ghosted = state.display_style(&label).opacity;
         assert!(
             (ghosted - base * f64::from(crate::state::HIDDEN_OBJECT_TOOL_OPACITY)).abs()
-                < f64::EPSILON
+                < f64::EPSILON,
         );
         assert!(
             ghosted > normal,
-            "the show/hide tool must strengthen the ghost"
+            "the show/hide tool must strengthen the ghost",
         );
     }
 

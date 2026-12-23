@@ -45,7 +45,7 @@ fn polygon_tracks_vertices_and_undo_without_creating_edges() {
             .evaluate()
             .expect("snapshot")
             .object(&label("P")),
-        Some(before)
+        Some(before),
     );
     construction
         .apply(GeoCommand::Remove { label: label("A") })
@@ -55,7 +55,7 @@ fn polygon_tracks_vertices_and_undo_without_creating_edges() {
             .evaluate()
             .expect("snapshot")
             .object(&label("P"))
-            .is_none()
+            .is_none(),
     );
     construction.undo().expect("undo remove");
     assert!(
@@ -63,7 +63,7 @@ fn polygon_tracks_vertices_and_undo_without_creating_edges() {
             .evaluate()
             .expect("snapshot")
             .object(&label("P"))
-            .is_some()
+            .is_some(),
     );
 }
 
@@ -99,7 +99,7 @@ fn polygon_translation_is_atomic_and_undoable() {
             .object(&label("A")),
         Some(GeometricObject::Point(ProjectivePoint::real_affine(
             2.0, -1.0
-        )))
+        ))),
     );
     construction.undo().expect("undo");
     assert_eq!(construction.evaluate().expect("snapshot"), before);
@@ -146,13 +146,13 @@ fn translated_polygon_depends_on_source_without_mutating_it() {
     };
     assert_eq!(
         image.vertices()[0],
-        crate::RealAffinePoint { x: 2.0, y: 3.0 }
+        crate::RealAffinePoint { x: 2.0, y: 3.0 },
     );
     assert_eq!(
         snapshot.object(&label("A")),
         Some(GeometricObject::Point(ProjectivePoint::real_affine(
             0.0, 0.0
-        )))
+        ))),
     );
     construction
         .apply(GeoCommand::MovePoint {
@@ -169,7 +169,7 @@ fn translated_polygon_depends_on_source_without_mutating_it() {
     };
     assert_eq!(
         image.vertices()[0],
-        crate::RealAffinePoint { x: 3.0, y: 4.0 }
+        crate::RealAffinePoint { x: 3.0, y: 4.0 },
     );
     construction.undo().expect("undo");
     assert_eq!(construction.evaluate().expect("snapshot"), snapshot);
@@ -181,7 +181,7 @@ fn translated_polygon_depends_on_source_without_mutating_it() {
             .evaluate()
             .expect("snapshot")
             .object(&label("Q"))
-            .is_none()
+            .is_none(),
     );
 }
 
@@ -213,7 +213,7 @@ fn polygon_area_tracks_changes_and_recovers_from_degeneracy() {
             .evaluate()
             .expect("snapshot")
             .object(&label("area")),
-        Some(GeometricObject::Measurement(6.0))
+        Some(GeometricObject::Measurement(6.0)),
     );
     construction
         .apply(GeoCommand::MovePoint {
@@ -226,7 +226,7 @@ fn polygon_area_tracks_changes_and_recovers_from_degeneracy() {
             .evaluate()
             .expect("snapshot")
             .object(&label("area"))
-            .is_none()
+            .is_none(),
     );
     construction.undo().expect("undo");
     assert_eq!(
@@ -234,7 +234,7 @@ fn polygon_area_tracks_changes_and_recovers_from_degeneracy() {
             .evaluate()
             .expect("snapshot")
             .object(&label("area")),
-        Some(GeometricObject::Measurement(6.0))
+        Some(GeometricObject::Measurement(6.0)),
     );
 }
 
@@ -282,7 +282,7 @@ fn regular_polygon_recomputes_and_recovers_after_degenerate_side() {
     assert!(
         construction
             .definitions()
-            .all(|(name, _)| name != &label("P"))
+            .all(|(name, _)| name != &label("P")),
     );
 }
 
@@ -320,7 +320,7 @@ fn regular_polygon_can_move_as_one_undo_unit() {
             .object(&label("A")),
         Some(GeometricObject::Point(ProjectivePoint::real_affine(
             2.0, 3.0
-        )))
+        ))),
     );
     construction.undo().expect("undo");
     assert_eq!(construction.evaluate().expect("snapshot"), before);
@@ -362,7 +362,7 @@ fn regular_polygon_vertices_are_dependent_points() {
                 index: 5,
             })
             .is_err(),
-        "a vertex index beyond the side count is rejected"
+        "a vertex index beyond the side count is rejected",
     );
     let before = point_at(&construction, "C");
     assert!(before.is_equivalent_to(ProjectivePoint::real_affine(2.0, 2.0)));
@@ -385,7 +385,7 @@ fn regular_polygon_vertices_are_dependent_points() {
     assert!(vertex.is_equivalent_to(ProjectivePoint::real_affine(third.x, third.y)));
     assert!(
         !vertex.is_equivalent_to(before),
-        "the vertex follows the polygon"
+        "the vertex follows the polygon",
     );
 
     construction
@@ -408,6 +408,6 @@ fn regular_polygon_vertices_are_dependent_points() {
         construction
             .definitions()
             .all(|(name, _)| name != &label("C") && name != &label("D")),
-        "removing the polygon removes its vertices"
+        "removing the polygon removes its vertices",
     );
 }

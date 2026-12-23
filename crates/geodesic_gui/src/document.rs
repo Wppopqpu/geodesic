@@ -36,7 +36,7 @@ pub(crate) fn load_project(name: &str, bytes: &[u8]) -> Result<(Project, String)
                 let message = format!(
                     "imported {} object(s); {} compatibility placeholder(s)",
                     report.converted,
-                    report.placeholders.len()
+                    report.placeholders.len(),
                 );
                 (project, message)
             })
@@ -97,11 +97,11 @@ mod tests {
         assert!(!is_archive_name("diagram.geodesic.lisp"));
         assert_eq!(
             project_file_name(Some("diagram.geodesic.lisp")),
-            "diagram.geodesic.lisp"
+            "diagram.geodesic.lisp",
         );
         assert_eq!(
             project_file_name(Some("archive.ggb")),
-            super::DEFAULT_PROJECT_FILE_NAME
+            super::DEFAULT_PROJECT_FILE_NAME,
         );
         assert_eq!(project_file_name(None), super::DEFAULT_PROJECT_FILE_NAME);
         assert_eq!(svg_file_name(Some("diagram.geodesic.lisp")), "diagram.svg");
@@ -124,13 +124,13 @@ mod tests {
         let by_name = load_project("archive.ggb", b"not a zip").expect_err("invalid archive");
         assert!(
             by_name.contains("could not import archive.ggb"),
-            "{by_name}"
+            "{by_name}",
         );
         let by_content = load_project("archive.bin", b"PK\x03\x04not a zip")
             .expect_err("invalid archive content");
         assert!(
             by_content.contains("could not import archive.bin"),
-            "{by_content}"
+            "{by_content}",
         );
     }
 
@@ -139,7 +139,7 @@ mod tests {
         let error = load_project("broken.geodesic.lisp", &[0xff, 0xfe]).expect_err("invalid utf8");
         assert!(
             error.contains("could not read broken.geodesic.lisp"),
-            "{error}"
+            "{error}",
         );
     }
 
@@ -159,7 +159,7 @@ mod tests {
         assert!(svg.starts_with("<svg"), "{svg}");
         let root = svg.split('>').next().expect("root");
         let value = |name: &str| -> String {
-            root.split(&format!("{name}=\""))
+            root.split(&format!(r#"{name}=""#))
                 .nth(1)
                 .and_then(|rest| rest.split('"').next())
                 .unwrap_or_else(|| panic!("missing {name} in {root}"))
@@ -169,8 +169,9 @@ mod tests {
         let height: f64 = value("height").parse().expect("height");
         let view_box: Vec<f64> = value("viewBox")
             .split_whitespace()
-            .map(|part| part.parse().expect("viewBox component"))
-            .collect();
+            .map(str::parse)
+            .collect::<Result<_, _>>()
+            .expect("viewBox component");
         let normal = geodesic_presentation::NORMAL_WORLD_PER_PIXEL;
         assert!((width - view_box[2] / normal).abs() < 1e-9, "{root}");
         assert!((height - view_box[3] / normal).abs() < 1e-9, "{root}");

@@ -651,7 +651,7 @@ mod tests {
                     .intersection(line(1.0, 0.0, -4.0))
                     .expect("parallel intersection")
                     .renderability(),
-                Renderability::AtInfinity
+                Renderability::AtInfinity,
             );
             assert!(vertical.intersection(line(2.0, 0.0, -4.0)).is_err());
             assert!(vertical.intersection(line(1.0, 0.0, -2.0 - 1e-10)).is_err());
@@ -678,7 +678,7 @@ mod tests {
             assert_eq!(
                 line.coefficients()[1].im.to_bits(),
                 imaginary.to_bits(),
-                "classification must not modify the complex object"
+                "classification must not modify the complex object",
             );
         }
     }
@@ -689,11 +689,11 @@ mod tests {
         assert_eq!(point(0.0.into()).renderability(), Renderability::AtInfinity);
         assert_eq!(
             point(1e-12.into()).renderability(),
-            Renderability::NumericallyUncertain
+            Renderability::NumericallyUncertain,
         );
         assert_eq!(
             point(super::ComplexCoordinate::new(0.0, 1e-12)).renderability(),
-            Renderability::NumericallyUncertain
+            Renderability::NumericallyUncertain,
         );
         let non_real = ProjectivePoint::new(
             1.0.into(),
@@ -728,7 +728,7 @@ mod tests {
                 .intersection(horizontal)
                 .expect("unique intersection")
                 .renderability(),
-            Renderability::Renderable(RealAffinePoint { x: 2.0, y: 3.0 })
+            Renderability::Renderable(RealAffinePoint { x: 2.0, y: 3.0 }),
         );
     }
 
@@ -757,7 +757,7 @@ mod tests {
             let parameter = line.affine_parameter(expected).expect("parameter");
             assert!(
                 (parameter - 0.75).abs() < 1e-12,
-                "parameter round trip failed at angle {angle}: {parameter}"
+                "parameter round trip failed at angle {angle}: {parameter}",
             );
         }
     }
