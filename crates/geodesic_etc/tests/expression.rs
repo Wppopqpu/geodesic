@@ -1,0 +1,85 @@
+//! Public API checks for ETC expression parsing and evaluation.
+
+use geodesic_etc::{CenterDetail, CenterKind, EtcError, ReferenceTriangle, evaluate_expression};
+
+fn triangle() -> ReferenceTriangle {
+    match ReferenceTriangle::new(4.0, 5.0, 6.0) {
+        Ok(triangle) => triangle,
+        Err(error) => panic!("4-5-6 must be a valid triangle: {error}"),
+    }
+}
+
+fn evaluate(expression: &str) -> Result<f64, EtcError> {
+    evaluate_expression(expression, &triangle())
+}
+
+#[test]
+fn implicit_multiplication_matches_explicit_products() {
+    let triangle = triangle();
+    assert!((evaluate("2R").expect("2R") - 2.0 * triangle.circumradius()).abs() < 1e-12);
+    assert!((evaluate("bc").expect("bc") - triangle.b() * triangle.c()).abs() < 1e-12);
+    assert!((evaluate("sinA").expect("sinA") - triangle.angle_a().sin()).abs() < 1e-12);
+    assert!(
+        (evaluate("a(b + c)").expect("distributed")
+            - (triangle.a() * (triangle.b() + triangle.c())))
+        .abs()
+            < 1e-12,
+    );
+}
+
+#[test]
+fn function_application_binds_tighter_than_implicit_products() {
+    let triangle = triangle();
+    let sin_2a = evaluate("sin 2A").expect("sin 2A");
+    assert!((sin_2a - (2.0 * triangle.angle_a()).sin()).abs() < 1e-12);
+    let mixed = evaluate("sin A cos B").expect("sin A cos B");
+    let expected = triangle.angle_a().sin() * triangle.angle_b().cos();
+    assert!((mixed - expected).abs() < 1e-12);
+}
+
+#[test]
+fn parser_reports_descriptive_errors() {
+    assert!(matches!(
+        evaluate("a + q"),
+        Err(EtcError::UnknownSymbol { .. })
+    ));
+    assert!(matches!(evaluate("a +"), Err(EtcError::UnexpectedEnd)));
+    assert!(matches!(evaluate("(a + b"), Err(EtcError::UnexpectedEnd)));
+    assert!(matches!(evaluate("a / 0"), Err(EtcError::DivisionByZero)));
+    assert!(matches!(evaluate("sqrt(-1)"), Err(EtcError::NonFinite)));
+    assert!(matches!(
+        evaluate("1.2.3"),
+        Err(EtcError::InvalidNumber { .. })
+    ));
+    assert!(matches!(
+        evaluate("a @ b"),
+        Err(EtcError::UnexpectedCharacter { .. })
+    ));
+    assert!(matches!(evaluate("   "), Err(EtcError::EmptyExpression)));
+}
+
+#[test]
+fn malformed_center_expression_reports_component_count() {
+    let detail = CenterDetail {
+        kind: CenterKind::Barycentric,
+        coordinates: "a : b".to_owned(),
+        description: None,
+    };
+    assert!(matches!(
+        detail.barycentric(&triangle()),
+        Err(EtcError::ComponentCount { found: 2 })
+    ));
+}
+
+#[test]
+fn zero_homogeneous_weights_are_rejected() {
+    let detail = CenterDetail {
+        kind: CenterKind::Barycentric,
+        coordinates: "0 : 0 : 0".to_owned(),
+        description: None,
+    };
+    assert!(matches!(
+        detail.barycentric(&triangle()),
+        Err(EtcError::ZeroWeights)
+    ));
+}

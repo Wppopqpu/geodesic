@@ -1,0 +1,13 @@
+[package]
+name = "geodesic_etc"
+version = "0.1.0"
+edition = "2024"
+description = "Embedded Encyclopedia of Triangle Centers data and ETC expression evaluation"
+
+[dependencies]
+serde_json = "1.0.145"
+thiserror = "2.0.17"
+zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true

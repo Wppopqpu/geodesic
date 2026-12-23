@@ -21,3 +21,20 @@ export.
 
 Toolbar icons are not external assets. They are vector drawings generated at
 runtime from the geodesic sources in `crates/geodesic_gui/icons/`.
+
+## Encyclopedia of Triangle Centers
+
+Triangle-center data used by `geodesic_etc`.
+
+- **Source:** Clark Kimberling, *Encyclopedia of Triangle Centers* (ETC),
+  <https://faculty.evansville.edu/ck6/encyclopedia/etc.html>
+- **Derived data:** `crates/geodesic_etc/assets/etc_centers.zip` is generated
+  from a compiled ETC center document. It is not a verbatim ETC asset.
+- **Attribution:** Center ids, names, formulas, and descriptions are Clark
+  Kimberling's ETC material.
+- **Use:** Non-commercial use only, consistent with the Geodesic license.
+- **Regenerate:** `cargo run -p geodesic_etc --example generate_archive -- <input.json> <output.zip>`
+
+| Geodesic file | SHA-256 |
+| --- | --- |
+| `crates/geodesic_etc/assets/etc_centers.zip` | `35704b36b30fd33851e8682c0b9d16eb438d0f8a01a7065bc9818cb9404151f2` |
