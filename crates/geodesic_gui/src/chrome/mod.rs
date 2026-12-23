@@ -190,6 +190,7 @@ pub(crate) fn application_chrome(
     tool_hud::show_tool_hud(context, &mut state, *platform);
     let mut viewport_ui = viewport_ui(context);
     paint_canvas_backdrop(context, &viewport_ui, &glass);
+    show_canvas_captions(&viewport_ui, &state, &math, &windows, *platform);
     let command_bar_tab_pressed = command_bar::handle_command_bar_shortcuts(context, &mut state);
     state.reconcile_lisp_draft(context.input(|input| input.time));
     show_document_chrome(
@@ -251,7 +252,41 @@ fn show_document_chrome(
     toolbar::show_toolbar(ui, state, files, view, math, platform);
 }
 
-/// Draws the canvas overlays for every visible pane: axis labels, captions,
+/// Draws every visible pane's captions in the canvas layer, under the chrome.
+///
+/// Captions belong to the canvas: drawing them before the frosted panels keeps
+/// them from floating over the UI, and the pane clip stops them at its edge.
+fn show_canvas_captions(
+    ui: &egui::Ui,
+    state: &GuiState,
+    math: &crate::math::MathTypesetting,
+    windows: &Query<&Window, With<PrimaryWindow>>,
+    platform: UiPlatform,
+) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let rects = crate::canvas::pane_rects(window, state, platform);
+    let caption_color = crate::presentation::egui_color(geodesic_document::flandre::MATHROSE);
+    for slot in PaneSlot::ALL {
+        if slot == PaneSlot::Right && !state.right_pane_visible() {
+            continue;
+        }
+        let Some(rect) = rects[slot.index()] else {
+            continue;
+        };
+        let pane_rect = egui::Rect::from_min_max(
+            egui::pos2(rect.min.x, rect.min.y),
+            egui::pos2(rect.max.x, rect.max.y),
+        );
+        let view = state.pane(slot).view;
+        if let Some(document) = state.workspace.document(state.pane(slot).document) {
+            captions::draw_captions(ui, document, view, pane_rect, math, caption_color);
+        }
+    }
+}
+
+/// Draws the canvas overlays for every visible pane: axis labels,
 /// the view controls, and the active-pane indication.
 fn show_canvas_overlays(
     ui: &mut egui::Ui,
@@ -266,7 +301,6 @@ fn show_canvas_overlays(
     let rects = crate::canvas::pane_rects(window, state, platform);
     let system_theme = crate::presentation::system_theme(windows);
     let palette = crate::presentation::canvas_palette(system_theme);
-    let caption_color = crate::presentation::egui_color(geodesic_document::flandre::MATHROSE);
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE)
         .show(ui, |ui| {
@@ -291,7 +325,6 @@ fn show_canvas_overlays(
                         math,
                         document.project.canvas.axes,
                     );
-                    captions::draw_captions(ui, document, view, pane_rect, math, caption_color);
                 }
                 view_controls::show_view_overlay(ui, state, platform, pane_rect, slot);
             }

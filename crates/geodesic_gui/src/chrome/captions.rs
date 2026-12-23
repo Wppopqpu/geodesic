@@ -70,7 +70,10 @@ pub(super) fn draw_captions(
     let view = CaptionView::new(rect, view);
     let obstacles = caption_obstacles(document, snapshot, view);
     let entries = caption_entries(document, snapshot, font, color, view);
-    paint_captions(ui.painter(), font, &entries, &obstacles, color);
+    // Captions belong to their pane: never bleed into the neighbouring pane or
+    // over the chrome.
+    let painter = pane_painter(ui, rect);
+    paint_captions(&painter, font, &entries, &obstacles, color);
 }
 
 /// Screen positions of visible points, which captions try to avoid.
@@ -219,4 +222,28 @@ fn paint_caption(
         egui::FontId::proportional(geodesic_presentation::CAPTION_FONT_SIZE_PT as f32),
         color,
     );
+}
+
+/// Painter restricted to one pane's rectangle.
+fn pane_painter(ui: &egui::Ui, rect: egui::Rect) -> egui::Painter {
+    ui.painter().with_clip_rect(rect)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn caption_painter_is_clipped_to_the_pane() {
+        let context = egui::Context::default();
+        let pane = egui::Rect::from_min_size(egui::pos2(12.0, 34.0), egui::vec2(320.0, 180.0));
+        let mut clipped = None;
+        let mut output = context.run_ui(egui::RawInput::default(), |context| {
+            egui::CentralPanel::default().show(context, |ui| {
+                clipped = Some(pane_painter(ui, pane).clip_rect());
+            });
+        });
+        output.textures_delta.clear();
+        assert_eq!(clipped, Some(pane));
+    }
 }
