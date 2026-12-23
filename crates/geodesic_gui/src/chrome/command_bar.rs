@@ -4,8 +4,10 @@ use crate::command::{
 };
 use crate::presentation::submit_command;
 use crate::soft_keyboard::{keyboard_inset, keyboard_padding, request_soft_keyboard};
-use crate::state::{COMMAND_BAR_HEIGHT, GuiState, MESSAGE_BAR_VERTICAL_PADDING, UiPlatform};
+use crate::state::{GuiState, MESSAGE_BAR_VERTICAL_PADDING, UiPlatform};
 use bevy_egui::egui;
+
+use super::touch;
 
 /// Height reserved under the input for signature help.
 const SIGNATURE_ROW_HEIGHT: f32 = 20.0;
@@ -15,6 +17,8 @@ const TOUCH_CONTROL_HEIGHT: f32 = 44.0;
 const TOUCH_CONTROL_GAP: f32 = 6.0;
 /// Height of the tappable strip which opens the command bar on touch screens.
 const TOUCH_LAUNCHER_HEIGHT: f32 = 44.0;
+/// Launcher panel height: the button plus the panel frame margin.
+const TOUCH_LAUNCHER_PANEL_HEIGHT: f32 = 52.0;
 
 pub(super) fn handle_command_bar_shortcuts(context: &egui::Context, state: &mut GuiState) -> bool {
     // A visible but unfocused bar (after clicking the canvas) re-enters on `:`.
@@ -86,7 +90,7 @@ pub(super) fn show_command_bar(
             }
         });
     if platform.shows_command_touch_ui() && !state.command_bar_visible {
-        request_soft_keyboard(false);
+        request_soft_keyboard(false, "");
     }
 }
 
@@ -97,13 +101,13 @@ fn command_panel_height(platform: UiPlatform, inset: f32) -> f32 {
     } else {
         0.0
     };
-    COMMAND_BAR_HEIGHT + SIGNATURE_ROW_HEIGHT + touch_controls + keyboard_padding(inset)
+    platform.command_bar_height() + SIGNATURE_ROW_HEIGHT + touch_controls + keyboard_padding(inset)
 }
 
 /// Height of the launcher strip shown while the command bar is closed.
 fn launcher_panel_height(platform: UiPlatform, inset: f32) -> f32 {
     if platform.shows_command_touch_ui() {
-        TOUCH_LAUNCHER_HEIGHT + keyboard_padding(inset)
+        TOUCH_LAUNCHER_PANEL_HEIGHT + keyboard_padding(inset)
     } else {
         0.0
     }
@@ -138,7 +142,7 @@ fn show_command_launcher(
             );
             if response.clicked() {
                 open_command_bar(state);
-                request_soft_keyboard(true);
+                request_soft_keyboard(true, &state.command);
             }
             if inset > f32::EPSILON {
                 ui.add_space(inset);
@@ -189,19 +193,22 @@ fn show_command_input(
     let had_focus = ui.memory(|memory| memory.has_focus(input_id));
     let popup_expected = had_focus && !state.completion.dismissed && !completions.items.is_empty();
     let keys = consume_command_keys(ui, had_focus, popup_expected);
-    let mut text_edit = egui::TextEdit::singleline(&mut state.command)
+    let text_edit = egui::TextEdit::singleline(&mut state.command)
         .id(input_id)
         .font(egui::TextStyle::Monospace)
+        .min_size(touch::text_edit_min_size(platform))
         .lock_focus(true)
         .show(ui);
     if state.command_bar_focus_requested {
         text_edit.response.request_focus();
         state.command_bar_focus_requested = false;
     }
-    // Tapping the input directly must also focus the hidden editable view;
-    // otherwise the soft keyboard has no input connection.
-    if platform.shows_command_touch_ui() && text_edit.response.gained_focus() {
-        request_soft_keyboard(true);
+    // Tapping the input directly must also bring the IME back after a
+    // previous dismissal or a focus-stealing tap.
+    if platform.shows_command_touch_ui()
+        && (text_edit.response.gained_focus() || text_edit.response.clicked())
+    {
+        request_soft_keyboard(true, &state.command);
     }
     let popup_open = text_edit.response.has_focus()
         && !state.completion.dismissed
@@ -224,6 +231,19 @@ fn show_command_input(
     if command_bar_tab_pressed {
         text_edit.response.request_focus();
     }
+    finish_command_input(ui.ctx(), state, platform, &keys, text_edit, accepted);
+}
+
+/// Applies an accepted completion and keeps the input focused on touch.
+fn finish_command_input(
+    context: &egui::Context,
+    state: &mut GuiState,
+    platform: UiPlatform,
+    keys: &CommandKeys,
+    mut text_edit: egui::text_edit::TextEditOutput,
+    accepted: Option<String>,
+) {
+    let accepted_from_popup = accepted.is_some();
     let cursor = accept_completion(state, accepted).or_else(|| state.command_cursor_request.take());
     if let Some(cursor) = cursor {
         text_edit
@@ -232,7 +252,10 @@ fn show_command_input(
             .set_char_range(Some(egui::text::CCursorRange::one(
                 egui::text::CCursor::new(cursor),
             )));
-        text_edit.state.store(ui.ctx(), text_edit.response.id);
+        text_edit.state.store(context, text_edit.response.id);
+    }
+    if accepted_from_popup && platform.shows_command_touch_ui() {
+        keep_command_mode_focused(state);
     }
     if keys.escape && !state.command_bar_visible {
         text_edit.response.surrender_focus();
@@ -422,17 +445,30 @@ fn apply_touch_command_action(
         TouchCommandAction::Accept if popup_open => {
             let accepted = completions.items[state.completion.index].insert.clone();
             state.command_cursor_request = accept_completion(state, Some(accepted));
-            state.command_bar_focus_requested = true;
         }
         TouchCommandAction::Accept => {
             submit_command(state);
-            request_soft_keyboard(false);
+            request_soft_keyboard(false, "");
         }
         TouchCommandAction::Close if popup_open => state.completion.dismissed = true,
         TouchCommandAction::Close => {
             state.command_bar_visible = false;
-            request_soft_keyboard(false);
+            request_soft_keyboard(false, "");
         }
+    }
+    keep_command_mode_focused(state);
+}
+
+/// Keeps command mode focused after a touch interaction with its chrome.
+///
+/// egui surrenders the text edit's focus when another widget is clicked. The
+/// command bar asks for it back and re-shows the IME while command mode stays
+/// open, so tapping a completion row or a control does not dismiss the
+/// keyboard.
+fn keep_command_mode_focused(state: &mut GuiState) {
+    if state.command_bar_visible {
+        state.command_bar_focus_requested = true;
+        request_soft_keyboard(true, &state.command);
     }
 }
 
@@ -467,8 +503,9 @@ pub(super) fn show_message_bar(ui: &mut egui::Ui, state: &mut GuiState) {
 mod tests {
     use super::{
         SIGNATURE_ROW_HEIGHT, TOUCH_CONTROL_GAP, TOUCH_CONTROL_HEIGHT, TOUCH_LAUNCHER_HEIGHT,
-        TouchCommandAction, accept_completion, apply_touch_command_action, command_panel_height,
-        handle_command_bar_shortcuts, launcher_panel_height, open_command_bar, show_command_bar,
+        TOUCH_LAUNCHER_PANEL_HEIGHT, TouchCommandAction, accept_completion,
+        apply_touch_command_action, command_panel_height, handle_command_bar_shortcuts,
+        launcher_panel_height, open_command_bar, show_command_bar,
     };
     use crate::command::{CompletionItem, CompletionKind, CompletionState};
     use crate::state::{COMMAND_BAR_HEIGHT, GuiState, UiPlatform};
@@ -621,7 +658,10 @@ mod tests {
         assert!(!DESKTOP.shows_command_touch_ui());
         assert!(TOUCH.shows_command_touch_ui());
         assert!(launcher_panel_height(DESKTOP, 0.0).abs() < f32::EPSILON);
-        assert!((launcher_panel_height(TOUCH, 0.0) - TOUCH_LAUNCHER_HEIGHT).abs() < f32::EPSILON);
+        assert!(
+            (launcher_panel_height(TOUCH, 0.0) - TOUCH_LAUNCHER_PANEL_HEIGHT).abs() < f32::EPSILON,
+        );
+        assert!(launcher_panel_height(TOUCH, 0.0) >= TOUCH_LAUNCHER_HEIGHT);
     }
 
     #[test]
@@ -632,8 +672,13 @@ mod tests {
             "desktop height is unchanged: {desktop}",
         );
         let touch = command_panel_height(TOUCH, 0.0);
+        let expected_touch = TOUCH.command_bar_height()
+            + SIGNATURE_ROW_HEIGHT
+            + TOUCH_CONTROL_GAP
+            + TOUCH_CONTROL_HEIGHT;
         assert!(
-            (touch - (desktop + TOUCH_CONTROL_GAP + TOUCH_CONTROL_HEIGHT)).abs() < f32::EPSILON,
+            (touch - expected_touch).abs() < f32::EPSILON,
+            "touch height is {touch}",
         );
         assert!((command_panel_height(TOUCH, 300.0) - (touch + 300.0)).abs() < f32::EPSILON);
         assert!((command_panel_height(TOUCH, -5.0) - touch).abs() < f32::EPSILON);
@@ -685,6 +730,31 @@ mod tests {
         );
         assert!(state.command_bar_focus_requested);
         assert!(state.command_bar_visible);
+    }
+
+    #[test]
+    fn touch_controls_keep_command_mode_focused_until_it_closes() {
+        let completions = completions();
+        let mut state = command_state();
+        apply_touch_command_action(&mut state, &completions, TouchCommandAction::Next);
+        assert!(state.command_bar_focus_requested);
+        assert!(state.command_bar_visible);
+
+        state.command_bar_focus_requested = false;
+        apply_touch_command_action(&mut state, &completions, TouchCommandAction::Close);
+        assert!(
+            state.command_bar_focus_requested,
+            "dismissing the list keeps editing",
+        );
+        assert!(state.command_bar_visible);
+
+        state.command_bar_focus_requested = false;
+        apply_touch_command_action(&mut state, &completions, TouchCommandAction::Close);
+        assert!(
+            !state.command_bar_focus_requested,
+            "leaving command mode stops re-focusing",
+        );
+        assert!(!state.command_bar_visible);
     }
 
     #[test]

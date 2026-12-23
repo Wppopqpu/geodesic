@@ -1,6 +1,8 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use bevy_egui::{EguiPlugin, EguiPreUpdateSet, EguiPrimaryContextPass, EguiStartupSet};
+use bevy_egui::{
+    EguiGlobalSettings, EguiPlugin, EguiPreUpdateSet, EguiPrimaryContextPass, EguiStartupSet,
+};
 
 use crate::autosave::{AutosaveState, RecoveryPrompt, drive_autosave, load_recovery};
 use crate::canvas::{
@@ -11,7 +13,7 @@ use crate::chrome::application_chrome;
 use crate::file_service::{FileBackend, FileService, apply_outcome};
 use crate::fonts::install_system_fonts;
 use crate::lifecycle::handle_platform_requests;
-use crate::state::{GuiState, SIDE_PANEL_WIDTH, UiPlatform};
+use crate::state::{GuiState, UiPlatform};
 
 pub(crate) fn run(backend: Box<dyn FileBackend>) {
     let mut app = App::new();
@@ -47,6 +49,14 @@ pub(crate) fn run(backend: Box<dyn FileBackend>) {
 
 /// Registers the per-frame systems once the application resources exist.
 fn add_runtime_systems(app: &mut App) {
+    if app.world().resource::<UiPlatform>().touch {
+        // The Android command bar drives the IME through its own JNI bridge;
+        // bevy_egui's winit path cannot deliver text there and would hide the
+        // keyboard whenever egui focus briefly moves.
+        app.world_mut()
+            .resource_mut::<EguiGlobalSettings>()
+            .enable_ime = false;
+    }
     app.add_systems(
         Update,
         (poll_file_outcomes, handle_platform_requests, drive_autosave).chain(),
@@ -117,7 +127,7 @@ fn apply_canvas_theme(
     clippy::needless_pass_by_value,
     reason = "Bevy systems receive resource wrappers by value."
 )]
-fn setup_ui_resources(mut state: ResMut<GuiState>) {
-    state.algebra_width = SIDE_PANEL_WIDTH;
-    state.style_width = SIDE_PANEL_WIDTH;
+fn setup_ui_resources(mut state: ResMut<GuiState>, platform: Res<UiPlatform>) {
+    state.algebra_width = platform.side_panel_width();
+    state.style_width = platform.side_panel_width();
 }

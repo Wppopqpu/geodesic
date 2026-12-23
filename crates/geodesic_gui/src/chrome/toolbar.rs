@@ -1,7 +1,8 @@
 use super::tool_icons::IconPainter;
+use super::touch;
 use crate::document;
 use crate::file_service::{FileService, FileTarget};
-use crate::state::{AboutDialog, ActiveTool, GuiState, TOOLBAR_HEIGHT};
+use crate::state::{AboutDialog, ActiveTool, GuiState, UiPlatform};
 use bevy_egui::egui;
 
 pub(super) const TOOL_STACKS: [&[ActiveTool]; 9] = [
@@ -51,8 +52,24 @@ const TOOLBAR_SCROLL_STEP: f32 = 180.0;
 const TOOLBAR_SCROLL_BUTTON_WIDTH: f32 = 28.0;
 /// Height of the construction-tool row inside the two-row toolbar.
 const TOOL_ROW_HEIGHT: f32 = 32.0;
-/// Fixed width for tool entries in a stack's dropdown menu.
-const TOOL_MENU_WIDTH: f32 = 168.0;
+
+/// Height of the construction-tool row for the platform.
+fn tool_row_height(platform: UiPlatform) -> f32 {
+    if platform.touch {
+        touch::icon_button_size(platform)
+    } else {
+        TOOL_ROW_HEIGHT
+    }
+}
+
+/// Width reserved for one toolbar scroll arrow.
+fn scroll_button_width(platform: UiPlatform) -> f32 {
+    if platform.touch {
+        touch::icon_button_size(platform)
+    } else {
+        TOOLBAR_SCROLL_BUTTON_WIDTH
+    }
+}
 
 /// Whether a canvas context menu must close because it no longer owns input.
 pub(super) fn toolbar_scroll_limit(content_width: f32, viewport_width: f32) -> f32 {
@@ -68,8 +85,10 @@ fn toolbar_tool_button(
     icons: &mut IconPainter,
     tool: ActiveTool,
     selected: bool,
+    platform: UiPlatform,
 ) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(24.0), egui::Sense::click());
+    let size = touch::icon_button_size(platform);
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(size), egui::Sense::click());
     let visuals = ui.style().interact(&response);
     let fill = if selected {
         ui.visuals().selection.bg_fill
@@ -91,64 +110,74 @@ fn toolbar_menu_entry(
     icons: &mut IconPainter,
     tool: ActiveTool,
     selected: bool,
+    platform: UiPlatform,
 ) -> egui::Response {
     let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(TOOL_MENU_WIDTH, 22.0), egui::Sense::click());
+        ui.allocate_exact_size(touch::tool_menu_entry_size(platform), egui::Sense::click());
     let visuals = ui.style().interact(&response);
     if selected || response.hovered() {
         ui.painter().rect_filled(rect, 3.0, visuals.bg_fill);
     }
+    let (icon_size, text_left, text_size) = touch::tool_menu_entry_metrics(platform);
     let icon_rect = egui::Rect::from_center_size(
-        egui::pos2(rect.left() + 11.0, rect.center().y),
-        egui::Vec2::splat(18.0),
+        egui::pos2(rect.left() + icon_size / 2.0 + 2.0, rect.center().y),
+        egui::Vec2::splat(icon_size),
     );
     icons.draw(ui.painter(), icon_rect, tool, visuals.fg_stroke.color);
     ui.painter().text(
-        egui::pos2(rect.left() + 24.0, rect.center().y),
+        egui::pos2(rect.left() + text_left, rect.center().y),
         egui::Align2::LEFT_CENTER,
         tool.name(),
-        egui::FontId::proportional(13.0),
+        egui::FontId::proportional(text_size),
         visuals.fg_stroke.color,
     );
     response
 }
 
-fn toolbar_symbol_button(ui: &mut egui::Ui, symbol: ToolbarSymbol) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(24.0), egui::Sense::click());
+fn toolbar_symbol_button(
+    ui: &mut egui::Ui,
+    symbol: ToolbarSymbol,
+    platform: UiPlatform,
+) -> egui::Response {
+    let size = touch::icon_button_size(platform);
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(size), egui::Sense::click());
     let visuals = ui.style().interact(&response);
     ui.painter().rect_filled(rect, 4.0, visuals.bg_fill);
     let stroke = egui::Stroke::new(1.5, visuals.fg_stroke.color);
+    // The glyph geometry was drawn for a 24-point button; scale it with the
+    // touch target so the icon keeps its proportions.
+    let scale = size / 24.0;
     match symbol {
         ToolbarSymbol::ChevronDown => {
             let center = rect.center();
             ui.painter().line_segment(
                 [
-                    center + egui::vec2(-4.0, -2.0),
-                    center + egui::vec2(0.0, 2.0),
+                    center + egui::vec2(-4.0, -2.0) * scale,
+                    center + egui::vec2(0.0, 2.0) * scale,
                 ],
                 stroke,
             );
             ui.painter().line_segment(
                 [
-                    center + egui::vec2(0.0, 2.0),
-                    center + egui::vec2(4.0, -2.0),
+                    center + egui::vec2(0.0, 2.0) * scale,
+                    center + egui::vec2(4.0, -2.0) * scale,
                 ],
                 stroke,
             );
         }
         ToolbarSymbol::Info => {
             let center = rect.center();
-            ui.painter().circle_stroke(center, 7.0, stroke);
+            ui.painter().circle_stroke(center, 7.0 * scale, stroke);
             ui.painter().line_segment(
                 [
-                    center + egui::vec2(0.0, -1.0),
-                    center + egui::vec2(0.0, 4.0),
+                    center + egui::vec2(0.0, -1.0) * scale,
+                    center + egui::vec2(0.0, 4.0) * scale,
                 ],
                 stroke,
             );
             ui.painter().circle_filled(
-                center + egui::vec2(0.0, -4.0),
-                1.0,
+                center + egui::vec2(0.0, -4.0) * scale,
+                1.0 * scale,
                 visuals.fg_stroke.color,
             );
         }
@@ -182,20 +211,21 @@ fn tool_stack(
     state: &mut GuiState,
     icons: &mut IconPainter,
     tools: &[ActiveTool],
+    platform: UiPlatform,
 ) {
     let active = tools
         .iter()
         .copied()
         .find(|tool| *tool == state.active_tool)
         .unwrap_or(tools[0]);
-    if toolbar_tool_button(ui, icons, active, state.active_tool == active)
+    if toolbar_tool_button(ui, icons, active, state.active_tool == active, platform)
         .on_hover_text(tool_hover_text(active))
         .clicked()
     {
         state.select_tool(active);
     }
     if tools.len() > 1 {
-        tool_stack_menu(ui, state, icons, tools);
+        tool_stack_menu(ui, state, icons, tools, platform);
     }
 }
 
@@ -205,25 +235,49 @@ fn tool_stack_menu(
     state: &mut GuiState,
     icons: &mut IconPainter,
     tools: &[ActiveTool],
+    platform: UiPlatform,
 ) {
-    let menu = toolbar_symbol_button(ui, ToolbarSymbol::ChevronDown);
+    let menu = toolbar_symbol_button(ui, ToolbarSymbol::ChevronDown, platform);
     egui::Popup::menu(&menu).show(|ui| {
+        show_tool_stack_entries(ui, state, icons, tools, platform);
+    });
+}
+
+/// Lists one stack's tools in a menu that scrolls when it is too tall.
+fn show_tool_stack_entries(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    icons: &mut IconPainter,
+    tools: &[ActiveTool],
+    platform: UiPlatform,
+) {
+    touch::scrollable_menu(ui, platform, |ui| {
         for &tool in tools {
-            if toolbar_menu_entry(ui, icons, tool, state.active_tool == tool).clicked() {
-                state.select_tool(tool);
-                ui.close();
-            }
+            activate_tool_entry(ui, state, icons, tool, platform);
         }
     });
 }
 
-fn tool_contents(ui: &mut egui::Ui, state: &mut GuiState) {
+fn activate_tool_entry(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    icons: &mut IconPainter,
+    tool: ActiveTool,
+    platform: UiPlatform,
+) {
+    if toolbar_menu_entry(ui, icons, tool, state.active_tool == tool, platform).clicked() {
+        state.select_tool(tool);
+        ui.close();
+    }
+}
+
+fn tool_contents(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
     let mut icons = IconPainter::default();
     for tools in TOOL_STACKS {
-        tool_stack(ui, state, &mut icons, tools);
+        tool_stack(ui, state, &mut icons, tools, platform);
         ui.separator();
     }
-    if toolbar_symbol_button(ui, ToolbarSymbol::Info)
+    if toolbar_symbol_button(ui, ToolbarSymbol::Info, platform)
         .on_hover_text("About Geodesic")
         .clicked()
     {
@@ -237,23 +291,26 @@ fn file_menu(
     files: &mut FileService,
     view: &geodesic_presentation::ViewSpec,
     math: &crate::math::MathTypesetting,
+    platform: UiPlatform,
 ) {
     ui.menu_button("File", |ui| {
-        let idle = !files.is_busy();
-        if open_entry(ui, idle) {
-            start_file_request(files.request_open(), state);
-            ui.close();
-        }
-        if save_entry(ui, state, idle, false) {
-            save_from_menu(state, files, false);
-            ui.close();
-        }
-        if save_entry(ui, state, idle, true) {
-            save_from_menu(state, files, true);
-            ui.close();
-        }
-        ui.separator();
-        export_svg_entry(ui, state, files, view, math);
+        touch::scrollable_menu(ui, platform, |ui| {
+            let idle = !files.is_busy();
+            if open_entry(ui, idle) {
+                start_file_request(files.request_open(), state);
+                ui.close();
+            }
+            if save_entry(ui, state, idle, false) {
+                save_from_menu(state, files, false);
+                ui.close();
+            }
+            if save_entry(ui, state, idle, true) {
+                save_from_menu(state, files, true);
+                ui.close();
+            }
+            ui.separator();
+            export_svg_entry(ui, state, files, view, math);
+        });
     });
 }
 
@@ -304,35 +361,39 @@ fn export_svg_entry(
 }
 
 /// Undo and redo, kept in the menu row above the tools.
-fn edit_menu(ui: &mut egui::Ui, state: &mut GuiState) {
+fn edit_menu(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
     ui.menu_button("Edit", |ui| {
-        if ui
-            .add_enabled(state.can_undo(), egui::Button::new("Undo"))
-            .clicked()
-        {
-            state.undo_last();
-            ui.close();
-        }
-        if ui
-            .add_enabled(state.can_redo(), egui::Button::new("Redo"))
-            .clicked()
-        {
-            state.redo_last();
-            ui.close();
-        }
+        touch::scrollable_menu(ui, platform, |ui| {
+            if ui
+                .add_enabled(state.can_undo(), egui::Button::new("Undo"))
+                .clicked()
+            {
+                state.undo_last();
+                ui.close();
+            }
+            if ui
+                .add_enabled(state.can_redo(), egui::Button::new("Redo"))
+                .clicked()
+            {
+                state.redo_last();
+                ui.close();
+            }
+        });
     });
 }
 
 /// Canvas display toggles, kept in the menu row above the tools.
-fn view_menu(ui: &mut egui::Ui, state: &mut GuiState) {
+fn view_menu(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
     ui.menu_button("View", |ui| {
-        let mut canvas = state.project.canvas;
-        let editable = state.project_is_editable();
-        let grid = ui.add_enabled(editable, egui::Checkbox::new(&mut canvas.grid, "Show grid"));
-        let axes = ui.add_enabled(editable, egui::Checkbox::new(&mut canvas.axes, "Show axes"));
-        if grid.changed() || axes.changed() {
-            state.set_canvas(canvas);
-        }
+        touch::scrollable_menu(ui, platform, |ui| {
+            let mut canvas = state.project.canvas;
+            let editable = state.project_is_editable();
+            let grid = ui.add_enabled(editable, egui::Checkbox::new(&mut canvas.grid, "Show grid"));
+            let axes = ui.add_enabled(editable, egui::Checkbox::new(&mut canvas.axes, "Show axes"));
+            if grid.changed() || axes.changed() {
+                state.set_canvas(canvas);
+            }
+        });
     });
 }
 
@@ -393,36 +454,37 @@ pub(super) fn show_toolbar(
     files: &mut FileService,
     view: &geodesic_presentation::ViewSpec,
     math: &crate::math::MathTypesetting,
+    platform: UiPlatform,
 ) {
     egui::Panel::top("toolbar")
-        .exact_size(TOOLBAR_HEIGHT)
+        .exact_size(platform.toolbar_height())
         .show(ui, |ui| {
             // The menu row owns the full width so File and View read as one
             // group, while the construction tools scroll on their own row.
             ui.horizontal(|ui| {
-                file_menu(ui, state, files, view, math);
-                edit_menu(ui, state);
-                view_menu(ui, state);
+                file_menu(ui, state, files, view, math, platform);
+                edit_menu(ui, state, platform);
+                view_menu(ui, state, platform);
             });
-            tool_row(ui, state);
+            tool_row(ui, state, platform);
         });
 }
 
-fn tool_row(ui: &mut egui::Ui, state: &mut GuiState) {
+fn tool_row(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
     let context = ui.ctx().clone();
     ui.horizontal(|ui| {
-        scroll_left_button(ui, state);
-        let (inner_rect, scroll_limit) = tool_scroll(ui, state);
+        scroll_left_button(ui, state, platform);
+        let (inner_rect, scroll_limit) = tool_scroll(ui, state, platform);
         sync_toolbar_overflow(state, scroll_limit);
-        scroll_right_button(ui, state, scroll_limit);
+        scroll_right_button(ui, state, scroll_limit, platform);
         handle_toolbar_wheel(&context, state, inner_rect, scroll_limit);
     });
 }
 
 /// Scrollable construction-tool row; returns its viewport and scroll limit.
-fn tool_scroll(ui: &mut egui::Ui, state: &mut GuiState) -> (egui::Rect, f32) {
+fn tool_scroll(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) -> (egui::Rect, f32) {
     let right_button_width = if state.toolbar_overflows {
-        TOOLBAR_SCROLL_BUTTON_WIDTH
+        scroll_button_width(platform)
     } else {
         0.0
     };
@@ -432,7 +494,7 @@ fn tool_scroll(ui: &mut egui::Ui, state: &mut GuiState) -> (egui::Rect, f32) {
         .auto_shrink([false, false])
         .vscroll(false)
         .max_width(scroll_width)
-        .max_height(TOOL_ROW_HEIGHT)
+        .max_height(tool_row_height(platform))
         .horizontal_scroll_offset(state.toolbar_scroll_offset)
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .scroll_source(egui::scroll_area::ScrollSource {
@@ -441,7 +503,7 @@ fn tool_scroll(ui: &mut egui::Ui, state: &mut GuiState) -> (egui::Rect, f32) {
         })
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                tool_contents(ui, state);
+                tool_contents(ui, state, platform);
             });
         });
     (
@@ -459,11 +521,9 @@ fn sync_toolbar_overflow(state: &mut GuiState, scroll_limit: f32) {
     state.toolbar_scroll_offset = state.toolbar_scroll_offset.min(scroll_limit);
 }
 
-fn scroll_left_button(ui: &mut egui::Ui, state: &mut GuiState) {
+fn scroll_left_button(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
     if !state.toolbar_overflows
-        || !ui
-            .add_enabled(state.toolbar_scroll_offset > 0.0, egui::Button::new("◀"))
-            .clicked()
+        || !scroll_button(ui, state.toolbar_scroll_offset > 0.0, "◀", platform)
     {
         return;
     }
@@ -474,14 +534,19 @@ fn scroll_left_button(ui: &mut egui::Ui, state: &mut GuiState) {
     );
 }
 
-fn scroll_right_button(ui: &mut egui::Ui, state: &mut GuiState, scroll_limit: f32) {
+fn scroll_right_button(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    scroll_limit: f32,
+    platform: UiPlatform,
+) {
     if !state.toolbar_overflows
-        || !ui
-            .add_enabled(
-                state.toolbar_scroll_offset < scroll_limit,
-                egui::Button::new("▶"),
-            )
-            .clicked()
+        || !scroll_button(
+            ui,
+            state.toolbar_scroll_offset < scroll_limit,
+            "▶",
+            platform,
+        )
     {
         return;
     }
@@ -490,6 +555,16 @@ fn scroll_right_button(ui: &mut egui::Ui, state: &mut GuiState, scroll_limit: f3
         TOOLBAR_SCROLL_STEP,
         scroll_limit,
     );
+}
+
+/// One arrow button, enlarged to a finger target on touch.
+fn scroll_button(ui: &mut egui::Ui, enabled: bool, label: &str, platform: UiPlatform) -> bool {
+    let mut button = egui::Button::new(label);
+    if platform.touch {
+        let size = touch::icon_button_size(platform);
+        button = button.min_size(egui::vec2(size, size));
+    }
+    ui.add_enabled(enabled, button).clicked()
 }
 
 /// Turns a wheel gesture over the tool row into horizontal scrolling.

@@ -10,6 +10,14 @@ pub(crate) const SIDE_PANEL_WIDTH: f32 = 220.0;
 /// Two stacked rows: the menu row and the construction-tool row.
 pub(crate) const TOOLBAR_HEIGHT: f32 = 64.0;
 pub(crate) const COMMAND_BAR_HEIGHT: f32 = 44.0;
+/// Minimum finger-sized hit target on touch platforms, in logical points.
+pub(crate) const TOUCH_TARGET: f32 = 44.0;
+/// Touch toolbar: two 44-point rows, their spacing, and the panel margin.
+pub(crate) const TOUCH_TOOLBAR_HEIGHT: f32 = 104.0;
+/// Touch side panels: wide enough for 44-point controls with readable labels.
+pub(crate) const TOUCH_SIDE_PANEL_WIDTH: f32 = 260.0;
+/// Touch command strip: a 44-point input plus the panel margin.
+pub(crate) const TOUCH_COMMAND_BAR_HEIGHT: f32 = 52.0;
 pub(crate) const MESSAGE_BAR_VERTICAL_PADDING: f32 = 8.0;
 pub(crate) const LISP_DRAFT_DEBOUNCE_SECONDS: f64 = 0.3;
 /// Opacity multiplier for hidden objects on the canvas.
@@ -104,6 +112,34 @@ impl UiPlatform {
     /// completion rows.
     pub(crate) const fn shows_command_touch_ui(self) -> bool {
         self.touch
+    }
+
+    /// Height of the top toolbar: two touch rows on touch, the compact
+    /// desktop toolbar otherwise.
+    pub(crate) const fn toolbar_height(self) -> f32 {
+        if self.touch {
+            TOUCH_TOOLBAR_HEIGHT
+        } else {
+            TOOLBAR_HEIGHT
+        }
+    }
+
+    /// Default width of the algebra and style side panels.
+    pub(crate) const fn side_panel_width(self) -> f32 {
+        if self.touch {
+            TOUCH_SIDE_PANEL_WIDTH
+        } else {
+            SIDE_PANEL_WIDTH
+        }
+    }
+
+    /// Height of the command-bar input strip.
+    pub(crate) const fn command_bar_height(self) -> f32 {
+        if self.touch {
+            TOUCH_COMMAND_BAR_HEIGHT
+        } else {
+            COMMAND_BAR_HEIGHT
+        }
     }
 }
 

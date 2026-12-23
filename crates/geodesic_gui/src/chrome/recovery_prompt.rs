@@ -2,6 +2,7 @@
 
 use bevy_egui::egui;
 
+use super::touch;
 use crate::autosave::{RecoveryChoice, RecoveryPrompt, apply_recovery_choice};
 use crate::file_service::FileService;
 use crate::state::{GuiState, UiPlatform};
@@ -29,7 +30,10 @@ pub(super) fn show_recovery_prompt(
     };
     let object_count = project.construction.definitions().count();
     let mut choice = None;
-    egui::Modal::new(egui::Id::new("recovery_prompt")).show(context, |ui| {
+    let id = egui::Id::new("recovery_prompt");
+    // Keep the prompt above the soft keyboard so both choices stay reachable.
+    let area = egui::Modal::default_area(id).constrain_to(touch::available_rect(context, platform));
+    egui::Modal::new(id).area(area).show(context, |ui| {
         ui.set_max_width(420.0);
         ui.heading("Recover unsaved work");
         ui.label("Geodesic found unsaved work from an interrupted session.");

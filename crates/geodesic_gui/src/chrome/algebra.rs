@@ -1,7 +1,8 @@
 use bevy_egui::egui;
 use geodesic_core::{Label, natural_label_cmp};
 
-use crate::state::{GuiState, InputModifiers};
+use super::touch;
+use crate::state::{GuiState, InputModifiers, TOUCH_TARGET, UiPlatform};
 
 fn conic_renderability_hint(
     classification: geodesic_core::ConicRenderability,
@@ -38,14 +39,14 @@ fn renderability_hint<T: Copy>(
 /// The section height comes from the enclosing resizable panel, so editing
 /// never moves the divider between the editor and the algebra list. The
 /// validation status stays pinned below the scrolling text.
-fn show_lisp_editor(ui: &mut egui::Ui, state: &mut GuiState) {
+fn show_lisp_editor(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
     ui.label("Project data (Lisp)");
     show_lisp_status(ui, state);
-    egui::CentralPanel::default().show(ui, |ui| show_lisp_text_editor(ui, state));
+    egui::CentralPanel::default().show(ui, |ui| show_lisp_text_editor(ui, state, platform));
 }
 
 /// Scrolling source editor above the pinned status bar.
-fn show_lisp_text_editor(ui: &mut egui::Ui, state: &mut GuiState) {
+fn show_lisp_text_editor(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
     egui::ScrollArea::vertical()
         .id_salt("lisp_scroll")
         .auto_shrink([false, false])
@@ -54,6 +55,7 @@ fn show_lisp_text_editor(ui: &mut egui::Ui, state: &mut GuiState) {
                 egui::TextEdit::multiline(&mut state.lisp_draft.source)
                     .font(egui::TextStyle::Monospace)
                     .desired_rows(12)
+                    .min_size(touch::text_edit_min_size(platform))
                     .desired_width(f32::INFINITY),
             );
             if response.changed() {
@@ -86,10 +88,13 @@ pub(super) fn show_algebra_panel(
     ui: &mut egui::Ui,
     state: &mut GuiState,
     math: &crate::math::MathTypesetting,
+    platform: UiPlatform,
 ) {
+    let min_width = if platform.touch { 220.0 } else { 160.0 };
+    let lisp_height = if platform.touch { 260.0 } else { 240.0 };
     egui::Panel::left("algebra")
         .default_size(state.algebra_width)
-        .min_size(160.0)
+        .min_size(min_width)
         .resizable(true)
         .show(ui, |ui| {
             let width = ui.max_rect().width();
@@ -98,10 +103,10 @@ pub(super) fn show_algebra_panel(
             }
             egui::Panel::top("lisp_section")
                 .resizable(true)
-                .default_size(240.0)
+                .default_size(lisp_height)
                 .min_size(90.0)
                 .show(ui, |ui| {
-                    show_lisp_editor(ui, state);
+                    show_lisp_editor(ui, state, platform);
                 });
             ui.horizontal(|ui| {
                 ui.heading("Algebra");
@@ -124,7 +129,7 @@ pub(super) fn show_algebra_panel(
                 .max_height(content_height)
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                 .show(ui, |ui| match state.project.construction.evaluate() {
-                    Ok(snapshot) => show_algebra_entries(ui, state, math, &snapshot),
+                    Ok(snapshot) => show_algebra_entries(ui, state, math, &snapshot, platform),
                     Err(error) => {
                         ui.colored_label(egui::Color32::RED, error.to_string());
                     }
@@ -148,23 +153,89 @@ fn show_algebra_entries(
     state: &mut GuiState,
     math: &crate::math::MathTypesetting,
     snapshot: &geodesic_core::GeometrySnapshot,
+    platform: UiPlatform,
 ) {
     let mut entries: Vec<_> = snapshot.iter().collect();
     entries.sort_by(|(left, _), (right, _)| natural_label_cmp(left, right));
     for (label, object) in entries {
-        show_algebra_row(ui, state, math, snapshot, label, object);
+        show_algebra_row(ui, state, math, snapshot, label, object, platform);
     }
     let mut undefined: Vec<_> = snapshot.undefined().collect();
     undefined.sort_by(|(left, _), (right, _)| natural_label_cmp(left, right));
     for (label, error) in undefined {
         let latex = definition_latex(&state.project, label);
         let color = ui.visuals().text_color();
-        ui.horizontal(|ui| {
-            crate::math::paint_latex(ui, math, &latex, color, 11, egui::Sense::hover(), false);
-        });
+        let _ = algebra_formula_response(
+            ui,
+            math,
+            &latex,
+            color,
+            egui::Sense::hover(),
+            false,
+            platform,
+        );
         ui.small("undefined");
         ui.colored_label(egui::Color32::from_rgb(190, 55, 55), error.to_string());
     }
+}
+
+/// Paints one algebra formula, allocating a finger-sized row on touch.
+fn algebra_formula_response(
+    ui: &mut egui::Ui,
+    math: &crate::math::MathTypesetting,
+    latex: &str,
+    color: egui::Color32,
+    sense: egui::Sense,
+    highlight: bool,
+    platform: UiPlatform,
+) -> egui::Response {
+    let font_size = if platform.touch { 13 } else { 11 };
+    if !platform.touch {
+        return ui
+            .horizontal(|ui| {
+                crate::math::paint_latex(ui, math, latex, color, font_size, sense, highlight)
+            })
+            .inner;
+    }
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), TOUCH_TARGET), sense);
+    if highlight {
+        ui.painter()
+            .rect_filled(rect, 4.0, ui.visuals().selection.bg_fill);
+    }
+    paint_algebra_formula(ui, math, latex, color, rect, font_size);
+    response
+}
+
+/// Paints a formula left-aligned and vertically centered inside `rect`.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "Algebra font sizes are small integers exactly representable in f32."
+)]
+fn paint_algebra_formula(
+    ui: &egui::Ui,
+    math: &crate::math::MathTypesetting,
+    latex: &str,
+    color: egui::Color32,
+    rect: egui::Rect,
+    font_size: i64,
+) {
+    let text_pos = egui::pos2(rect.left() + 4.0, rect.center().y);
+    if let Some(font) = math.font.as_ref()
+        && let Some(size) = crate::math::latex_size(font, latex, font_size, color)
+    {
+        let position = egui::pos2(text_pos.x, text_pos.y - size.y / 2.0);
+        if crate::math::paint_latex_at(ui.painter(), font, latex, font_size, color, position) {
+            return;
+        }
+    }
+    ui.painter().text(
+        text_pos,
+        egui::Align2::LEFT_CENTER,
+        latex,
+        egui::FontId::monospace(font_size as f32),
+        color,
+    );
 }
 
 fn show_algebra_row(
@@ -174,6 +245,7 @@ fn show_algebra_row(
     snapshot: &geodesic_core::GeometrySnapshot,
     label: &Label,
     object: &geodesic_core::GeometricObject,
+    platform: UiPlatform,
 ) {
     let latex = definition_latex(&state.project, label);
     let selected = state.is_selected(label);
@@ -182,11 +254,15 @@ fn show_algebra_row(
     } else {
         ui.visuals().text_color()
     };
-    let response = ui
-        .horizontal(|ui| {
-            crate::math::paint_latex(ui, math, &latex, color, 11, egui::Sense::click(), selected)
-        })
-        .inner;
+    let response = algebra_formula_response(
+        ui,
+        math,
+        &latex,
+        color,
+        egui::Sense::click(),
+        selected,
+        platform,
+    );
     if response.clicked() {
         select_algebra_row(ui, state, snapshot, label);
     }

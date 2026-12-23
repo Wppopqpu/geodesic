@@ -1,7 +1,8 @@
 use bevy_egui::egui;
 use geodesic_core::Label;
 
-use crate::state::{CanvasContextMenu, GuiState};
+use super::touch;
+use crate::state::{CanvasContextMenu, GuiState, UiPlatform};
 
 pub(crate) fn context_menu_lost_focus(
     menu_rect: egui::Rect,
@@ -23,12 +24,16 @@ fn context_menu_pointer_press_origin(input: &egui::InputState) -> Option<egui::P
     .flatten()
 }
 
-pub(super) fn show_context_menu(context: &egui::Context, state: &mut GuiState) {
+pub(super) fn show_context_menu(
+    context: &egui::Context,
+    state: &mut GuiState,
+    platform: UiPlatform,
+) {
     dismiss_on_escape(context, state);
     let Some(menu) = state.context_menu.clone() else {
         return;
     };
-    let (menu_rect, close) = show_menu_area(context, state, &menu);
+    let (menu_rect, close) = show_menu_area(context, state, &menu, platform);
     let lost_focus = context.input(|input| {
         context_menu_lost_focus(
             menu_rect,
@@ -55,25 +60,38 @@ fn show_menu_area(
     context: &egui::Context,
     state: &mut GuiState,
     menu: &CanvasContextMenu,
+    platform: UiPlatform,
 ) -> (egui::Rect, bool) {
     let mut close = false;
-    let response = egui::Area::new("canvas_context_menu".into())
+    let mut area = egui::Area::new("canvas_context_menu".into())
         .fixed_pos(egui::pos2(menu.screen_position.x, menu.screen_position.y))
-        .order(egui::Order::Foreground)
-        .show(context, |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| {
-                close = show_menu_entries(ui, state, menu);
+        .order(egui::Order::Foreground);
+    if platform.touch {
+        // A long press near an edge must not push the menu off screen or
+        // behind the soft keyboard.
+        area = area.constrain_to(touch::available_rect(context, platform));
+    }
+    let response = area.show(context, |ui| {
+        egui::Frame::popup(ui.style()).show(ui, |ui| {
+            touch::scrollable_menu(ui, platform, |ui| {
+                close = show_menu_entries(ui, state, menu, platform);
             });
         });
+    });
     (response.response.rect, close)
 }
 
 /// One entry per menu action; the flag reports whether one asked to close.
-fn show_menu_entries(ui: &mut egui::Ui, state: &mut GuiState, menu: &CanvasContextMenu) -> bool {
+fn show_menu_entries(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    menu: &CanvasContextMenu,
+    platform: UiPlatform,
+) -> bool {
     ui.strong(menu.target.to_string());
     let mut close = false;
     if !menu.alternatives.is_empty() {
-        close |= show_alternatives(ui, state, menu);
+        close |= show_alternatives(ui, state, menu, platform);
         ui.separator();
     }
     close |= show_properties_entry(ui, state, menu);
@@ -83,17 +101,41 @@ fn show_menu_entries(ui: &mut egui::Ui, state: &mut GuiState, menu: &CanvasConte
 }
 
 /// Submenu listing the other objects hit at the same canvas position.
-fn show_alternatives(ui: &mut egui::Ui, state: &mut GuiState, menu: &CanvasContextMenu) -> bool {
+fn show_alternatives(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    menu: &CanvasContextMenu,
+    platform: UiPlatform,
+) -> bool {
     let mut close = false;
     ui.menu_button("Select Another", |ui| {
+        close = show_alternative_entries(ui, state, menu, platform);
+    });
+    close
+}
+
+/// Draws the alternative entries and reports whether one was picked.
+fn show_alternative_entries(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    menu: &CanvasContextMenu,
+    platform: UiPlatform,
+) -> bool {
+    let mut close = false;
+    touch::scrollable_menu(ui, platform, |ui| {
         for label in &menu.alternatives {
-            if ui.button(label.to_string()).clicked() {
-                state.select_only(label.clone());
-                close = true;
-            }
+            close |= show_alternative_entry(ui, state, label);
         }
     });
     close
+}
+
+fn show_alternative_entry(ui: &mut egui::Ui, state: &mut GuiState, label: &Label) -> bool {
+    if !ui.button(label.to_string()).clicked() {
+        return false;
+    }
+    state.select_only(label.clone());
+    true
 }
 
 fn show_properties_entry(

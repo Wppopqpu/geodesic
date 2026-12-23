@@ -1,14 +1,19 @@
 use bevy::prelude::*;
 
-use crate::state::{GuiState, TOOLBAR_HEIGHT};
+use crate::state::{GuiState, UiPlatform};
 
 use super::CANVAS_CHROME_GUTTER;
 
-pub(crate) fn canvas_contains(cursor: Vec2, window: &Window, state: &GuiState) -> bool {
+pub(crate) fn canvas_contains(
+    cursor: Vec2,
+    window: &Window,
+    state: &GuiState,
+    platform: UiPlatform,
+) -> bool {
     let bottom = window.height() - state.bottom_ui_height;
     cursor.x > state.algebra_width + CANVAS_CHROME_GUTTER
         && cursor.x < window.width() - state.style_width - CANVAS_CHROME_GUTTER
-        && cursor.y > TOOLBAR_HEIGHT + CANVAS_CHROME_GUTTER
+        && cursor.y > platform.toolbar_height() + CANVAS_CHROME_GUTTER
         && cursor.y < bottom - CANVAS_CHROME_GUTTER
 }
 

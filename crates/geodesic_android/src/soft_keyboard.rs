@@ -1,14 +1,14 @@
 //! Soft-keyboard bridge between the GUI and `MainActivity`.
 //!
-//! `MainActivity` owns the IME inset listener and the `InputMethodManager`
-//! calls. This module forwards the GUI's visibility requests to Java on the
-//! main thread and hands the reported inset to `geodesic_gui`, which keeps it
-//! in an atomic value read by the command bar.
+//! `MainActivity` owns the IME inset listener and the text editor that
+//! GameActivity serves to the IME. This module forwards the GUI's visibility
+//! requests to Java on the main thread, keeps the editor text in sync, and
+//! hands the reported inset to `geodesic_gui`.
 
 use bevy::android::{ANDROID_APP, android_activity::AndroidApp};
 use geodesic_gui::CommandKey;
 use jni::{
-    JavaVM,
+    JValue, JavaVM,
     errors::ThrowRuntimeExAndDefault,
     jni_sig, jni_str,
     objects::{JObject, JString},
@@ -30,7 +30,7 @@ pub extern "system" fn Java_org_geodesic_app_MainActivity_nativeSetKeyboardInset
     geodesic_gui::set_keyboard_inset(inset);
 }
 
-/// Receives committed text from `MainActivity`'s hidden text field.
+/// Receives committed text from `MainActivity`'s IME editor.
 #[unsafe(no_mangle)]
 #[allow(
     unreachable_pub,
@@ -67,25 +67,35 @@ pub extern "system" fn Java_org_geodesic_app_MainActivity_nativeCommandKey(
     }
 }
 
-/// Shows or hides the soft keyboard through `MainActivity`.
-pub(crate) fn request_visible(visible: bool) {
+/// Shows or hides the soft keyboard and keeps the IME editor in sync.
+///
+/// Showing first mirrors the command into GameActivity's editor, then asks the
+/// platform to show the keyboard. Hiding repeats safely while command mode is
+/// closed.
+pub(crate) fn request_visible(visible: bool, text: &str) {
     let Some(app) = ANDROID_APP.get() else {
         return;
     };
     let app = app.clone();
     let keyboard_app = app.clone();
+    let command_text = text.to_owned();
     app.run_on_java_main_thread(Box::new(move || {
-        if let Err(error) = call_main_activity(&keyboard_app, visible) {
-            bevy::log::warn!("could not change the soft keyboard visibility: {error}");
+        if visible {
+            if let Err(error) = set_command_text(&keyboard_app, &command_text) {
+                bevy::log::warn!("could not sync the command text: {error}");
+            }
+            keyboard_app.show_soft_input(true);
+        } else {
+            keyboard_app.hide_soft_input(true);
         }
     }));
 }
 
-/// Invokes `showSoftInput` or `hideSoftInput` on the activity.
+/// Mirrors the command into `MainActivity`'s IME editor.
 ///
 /// The activity reference is unowned: it stays valid while `app` lives, so it
 /// is cast without taking ownership of the JNI global reference.
-fn call_main_activity(app: &AndroidApp, visible: bool) -> Result<(), String> {
+fn set_command_text(app: &AndroidApp, text: &str) -> Result<(), String> {
     // SAFETY: `app` owns the JVM pointer for the process lifetime, and this
     // closure runs on the Java main thread, which is already attached.
     let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
@@ -94,12 +104,13 @@ fn call_main_activity(app: &AndroidApp, visible: bool) -> Result<(), String> {
         // SAFETY: `app` keeps the activity global reference alive, and the
         // returned cast does not take ownership of it.
         let activity = unsafe { env.as_cast_raw::<JObject>(&activity_ptr)? };
-        let method = if visible {
-            jni_str!("showSoftInput")
-        } else {
-            jni_str!("hideSoftInput")
-        };
-        env.call_method(&activity, method, jni_sig!(() -> void), &[])?;
+        let text = JString::from_str(env, text)?;
+        env.call_method(
+            &activity,
+            jni_str!("setCommandText"),
+            jni_sig!((text: JString) -> void),
+            &[JValue::Object(&text)],
+        )?;
         Ok(())
     })
     .map_err(|error| format!("could not call MainActivity: {error}"))

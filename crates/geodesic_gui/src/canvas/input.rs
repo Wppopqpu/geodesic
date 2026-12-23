@@ -6,7 +6,9 @@ use super::selection::{
 };
 use super::tools::{apply_tool_click, tool_hover_target};
 use super::view::{canvas_contains, pan_camera, screen_to_world, zoom_about};
-use crate::state::{ActiveTool, CanvasContextMenu, DragGesture, GuiState, InputModifiers};
+use crate::state::{
+    ActiveTool, CanvasContextMenu, DragGesture, GuiState, InputModifiers, UiPlatform,
+};
 use bevy::input::mouse::{MouseMotion, MouseWheel};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -27,6 +29,7 @@ pub(crate) fn canvas_input(
     pointer: Res<CanvasPointer>,
     mouse_buttons: Res<ButtonInput<MouseButton>>,
     keyboard: Res<ButtonInput<KeyCode>>,
+    platform: Res<UiPlatform>,
     mut camera: Query<(&mut Transform, &mut Projection), With<Camera2d>>,
     mut state: ResMut<GuiState>,
 ) {
@@ -42,7 +45,8 @@ pub(crate) fn canvas_input(
     let Ok(window) = windows.single() else {
         return;
     };
-    let Some(focus) = pointer_focus(&mut state, window, &pointer, &mut egui_contexts) else {
+    let Some(focus) = pointer_focus(&mut state, window, &pointer, &mut egui_contexts, *platform)
+    else {
         return;
     };
     let Ok((mut transform, mut projection)) = camera.single_mut() else {
@@ -60,7 +64,7 @@ pub(crate) fn canvas_input(
     apply_middle_pan(&mut view, &mouse_buttons, &motion_events, focus, &mut state);
     let frame = InputFrame::new(&view, &pointer, focus);
     update_cursor_world(&mut state, &frame);
-    if handle_pointer_gesture(&mut view, &mut state, &frame) {
+    if handle_pointer_gesture(&mut view, &mut state, &frame, *platform) {
         return;
     }
     if pointer.suppress_single {
@@ -124,6 +128,7 @@ fn pointer_focus(
     window: &Window,
     pointer: &CanvasPointer,
     egui_contexts: &mut EguiContexts,
+    platform: UiPlatform,
 ) -> Option<PointerFocus> {
     let Some(cursor) = pointer.position else {
         clear_cursor_world(state);
@@ -136,7 +141,7 @@ fn pointer_focus(
     let egui_wants_pointer_input = egui_contexts.ctx_mut().is_ok_and(|context| {
         context.egui_wants_pointer_input() || pointer_over_egui(context, cursor)
     });
-    let on_canvas = canvas_contains(cursor, window, state);
+    let on_canvas = canvas_contains(cursor, window, state, platform);
     let gesture_active = state.dragging.is_some()
         || state.pan_cursor.is_some()
         || state.middle_pan_cursor.is_some()
@@ -257,6 +262,7 @@ fn handle_pointer_gesture(
     view: &mut CanvasView<'_>,
     state: &mut GuiState,
     frame: &InputFrame<'_>,
+    platform: UiPlatform,
 ) -> bool {
     if let Some(gesture) = frame.pointer.two_finger {
         if frame.on_canvas {
@@ -271,7 +277,7 @@ fn handle_pointer_gesture(
         return true;
     }
     if let Some(position) = frame.pointer.long_press {
-        if canvas_contains(position, view.window, state) {
+        if canvas_contains(position, view.window, state, platform) {
             let world = screen_to_world(
                 position,
                 view.window,

@@ -149,7 +149,7 @@ fn apply_back_action(
         BackAction::DismissCompletion => state.completion.dismissed = true,
         BackAction::CloseCommandBar => {
             state.command_bar_visible = false;
-            request_soft_keyboard(false);
+            request_soft_keyboard(false, "");
         }
         BackAction::CloseContextMenu => {
             state.context_menu = None;

@@ -15,6 +15,7 @@ mod style_panel;
 mod tool_hud;
 mod tool_icons;
 mod toolbar;
+mod touch;
 mod view_controls;
 
 #[cfg(test)]
@@ -85,17 +86,27 @@ pub(crate) fn application_chrome(
     let context = contexts.ctx_mut()?;
     let system_theme = crate::presentation::system_theme(&windows);
     apply_theme(context, system_theme);
+    // Touch sizing is applied after the theme so both live in the same pass,
+    // and only on touch so desktop keeps egui's defaults.
+    touch::apply_touch_style(context, *platform);
     let view = current_view(&windows, &camera, system_theme, &state);
-    dialogs::show_regular_polygon_dialog(context, &mut state);
-    mark_tool::show_mark_window(context, &mut state);
-    similarity_tool::show_similarity_window(context, &mut state);
+    dialogs::show_regular_polygon_dialog(context, &mut state, *platform);
+    mark_tool::show_mark_window(context, &mut state, *platform);
+    similarity_tool::show_similarity_window(context, &mut state, *platform);
     tool_hud::show_tool_hud(context, &mut state, *platform);
     let mut viewport_ui = viewport_ui(context);
     let command_bar_tab_pressed = command_bar::handle_command_bar_shortcuts(context, &mut state);
     state.reconcile_lisp_draft(context.input(|input| input.time));
-    toolbar::show_toolbar(&mut viewport_ui, &mut state, &mut files, &view, &math);
-    dialogs::show_attribution_window(context, &mut state.about_dialog);
-    context_menu::show_context_menu(context, &mut state);
+    toolbar::show_toolbar(
+        &mut viewport_ui,
+        &mut state,
+        &mut files,
+        &view,
+        &math,
+        *platform,
+    );
+    dialogs::show_attribution_window(context, &mut state.about_dialog, *platform);
+    context_menu::show_context_menu(context, &mut state, *platform);
     recovery_prompt::show_recovery_prompt(
         context,
         &mut state,
@@ -103,8 +114,8 @@ pub(crate) fn application_chrome(
         &mut files,
         *platform,
     );
-    algebra::show_algebra_panel(&mut viewport_ui, &mut state, &math);
-    style_panel::show_style_panel(&mut viewport_ui, &mut state);
+    algebra::show_algebra_panel(&mut viewport_ui, &mut state, &math, *platform);
+    style_panel::show_style_panel(&mut viewport_ui, &mut state, *platform);
     command_bar::show_command_bar(
         &mut viewport_ui,
         &mut state,
@@ -113,20 +124,39 @@ pub(crate) fn application_chrome(
         *platform,
     );
     command_bar::show_message_bar(&mut viewport_ui, &mut state);
+    show_canvas_overlays(
+        &mut viewport_ui,
+        &mut state,
+        &math,
+        &windows,
+        &camera,
+        *platform,
+    );
+    Ok(())
+}
+
+/// Draws the canvas overlays: axis labels, captions, and the view controls.
+fn show_canvas_overlays(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    math: &crate::math::MathTypesetting,
+    windows: &Query<&Window, With<PrimaryWindow>>,
+    camera: &Query<(&Transform, &Projection), With<Camera2d>>,
+    platform: UiPlatform,
+) {
     let caption_color = crate::presentation::egui_color(geodesic_document::flandre::MATHROSE);
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE)
-        .show(&mut viewport_ui, |ui| {
+        .show(ui, |ui| {
             crate::presentation::draw_axis_labels(
                 ui.painter(),
                 ui.max_rect(),
-                &windows,
-                &camera,
-                &math,
+                windows,
+                camera,
+                math,
                 state.project.canvas.axes,
             );
-            captions::draw_captions(ui, &state, &math, &windows, &camera, caption_color);
-            view_controls::show_view_overlay(ui, &mut state);
+            captions::draw_captions(ui, state, math, windows, camera, caption_color);
+            view_controls::show_view_overlay(ui, state, platform);
         });
-    Ok(())
 }

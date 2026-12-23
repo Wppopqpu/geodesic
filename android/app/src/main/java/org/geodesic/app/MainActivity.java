@@ -5,20 +5,13 @@ import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.database.Cursor;
-import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
-import android.text.Editable;
-import android.text.InputType;
-import android.text.TextWatcher;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.ViewGroup;
-import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.EditText;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
@@ -27,6 +20,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.google.androidgamesdk.GameActivity;
+import com.google.androidgamesdk.gametextinput.State;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -78,10 +72,8 @@ public class MainActivity extends GameActivity {
     private String pendingDisplayName;
     private String pendingCachePath;
 
-    // Off-screen editable view which owns the soft keyboard input connection.
-    private EditText commandInput;
-    // Guards the text watcher while it clears the forwarded buffer.
-    private boolean forwardingCommandInput;
+    // Command text already forwarded to Rust from GameActivity's editor.
+    private String forwardedCommandText = "";
 
     private final ExecutorService fileWorker = Executors.newSingleThreadExecutor();
     private final ActivityResultLauncher<Intent> filePicker =
@@ -135,7 +127,6 @@ public class MainActivity extends GameActivity {
         }
         syncDarkMode();
         installKeyboardInsetListener();
-        createCommandInput();
         installBackCallback();
     }
 
@@ -454,147 +445,109 @@ public class MainActivity extends GameActivity {
     }
 
     /**
-     * Creates the off-screen editable view which owns the soft keyboard's input connection.
-     *
-     * winit's Android backend emits no IME events, so the text and keys committed here are
-     * forwarded to Rust instead. The view is visible (so it can take focus) but one pixel large,
-     * transparent, and without a cursor.
+     * Replaces the text of GameActivity's IME editor. Called from Rust when the command bar
+     * opens, so the editor mirrors the command and backspace has something to delete.
      */
-    private void createCommandInput() {
-        commandInput = new EditText(this);
-        commandInput.setSingleLine(true);
-        commandInput.setImeOptions(
-                EditorInfo.IME_ACTION_DONE
-                        | EditorInfo.IME_FLAG_NO_EXTRACT_UI
-                        | EditorInfo.IME_FLAG_NO_FULLSCREEN);
-        commandInput.setInputType(
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        commandInput.setBackground(null);
-        commandInput.setTextColor(Color.TRANSPARENT);
-        commandInput.setCursorVisible(false);
-        // Focusable only while command mode is open, so the field cannot take
-        // focus (and show the keyboard) when the activity starts.
-        commandInput.setFocusable(false);
-        commandInput.addTextChangedListener(new CommandTextWatcher());
-        commandInput.setOnKeyListener(this::onCommandInputKey);
-        commandInput.setOnEditorActionListener(
-                (view, actionId, event) -> {
-                    if (actionId == EditorInfo.IME_ACTION_DONE
-                            || actionId == EditorInfo.IME_ACTION_GO) {
-                        nativeCommandKey(COMMAND_KEY_ENTER);
-                        return true;
-                    }
-                    return false;
+    public void setCommandText(String text) {
+        runOnUiThread(
+                () -> {
+                    forwardedCommandText = text;
+                    setTextInputState(new State(text, text.length(), text.length(), -1, -1));
                 });
-        addContentView(commandInput, new ViewGroup.LayoutParams(1, 1));
     }
 
-    /** Forwards committed text, leaving composing text for the IME to finish. */
-    private final class CommandTextWatcher implements TextWatcher {
-        @Override
-        public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
-
-        @Override
-        public void onTextChanged(CharSequence text, int start, int before, int count) {}
-
-        @Override
-        public void afterTextChanged(Editable editable) {
-            if (forwardingCommandInput) {
-                return;
-            }
-            // The composing text is not committed yet. Forwarding it as text would
-            // duplicate the result when the IME commits it.
-            if (BaseInputConnection.getComposingSpanStart(editable) >= 0) {
-                return;
-            }
-            String text = editable.toString();
-            if (text.isEmpty()) {
-                return;
-            }
-            forwardingCommandInput = true;
-            try {
-                editable.clear();
-            } finally {
-                forwardingCommandInput = false;
-            }
-            nativeCommandText(text);
+    /**
+     * Forwards edits from GameActivity's IME editor to Rust.
+     *
+     * Composing text is not committed yet: forwarding it as text would duplicate the result
+     * when the IME commits it, so it stays in the editor until then. Committed changes are
+     * reduced to backspaces and appended text against the last forwarded state.
+     */
+    @Override
+    public void stateChanged(State state, boolean dismissed) {
+        super.stateChanged(state, dismissed);
+        if (state == null) {
+            return;
         }
+        if (state.composingRegionStart >= 0
+                && state.composingRegionStart != state.composingRegionEnd) {
+            return;
+        }
+        String text = state.text == null ? "" : state.text;
+        String previous = forwardedCommandText;
+        int prefix = commonPrefixLength(previous, text);
+        // Count characters, not UTF-16 units, so a surrogate pair is one
+        // backspace in the Rust text edit.
+        int removed = previous.codePointCount(prefix, previous.length());
+        for (int index = 0; index < removed; index++) {
+            nativeCommandKey(COMMAND_KEY_BACKSPACE);
+        }
+        if (text.length() > prefix) {
+            nativeCommandText(text.substring(prefix));
+        }
+        forwardedCommandText = text;
     }
 
-    /** Forwards navigation and editing keys the soft keyboard sends as key events. */
-    private boolean onCommandInputKey(View view, int keyCode, KeyEvent event) {
-        if (event.getAction() != KeyEvent.ACTION_DOWN) {
-            return false;
+    /// Length of the shared prefix in UTF-16 units, never splitting a
+    /// surrogate pair.
+    private static int commonPrefixLength(String first, String second) {
+        int limit = Math.min(first.length(), second.length());
+        int index = 0;
+        while (index < limit) {
+            int firstCodePoint = first.codePointAt(index);
+            int secondCodePoint = second.codePointAt(index);
+            if (firstCodePoint != secondCodePoint) {
+                break;
+            }
+            index += Character.charCount(firstCodePoint);
         }
-        if (BaseInputConnection.getComposingSpanStart(commandInput.getText()) >= 0) {
-            // The IME owns backspace and enter while composing.
-            return false;
-        }
-        int commandKey = commandKeyFor(keyCode);
-        if (commandKey < 0) {
-            return false;
-        }
-        nativeCommandKey(commandKey);
-        return true;
+        return index;
     }
 
-    private static int commandKeyFor(int keyCode) {
-        switch (keyCode) {
-            case KeyEvent.KEYCODE_DEL:
-                return COMMAND_KEY_BACKSPACE;
-            case KeyEvent.KEYCODE_ENTER:
-            case KeyEvent.KEYCODE_NUMPAD_ENTER:
-                return COMMAND_KEY_ENTER;
-            case KeyEvent.KEYCODE_DPAD_UP:
-                return COMMAND_KEY_ARROW_UP;
-            case KeyEvent.KEYCODE_DPAD_DOWN:
-                return COMMAND_KEY_ARROW_DOWN;
-            case KeyEvent.KEYCODE_DPAD_LEFT:
-                return COMMAND_KEY_ARROW_LEFT;
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
-                return COMMAND_KEY_ARROW_RIGHT;
-            default:
-                return -1;
+    /** Sends the IME action key to Rust as Enter. */
+    @Override
+    public void onEditorAction(int actionCode) {
+        super.onEditorAction(actionCode);
+        if (actionCode == EditorInfo.IME_ACTION_DONE
+                || actionCode == EditorInfo.IME_ACTION_GO
+                || actionCode == EditorInfo.IME_ACTION_SEND) {
+            nativeCommandKey(COMMAND_KEY_ENTER);
         }
     }
 
     /**
-     * Shows the soft keyboard for the hidden command field. Called from Rust over JNI when the
-     * command bar enters command mode on a touch device.
+     * Routes the back key before the IME's input connection can eat it.
+     *
+     * While the keyboard is visible back hides it; otherwise it runs the same decision as the
+     * back dispatcher, which Rust implements.
      */
-    public void showSoftInput() {
-        runOnUiThread(
-                () -> {
-                    commandInput.setFocusableInTouchMode(true);
-                    commandInput.setFocusable(true);
-                    commandInput.requestFocus();
-                    InputMethodManager manager =
-                            (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-                    if (manager == null) {
-                        return;
-                    }
-                    manager.showSoftInput(commandInput, InputMethodManager.SHOW_IMPLICIT);
-                });
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                if (isSoftKeyboardVisible()) {
+                    hideSoftInput();
+                } else {
+                    getOnBackPressedDispatcher().onBackPressed();
+                }
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
     }
 
-    /** Hides the soft keyboard and clears the command field. Called from Rust over JNI. */
-    public void hideSoftInput() {
-        runOnUiThread(
-                () -> {
-                    InputMethodManager manager =
-                            (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-                    if (manager != null) {
-                        manager.hideSoftInputFromWindow(commandInput.getWindowToken(), 0);
-                    }
-                    commandInput.clearFocus();
-                    commandInput.setFocusable(false);
-                    forwardingCommandInput = true;
-                    try {
-                        commandInput.setText(null);
-                    } finally {
-                        forwardingCommandInput = false;
-                    }
-                });
+    private boolean isSoftKeyboardVisible() {
+        WindowInsetsCompat insets =
+                ViewCompat.getRootWindowInsets(getWindow().getDecorView());
+        return insets != null && insets.isVisible(WindowInsetsCompat.Type.ime());
+    }
+
+    private void hideSoftInput() {
+        InputMethodManager manager =
+                (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (manager != null) {
+            manager.hideSoftInputFromWindow(mSurfaceView.getWindowToken(), 0);
+        }
     }
 
     @Override

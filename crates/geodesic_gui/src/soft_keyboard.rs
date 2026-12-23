@@ -8,10 +8,11 @@
 //! `MainActivity`.
 //!
 //! winit's Android backend emits no `Ime` events, so `bevy_egui`'s IME path
-//! cannot produce text there. `MainActivity` instead owns a tiny `EditText`,
-//! and the text and keys it commits arrive here through JNI. A Bevy system
-//! drains the queue and writes [`EguiInputEvent`]s, the supported injection
-//! point, into the primary egui context.
+//! cannot produce text there. `MainActivity` hears `GameActivity`'s own IME
+//! editor through `stateChanged`, reduces it to text and backspaces, and sends
+//! them here through JNI. A Bevy system drains the queue and writes
+//! [`EguiInputEvent`]s, the supported injection point, into the primary egui
+//! context.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -30,7 +31,12 @@ const MAX_KEYBOARD_INSET: f32 = 2000.0;
 static KEYBOARD_INSET: AtomicU32 = AtomicU32::new(0);
 
 /// Platform handler which shows or hides the soft keyboard.
-static KEYBOARD_HANDLER: OnceLock<Box<dyn Fn(bool) + Send + Sync>> = OnceLock::new();
+///
+/// It receives the current command text when showing, so the platform editor
+/// starts in sync.
+type SoftKeyboardHandler = Box<dyn Fn(bool, &str) + Send + Sync>;
+
+static KEYBOARD_HANDLER: OnceLock<SoftKeyboardHandler> = OnceLock::new();
 
 /// Last visibility requested through the handler, so idle frames do not cross
 /// JNI again.
@@ -49,7 +55,7 @@ pub fn set_keyboard_inset(points: f32) {
 ///
 /// Android installs a handler which calls `MainActivity` through JNI. Desktop
 /// builds never register one, so visibility requests are no-ops there.
-pub fn set_soft_keyboard_handler(handler: impl Fn(bool) + Send + Sync + 'static) {
+pub fn set_soft_keyboard_handler(handler: impl Fn(bool, &str) + Send + Sync + 'static) {
     let _ = KEYBOARD_HANDLER.set(Box::new(handler));
 }
 
@@ -76,15 +82,15 @@ pub(crate) fn keyboard_padding(inset: f32) -> f32 {
 /// own. Hide requests repeat every frame while the bar is closed, so they are
 /// forwarded once. Without a registered handler (desktop, tests) this is a
 /// no-op.
-pub(crate) fn request_soft_keyboard(visible: bool) {
+pub(crate) fn request_soft_keyboard(visible: bool, text: &str) {
     let Some(handler) = KEYBOARD_HANDLER.get() else {
         return;
     };
     if visible {
         KEYBOARD_REQUESTED.store(true, Ordering::Relaxed);
-        handler(true);
+        handler(true, text);
     } else if take_hide_request(&KEYBOARD_REQUESTED) {
-        handler(false);
+        handler(false, "");
     }
 }
 

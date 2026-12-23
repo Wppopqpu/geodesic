@@ -116,6 +116,19 @@ and broad Classic 6 tool parity are explicitly later milestones.
 - A `StylePreset` may be referenced and locally overridden by an object.
 - SVG output must preserve supported point and line style semantics.
 
+## Touch layout
+
+- Every interactive chrome control has at least a 44-point hit target on
+  touch-first platforms. One egui style pass, gated by `UiPlatform::touch`,
+  sets the target size, padding, spacing, menu margins, scroll-bar width, and
+  text sizes; desktop keeps egui's defaults exactly.
+- Hand-painted controls (toolbar icons, stack entries, view buttons, algebra
+  rows, palette swatches, text fields) size themselves from the same gated
+  value because they ignore the shared style.
+- The touch toolbar uses two 44-point rows, side panels default wider, and
+  floating windows, menus, and prompts constrain themselves to the viewport
+  above the IME inset and scroll when taller than it.
+
 ## Vim-style command bar
 
 - Implement an Ex-style command bar, not full Vim modal editing.

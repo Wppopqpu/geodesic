@@ -205,7 +205,13 @@ fn completion_row_interaction(
     platform: UiPlatform,
 ) -> Option<String> {
     let selected = index == state.completion.index;
-    let response = completion_row(ui, item, selected, completion_row_height(platform));
+    let response = completion_row(
+        ui,
+        item,
+        selected,
+        completion_row_height(platform),
+        platform,
+    );
     if response.hovered() {
         state.completion.index = index;
     }
@@ -253,6 +259,7 @@ fn completion_row(
     item: &CompletionItem,
     selected: bool,
     row_height: f32,
+    platform: UiPlatform,
 ) -> egui::Response {
     let text = match item.kind {
         // Commands show only their name; the usage belongs to signature help.
@@ -268,8 +275,9 @@ fn completion_row(
             text
         }
     };
+    let text_size = if platform.touch { 15.0 } else { 13.0 };
     ui.add(
-        egui::Button::new(egui::RichText::new(text).monospace().size(13.0))
+        egui::Button::new(egui::RichText::new(text).monospace().size(text_size))
             .selected(selected)
             .wrap_mode(egui::TextWrapMode::Truncate)
             .min_size(egui::vec2(ui.available_width(), row_height)),

@@ -650,31 +650,23 @@ mod tests {
             ..GuiState::default()
         };
         let window = bevy::window::Window::default();
-        assert!(!crate::canvas_contains(
-            bevy::prelude::Vec2::new(100.0, 200.0),
-            &window,
-            &state
-        ));
-        assert!(!crate::canvas_contains(
-            bevy::prelude::Vec2::new(500.0, 20.0),
-            &window,
-            &state
-        ));
-        assert!(!crate::canvas_contains(
-            bevy::prelude::Vec2::new(500.0, window.height() - 20.0),
-            &window,
-            &state
-        ));
-        assert!(!crate::canvas_contains(
-            bevy::prelude::Vec2::new(221.0, 200.0),
-            &window,
-            &state
-        ));
-        assert!(crate::canvas_contains(
-            bevy::prelude::Vec2::new(225.0, 200.0),
-            &window,
-            &state
-        ));
+        let desktop = crate::state::UiPlatform { touch: false };
+        let touch = crate::state::UiPlatform { touch: true };
+        let contains = |x: f32, y: f32, platform| {
+            crate::canvas_contains(bevy::prelude::Vec2::new(x, y), &window, &state, platform)
+        };
+        assert!(!contains(100.0, 200.0, desktop), "inside the algebra panel");
+        assert!(!contains(500.0, 20.0, desktop), "inside the toolbar");
+        assert!(
+            !contains(500.0, window.height() - 20.0, desktop),
+            "command bar",
+        );
+        assert!(!contains(221.0, 200.0, desktop), "panel gutter");
+        assert!(contains(225.0, 200.0, desktop), "open canvas");
+        // The touch toolbar is taller, so a point just below the desktop
+        // toolbar is still chrome on the tablet.
+        assert!(contains(500.0, 70.0, desktop));
+        assert!(!contains(500.0, 70.0, touch));
     }
 
     #[test]

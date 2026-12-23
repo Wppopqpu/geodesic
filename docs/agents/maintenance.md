@@ -90,15 +90,18 @@ Notes:
 - The soft keyboard is not handled with `adjustResize`: the manifest uses
   `adjustNothing`, `MainActivity` forwards the IME inset in dp to Rust, and the
   command bar pads itself by it. winit emits no Android IME events, so
-  `MainActivity` owns a hidden `EditText` and forwards its committed text,
-  backspace, enter, and arrow keys over JNI; Rust injects them as
-  `EguiInputEvent`s. Touch-only controls appear only when `UiPlatform::touch`
-  is set.
+  `MainActivity` overrides GameActivity's `stateChanged` editor callback,
+  reduces the editor state to appended text and backspaces, and sends them over
+  JNI; Rust injects them as `EguiInputEvent`s. Touch-only controls appear only
+  when `UiPlatform::touch` is set.
 - Back presses go through one `OnBackPressedCallback`: on Android 13+ with
   `enableOnBackInvokedCallback` the manifest routes predictive back to it, and
-  older releases use the legacy callback. Rust decides the action: dismiss the
-  command completion, close the command bar, close a context menu or dialog,
-  then protect the document and move the task to the background.
+  older releases use the legacy callback. `dispatchKeyEvent` intercepts the
+  hardware back key first (hiding the IME when it is visible) because
+  GameActivity's input connection would otherwise consume it. Rust decides the
+  action: dismiss the command completion, close the command bar, close a
+  context menu or dialog, then protect the document and move the task to the
+  background.
 - `MainActivity` reports pause and stop before the native event loop suspends.
   The final Bevy update saves a dirty project to its document, or leaves a
   recovery copy at `cache/recovery.geodesic.lisp` for an untitled project. The

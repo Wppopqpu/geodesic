@@ -2,18 +2,27 @@
 
 use bevy_egui::egui;
 
-use crate::state::{ActiveTool, GuiState};
+use super::touch;
+use crate::state::{ActiveTool, GuiState, UiPlatform};
 
 /// Shows the mark-type selector while the marking tool is active.
-pub(super) fn show_mark_window(context: &egui::Context, state: &mut GuiState) {
+pub(super) fn show_mark_window(
+    context: &egui::Context,
+    state: &mut GuiState,
+    platform: UiPlatform,
+) {
     if state.active_tool != ActiveTool::Mark {
         return;
     }
-    egui::Window::new("Mark incidences")
+    let mut window = egui::Window::new("Mark incidences")
         .resizable(false)
         .collapsible(false)
-        .default_pos(egui::pos2(12.0, 48.0))
-        .show(context, |ui| {
+        .default_pos(touch::window_default_pos(platform));
+    if platform.touch {
+        window = window.constrain_to(touch::available_rect(context, platform));
+    }
+    window.show(context, |ui| {
+        let mut contents = |ui: &mut egui::Ui| {
             ui.label("Mark type");
             for kind in [
                 geodesic_document::MarkKind::Ordinary,
@@ -33,7 +42,17 @@ pub(super) fn show_mark_window(context: &egui::Context, state: &mut GuiState) {
                 state.set_active_tool(ActiveTool::Move);
                 state.mark_pending = None;
             }
-        });
+        };
+        if platform.touch {
+            let height = (touch::available_rect(context, platform).height() - 120.0).max(44.0);
+            egui::ScrollArea::vertical()
+                .id_salt("mark_window_scroll")
+                .max_height(height)
+                .show(ui, contents);
+        } else {
+            contents(ui);
+        }
+    });
 }
 
 const fn mark_kind_name(kind: geodesic_document::MarkKind) -> &'static str {

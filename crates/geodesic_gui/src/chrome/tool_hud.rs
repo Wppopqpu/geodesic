@@ -2,6 +2,7 @@
 
 use bevy_egui::egui;
 
+use super::touch;
 use crate::state::{GuiState, ModifierLatch, UiPlatform};
 
 /// Minimum height of a touch control in logical points (dp at scale one).
@@ -54,10 +55,11 @@ pub(super) fn show_tool_hud(context: &egui::Context, state: &mut GuiState, platf
     }
     egui::Window::new("Tools")
         .movable(true)
-        .collapsible(true)
+        .collapsible(false)
         .resizable(false)
-        .default_pos(egui::pos2(12.0, 48.0))
-        .default_width(220.0)
+        .default_pos(touch::window_default_pos(platform))
+        .default_width(240.0)
+        .constrain_to(touch::available_rect(context, platform))
         .show(context, |ui| {
             ui.heading(state.active_tool.name());
             ui.separator();

@@ -1,13 +1,16 @@
 use crate::presentation::{egui_color, hex_color};
-use crate::state::GuiState;
+use crate::state::{GuiState, UiPlatform};
 use bevy_egui::egui;
 use geodesic_core::Label;
 
-fn palette_swatch(ui: &mut egui::Ui, color: &str) -> egui::Response {
+use super::touch;
+
+fn palette_swatch(ui: &mut egui::Ui, color: &str, platform: UiPlatform) -> egui::Response {
+    let size = if platform.touch { 44.0 } else { 18.0 };
     ui.add(
         egui::Button::new("")
             .fill(egui_color(color))
-            .min_size(egui::vec2(18.0, 18.0)),
+            .min_size(egui::vec2(size, size)),
     )
 }
 
@@ -91,10 +94,11 @@ impl StyleEditTarget {
     }
 }
 
-pub(super) fn show_style_panel(ui: &mut egui::Ui, state: &mut GuiState) {
+pub(super) fn show_style_panel(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
+    let min_width = if platform.touch { 220.0 } else { 160.0 };
     egui::Panel::right("style_editor")
         .default_size(state.style_width)
-        .min_size(160.0)
+        .min_size(min_width)
         .resizable(true)
         .show(ui, |ui| {
             let width = ui.max_rect().width();
@@ -116,13 +120,14 @@ pub(super) fn show_style_panel(ui: &mut egui::Ui, state: &mut GuiState) {
                     } else if let Some(target) = StyleEditTarget::new(state) {
                         show_selection_header(ui, &target);
                         show_visibility_toggle(ui, state, &target);
-                        show_preset_controls(ui, state, &target);
+                        show_preset_controls(ui, state, &target, platform);
                         let mut style =
                             geodesic_document::effective_style(&state.project, &target.label);
-                        let changed = show_style_controls(ui, &mut style, target.category);
+                        let changed =
+                            show_style_controls(ui, &mut style, target.category, platform);
                         show_reset_button(ui, state, &target);
-                        show_caption_editor(ui, state, &target);
-                        show_marks_section(ui, state, &target);
+                        show_caption_editor(ui, state, &target, platform);
+                        show_marks_section(ui, state, &target, platform);
                         commit_style_changes(ui, state, &target, style, changed);
                         finish_style_interaction(ui, state);
                     } else {
@@ -161,11 +166,16 @@ fn show_visibility_toggle(ui: &mut egui::Ui, state: &mut GuiState, target: &Styl
     }
 }
 
-fn show_preset_controls(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
+fn show_preset_controls(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    target: &StyleEditTarget,
+    platform: UiPlatform,
+) {
     ui.add_enabled_ui(!target.multi, |ui| {
         show_preset_picker(ui, state, target);
         show_edited_preset(ui, state, target);
-        show_preset_name_editor(ui, state, target);
+        show_preset_name_editor(ui, state, target, platform);
     });
 }
 
@@ -274,11 +284,26 @@ fn show_edited_preset(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEdi
     });
 }
 
-fn show_preset_name_editor(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
+/// Lays out a control row, wrapping it on touch where the panel is narrow.
+fn responsive_row(ui: &mut egui::Ui, platform: UiPlatform, contents: impl FnOnce(&mut egui::Ui)) {
+    if platform.touch {
+        ui.horizontal_wrapped(contents);
+    } else {
+        ui.horizontal(contents);
+    }
+}
+
+fn show_preset_name_editor(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    target: &StyleEditTarget,
+    platform: UiPlatform,
+) {
     let draft_name = Label::parse(state.style_preset_name.trim()).ok();
-    ui.horizontal(|ui| {
+    responsive_row(ui, platform, |ui| {
         ui.add(
             egui::TextEdit::singleline(&mut state.style_preset_name)
+                .min_size(touch::text_edit_min_size(platform))
                 .desired_width(90.0)
                 .hint_text("preset name"),
         );
@@ -322,14 +347,19 @@ fn show_style_controls(
     ui: &mut egui::Ui,
     style: &mut geodesic_document::ObjectStyle,
     category: geodesic_document::StyleCategory,
+    platform: UiPlatform,
 ) -> bool {
-    let mut changed = show_color_controls(ui, style);
+    let mut changed = show_color_controls(ui, style, platform);
     changed |= show_metric_controls(ui, style, category);
     changed |= show_shape_controls(ui, style, category);
     changed
 }
 
-fn show_color_controls(ui: &mut egui::Ui, style: &mut geodesic_document::ObjectStyle) -> bool {
+fn show_color_controls(
+    ui: &mut egui::Ui,
+    style: &mut geodesic_document::ObjectStyle,
+    platform: UiPlatform,
+) -> bool {
     let mut changed = false;
     ui.horizontal_wrapped(|ui| {
         let mut color = egui_color(&style.color);
@@ -346,7 +376,7 @@ fn show_color_controls(ui: &mut egui::Ui, style: &mut geodesic_document::ObjectS
             geodesic_document::flandre::MATHROSE,
             geodesic_document::flandre::EMPHASIS,
         ] {
-            if palette_swatch(ui, palette).clicked() {
+            if palette_swatch(ui, palette, platform).clicked() {
                 palette.clone_into(&mut style.color);
                 changed = true;
             }
@@ -468,7 +498,12 @@ fn show_reset_button(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEdit
     state.sync_lisp_draft();
 }
 
-fn show_caption_editor(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
+fn show_caption_editor(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    target: &StyleEditTarget,
+    platform: UiPlatform,
+) {
     if target.multi {
         return;
     }
@@ -482,6 +517,7 @@ fn show_caption_editor(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEd
         .unwrap_or_default();
     let response = ui.add(
         egui::TextEdit::singleline(&mut caption)
+            .min_size(touch::text_edit_min_size(platform))
             .hint_text(r"e.g. \alpha + \beta")
             .desired_width(f32::INFINITY),
     );
@@ -505,7 +541,12 @@ const fn mark_kind_name(kind: geodesic_document::MarkKind) -> &'static str {
 }
 
 /// Lists marks involving the selected object and edits explicit ones.
-fn show_marks_section(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
+fn show_marks_section(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    target: &StyleEditTarget,
+    platform: UiPlatform,
+) {
     ui.separator();
     ui.label("Marks");
     let rows = geodesic_document::mark_rows(&state.project, &target.label);
@@ -515,7 +556,7 @@ fn show_marks_section(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEdi
     }
     let mut pending = None;
     for row in rows {
-        if let Some(command) = show_mark_row(ui, target, &row) {
+        if let Some(command) = show_mark_row(ui, target, &row, platform) {
             pending = Some(command);
         }
     }
@@ -532,25 +573,27 @@ fn show_mark_row(
     ui: &mut egui::Ui,
     target: &StyleEditTarget,
     row: &geodesic_document::MarkRow,
+    platform: UiPlatform,
 ) -> Option<geodesic_document::MarkCommand> {
     let counterpart = if row.key.track == target.label {
         &row.key.point
     } else {
         &row.key.track
     };
-    ui.horizontal(|ui| {
+    let mut command = None;
+    responsive_row(ui, platform, |ui| {
         ui.label(counterpart.to_string());
-        match row.origin {
+        command = match row.origin {
             geodesic_document::MarkOrigin::Automatic => {
                 ui.weak("construction");
                 None
             }
             geodesic_document::MarkOrigin::Explicit(kind) => {
-                show_explicit_mark_controls(ui, row, kind)
+                show_explicit_mark_controls(ui, row, kind, platform)
             }
-        }
-    })
-    .inner
+        };
+    });
+    command
 }
 
 /// Kind picker and remove button for a user-authored mark.
@@ -558,6 +601,7 @@ fn show_explicit_mark_controls(
     ui: &mut egui::Ui,
     row: &geodesic_document::MarkRow,
     kind: geodesic_document::MarkKind,
+    platform: UiPlatform,
 ) -> Option<geodesic_document::MarkCommand> {
     use geodesic_document::{MarkCommand, MarkKind};
     let mut chosen = kind;
@@ -573,7 +617,13 @@ fn show_explicit_mark_controls(
         point: row.key.point.clone(),
         kind: chosen,
     });
-    if ui.small_button("Remove").clicked() {
+    // `small_button` skips egui's interact size, so touch uses a full button.
+    let remove = if platform.touch {
+        ui.button("Remove")
+    } else {
+        ui.small_button("Remove")
+    };
+    if remove.clicked() {
         pending = Some(MarkCommand::Remove {
             track: row.key.track.clone(),
             point: row.key.point.clone(),
