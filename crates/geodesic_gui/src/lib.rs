@@ -46,7 +46,9 @@ pub(crate) use state::GuiState;
 pub use file_service::{FileBackend, FileKind, FileOutcome, FileRequest, FileTarget};
 pub use lifecycle::{request_autosave, request_back, set_back_leave_handler};
 pub use presentation::set_system_theme_hint;
-pub use soft_keyboard::{set_keyboard_inset, set_soft_keyboard_handler};
+pub use soft_keyboard::{
+    CommandKey, push_command_key, push_command_text, set_keyboard_inset, set_soft_keyboard_handler,
+};
 
 /// Runs the desktop canvas and application chrome with the platform's default
 /// file backend.

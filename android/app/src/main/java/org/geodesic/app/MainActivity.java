@@ -5,11 +5,20 @@ import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.database.Cursor;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
@@ -56,9 +65,23 @@ public class MainActivity extends GameActivity {
     private static final String STATE_DISPLAY_NAME = "geodesic.file.displayName";
     private static final String STATE_CACHE_PATH = "geodesic.file.cachePath";
 
+    // Keep in sync with `CommandKey` in
+    // `crates/geodesic_gui/src/soft_keyboard.rs`.
+    private static final int COMMAND_KEY_ENTER = 0;
+    private static final int COMMAND_KEY_BACKSPACE = 1;
+    private static final int COMMAND_KEY_ARROW_UP = 2;
+    private static final int COMMAND_KEY_ARROW_DOWN = 3;
+    private static final int COMMAND_KEY_ARROW_LEFT = 4;
+    private static final int COMMAND_KEY_ARROW_RIGHT = 5;
+
     private int pendingOperation = -1;
     private String pendingDisplayName;
     private String pendingCachePath;
+
+    // Off-screen editable view which owns the soft keyboard input connection.
+    private EditText commandInput;
+    // Guards the text watcher while it clears the forwarded buffer.
+    private boolean forwardingCommandInput;
 
     private final ExecutorService fileWorker = Executors.newSingleThreadExecutor();
     private final ActivityResultLauncher<Intent> filePicker =
@@ -89,6 +112,10 @@ public class MainActivity extends GameActivity {
 
     private static native void nativeSetKeyboardInset(float points);
 
+    private static native void nativeCommandText(String text);
+
+    private static native void nativeCommandKey(int key);
+
     private static native void nativeFilePickerResult(
             int operation, int status, String displayName, String cachePath);
 
@@ -108,6 +135,7 @@ public class MainActivity extends GameActivity {
         }
         syncDarkMode();
         installKeyboardInsetListener();
+        createCommandInput();
         installBackCallback();
     }
 
@@ -426,33 +454,146 @@ public class MainActivity extends GameActivity {
     }
 
     /**
-     * Shows the soft keyboard. Called from Rust over JNI when the command bar enters command
-     * mode on a touch device.
+     * Creates the off-screen editable view which owns the soft keyboard's input connection.
+     *
+     * winit's Android backend emits no IME events, so the text and keys committed here are
+     * forwarded to Rust instead. The view is visible (so it can take focus) but one pixel large,
+     * transparent, and without a cursor.
+     */
+    private void createCommandInput() {
+        commandInput = new EditText(this);
+        commandInput.setSingleLine(true);
+        commandInput.setImeOptions(
+                EditorInfo.IME_ACTION_DONE
+                        | EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                        | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        commandInput.setInputType(
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        commandInput.setBackground(null);
+        commandInput.setTextColor(Color.TRANSPARENT);
+        commandInput.setCursorVisible(false);
+        // Focusable only while command mode is open, so the field cannot take
+        // focus (and show the keyboard) when the activity starts.
+        commandInput.setFocusable(false);
+        commandInput.addTextChangedListener(new CommandTextWatcher());
+        commandInput.setOnKeyListener(this::onCommandInputKey);
+        commandInput.setOnEditorActionListener(
+                (view, actionId, event) -> {
+                    if (actionId == EditorInfo.IME_ACTION_DONE
+                            || actionId == EditorInfo.IME_ACTION_GO) {
+                        nativeCommandKey(COMMAND_KEY_ENTER);
+                        return true;
+                    }
+                    return false;
+                });
+        addContentView(commandInput, new ViewGroup.LayoutParams(1, 1));
+    }
+
+    /** Forwards committed text, leaving composing text for the IME to finish. */
+    private final class CommandTextWatcher implements TextWatcher {
+        @Override
+        public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+
+        @Override
+        public void onTextChanged(CharSequence text, int start, int before, int count) {}
+
+        @Override
+        public void afterTextChanged(Editable editable) {
+            if (forwardingCommandInput) {
+                return;
+            }
+            // The composing text is not committed yet. Forwarding it as text would
+            // duplicate the result when the IME commits it.
+            if (BaseInputConnection.getComposingSpanStart(editable) >= 0) {
+                return;
+            }
+            String text = editable.toString();
+            if (text.isEmpty()) {
+                return;
+            }
+            forwardingCommandInput = true;
+            try {
+                editable.clear();
+            } finally {
+                forwardingCommandInput = false;
+            }
+            nativeCommandText(text);
+        }
+    }
+
+    /** Forwards navigation and editing keys the soft keyboard sends as key events. */
+    private boolean onCommandInputKey(View view, int keyCode, KeyEvent event) {
+        if (event.getAction() != KeyEvent.ACTION_DOWN) {
+            return false;
+        }
+        if (BaseInputConnection.getComposingSpanStart(commandInput.getText()) >= 0) {
+            // The IME owns backspace and enter while composing.
+            return false;
+        }
+        int commandKey = commandKeyFor(keyCode);
+        if (commandKey < 0) {
+            return false;
+        }
+        nativeCommandKey(commandKey);
+        return true;
+    }
+
+    private static int commandKeyFor(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DEL:
+                return COMMAND_KEY_BACKSPACE;
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                return COMMAND_KEY_ENTER;
+            case KeyEvent.KEYCODE_DPAD_UP:
+                return COMMAND_KEY_ARROW_UP;
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                return COMMAND_KEY_ARROW_DOWN;
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                return COMMAND_KEY_ARROW_LEFT;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                return COMMAND_KEY_ARROW_RIGHT;
+            default:
+                return -1;
+        }
+    }
+
+    /**
+     * Shows the soft keyboard for the hidden command field. Called from Rust over JNI when the
+     * command bar enters command mode on a touch device.
      */
     public void showSoftInput() {
         runOnUiThread(
                 () -> {
+                    commandInput.setFocusableInTouchMode(true);
+                    commandInput.setFocusable(true);
+                    commandInput.requestFocus();
                     InputMethodManager manager =
                             (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
                     if (manager == null) {
                         return;
                     }
-                    manager.showSoftInput(
-                            getWindow().getDecorView(), InputMethodManager.SHOW_IMPLICIT);
+                    manager.showSoftInput(commandInput, InputMethodManager.SHOW_IMPLICIT);
                 });
     }
 
-    /** Hides the soft keyboard. Called from Rust over JNI when command mode ends. */
+    /** Hides the soft keyboard and clears the command field. Called from Rust over JNI. */
     public void hideSoftInput() {
         runOnUiThread(
                 () -> {
                     InputMethodManager manager =
                             (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-                    if (manager == null) {
-                        return;
+                    if (manager != null) {
+                        manager.hideSoftInputFromWindow(commandInput.getWindowToken(), 0);
                     }
-                    manager.hideSoftInputFromWindow(
-                            getWindow().getDecorView().getWindowToken(), 0);
+                    commandInput.clearFocus();
+                    commandInput.setFocusable(false);
+                    forwardingCommandInput = true;
+                    try {
+                        commandInput.setText(null);
+                    } finally {
+                        forwardingCommandInput = false;
+                    }
                 });
     }
 

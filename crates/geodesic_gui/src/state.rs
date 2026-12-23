@@ -99,6 +99,12 @@ impl UiPlatform {
     pub(crate) const fn shows_tool_hud(self) -> bool {
         self.touch
     }
+
+    /// Whether the command bar gets its touch launcher, controls, and taller
+    /// completion rows.
+    pub(crate) const fn shows_command_touch_ui(self) -> bool {
+        self.touch
+    }
 }
 
 /// A camera change requested by toolbar buttons, applied on the next frame.

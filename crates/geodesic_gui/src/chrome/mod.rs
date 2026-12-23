@@ -5,6 +5,7 @@
 mod algebra;
 mod captions;
 mod command_bar;
+mod command_completion;
 mod context_menu;
 mod dialogs;
 mod mark_tool;

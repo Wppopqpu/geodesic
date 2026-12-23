@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use bevy_egui::{EguiPlugin, EguiPrimaryContextPass, EguiStartupSet};
+use bevy_egui::{EguiPlugin, EguiPreUpdateSet, EguiPrimaryContextPass, EguiStartupSet};
 
 use crate::autosave::{AutosaveState, RecoveryPrompt, drive_autosave, load_recovery};
 use crate::canvas::{
@@ -14,8 +14,8 @@ use crate::lifecycle::handle_platform_requests;
 use crate::state::{GuiState, SIDE_PANEL_WIDTH, UiPlatform};
 
 pub(crate) fn run(backend: Box<dyn FileBackend>) {
-    App::new()
-        .insert_resource(ClearColor(Color::srgb(0.97, 0.97, 0.98)))
+    let mut app = App::new();
+    app.insert_resource(ClearColor(Color::srgb(0.97, 0.97, 0.98)))
         .insert_resource(GuiState::default())
         .insert_resource(FileService::new(backend))
         .insert_resource(UiPlatform::from_target())
@@ -40,26 +40,37 @@ pub(crate) fn run(backend: Box<dyn FileBackend>) {
                 setup_math_typesetting,
                 load_recovery,
             ),
+        );
+    add_runtime_systems(&mut app);
+    app.run();
+}
+
+/// Registers the per-frame systems once the application resources exist.
+fn add_runtime_systems(app: &mut App) {
+    app.add_systems(
+        Update,
+        (poll_file_outcomes, handle_platform_requests, drive_autosave).chain(),
+    )
+    .add_systems(
+        PreUpdate,
+        crate::soft_keyboard::forward_command_input
+            .before(EguiPreUpdateSet::ProcessInput)
+            .run_if(|platform: Res<UiPlatform>| platform.touch),
+    )
+    .add_systems(
+        Update,
+        (
+            apply_canvas_theme,
+            apply_view_requests,
+            view_shortcuts,
+            track_canvas_pointer,
+            canvas_input,
+            refresh_preview_snapshot,
+            draw_canvas,
         )
-        .add_systems(
-            Update,
-            (poll_file_outcomes, handle_platform_requests, drive_autosave).chain(),
-        )
-        .add_systems(
-            Update,
-            (
-                apply_canvas_theme,
-                apply_view_requests,
-                view_shortcuts,
-                track_canvas_pointer,
-                canvas_input,
-                refresh_preview_snapshot,
-                draw_canvas,
-            )
-                .chain(),
-        )
-        .add_systems(EguiPrimaryContextPass, application_chrome)
-        .run();
+            .chain(),
+    )
+    .add_systems(EguiPrimaryContextPass, application_chrome);
 }
 
 /// Delivers completed file interactions and starts any save queued behind

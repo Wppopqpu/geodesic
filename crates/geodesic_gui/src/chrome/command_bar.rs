@@ -1,46 +1,24 @@
 use crate::command::{
-    CompletionItem, CompletionKind, CompletionState, command_completions, history_next,
-    history_previous, next_completion_index, previous_completion_index, replace_completion,
+    CompletionState, command_completions, history_next, history_previous, next_completion_index,
+    previous_completion_index, replace_completion,
 };
 use crate::presentation::submit_command;
 use crate::soft_keyboard::{keyboard_inset, keyboard_padding, request_soft_keyboard};
 use crate::state::{COMMAND_BAR_HEIGHT, GuiState, MESSAGE_BAR_VERTICAL_PADDING, UiPlatform};
 use bevy_egui::egui;
-use std::fmt::Write as _;
 
 /// Height reserved under the input for signature help.
 const SIGNATURE_ROW_HEIGHT: f32 = 20.0;
-/// Height of one completion row in the popup.
-const COMPLETION_ROW_HEIGHT: f32 = 20.0;
-/// Height of one completion row on touch screens, where rows are tap targets.
-const TOUCH_COMPLETION_ROW_HEIGHT: f32 = 44.0;
-/// Maximum rows shown before the completion list scrolls.
-const MAX_COMPLETION_ROWS: usize = 8;
-/// Maximum rows on touch screens, where each row is much taller.
-const TOUCH_MAX_COMPLETION_ROWS: usize = 5;
 /// Height of the touch command-mode controls.
 const TOUCH_CONTROL_HEIGHT: f32 = 44.0;
 /// Gap between the input area and the touch controls.
 const TOUCH_CONTROL_GAP: f32 = 6.0;
 /// Height of the tappable strip which opens the command bar on touch screens.
 const TOUCH_LAUNCHER_HEIGHT: f32 = 44.0;
-/// Width of the candidate list.
-const LIST_WIDTH: f32 = 340.0;
-/// Width reserved for the documentation pane beside the list.
-const DOCUMENTATION_WIDTH: f32 = 280.0;
-/// Minimum popup height so the documentation pane is not clipped.
-const DOCUMENTATION_MIN_HEIGHT: f32 = 160.0;
-/// Height of the keyboard-shortcut footer inside the popup.
-const SHORTCUT_HINT_HEIGHT: f32 = 18.0;
-/// Completion keyboard shortcuts, repeated in the popup footer.
-const COMPLETION_SHORTCUTS: &str = "Ctrl+J/K: navigate · Ctrl+Y: accept · Esc: dismiss";
-/// Touch replacement for the keyboard shortcuts in the popup footer.
-const TOUCH_COMPLETION_SHORTCUTS: &str =
-    "Tap a row to insert · Prev/Next move · Accept inserts · Close dismisses";
 
 pub(super) fn handle_command_bar_shortcuts(context: &egui::Context, state: &mut GuiState) -> bool {
-    if !state.command_bar_visible
-        && !context.egui_wants_keyboard_input()
+    // A visible but unfocused bar (after clicking the canvas) re-enters on `:`.
+    if !context.egui_wants_keyboard_input()
         && context.input(|input| input.key_pressed(egui::Key::Colon))
     {
         state.command_bar_visible = true;
@@ -100,26 +78,21 @@ pub(super) fn show_command_bar(
             if let Some(signature) = signature {
                 ui.small(signature);
             }
-            if shows_touch_controls(platform) {
+            if platform.shows_command_touch_ui() {
                 show_touch_command_controls(ui, state, &completions);
             }
             if inset > f32::EPSILON {
                 ui.add_space(inset);
             }
         });
-    if shows_touch_controls(platform) && !state.command_bar_visible {
+    if platform.shows_command_touch_ui() && !state.command_bar_visible {
         request_soft_keyboard(false);
     }
 }
 
-/// Whether the platform gets the touch launcher and command controls.
-fn shows_touch_controls(platform: UiPlatform) -> bool {
-    platform.touch
-}
-
 /// Height of the command panel for the current platform and keyboard inset.
 fn command_panel_height(platform: UiPlatform, inset: f32) -> f32 {
-    let touch_controls = if shows_touch_controls(platform) {
+    let touch_controls = if platform.shows_command_touch_ui() {
         TOUCH_CONTROL_GAP + TOUCH_CONTROL_HEIGHT
     } else {
         0.0
@@ -129,7 +102,7 @@ fn command_panel_height(platform: UiPlatform, inset: f32) -> f32 {
 
 /// Height of the launcher strip shown while the command bar is closed.
 fn launcher_panel_height(platform: UiPlatform, inset: f32) -> f32 {
-    if shows_touch_controls(platform) {
+    if platform.shows_command_touch_ui() {
         TOUCH_LAUNCHER_HEIGHT + keyboard_padding(inset)
     } else {
         0.0
@@ -153,7 +126,7 @@ fn show_command_launcher(
     if (state.bottom_ui_height - height).abs() > f32::EPSILON {
         state.bottom_ui_height = height;
     }
-    if !shows_touch_controls(platform) {
+    if !platform.shows_command_touch_ui() {
         return;
     }
     egui::Panel::bottom("command_launcher")
@@ -225,25 +198,29 @@ fn show_command_input(
         text_edit.response.request_focus();
         state.command_bar_focus_requested = false;
     }
+    // Tapping the input directly must also focus the hidden editable view;
+    // otherwise the soft keyboard has no input connection.
+    if platform.shows_command_touch_ui() && text_edit.response.gained_focus() {
+        request_soft_keyboard(true);
+    }
     let popup_open = text_edit.response.has_focus()
         && !state.completion.dismissed
         && !completions.items.is_empty();
     navigate_command_history(state, completions, popup_open, &keys);
-    let accepted = resolve_command_action(state, completions, popup_open, popup_expected, &keys)
-        .or_else(|| {
-            popup_open
-                .then(|| {
-                    show_completion_popup(
-                        ui,
-                        state,
-                        completions,
-                        text_edit.response.rect,
-                        math,
-                        platform,
-                    )
-                })
-                .flatten()
-        });
+    let accepted = resolve_command_action(state, completions, popup_open, &keys).or_else(|| {
+        popup_open
+            .then(|| {
+                super::command_completion::show_completion_popup(
+                    ui,
+                    state,
+                    completions,
+                    text_edit.response.rect,
+                    math,
+                    platform,
+                )
+            })
+            .flatten()
+    });
     if command_bar_tab_pressed {
         text_edit.response.request_focus();
     }
@@ -257,6 +234,9 @@ fn show_command_input(
             )));
         text_edit.state.store(ui.ctx(), text_edit.response.id);
     }
+    if keys.escape && !state.command_bar_visible {
+        text_edit.response.surrender_focus();
+    }
 }
 
 /// Consumes the keys the command bar owns before the text edit sees them.
@@ -265,14 +245,17 @@ fn show_command_input(
 /// Ctrl+J/K must never edit the command text.
 fn consume_command_keys(ui: &egui::Ui, had_focus: bool, popup_expected: bool) -> CommandKeys {
     ui.input_mut(|input| {
-        let mut keys = CommandKeys::default();
+        let mut keys = CommandKeys {
+            // Escape closes the bar even when its text edit has lost focus.
+            escape: input.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
+            ..CommandKeys::default()
+        };
         if !had_focus {
             return keys;
         }
         keys.arrow_down = input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown);
         keys.arrow_up = input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp);
         keys.enter = input.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
-        keys.escape = input.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
         if popup_expected {
             keys.next = input.consume_key(egui::Modifiers::CTRL, egui::Key::J);
             keys.previous = input.consume_key(egui::Modifiers::CTRL, egui::Key::K);
@@ -322,7 +305,6 @@ fn resolve_command_action(
     state: &mut GuiState,
     completions: &CompletionState,
     popup_open: bool,
-    popup_expected: bool,
     keys: &CommandKeys,
 ) -> Option<String> {
     if popup_open && keys.accept {
@@ -331,10 +313,18 @@ fn resolve_command_action(
     if keys.enter {
         submit_command(state);
     } else if keys.escape {
-        if popup_open || popup_expected {
+        // egui drops keyboard focus on Escape before the UI runs, so the
+        // popup's presence comes from the completion state, not `popup_open`.
+        // An empty command line has nothing to dismiss: Escape leaves the bar.
+        let has_candidates = !state.command.trim().is_empty()
+            && !state.completion.dismissed
+            && !completions.items.is_empty();
+        if has_candidates {
             state.completion.dismissed = true;
+            state.command_bar_focus_requested = true;
         } else {
             state.command_bar_visible = false;
+            state.command_bar_focus_requested = false;
         }
     }
     None
@@ -446,280 +436,6 @@ fn apply_touch_command_action(
     }
 }
 
-/// Bottom-left anchor and usable size of the completion popup.
-///
-/// The command bar sits at the bottom of the window, so the popup always opens
-/// above the input. The anchor is the popup's bottom-left corner: the actual
-/// content can grow taller than the requested size without ever covering the
-/// input. The popup is skipped when there is no room for even one row.
-fn popup_placement(
-    input_rect: egui::Rect,
-    popup_size: egui::Vec2,
-    viewport: egui::Rect,
-    minimum_height: f32,
-) -> Option<(egui::Pos2, egui::Vec2)> {
-    const GAP: f32 = 6.0;
-    let space_above = (input_rect.top() - viewport.top() - GAP).max(0.0);
-    if space_above < minimum_height {
-        return None;
-    }
-    let height = popup_size.y.min(space_above);
-    let left = input_rect.left().clamp(
-        viewport.left(),
-        (viewport.right() - popup_size.x).max(viewport.left()),
-    );
-    Some((
-        egui::pos2(left, input_rect.top() - GAP),
-        egui::vec2(popup_size.x, height),
-    ))
-}
-
-/// Draws the `IntelliSense` popup next to the input.
-///
-/// Returns the completion accepted by a click.
-fn show_completion_popup(
-    ui: &mut egui::Ui,
-    state: &mut GuiState,
-    completions: &CompletionState,
-    input_rect: egui::Rect,
-    math: &crate::math::MathTypesetting,
-    platform: UiPlatform,
-) -> Option<String> {
-    let row_height = completion_row_height(platform);
-    let desired = popup_desired_size(completions, platform);
-    let (position, available) =
-        popup_placement(input_rect, desired, ui.ctx().viewport_rect(), row_height)?;
-    let mut accepted = None;
-    egui::Area::new("command_completions".into())
-        .order(egui::Order::Foreground)
-        // Anchor the bottom edge: content taller than expected grows upward
-        // instead of over the input.
-        .pivot(egui::Align2::LEFT_BOTTOM)
-        .fixed_pos(position)
-        .show(ui.ctx(), |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| {
-                accepted =
-                    completion_popup_content(ui, state, completions, available, math, platform);
-            });
-        });
-    accepted
-}
-
-/// Height of one completion row on the current platform.
-fn completion_row_height(platform: UiPlatform) -> f32 {
-    if shows_touch_controls(platform) {
-        TOUCH_COMPLETION_ROW_HEIGHT
-    } else {
-        COMPLETION_ROW_HEIGHT
-    }
-}
-
-/// Rows the popup shows before scrolling on the current platform.
-fn max_completion_rows(platform: UiPlatform) -> usize {
-    if shows_touch_controls(platform) {
-        TOUCH_MAX_COMPLETION_ROWS
-    } else {
-        MAX_COMPLETION_ROWS
-    }
-}
-
-/// Size the popup asks for before the viewport clamps it.
-#[allow(
-    clippy::cast_precision_loss,
-    reason = "Row counts are tiny compared with f32's exact integer range."
-)]
-fn popup_desired_size(completions: &CompletionState, platform: UiPlatform) -> egui::Vec2 {
-    let rows = completions.items.len().min(max_completion_rows(platform));
-    let list_height = rows as f32 * completion_row_height(platform) + 8.0;
-    egui::vec2(
-        LIST_WIDTH + DOCUMENTATION_WIDTH + 24.0,
-        list_height.max(DOCUMENTATION_MIN_HEIGHT),
-    )
-}
-
-/// Lays out the popup body and returns the completion accepted by a click.
-fn completion_popup_content(
-    ui: &mut egui::Ui,
-    state: &mut GuiState,
-    completions: &CompletionState,
-    available: egui::Vec2,
-    math: &crate::math::MathTypesetting,
-    platform: UiPlatform,
-) -> Option<String> {
-    ui.vertical(|ui| {
-        let content_height =
-            (available.y - SHORTCUT_HINT_HEIGHT).max(completion_row_height(platform));
-        let accepted = ui
-            .horizontal_top(|ui| {
-                ui.set_min_height(content_height);
-                completion_columns(ui, state, completions, content_height, math, platform)
-            })
-            .inner;
-        ui.add_space(4.0);
-        ui.small(if shows_touch_controls(platform) {
-            TOUCH_COMPLETION_SHORTCUTS
-        } else {
-            COMPLETION_SHORTCUTS
-        });
-        accepted
-    })
-    .inner
-}
-
-/// Candidate list, divider, and documentation pane side by side.
-fn completion_columns(
-    ui: &mut egui::Ui,
-    state: &mut GuiState,
-    completions: &CompletionState,
-    height: f32,
-    math: &crate::math::MathTypesetting,
-    platform: UiPlatform,
-) -> Option<String> {
-    let accepted = completion_candidate_list(ui, state, completions, height, platform);
-    column_divider(ui, height);
-    completion_documentation(ui, state, completions, height, math);
-    accepted
-}
-
-/// One monospace row per candidate, stacked top-down.
-///
-/// The scroll area keeps egui's default touch drag scrolling, so the list
-/// swipes on the tablet without extra gesture handling.
-fn completion_candidate_list(
-    ui: &mut egui::Ui,
-    state: &mut GuiState,
-    completions: &CompletionState,
-    height: f32,
-    platform: UiPlatform,
-) -> Option<String> {
-    let mut accepted = None;
-    egui::ScrollArea::vertical()
-        .id_salt("command_completions_scroll")
-        .max_height(height)
-        .max_width(LIST_WIDTH)
-        .show(ui, |ui| {
-            ui.vertical(|ui| {
-                ui.set_min_width(LIST_WIDTH);
-                ui.set_max_width(LIST_WIDTH);
-                for (index, item) in completions.items.iter().enumerate() {
-                    accepted = completion_row_interaction(ui, state, item, index, platform)
-                        .or(accepted.take());
-                }
-            });
-        });
-    accepted
-}
-
-/// Handles hover and click on one candidate row, returning a clicked insert.
-fn completion_row_interaction(
-    ui: &mut egui::Ui,
-    state: &mut GuiState,
-    item: &CompletionItem,
-    index: usize,
-    platform: UiPlatform,
-) -> Option<String> {
-    let selected = index == state.completion.index;
-    let response = completion_row(ui, item, selected, completion_row_height(platform));
-    if response.hovered() {
-        state.completion.index = index;
-    }
-    response.clicked().then(|| item.insert.clone())
-}
-
-/// Vertical rule between the candidate list and the documentation pane.
-///
-/// `ui.separator()` fills the available height in a horizontal layout, which
-/// feeds the Area's remembered size and makes the popup grow every frame. A
-/// fixed divider breaks that loop.
-fn column_divider(ui: &mut egui::Ui, height: f32) {
-    let (divider, _) = ui.allocate_exact_size(egui::vec2(1.0, height), egui::Sense::hover());
-    ui.painter().vline(
-        divider.center().x,
-        divider.y_range(),
-        ui.visuals().widgets.noninteractive.bg_stroke,
-    );
-}
-
-/// Scrollable help for the highlighted candidate.
-fn completion_documentation(
-    ui: &mut egui::Ui,
-    state: &GuiState,
-    completions: &CompletionState,
-    height: f32,
-    math: &crate::math::MathTypesetting,
-) {
-    egui::ScrollArea::vertical()
-        .id_salt("command_docs_scroll")
-        .max_height(height)
-        .show(ui, |ui| {
-            ui.vertical(|ui| {
-                ui.set_min_width(DOCUMENTATION_WIDTH);
-                ui.set_max_width(DOCUMENTATION_WIDTH);
-                if let Some(item) = completions.items.get(state.completion.index) {
-                    show_completion_docs(ui, item, math);
-                }
-            });
-        });
-}
-
-fn completion_row(
-    ui: &mut egui::Ui,
-    item: &CompletionItem,
-    selected: bool,
-    row_height: f32,
-) -> egui::Response {
-    let text = match item.kind {
-        // Commands show only their name; the usage belongs to signature help.
-        CompletionKind::Command => item.label.clone(),
-        CompletionKind::Object => {
-            let mut text = item.label.clone();
-            if let Some(caption) = &item.caption {
-                let _ = write!(text, r#"  "{caption}""#);
-            }
-            if !item.summary.is_empty() {
-                let _ = write!(text, "  {}", item.summary);
-            }
-            text
-        }
-    };
-    ui.add(
-        egui::Button::new(egui::RichText::new(text).monospace().size(13.0))
-            .selected(selected)
-            .wrap_mode(egui::TextWrapMode::Truncate)
-            .min_size(egui::vec2(ui.available_width(), row_height)),
-    )
-}
-
-fn show_completion_docs(
-    ui: &mut egui::Ui,
-    item: &CompletionItem,
-    math: &crate::math::MathTypesetting,
-) {
-    ui.strong(&item.label);
-    match item.kind {
-        CompletionKind::Command => {
-            ui.label(&item.documentation);
-        }
-        CompletionKind::Object => {
-            if let Some(caption) = &item.caption {
-                ui.label(format!(r#"caption: "{caption}""#));
-            }
-            let color = ui.visuals().text_color();
-            crate::math::paint_latex(
-                ui,
-                math,
-                &item.definition,
-                color,
-                13,
-                egui::Sense::hover(),
-                false,
-            );
-            ui.separator();
-            ui.label(&item.documentation);
-        }
-    }
-}
-
 pub(super) fn show_message_bar(ui: &mut egui::Ui, state: &mut GuiState) {
     let context = ui.ctx();
     if state.message.is_empty() {
@@ -750,10 +466,9 @@ pub(super) fn show_message_bar(ui: &mut egui::Ui, state: &mut GuiState) {
 #[cfg(test)]
 mod tests {
     use super::{
-        COMPLETION_ROW_HEIGHT, SIGNATURE_ROW_HEIGHT, TOUCH_CONTROL_GAP, TOUCH_CONTROL_HEIGHT,
-        TOUCH_LAUNCHER_HEIGHT, TouchCommandAction, accept_completion, apply_touch_command_action,
-        command_panel_height, completion_row_height, launcher_panel_height, open_command_bar,
-        popup_placement, show_command_bar, shows_touch_controls,
+        SIGNATURE_ROW_HEIGHT, TOUCH_CONTROL_GAP, TOUCH_CONTROL_HEIGHT, TOUCH_LAUNCHER_HEIGHT,
+        TouchCommandAction, accept_completion, apply_touch_command_action, command_panel_height,
+        handle_command_bar_shortcuts, launcher_panel_height, open_command_bar, show_command_bar,
     };
     use crate::command::{CompletionItem, CompletionKind, CompletionState};
     use crate::state::{COMMAND_BAR_HEIGHT, GuiState, UiPlatform};
@@ -761,14 +476,6 @@ mod tests {
 
     const DESKTOP: UiPlatform = UiPlatform { touch: false };
     const TOUCH: UiPlatform = UiPlatform { touch: true };
-
-    fn input() -> egui::Rect {
-        egui::Rect::from_min_max(egui::pos2(40.0, 600.0), egui::pos2(500.0, 620.0))
-    }
-
-    fn viewport() -> egui::Rect {
-        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1200.0, 720.0))
-    }
 
     fn completion(insert: &str) -> CompletionItem {
         CompletionItem {
@@ -796,101 +503,123 @@ mod tests {
         }
     }
 
-    #[test]
-    fn popup_opens_above_the_input() {
-        let (position, size) = popup_placement(
-            input(),
-            egui::vec2(700.0, 200.0),
-            viewport(),
-            COMPLETION_ROW_HEIGHT,
-        )
-        .expect("room above");
-        // The position is the popup's bottom-left corner.
-        assert_eq!(position, egui::pos2(40.0, 594.0));
-        assert_eq!(size.y, 200.0);
-        assert!(position.y <= input().top());
+    fn key_event(key: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// Runs one full chrome pass: shortcuts first, then the command bar.
+    fn run_command_frame(
+        context: &egui::Context,
+        state: &mut GuiState,
+        math: &crate::math::MathTypesetting,
+        events: Vec<egui::Event>,
+    ) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1200.0, 800.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| {
+            let tab = handle_command_bar_shortcuts(ui.ctx(), state);
+            show_command_bar(ui, state, tab, math, DESKTOP);
+        });
+        output.textures_delta.clear();
     }
 
     #[test]
-    fn popup_shrinks_but_never_opens_below_the_input() {
-        let input = egui::Rect::from_min_max(egui::pos2(40.0, 40.0), egui::pos2(500.0, 60.0));
-        let (position, size) = popup_placement(
-            input,
-            egui::vec2(700.0, 200.0),
-            viewport(),
-            COMPLETION_ROW_HEIGHT,
-        )
-        .expect("shrunk popup");
-        assert!((size.y - 34.0).abs() < f32::EPSILON);
-        assert!(position.y <= input.top());
+    fn colon_opens_refocuses_and_escape_closes() {
+        let context = egui::Context::default();
+        let math = crate::math::MathTypesetting::load();
+        let mut state = GuiState::default();
+
+        run_command_frame(
+            &context,
+            &mut state,
+            &math,
+            vec![key_event(egui::Key::Colon)],
+        );
+        assert!(state.command_bar_visible, "colon opens the bar");
+        run_command_frame(&context, &mut state, &math, Vec::new());
+        assert!(
+            context.memory(egui::Memory::focused).is_some(),
+            "the input takes focus",
+        );
+
+        run_command_frame(
+            &context,
+            &mut state,
+            &math,
+            vec![key_event(egui::Key::Escape)],
+        );
+        assert!(!state.command_bar_visible, "escape closes the bar");
+        assert!(
+            context.memory(egui::Memory::focused).is_none(),
+            "the input surrenders focus",
+        );
+
+        run_command_frame(
+            &context,
+            &mut state,
+            &math,
+            vec![key_event(egui::Key::Colon)],
+        );
+        assert!(state.command_bar_visible, "colon re-enters");
+        run_command_frame(&context, &mut state, &math, Vec::new());
+        assert!(context.memory(egui::Memory::focused).is_some());
     }
 
     #[test]
-    fn popup_is_skipped_without_room_for_one_row() {
-        let input = egui::Rect::from_min_max(egui::pos2(40.0, 0.0), egui::pos2(500.0, 20.0));
+    fn escape_with_the_completion_popup_only_dismisses_it() {
+        let context = egui::Context::default();
+        let math = crate::math::MathTypesetting::load();
+        let mut state = GuiState {
+            command_bar_visible: true,
+            command_bar_focus_requested: true,
+            command: ":p".to_owned(),
+            ..GuiState::default()
+        };
+        run_command_frame(&context, &mut state, &math, Vec::new());
         assert!(
-            popup_placement(
-                input,
-                egui::vec2(700.0, 200.0),
-                viewport(),
-                COMPLETION_ROW_HEIGHT
-            )
-            .is_none(),
+            !crate::command_completions(&state.project, &state.command)
+                .items
+                .is_empty(),
+            "the test command has completions",
         );
-        let input = egui::Rect::from_min_max(egui::pos2(40.0, 10.0), egui::pos2(500.0, 30.0));
-        assert!(
-            popup_placement(
-                input,
-                egui::vec2(700.0, 200.0),
-                viewport(),
-                COMPLETION_ROW_HEIGHT
-            )
-            .is_none(),
-        );
-    }
 
-    #[test]
-    fn popup_stays_inside_the_viewport_horizontally() {
-        let input = egui::Rect::from_min_max(egui::pos2(600.0, 600.0), egui::pos2(900.0, 620.0));
-        let (position, _) = popup_placement(
-            input,
-            egui::vec2(700.0, 100.0),
-            viewport(),
-            COMPLETION_ROW_HEIGHT,
-        )
-        .expect("room above");
-        assert_eq!(position.x, 500.0);
-    }
+        run_command_frame(
+            &context,
+            &mut state,
+            &math,
+            vec![key_event(egui::Key::Escape)],
+        );
+        assert!(
+            state.completion.dismissed,
+            "first escape dismisses the list",
+        );
+        assert!(state.command_bar_visible);
 
-    #[test]
-    fn touch_rows_need_a_full_tap_target_of_room() {
-        let input = egui::Rect::from_min_max(egui::pos2(40.0, 30.0), egui::pos2(500.0, 50.0));
-        assert!(
-            popup_placement(
-                input,
-                egui::vec2(700.0, 200.0),
-                viewport(),
-                COMPLETION_ROW_HEIGHT
-            )
-            .is_some(),
+        run_command_frame(
+            &context,
+            &mut state,
+            &math,
+            vec![key_event(egui::Key::Escape)],
         );
-        assert!(
-            popup_placement(
-                input,
-                egui::vec2(700.0, 200.0),
-                viewport(),
-                completion_row_height(TOUCH)
-            )
-            .is_none(),
-        );
+        assert!(!state.command_bar_visible, "second escape closes the bar");
     }
 
     #[test]
     fn touch_affordances_are_gated_by_the_platform() {
-        assert!(!shows_touch_controls(DESKTOP));
-        assert!(shows_touch_controls(TOUCH));
-        assert_eq!(completion_row_height(DESKTOP), COMPLETION_ROW_HEIGHT);
-        assert!(completion_row_height(TOUCH) > COMPLETION_ROW_HEIGHT);
+        assert!(!DESKTOP.shows_command_touch_ui());
+        assert!(TOUCH.shows_command_touch_ui());
         assert!(launcher_panel_height(DESKTOP, 0.0).abs() < f32::EPSILON);
         assert!((launcher_panel_height(TOUCH, 0.0) - TOUCH_LAUNCHER_HEIGHT).abs() < f32::EPSILON);
     }

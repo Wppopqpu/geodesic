@@ -89,9 +89,11 @@ Notes:
   (gitignored) and consumed through Gradle `res.srcDirs`.
 - The soft keyboard is not handled with `adjustResize`: the manifest uses
   `adjustNothing`, `MainActivity` forwards the IME inset in dp to Rust, and the
-  command bar pads itself by it. `MainActivity` also owns the
-  `InputMethodManager` show/hide calls; touch-only controls appear only when
-  `UiPlatform::touch` is set.
+  command bar pads itself by it. winit emits no Android IME events, so
+  `MainActivity` owns a hidden `EditText` and forwards its committed text,
+  backspace, enter, and arrow keys over JNI; Rust injects them as
+  `EguiInputEvent`s. Touch-only controls appear only when `UiPlatform::touch`
+  is set.
 - Back presses go through one `OnBackPressedCallback`: on Android 13+ with
   `enableOnBackInvokedCallback` the manifest routes predictive back to it, and
   older releases use the legacy callback. Rust decides the action: dismiss the

@@ -6,10 +6,13 @@
 //! in an atomic value read by the command bar.
 
 use bevy::android::{ANDROID_APP, android_activity::AndroidApp};
+use geodesic_gui::CommandKey;
 use jni::{
-    JavaVM, jni_sig, jni_str,
-    objects::JObject,
-    sys::{jfloat, jobject},
+    JavaVM,
+    errors::ThrowRuntimeExAndDefault,
+    jni_sig, jni_str,
+    objects::{JObject, JString},
+    sys::{jfloat, jint, jobject},
 };
 
 /// Receives the IME bottom inset from `MainActivity`, already in logical
@@ -25,6 +28,43 @@ pub extern "system" fn Java_org_geodesic_app_MainActivity_nativeSetKeyboardInset
     inset: jfloat,
 ) {
     geodesic_gui::set_keyboard_inset(inset);
+}
+
+/// Receives committed text from `MainActivity`'s hidden text field.
+#[unsafe(no_mangle)]
+#[allow(
+    unreachable_pub,
+    reason = "The JVM resolves this symbol from MainActivity by name, not through the Rust module tree."
+)]
+pub extern "system" fn Java_org_geodesic_app_MainActivity_nativeCommandText<'caller>(
+    mut unowned_env: jni::EnvUnowned<'caller>,
+    _class: jni::objects::JClass<'caller>,
+    text: JString<'caller>,
+) {
+    let converted = unowned_env.with_env(|env| text.try_to_string(env));
+    let text = converted.resolve::<ThrowRuntimeExAndDefault>();
+    if !text.is_empty() {
+        geodesic_gui::push_command_text(text);
+    }
+}
+
+/// Receives a backspace, enter, or arrow key from `MainActivity`.
+///
+/// The code is decoded by [`CommandKey::from_code`], which shares its
+/// discriminants with the `COMMAND_KEY_*` constants in `MainActivity`.
+#[unsafe(no_mangle)]
+#[allow(
+    unreachable_pub,
+    reason = "The JVM resolves this symbol from MainActivity by name, not through the Rust module tree."
+)]
+pub extern "system" fn Java_org_geodesic_app_MainActivity_nativeCommandKey(
+    _env: jni::EnvUnowned<'_>,
+    _class: jni::objects::JClass<'_>,
+    key: jint,
+) {
+    if let Some(key) = CommandKey::from_code(key) {
+        geodesic_gui::push_command_key(key);
+    }
 }
 
 /// Shows or hides the soft keyboard through `MainActivity`.
