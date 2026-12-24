@@ -306,7 +306,7 @@ fn dispatches_transform_primitives() {
 fn constructs_etc_center_through_steel_dispatch() {
     let mut construction = Construction::new();
     dispatch(
-        "(geo::point A 0 0) (geo::point B 4 0) (geo::point C 0 3) (geo::etc_center I 1 A B C)",
+        "(geo::point A 0 0) (geo::point B 4 0) (geo::point C 0 3) (geo::etc_center I 1 A B C) (geo::etc_center_extraversion Ia 1 A B C a)",
         &mut construction,
         ScriptLimits::default(),
     )
@@ -319,6 +319,13 @@ fn constructs_etc_center_through_steel_dispatch() {
     };
     let point = geodesic_core::real_affine_point(point).expect("affine");
     assert!((point.x - 1.0).abs() < 1e-10 && (point.y - 1.0).abs() < 1e-10);
+    let Some(geodesic_core::GeometricObject::Point(point)) =
+        snapshot.object(&Label::parse("Ia").expect("label"))
+    else {
+        panic!("excenter")
+    };
+    let point = geodesic_core::real_affine_point(point).expect("affine");
+    assert!((point.x - 6.0).abs() < 1e-10 && (point.y - 6.0).abs() < 1e-10);
 }
 
 #[test]

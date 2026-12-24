@@ -23,6 +23,7 @@ impl Construction {
                 first,
                 second,
                 third,
+                mode,
             } => {
                 let points = [
                     self.point_dependency(label, first, context)?,
@@ -30,7 +31,7 @@ impl Construction {
                     self.point_dependency(label, third, context)?,
                 ];
                 Ok(GeometricObject::Point(super::super::etc::evaluate(
-                    label, *id, points,
+                    label, *id, points, *mode,
                 )?))
             }
             _ => unreachable!("only triangle centers are routed here"),

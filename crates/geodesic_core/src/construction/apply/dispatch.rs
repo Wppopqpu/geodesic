@@ -27,14 +27,20 @@ impl Construction {
             | GeoCommand::AddVector { .. }
             | GeoCommand::AddMidpoint { .. }
             | GeoCommand::AddPerpendicularBisector { .. } => self.apply_real_affine_points(command),
-            GeoCommand::AddTriangleCenter { .. } | GeoCommand::AddEtcCenter { .. } => {
-                self.apply_triangle_centers(command)
-            }
+            GeoCommand::AddTriangleCenter { .. }
+            | GeoCommand::AddEtcCenter { .. }
+            | GeoCommand::AddEtcCenterExtraversion { .. } => self.apply_triangle_centers(command),
             GeoCommand::AddParallelThrough { .. }
             | GeoCommand::AddPerpendicularThrough { .. }
             | GeoCommand::AddPerpendicularFoot { .. }
             | GeoCommand::AddLineAngleBisectors { .. }
             | GeoCommand::AddPointOnLocus { .. } => self.apply_straight_loci(command),
+            command => self.apply_curved_or_polygon(command),
+        }
+    }
+
+    fn apply_curved_or_polygon(&mut self, command: GeoCommand) -> Result<(), CommandError> {
+        match command {
             GeoCommand::AddCircleCenterPoint { .. }
             | GeoCommand::AddCircleDiameter { .. }
             | GeoCommand::AddCircleCenterRadius { .. }
@@ -56,6 +62,7 @@ impl Construction {
             | GeoCommand::RestoreRegularPolygon { .. }
             | GeoCommand::AddRegularPolygonVertex { .. }
             | GeoCommand::TranslateFilledPolygon { .. } => self.apply_polygon(command),
+            _ => unreachable!("only curved and polygon commands are routed here"),
         }
     }
 }

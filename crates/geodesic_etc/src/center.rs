@@ -1,6 +1,7 @@
 //! Triangle-center summaries and details.
 
-use crate::{EtcError, ReferenceTriangle, expression};
+use crate::triangle::FormulaTriangle;
+use crate::{EtcError, Extraversion, ReferenceTriangle, expression};
 
 /// Summary of one triangle center from the ETC index.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,18 +97,35 @@ impl CenterDetail {
     /// Returns an error when the expression does not have exactly three
     /// components or any component is malformed, unsupported, or not finite.
     pub fn barycentric(&self, triangle: &ReferenceTriangle) -> Result<[f64; 3], EtcError> {
+        self.barycentric_extraversion(triangle, Extraversion::Central)
+    }
+
+    /// Evaluates the selected algebraic version relative to the original vertices.
+    ///
+    /// Trilinear coordinates are converted with the signed sides. The stored
+    /// expression is transformed as written; a different equivalent central
+    /// expression need not give the same result after extraversion.
+    ///
+    /// # Errors
+    /// Returns an error for invalid or singular coordinate expressions.
+    pub fn barycentric_extraversion(
+        &self,
+        triangle: &ReferenceTriangle,
+        mode: Extraversion,
+    ) -> Result<[f64; 3], EtcError> {
+        let triangle = FormulaTriangle::new(triangle, mode);
         let mut weights = match self.components()? {
             Coordinates::Explicit(components) => [
-                expression::evaluate(components[0], triangle)?,
-                expression::evaluate(components[1], triangle)?,
-                expression::evaluate(components[2], triangle)?,
+                expression::evaluate_formula(components[0], &triangle)?,
+                expression::evaluate_formula(components[1], &triangle)?,
+                expression::evaluate_formula(components[2], &triangle)?,
             ],
             Coordinates::Cyclic(component) => {
                 let next = triangle.cyclic();
                 [
-                    expression::evaluate(component, triangle)?,
-                    expression::evaluate(component, &next)?,
-                    expression::evaluate(component, &next.cyclic())?,
+                    expression::evaluate_formula(component, &triangle)?,
+                    expression::evaluate_formula(component, &next)?,
+                    expression::evaluate_formula(component, &next.cyclic())?,
                 ]
             }
         };

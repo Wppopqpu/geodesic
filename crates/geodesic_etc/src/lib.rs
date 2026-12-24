@@ -23,4 +23,4 @@ pub use catalog::{CenterCatalog, INDEX_ENTRY, SHARD_SIZE, shard_entry_name, shar
 pub use center::{Center, CenterDetail, CenterKind};
 pub use error::EtcError;
 pub use expression::evaluate as evaluate_expression;
-pub use triangle::ReferenceTriangle;
+pub use triangle::{Extraversion, ReferenceTriangle};

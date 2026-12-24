@@ -16,6 +16,7 @@ pub(super) fn evaluate(
     label: &Label,
     id: u32,
     points: [ProjectivePoint; 3],
+    mode: crate::Extraversion,
 ) -> Result<ProjectivePoint, EvaluationError> {
     let [first, second, third] = points.map(real_affine_point);
     let projective_error = |source| EvaluationError::Projective {
@@ -35,7 +36,7 @@ pub(super) fn evaluate(
     let triangle = reference_triangle(first, second, third).map_err(error)?;
     let weights = catalog()
         .detail(id)
-        .and_then(|detail| detail.barycentric(&triangle))
+        .and_then(|detail| detail.barycentric_extraversion(&triangle, mode))
         .map_err(error)?;
     triangle_center(points[0], points[1], points[2], weights).map_err(projective_error)
 }

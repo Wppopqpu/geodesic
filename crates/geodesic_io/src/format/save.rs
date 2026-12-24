@@ -339,17 +339,7 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
             write_free_object(output, label, definition);
         }
         ObjectDefinition::TriangleCenter { .. } => write_triangle_center(output, label, definition),
-        ObjectDefinition::EtcCenter {
-            id,
-            first,
-            second,
-            third,
-        } => {
-            let _ = write!(
-                output,
-                " (etc_center {label} {id} {first} {second} {third})",
-            );
-        }
+        ObjectDefinition::EtcCenter { .. } => write_etc_center(output, label, definition),
         ObjectDefinition::FilledPolygon { .. }
         | ObjectDefinition::TranslatedPolygon { .. }
         | ObjectDefinition::PolygonArea { .. }
@@ -376,6 +366,31 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
         | ObjectDefinition::CircularSector { .. }
         | ObjectDefinition::Semicircle { .. } => write_arc(output, label, definition),
         _ => write_relation(output, label, definition),
+    }
+}
+
+fn write_etc_center(output: &mut String, label: &Label, definition: &ObjectDefinition) {
+    let ObjectDefinition::EtcCenter {
+        id,
+        first,
+        second,
+        third,
+        mode,
+    } = definition
+    else {
+        unreachable!("write_definition routes only ETC centers here");
+    };
+    if *mode == geodesic_core::Extraversion::Central {
+        let _ = write!(
+            output,
+            " (etc_center {label} {id} {first} {second} {third})",
+        );
+    } else {
+        let _ = write!(
+            output,
+            " (etc_center_extraversion {label} {id} {first} {second} {third} {})",
+            mode.as_str(),
+        );
     }
 }
 

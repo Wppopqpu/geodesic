@@ -1,6 +1,59 @@
 use super::*;
 
 #[test]
+fn etc_extraversions_are_dynamic_excenters() {
+    let mut construction = Construction::new();
+    for (name, x, y) in [("A", 0.0, 0.0), ("B", 4.0, 0.0), ("C", 0.0, 3.0)] {
+        add_point(&mut construction, name, x, y);
+    }
+    for (name, mode, x, y) in [
+        ("I", crate::Extraversion::Central, 1.0, 1.0),
+        ("Ia", crate::Extraversion::A, 6.0, 6.0),
+        ("Ib", crate::Extraversion::B, -2.0, 2.0),
+        ("Ic", crate::Extraversion::C, 3.0, -3.0),
+    ] {
+        construction
+            .apply(GeoCommand::AddEtcCenterExtraversion {
+                label: label(name),
+                id: 1,
+                first: label("A"),
+                second: label("B"),
+                third: label("C"),
+                mode,
+            })
+            .expect("center");
+        let point = crate::real_affine_point(point_at(&construction, name)).expect("point");
+        assert!(
+            (point.x - x).abs() < 1e-10 && (point.y - y).abs() < 1e-10,
+            "{name}: {point:?}",
+        );
+    }
+    move_etc_vertex(&mut construction, 0.0, 6.0);
+    let moved = point_at(&construction, "Ia");
+    move_etc_vertex(&mut construction, 2.0, 0.0);
+    assert!(
+        construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&label("Ia"))
+            .is_none(),
+    );
+    construction.undo().expect("undo");
+    assert!(point_at(&construction, "Ia").is_equivalent_to(moved));
+    construction.redo().expect("redo");
+    assert!(
+        construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&label("Ia"))
+            .is_none(),
+    );
+    move_etc_vertex(&mut construction, 0.0, 3.0);
+    let point = crate::real_affine_point(point_at(&construction, "Ia")).expect("recovered");
+    assert!((point.x - 6.0).abs() < 1e-10 && (point.y - 6.0).abs() < 1e-10);
+}
+
+#[test]
 fn etc_center_tracks_vertices_and_recovers_from_degeneracy() {
     let mut construction = Construction::new();
     for (name, x, y) in [("A", 0.0, 0.0), ("B", 4.0, 0.0), ("C", 0.0, 3.0)] {
@@ -100,26 +153,42 @@ fn etc_center_formula_singularity_is_recoverable() {
             third: label("C"),
         })
         .expect("singular definition");
-    assert!(
-        construction
-            .evaluate()
-            .expect("snapshot")
-            .object(&label("X"))
-            .is_none(),
-    );
+    construction
+        .apply(GeoCommand::AddEtcCenterExtraversion {
+            label: label("Xa"),
+            id: 101,
+            first: label("A"),
+            second: label("B"),
+            third: label("C"),
+            mode: crate::Extraversion::A,
+        })
+        .expect("singular extraversion definition");
+    for name in ["X", "Xa"] {
+        assert!(
+            construction
+                .evaluate()
+                .expect("snapshot")
+                .object(&label(name))
+                .is_none(),
+            "{name}",
+        );
+    }
     construction
         .apply(GeoCommand::MovePoint {
             label: label("C"),
             point: ProjectivePoint::real_affine(0.0, 3.0),
         })
         .expect("move");
-    assert!(
-        construction
-            .evaluate()
-            .expect("snapshot")
-            .object(&label("X"))
-            .is_some(),
-    );
+    for name in ["X", "Xa"] {
+        assert!(
+            construction
+                .evaluate()
+                .expect("snapshot")
+                .object(&label(name))
+                .is_some(),
+            "{name}",
+        );
+    }
 }
 
 #[test]

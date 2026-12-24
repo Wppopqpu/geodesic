@@ -10,7 +10,7 @@ use std::iter::Peekable;
 use std::str::CharIndices;
 
 use crate::EtcError;
-use crate::triangle::ReferenceTriangle;
+use crate::triangle::{FormulaTriangle, ReferenceTriangle};
 
 /// Maximum nesting depth accepted by the parser.
 ///
@@ -24,6 +24,16 @@ const MAX_DEPTH: usize = 256;
 /// Returns an error for unsupported symbols, malformed expressions, division by
 /// zero, or results that are not finite.
 pub fn evaluate(expression: &str, triangle: &ReferenceTriangle) -> Result<f64, EtcError> {
+    evaluate_formula(
+        expression,
+        &FormulaTriangle::new(triangle, crate::Extraversion::Central),
+    )
+}
+
+pub(crate) fn evaluate_formula(
+    expression: &str,
+    triangle: &FormulaTriangle,
+) -> Result<f64, EtcError> {
     parse(expression)?.evaluate(triangle)
 }
 
@@ -249,7 +259,7 @@ enum Expr {
 }
 
 impl Expr {
-    fn evaluate(&self, triangle: &ReferenceTriangle) -> Result<f64, EtcError> {
+    fn evaluate(&self, triangle: &FormulaTriangle) -> Result<f64, EtcError> {
         let value = self.value(triangle)?;
         if value.is_finite() {
             Ok(value)
@@ -258,7 +268,7 @@ impl Expr {
         }
     }
 
-    fn value(&self, triangle: &ReferenceTriangle) -> Result<f64, EtcError> {
+    fn value(&self, triangle: &FormulaTriangle) -> Result<f64, EtcError> {
         match self {
             Self::Number(value) => Ok(*value),
             Self::Symbol(symbol) => Ok(symbol_value(*symbol, triangle)),
@@ -282,7 +292,7 @@ impl Expr {
     }
 }
 
-fn symbol_value(symbol: Symbol, triangle: &ReferenceTriangle) -> f64 {
+fn symbol_value(symbol: Symbol, triangle: &FormulaTriangle) -> f64 {
     match symbol {
         Symbol::SideA => triangle.a(),
         Symbol::SideB => triangle.b(),

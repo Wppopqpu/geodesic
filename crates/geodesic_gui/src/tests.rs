@@ -447,6 +447,8 @@ mod tests {
         assert!(execute_command(&mut construction, ":etc_center I 0 A B C").is_err());
         assert!(execute_command(&mut construction, ":etc_center I nope A B C").is_err());
         execute_command(&mut construction, ":etc_center I 1 A B C").expect("center");
+        execute_command(&mut construction, ":etc_center Ia 1 A B C a").expect("excenter");
+        assert!(execute_command(&mut construction, ":etc_center Bad 1 A B C invalid").is_err());
         assert!(
             construction
                 .evaluate()
@@ -465,7 +467,7 @@ mod tests {
         );
         assert_eq!(
             command_hint(":etc_center"),
-            "usage: :etc_center label id first second third",
+            "usage: :etc_center label id first second third [central|a|b|c]",
         );
     }
 

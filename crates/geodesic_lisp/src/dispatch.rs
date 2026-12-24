@@ -83,6 +83,25 @@ fn parse_command(
         | "geo::line_angle_bisectors" => parse_bisector_command(fields, source),
         "geo::triangle_center" => parse_triangle_center_command(fields, source),
         "geo::etc_center" => parse_etc_center_command(fields, source),
+        "geo::etc_center_extraversion" => parse_etc_center_extraversion(fields, source),
+        _ => Err(ScriptError::Invalid(source.to_owned())),
+    }
+}
+
+fn parse_etc_center_extraversion(fields: &[&str], source: &str) -> Result<GeoCommand, ScriptError> {
+    match fields {
+        [_, label, id, first, second, third, mode] => Ok(GeoCommand::AddEtcCenterExtraversion {
+            label: script_label(label)?,
+            id: id
+                .parse()
+                .map_err(|_| ScriptError::Invalid(source.to_owned()))?,
+            first: script_label(first)?,
+            second: script_label(second)?,
+            third: script_label(third)?,
+            mode: mode
+                .parse()
+                .map_err(|_| ScriptError::Invalid(source.to_owned()))?,
+        }),
         _ => Err(ScriptError::Invalid(source.to_owned())),
     }
 }
@@ -568,21 +587,41 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
         | "geo::circular_sector" => steel_relation_form(fields),
         "geo::angle_bisector" | "geo::line_angle_bisectors" => steel_bisector_form(fields),
         "geo::triangle_center" => steel_triangle_center_form(fields),
-        "geo::etc_center" => match fields {
-            [_, label, id, first, second, third] => {
-                let id: u32 = id
-                    .parse()
-                    .map_err(|_| ScriptError::Invalid(fields.join(" ")))?;
-                Ok(format!(
-                    r#"(geo::etc_center "{label}" {id} "{first}" "{second}" "{third}")"#,
-                ))
-            }
-            _ => Err(ScriptError::Invalid(fields.join(" "))),
-        },
+        "geo::etc_center" | "geo::etc_center_extraversion" => steel_etc_center_form(fields),
         "geo::move_line" | "geo::reflect_line" | "geo::reflect_point" | "geo::translate" => {
             steel_transform_form(fields)
         }
         "geo::rotate" | "geo::dilate" | "geo::rotate_pairs" => steel_rotation_form(fields),
+        _ => Err(ScriptError::Invalid(fields.join(" "))),
+    }
+}
+
+fn steel_etc_center_form(fields: &[&str]) -> Result<String, ScriptError> {
+    match fields {
+        ["geo::etc_center", label, id, first, second, third] => {
+            let id: u32 = id
+                .parse()
+                .map_err(|_| ScriptError::Invalid(fields.join(" ")))?;
+            Ok(format!(
+                r#"(geo::etc_center "{label}" {id} "{first}" "{second}" "{third}")"#,
+            ))
+        }
+        [
+            "geo::etc_center_extraversion",
+            label,
+            id,
+            first,
+            second,
+            third,
+            mode,
+        ] => {
+            let id: u32 = id
+                .parse()
+                .map_err(|_| ScriptError::Invalid(fields.join(" ")))?;
+            Ok(format!(
+                r#"(geo::etc_center_extraversion "{label}" {id} "{first}" "{second}" "{third}" "{mode}")"#,
+            ))
+        }
         _ => Err(ScriptError::Invalid(fields.join(" "))),
     }
 }

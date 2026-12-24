@@ -24,6 +24,7 @@ pub use construction::{
 pub use error::{
     CommandError, EvaluationError, HistoryError, LabelError, PreviewError, ProjectiveError,
 };
+pub use geodesic_etc::Extraversion;
 pub use incidence::marked_line_span;
 pub use label::{Label, natural_label_cmp};
 pub use polygon::{FilledPolygon, PolygonError};

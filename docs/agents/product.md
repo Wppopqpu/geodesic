@@ -140,6 +140,13 @@ and broad Classic 6 tool parity are explicitly later milestones.
 - A `StylePreset` may be referenced and locally overridden by an object.
 - SVG output must preserve supported point and line style semantics.
 
+## Localization
+
+- Use Fluent for future localization, chosen after comparing it with
+  `rust-i18n`. This is a planned decision, not an existing integration.
+- The Rust crates, language coverage, system locale handling, runtime switching,
+  resource validation, and implementation milestones remain undecided.
+
 ## Touch layout
 
 - Every interactive chrome control has at least a 36-point hit target on
@@ -154,8 +161,9 @@ and broad Classic 6 tool parity are explicitly later milestones.
   above the IME inset and scroll when taller than it.
 - The point-tool group includes the perpendicular foot and ETC center tools.
   ETC center takes three ordered real finite points A, B, C, then opens a
-  searchable center browser. The resulting point receives an automatic unique
-  label and preserves its ETC ID and ordered dependencies. Switching documents
+  searchable center browser with ordinary and A/B/C extraversion selection.
+  The resulting point receives an automatic unique label and preserves its ETC
+  ID, selected mode, and ordered dependencies. Switching documents
   closes the browser without transferring pending input to another document.
 
 ## Vim-style command bar

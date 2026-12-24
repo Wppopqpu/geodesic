@@ -3,7 +3,9 @@
 use std::sync::{Arc, Mutex, mpsc};
 
 use bevy_egui::egui;
-use geodesic_core::{GeoCommand, GeometricObject, GeometrySnapshot, Label, real_affine_point};
+use geodesic_core::{
+    Extraversion, GeoCommand, GeometricObject, GeometrySnapshot, Label, real_affine_point,
+};
 use geodesic_etc::{Center, CenterCatalog, CenterDetail};
 
 use super::{glass, touch};
@@ -33,6 +35,7 @@ pub(crate) struct Browser {
     filtered: Vec<usize>,
     query: String,
     selected: Option<u32>,
+    mode: Extraversion,
     detail: Option<Result<(CenterDetail, Option<String>), String>>,
     error: Option<String>,
     document: Option<DocumentId>,
@@ -138,24 +141,30 @@ fn warm_core_catalog(id: u32) {
     ) else {
         return;
     };
-    if let Ok(command) = make_command(id, label, &[a, b, c]) {
+    if let Ok(command) = make_command(id, label, &[a, b, c], Extraversion::Central) {
         let _ = construction.apply(command);
     }
 }
 
-fn make_command(id: u32, label: Label, vertices: &[Label]) -> Result<GeoCommand, String> {
+fn make_command(
+    id: u32,
+    label: Label,
+    vertices: &[Label],
+    mode: Extraversion,
+) -> Result<GeoCommand, String> {
     let [first, second, third] = vertices else {
         return Err("Choose three reference points.".to_owned());
     };
     if first == second || second == third || first == third {
         return Err("Reference points must be distinct.".to_owned());
     }
-    Ok(GeoCommand::AddEtcCenter {
+    Ok(GeoCommand::AddEtcCenterExtraversion {
         label,
         id,
         first: first.clone(),
         second: second.clone(),
         third: third.clone(),
+        mode,
     })
 }
 
@@ -175,6 +184,7 @@ impl Browser {
     pub(crate) fn open_for(&mut self, document: DocumentId) {
         self.document = Some(document);
         self.open = true;
+        self.mode = Extraversion::Central;
     }
 
     fn prepare(&mut self, context: &egui::Context) {
@@ -384,7 +394,17 @@ fn show_detail(ui: &mut egui::Ui, browser: &Browser, index: &[Center], id: u32) 
 }
 
 fn construction_form(ui: &mut egui::Ui, browser: &mut Browser, state: &mut GuiState, id: u32) {
-    let validation = center_command(state, id);
+    ui.horizontal_wrapped(|ui| {
+        for (mode, label) in [
+            (Extraversion::Central, "Ordinary"),
+            (Extraversion::A, "A"),
+            (Extraversion::B, "B"),
+            (Extraversion::C, "C"),
+        ] {
+            ui.selectable_value(&mut browser.mode, mode, label);
+        }
+    });
+    let validation = center_command(state, id, browser.mode);
     if let Err(error) = &validation {
         ui.label(error);
     }
@@ -405,10 +425,14 @@ fn construction_form(ui: &mut egui::Ui, browser: &mut Browser, state: &mut GuiSt
     }
 }
 
-fn center_command(state: &GuiState, id: u32) -> Result<(Label, GeoCommand), String> {
+fn center_command(
+    state: &GuiState,
+    id: u32,
+    mode: Extraversion,
+) -> Result<(Label, GeoCommand), String> {
     let label = crate::canvas::next_tool_label(&state.project.construction, ActiveTool::EtcCenter)
         .ok_or_else(|| "Unable to create an object label.".to_owned())?;
-    let command = make_command(id, label.clone(), &state.tool_inputs)?;
+    let command = make_command(id, label.clone(), &state.tool_inputs, mode)?;
     if state
         .project
         .construction
@@ -457,11 +481,13 @@ mod tests {
         let c = Label::parse("C").expect("label");
         let vertices = [c.clone(), a.clone(), b.clone()];
         assert!(
-            matches!(make_command(7, Label::parse("P").expect("label"), &vertices), Ok(GeoCommand::AddEtcCenter { id: 7, first, second, third, .. }) if first == c && second == a && third == b),
+            matches!(make_command(7, Label::parse("P").expect("label"), &vertices, Extraversion::A), Ok(GeoCommand::AddEtcCenterExtraversion { id: 7, first, second, third, mode: Extraversion::A, .. }) if first == c && second == a && third == b),
         );
         let output = Label::parse("P").expect("label");
-        assert!(make_command(7, output.clone(), &[a.clone(), a, b]).is_err());
-        assert!(make_command(7, output, &[]).is_err());
+        assert!(
+            make_command(7, output.clone(), &[a.clone(), a, b], Extraversion::Central).is_err(),
+        );
+        assert!(make_command(7, output, &[], Extraversion::Central).is_err());
     }
 
     #[test]
@@ -498,11 +524,11 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["C", "A", "B"],
         );
-        let (label, command) = center_command(&state, 1).expect("command");
+        let (label, command) = center_command(&state, 1, Extraversion::A).expect("command");
         assert_eq!(label.as_str(), "point_2");
         assert!(matches!(
             &command,
-            GeoCommand::AddEtcCenter { first, second, third, .. }
+            GeoCommand::AddEtcCenterExtraversion { first, second, third, mode: Extraversion::A, .. }
                 if first.as_str() == "C" && second.as_str() == "A" && third.as_str() == "B"
         ));
         commit_center(&mut state, &label, command).expect("create center");

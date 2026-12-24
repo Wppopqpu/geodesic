@@ -239,12 +239,20 @@ fn straight_latex(definition: &ObjectDefinition) -> String {
             first,
             second,
             third,
-        } => format!(
-            r"= \mathrm{{ETC}}_{{{id}}}\left({},\ {},\ {}\right)",
-            label_latex(first),
-            label_latex(second),
-            label_latex(third),
-        ),
+            mode,
+        } => {
+            let suffix = if *mode == geodesic_core::Extraversion::Central {
+                String::new()
+            } else {
+                format!(r"^{{\mathrm{{{}}}}}", mode.as_str())
+            };
+            format!(
+                r"= \mathrm{{ETC}}_{{{id}}}{suffix}\left({},\ {},\ {}\right)",
+                label_latex(first),
+                label_latex(second),
+                label_latex(third),
+            )
+        }
         ObjectDefinition::PerpendicularBisector { first, second } => {
             call("PerpBisector", &[first, second])
         }

@@ -2,6 +2,145 @@
 
 use crate::EtcError;
 
+/// Algebraic version of an ETC formula relative to the ordered vertices.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Extraversion {
+    /// The ordinary triangle.
+    #[default]
+    Central,
+    /// The A-extraversion.
+    A,
+    /// The B-extraversion.
+    B,
+    /// The C-extraversion.
+    C,
+}
+
+impl Extraversion {
+    /// Stable spelling used by project files and command adapters.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Central => "central",
+            Self::A => "a",
+            Self::B => "b",
+            Self::C => "c",
+        }
+    }
+}
+
+impl std::str::FromStr for Extraversion {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "central" => Ok(Self::Central),
+            "a" => Ok(Self::A),
+            "b" => Ok(Self::B),
+            "c" => Ok(Self::C),
+            _ => Err("expected central, a, b, or c"),
+        }
+    }
+}
+
+/// Formula scalars, distinct from a valid Euclidean reference triangle.
+#[derive(Clone, Copy)]
+pub(crate) struct FormulaTriangle {
+    sides: [f64; 3],
+    angles: [f64; 3],
+    area: f64,
+    radius: f64,
+    semiperimeter: f64,
+    conway_omega: f64,
+}
+
+impl FormulaTriangle {
+    pub(crate) fn new(triangle: &ReferenceTriangle, mode: Extraversion) -> Self {
+        let mut sides = [triangle.a(), triangle.b(), triangle.c()];
+        let mut angles = [triangle.angle_a(), triangle.angle_b(), triangle.angle_c()];
+        let index = match mode {
+            Extraversion::Central => None,
+            Extraversion::A => Some(0),
+            Extraversion::B => Some(1),
+            Extraversion::C => Some(2),
+        };
+        if let Some(index) = index {
+            sides[index] = -sides[index];
+            for (i, angle) in angles.iter_mut().enumerate() {
+                *angle = if i == index {
+                    -*angle
+                } else {
+                    std::f64::consts::PI - *angle
+                };
+            }
+        }
+        Self {
+            sides,
+            angles,
+            area: if index.is_some() {
+                -triangle.area()
+            } else {
+                triangle.area()
+            },
+            radius: triangle.circumradius(),
+            semiperimeter: sides.iter().sum::<f64>() / 2.0,
+            conway_omega: triangle.conway_omega(),
+        }
+    }
+
+    pub(crate) fn cyclic(mut self) -> Self {
+        self.sides.rotate_left(1);
+        self.angles.rotate_left(1);
+        self
+    }
+
+    pub(crate) fn a(&self) -> f64 {
+        self.sides[0]
+    }
+    pub(crate) fn b(&self) -> f64 {
+        self.sides[1]
+    }
+    pub(crate) fn c(&self) -> f64 {
+        self.sides[2]
+    }
+    pub(crate) fn angle_a(&self) -> f64 {
+        self.angles[0]
+    }
+    pub(crate) fn angle_b(&self) -> f64 {
+        self.angles[1]
+    }
+    pub(crate) fn angle_c(&self) -> f64 {
+        self.angles[2]
+    }
+    pub(crate) fn area(&self) -> f64 {
+        self.area
+    }
+    pub(crate) fn circumradius(&self) -> f64 {
+        self.radius
+    }
+    pub(crate) fn semiperimeter(&self) -> f64 {
+        self.semiperimeter
+    }
+    pub(crate) fn inradius(&self) -> f64 {
+        self.area / self.semiperimeter()
+    }
+    pub(crate) fn conway_a(&self) -> f64 {
+        (self.b().powi(2) + self.c().powi(2) - self.a().powi(2)) / 2.0
+    }
+    pub(crate) fn conway_b(&self) -> f64 {
+        self.cyclic().conway_a()
+    }
+    pub(crate) fn conway_c(&self) -> f64 {
+        self.cyclic().cyclic().conway_a()
+    }
+    pub(crate) fn conway_omega(&self) -> f64 {
+        self.conway_omega
+    }
+    pub(crate) fn brocard_angle(&self) -> f64 {
+        (2.0 * self.area / self.conway_omega()).atan()
+    }
+}
+
 /// A Euclidean reference triangle described by its side lengths.
 ///
 /// Sides `a`, `b`, and `c` are opposite vertices `A`, `B`, and `C`
@@ -15,14 +154,6 @@ pub struct ReferenceTriangle {
 }
 
 impl ReferenceTriangle {
-    pub(crate) const fn cyclic(self) -> Self {
-        Self {
-            a: self.b,
-            b: self.c,
-            c: self.a,
-        }
-    }
-
     /// Creates a reference triangle from side lengths.
     ///
     /// # Errors

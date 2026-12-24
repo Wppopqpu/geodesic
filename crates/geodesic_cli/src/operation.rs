@@ -191,6 +191,9 @@ pub(crate) enum Operation {
         first: String,
         second: String,
         third: String,
+        /// Select central, a, b, or c.
+        #[arg(long, default_value = "central")]
+        extraversion: String,
     },
     AddPerpendicularBisector {
         label: String,

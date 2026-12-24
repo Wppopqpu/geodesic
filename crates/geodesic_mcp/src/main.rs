@@ -257,18 +257,7 @@ fn derived_command(
             third: json_label(command, "third")?,
             weights: json_weights(command)?,
         }),
-        "add_etc_center" => Ok(GeoCommand::AddEtcCenter {
-            label: json_label(command, "label")?,
-            id: command
-                .get("id")
-                .and_then(serde_json::Value::as_u64)
-                .map(u32::try_from)
-                .and_then(Result::ok)
-                .ok_or_else(|| "command.id must be an unsigned integer".to_owned())?,
-            first: json_label(command, "first")?,
-            second: json_label(command, "second")?,
-            third: json_label(command, "third")?,
-        }),
+        "add_etc_center" => etc_center_command(command),
         "add_perpendicular_bisector" => Ok(GeoCommand::AddPerpendicularBisector {
             label: json_label(command, "label")?,
             first: json_label(command, "first")?,
@@ -276,6 +265,31 @@ fn derived_command(
         }),
         operation => angle_command(operation, command),
     }
+}
+
+fn etc_center_command(
+    command: &serde_json::Map<String, serde_json::Value>,
+) -> Result<GeoCommand, String> {
+    Ok(GeoCommand::AddEtcCenterExtraversion {
+        label: json_label(command, "label")?,
+        id: command
+            .get("id")
+            .and_then(serde_json::Value::as_u64)
+            .map(u32::try_from)
+            .and_then(Result::ok)
+            .ok_or_else(|| "command.id must be an unsigned integer".to_owned())?,
+        first: json_label(command, "first")?,
+        second: json_label(command, "second")?,
+        third: json_label(command, "third")?,
+        mode: match command.get("extraversion") {
+            None => geodesic_core::Extraversion::Central,
+            Some(value) => value
+                .as_str()
+                .ok_or("command.extraversion must be a string")?
+                .parse()
+                .map_err(|error: &str| error.to_owned())?,
+        },
+    })
 }
 
 /// Builds an angle bisector.

@@ -475,6 +475,7 @@ pub enum ObjectDefinition {
         first: Label,
         second: Label,
         third: Label,
+        mode: crate::Extraversion,
     },
     /// The perpendicular bisector of two real finite points.
     PerpendicularBisector { first: Label, second: Label },

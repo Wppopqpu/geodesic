@@ -494,7 +494,9 @@ fn dispatch_arcs(
             "midpoint",
         ),
         "triangle_center" if fields.len() == 8 => add_triangle_center(construction, fields),
-        "etc_center" if fields.len() == 6 => add_etc_center(construction, fields),
+        "etc_center" if fields.len() == 6 || fields.len() == 7 => {
+            add_etc_center(construction, fields)
+        }
         _ => return Ok(None),
     };
     Ok(Some(result?))
@@ -503,7 +505,7 @@ fn dispatch_arcs(
 fn add_etc_center(construction: &mut Construction, fields: &[&str]) -> Result<String, String> {
     apply_relation(
         construction,
-        GeoCommand::AddEtcCenter {
+        GeoCommand::AddEtcCenterExtraversion {
             label: parse_label(fields[1])?,
             id: fields[2]
                 .parse()
@@ -511,6 +513,12 @@ fn add_etc_center(construction: &mut Construction, fields: &[&str]) -> Result<St
             first: parse_label(fields[3])?,
             second: parse_label(fields[4])?,
             third: parse_label(fields[5])?,
+            mode: fields
+                .get(6)
+                .copied()
+                .unwrap_or("central")
+                .parse()
+                .map_err(|error: &str| error.to_owned())?,
         },
         "ETC center",
     )

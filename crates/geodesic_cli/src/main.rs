@@ -417,7 +417,8 @@ fn apply_center_operation(
             first,
             second,
             third,
-        } => add_etc_center(project, &label, id, &first, &second, &third),
+            extraversion,
+        } => add_etc_center(project, &label, id, &first, &second, &third, &extraversion),
         operation => apply_angle_operation(project, operation),
     }
 }
@@ -429,15 +430,19 @@ fn add_etc_center(
     first: &str,
     second: &str,
     third: &str,
+    extraversion: &str,
 ) -> Result<(), String> {
     apply_relation(
         project,
-        GeoCommand::AddEtcCenter {
+        GeoCommand::AddEtcCenterExtraversion {
             label: parse_label(label)?,
             id,
             first: parse_label(first)?,
             second: parse_label(second)?,
             third: parse_label(third)?,
+            mode: extraversion
+                .parse()
+                .map_err(|error: &str| error.to_owned())?,
         },
     )
 }

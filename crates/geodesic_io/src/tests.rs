@@ -208,6 +208,32 @@ fn round_trips_bounded_objects_and_affine_constructions() {
 }
 
 #[test]
+fn etc_extraversion_round_trip_and_old_forms() {
+    let source = "(geodesic 1 (point A 0 0) (point B 4 0) (point C 0 3) (etc_center I 1 A B C) (etc_center_extraversion Ia 1 A B C a) (etc_center_extraversion Ib 1 A B C b) (etc_center_extraversion Ic 1 A B C c))";
+    let project = load(source).expect("project");
+    let saved = save(&project);
+    for form in [
+        "(etc_center I 1 A B C)",
+        "(etc_center_extraversion Ia 1 A B C a)",
+        "(etc_center_extraversion Ib 1 A B C b)",
+        "(etc_center_extraversion Ic 1 A B C c)",
+    ] {
+        assert!(saved.contains(form), "{saved}");
+    }
+    let restored = load(&saved).expect("reload");
+    assert_eq!(save(&restored), saved);
+    assert_eq!(
+        restored.construction.evaluate().expect("snapshot"),
+        project.construction.evaluate().expect("snapshot"),
+    );
+    assert!(
+        load("(geodesic 1 (point A 0 0) (point B 4 0) (point C 0 3) (etc_center I 1 A B C a))")
+            .is_err(),
+    );
+    assert!(load("(geodesic 1 (point A 0 0) (point B 4 0) (point C 0 3) (etc_center_extraversion I 1 A B C invalid))").is_err());
+}
+
+#[test]
 fn etc_center_round_trip_preserves_dynamic_and_degenerate_definitions() {
     let source =
         "(geodesic 1 (point Z1 0 0) (point Z2 4 0) (point Z3 2 0) (etc_center A 1 Z1 Z2 Z3))";

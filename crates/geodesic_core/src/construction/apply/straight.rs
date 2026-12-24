@@ -100,27 +100,53 @@ impl Construction {
                 first,
                 second,
                 third,
-            } => {
-                self.require_points([&first, &second, &third])?;
-                super::super::etc::catalog()
-                    .detail(id)
-                    .and_then(|detail| detail.validate())
-                    .map_err(|error| CommandError::InvalidEtcCenter {
-                        id,
-                        reason: error.to_string(),
-                    })?;
-                self.insert(
-                    label,
-                    ObjectDefinition::EtcCenter {
-                        id,
-                        first,
-                        second,
-                        third,
-                    },
-                )
-            }
+            } => self.add_etc_center(
+                label,
+                id,
+                first,
+                second,
+                third,
+                crate::Extraversion::Central,
+            ),
+            GeoCommand::AddEtcCenterExtraversion {
+                label,
+                id,
+                first,
+                second,
+                third,
+                mode,
+            } => self.add_etc_center(label, id, first, second, third, mode),
             _ => unreachable!("apply_triangle_centers receives only triangle centers"),
         }
+    }
+
+    fn add_etc_center(
+        &mut self,
+        label: Label,
+        id: u32,
+        first: Label,
+        second: Label,
+        third: Label,
+        mode: crate::Extraversion,
+    ) -> Result<(), CommandError> {
+        self.require_points([&first, &second, &third])?;
+        super::super::etc::catalog()
+            .detail(id)
+            .and_then(|detail| detail.validate())
+            .map_err(|error| CommandError::InvalidEtcCenter {
+                id,
+                reason: error.to_string(),
+            })?;
+        self.insert(
+            label,
+            ObjectDefinition::EtcCenter {
+                id,
+                first,
+                second,
+                third,
+                mode,
+            },
+        )
     }
 
     /// Applies a command that builds a line from other loci.

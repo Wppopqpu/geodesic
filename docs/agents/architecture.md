@@ -35,16 +35,27 @@ Rules:
   integration belong in `geodesic_android`.
 - `geodesic_core` depends on the platform-neutral `geodesic_etc` evaluator for
   ETC definitions. A shared catalog lazily reads the embedded index and caches
-  a bounded number of shards; projects persist IDs and ordered vertices, not
+  a bounded number of shards; projects persist IDs, ordered vertices, and
+  extraversion modes, not
   evaluated weights. Formula syntax is validated on insertion, while geometric
   degeneracy and numeric singularities remain recoverable during evaluation.
   ETC's explicit `x : :` shorthand evaluates `x` over cyclically permuted
-  triangles; incomplete partial triples and bare single expressions are rejected.
+  formula contexts; incomplete partial triples and bare single expressions are rejected.
+  `ReferenceTriangle` remains a positive Euclidean triangle; signed formula
+  scalars and angles live in a separate algebraic context. The archive stores
+  one selected formula per center: transformed results are not guaranteed to
+  agree with extraversions of algebraically equivalent alternative formulas,
+  especially across radicals and singularities.
   The redistribution rights of the existing archive remain unverified.
 - The command bar accepts `:etc_center label id A B C`; its project form is
   `(etc_center label id A B C)`. Steel uses `(geo::etc_center label id A B C)`
   and JSON adapters use `add_etc_center` with `label`, `id`, `first`, `second`,
-  and `third`.
+  and `third`. All default to central. The command bar accepts an optional
+  final `central|a|b|c`; CLI uses `--extraversion`, JSON uses `extraversion`,
+  and Steel uses `(geo::etc_center_extraversion label id A B C mode)`.
+  Schema 13 stores noncentral modes as
+  `(etc_center_extraversion label id A B C mode)`, so old readers reject the
+  version or unknown form rather than silently interpreting it as central.
 
 ## File access
 

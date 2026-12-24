@@ -53,6 +53,7 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
         | "triangle_center"
         | "perpendicular_bisector" => load_relation(project, name, form),
         "etc_center" => load_etc_center(project, form),
+        "etc_center_extraversion" => load_etc_extraversion(project, form),
         "parallel_through"
         | "perpendicular_through"
         | "perpendicular_foot"
@@ -186,6 +187,11 @@ fn load_relation(
 }
 
 fn load_etc_center(project: &mut Project, form: &[lexpr::Value]) -> Result<(), ProjectError> {
+    if form.len() != 6 {
+        return Err(ProjectError::Invalid(
+            "expected exactly five ETC center arguments".into(),
+        ));
+    }
     let id = form
         .get(2)
         .and_then(lexpr::Value::as_u64)
@@ -200,6 +206,34 @@ fn load_etc_center(project: &mut Project, form: &[lexpr::Value]) -> Result<(), P
             first: parse_label(form, 3)?,
             second: parse_label(form, 4)?,
             third: parse_label(form, 5)?,
+        },
+    )
+}
+
+fn load_etc_extraversion(project: &mut Project, form: &[lexpr::Value]) -> Result<(), ProjectError> {
+    if form.len() != 7 {
+        return Err(ProjectError::Invalid(
+            "expected six ETC extraversion arguments".into(),
+        ));
+    }
+    let mode = symbol(&form[6])?
+        .parse()
+        .map_err(str::to_owned)
+        .map_err(ProjectError::Invalid)?;
+    let id = form[2]
+        .as_u64()
+        .map(u32::try_from)
+        .and_then(Result::ok)
+        .ok_or_else(|| ProjectError::Invalid("expected ETC id as unsigned integer".into()))?;
+    apply(
+        project,
+        GeoCommand::AddEtcCenterExtraversion {
+            label: parse_label(form, 1)?,
+            id,
+            first: parse_label(form, 3)?,
+            second: parse_label(form, 4)?,
+            third: parse_label(form, 5)?,
+            mode,
         },
     )
 }

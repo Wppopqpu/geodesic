@@ -369,13 +369,14 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "etc_center",
-        usage: "usage: :etc_center label id first second third",
+        usage: "usage: :etc_center label id first second third [central|a|b|c]",
         arguments: &[
             ArgKind::NewLabel,
             ArgKind::Number,
             ArgKind::Point,
             ArgKind::Point,
             ArgKind::Point,
+            ArgKind::Text,
         ],
         variadic: false,
     },

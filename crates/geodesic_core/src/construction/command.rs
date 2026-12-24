@@ -234,6 +234,15 @@ pub enum GeoCommand {
         second: Label,
         third: Label,
     },
+    /// Adds an ETC center with an explicit algebraic extraversion.
+    AddEtcCenterExtraversion {
+        label: Label,
+        id: u32,
+        first: Label,
+        second: Label,
+        third: Label,
+        mode: crate::Extraversion,
+    },
     /// Adds the perpendicular bisector of two real finite points.
     AddPerpendicularBisector {
         label: Label,
