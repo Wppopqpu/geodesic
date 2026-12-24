@@ -76,6 +76,97 @@ fn applies_circular_commands_through_the_command_line() -> Result<(), Box<dyn st
     Ok(())
 }
 
+#[test]
+fn moving_a_circle_through_the_cli_persists_intersection_identity()
+-> Result<(), Box<dyn std::error::Error>> {
+    use geodesic_core::{GeometricObject, Label, Renderability};
+    let directory = TestDirectory(
+        std::env::temp_dir().join(format!("geodesic-cli-intersection-{}", std::process::id())),
+    );
+    fs::create_dir_all(directory.path())?;
+    let path = directory.path().join("project.geo");
+    let angle = 14.0_f64.to_radians();
+    fs::write(
+        &path,
+        format!(
+            "(geodesic 13 (point A 0 0) (point B {} {}) (circle_center_radius c A 2) (circle_center_radius d B 2) (intersection X c d 1))",
+            2.0 * angle.cos(),
+            2.0 * angle.sin(),
+        ),
+    )?;
+    let side = |source: &str, angle: f64| {
+        let project = geodesic_io::load(source).expect("project");
+        let Some(GeometricObject::Point(point)) = project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse("X").expect("label"))
+        else {
+            panic!("missing intersection");
+        };
+        let Renderability::Renderable(point) = point.renderability() else {
+            panic!("intersection is not real");
+        };
+        2.0 * (angle.cos() * point.y - angle.sin() * point.x)
+    };
+    let before = side(&fs::read_to_string(&path)?, angle);
+    let next_angle = 16.0_f64.to_radians();
+    let x = (2.0 * next_angle.cos()).to_string();
+    let y = (2.0 * next_angle.sin()).to_string();
+    apply_operation(&path, &["move-point", "B", &x, &y])?;
+    let saved = fs::read_to_string(&path)?;
+    assert!(saved.contains("(intersection_state c d"));
+    assert!(before * side(&saved, next_angle) > 0.0);
+    Ok(())
+}
+
+#[test]
+fn sparse_v14_opposite_anchors_keep_a_cli_line_defined() -> Result<(), Box<dyn std::error::Error>> {
+    let directory = TestDirectory(
+        std::env::temp_dir().join(format!("geodesic-cli-sparse-{}", std::process::id())),
+    );
+    fs::create_dir_all(directory.path())?;
+    let path = directory.path().join("sparse.geo");
+    fs::write(
+        &path,
+        "(geodesic 14 (point O 0 0) (point P 2 0) (circle_center_radius c O 2) \
+         (line l 0 1 0) (intersection X c l 2) (intersection Y l c 1) \
+         (line_through verify Y P) \
+         (intersection_state c l none (point 2 0 0 0 1 0)) \
+         (intersection_state l c (point -2 0 0 0 1 0) none))",
+    )?;
+    for after_save in [false, true] {
+        if after_save {
+            apply_operation(&path, &["move-point", "P", "2", "0"])?;
+        }
+        let output = Command::new(env!("CARGO_BIN_EXE_geodesic_cli"))
+            .arg("eval")
+            .arg(&path)
+            .arg("--json")
+            .output()?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr),
+        );
+        let response: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        assert!(
+            response["objects"]
+                .as_array()
+                .expect("objects")
+                .iter()
+                .any(|object| object == "verify"),
+            "after_save={after_save}: {response}",
+        );
+        assert_eq!(
+            response["undefined"].as_array().expect("undefined").len(),
+            0,
+            "{response}",
+        );
+    }
+    Ok(())
+}
+
 fn apply_operation(project: &Path, operation: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     let output = Command::new(env!("CARGO_BIN_EXE_geodesic_cli"))
         .args(["apply"])

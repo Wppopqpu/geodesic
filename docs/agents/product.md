@@ -93,10 +93,68 @@ and broad Classic 6 tool parity are explicitly later milestones.
 
 - The project format is a versioned S-expression document. Do not select or
   introduce a filename extension until it is explicitly decided.
-- Intersection branch numbers are canonical indices into the ordered solution
-  list: points contained in both loci come first and points outside a bounded
-  locus come last. The numbering is part of the project format, so it may
-  change between pre-release versions when the canonical order changes.
+- Initial intersection solutions are ordered as real finite, real infinite,
+  non-real finite, and non-real infinite, with points on bounded loci before
+  points on their supporting extensions. Ordinary intersection definitions
+  retain numbered branch identities across sufficiently small, unambiguous
+  edits. A tangent root occupies as many slots as its intersection multiplicity;
+  coincident branches can therefore denote the same point.
+- A remaining intersection re-evaluates its explicit exclusions and selects
+  from the shared pair's stable slot ordering. Each excluded label consumes one
+  occurrence; it must evaluate to an actual intersection of both loci or the
+  result is undefined. Remaining intersections with a segment or ray may
+  return an intersection on its supporting line outside the bounded locus;
+  ordinary intersections outside a bounded locus are undefined.
+- The GUI treats a point as already marked for a pair only when the same label
+  has an automatic or explicit mark on both tracks and is currently incident
+  with both. Explicit ignored marks count here, even though they do not
+  participate in visible extent or audits. The two marks for one label consume
+  only one occurrence. An undefined or nonincident mark is not selected as an
+  exclusion for a newly created intersection; an existing remaining
+  intersection that explicitly excludes that point remains undefined.
+- Version 15 persists shared intersection branch anchors and ordinary forward,
+  ordinary reverse, and remaining slot orderings. Version 14 ordinary anchors
+  are migrated while preserving their numbered branch mapping. Versions 1--13
+  initialize ordinary branch identities using the former order, except that
+  repeated roots now occupy multiple slots immediately. Remaining intersections
+  use the new initial ordering, validity, and multiplicity rules immediately,
+  so an old document can display a different result on load. Subsequent edits
+  follow the shared slot identities instead of sorting them again. Loading
+  alone does not write a file or mark it dirty.
+- Version 15 writes `(intersection_state first second slot ...)` for each
+  canonical unordered pair, followed by
+  `(intersection_views first second (forward ...) (reverse ...) (remaining ...))`.
+  Each view is `none` or a permutation of one-based slot indices. A slot is `none` or
+  `(point x_re x_im y_re y_im z_re z_im)` in homogeneous coordinates. Slot
+  counts must match the pair's geometric maximum, coordinates must be finite
+  and nonzero, and duplicate, malformed, or unreferenced states are rejected.
+  Version 14 ordered state records remain readable; if both input orders have
+  saved anchors, current distinct roots are used to match them into one pool
+  and keep their ordinary views. If current roots are unavailable or repeated,
+  equivalent historical anchors are merged and distinct historical anchors can
+  occupy unbound slots; ambiguous histories cannot be uniquely reconstructed.
+- Branch matching is deterministic for a given construction state but is not a
+  proof of continuity at multiple roots, coincident loci, numerical tolerance
+  boundaries, large input jumps, or loops around complex branch points.
+- Constructed circles retain local center and radius data, so line-circle and
+  circle-circle intersections do not depend on recovering a small radius from
+  large expanded coefficients. General conics and circle-general-conic pairs
+  remain subject to coefficient conditioning. For a circle paired with a
+  general conic, the solver estimates rounding in the conic terms translated
+  to the circle center against the local quadratic and linear scales. If the
+  estimate exceeds the intersection tolerance, or a computed root fails
+  incidence, the pair returns `UnreliableConicIntersection` rather than using
+  that result. This conservative check can reject valid pairs and is not a
+  proof of accuracy or completeness; expanded coefficients already lost
+  during construction or transformation cannot be recovered. Very distant
+  finite points can still be classified as numerically uncertain for rendering,
+  and no global continuity or accuracy guarantee is implied.
+- Projective point equivalence checks whether the original homogeneous `z` is
+  zero before normalization. When affine division overflows or normalization
+  underflows `z`, a bounded homogeneous comparison uses a capped relative
+  rounding allowance. Subnormal rounding can make a scaled representation
+  impossible to distinguish reliably; such cases may conservatively compare
+  unequal, and exact equivalence at every floating-point scale is not promised.
 - Data sections are parsed and schema-validated before evaluation. Project
   loading must not accidentally execute arbitrary data forms.
 - Use Steel as the embedded Scheme runtime. Pin a compatible `0.8.x` release

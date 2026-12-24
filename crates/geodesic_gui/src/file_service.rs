@@ -869,6 +869,23 @@ mod tests {
     }
 
     #[test]
+    fn opening_a_legacy_intersection_project_does_not_mark_it_dirty() {
+        let mut state = GuiState::default();
+        apply_outcome(
+            &mut state,
+            completion(
+                None,
+                FileOutcome::Opened {
+                    name: "legacy.geodesic.lisp".to_owned(),
+                    bytes: b"(geodesic 13 (point O 0 0) (circle_center_radius c O 2) (line l 0 1 0) (intersection X l c 1))".to_vec(),
+                },
+            ),
+        );
+        assert!(!state.workspace.active().is_dirty());
+        assert!(state.message.contains("opened legacy.geodesic.lisp"));
+    }
+
+    #[test]
     fn opening_two_documents_keeps_two_tabs() {
         let mut state = GuiState::default();
         let first_project = changed_project();

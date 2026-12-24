@@ -24,6 +24,22 @@ Rules:
 - `geodesic_core` must not depend on Bevy, egui, Steel, clap, MCP, filesystem
   UI state, or platform APIs.
 - Rendering consumes immutable snapshots; it does not mutate constructions.
+- Intersection root slots and their ordinary/remaining order mappings are shared
+  by both input orders of each locus pair. Explicit exclusions consume matching
+  occurrences from this shared pool rather than tracking a second point set.
+  Intersection branch anchors are core construction state, captured in undo
+  units and persisted by the document adapter. Evaluation uses a private copy;
+  drag previews carry their own successive branch state and commit it together
+  with the final edit. Successive previews and the commit must target the same
+  edit, but the release position can differ from the last preview position.
+- Constructed circles retain complex affine center and squared radius alongside
+  their expanded projective coefficients. Circle incidence, parameterization,
+  similarity transforms, and line-circle or circle-circle intersections use
+  that local data; expanded coefficients alone can lose small-radius detail
+  after large translations. General conics retain the coefficient-only path.
+  Mixed circle/general-conic intersection checks the rounding budget of the
+  translated conic coefficients and validates returned roots; a failed check
+  produces `UnreliableConicIntersection`, not a candidate point.
 - UI input, CLI requests, MCP requests, and scripts produce validated
   `GeoCommand` values and use one application service to apply them.
 - Do not expose `Arc<Mutex<_>>`, Bevy `Entity`, Steel value types, or renderer

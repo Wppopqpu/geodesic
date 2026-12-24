@@ -28,13 +28,179 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
         return Err(ProjectError::Invalid("unsupported schema version".into()));
     }
     let mut project = Project::default();
+    project
+        .construction
+        .set_legacy_intersection_order(version <= 13);
+    let mut intersection_states = Vec::new();
+    let mut intersection_views = Vec::new();
     for form in &root[2..] {
-        load_form(&mut project, list(form, "project form")?.as_slice())?;
+        let form = list(form, "project form")?;
+        let head = form.first().and_then(lexpr::Value::as_symbol);
+        if head == Some("intersection_state") {
+            if version < 14 {
+                return Err(ProjectError::Invalid(
+                    "intersection state requires version 14".into(),
+                ));
+            }
+            intersection_states.push(form);
+        } else if head == Some("intersection_views") {
+            if version < 15 {
+                return Err(ProjectError::Invalid(
+                    "intersection views require version 15".into(),
+                ));
+            }
+            intersection_views.push(form);
+        } else {
+            load_form(&mut project, &form)?;
+        }
+    }
+    project.construction.set_legacy_intersection_order(false);
+    let restored = restore_intersection_states(&mut project, intersection_states, version)?;
+    restore_intersection_views(&mut project, intersection_views, &restored, version)?;
+    if !restored.is_empty() {
+        project.construction.initialize_intersection_branches();
     }
     validate_style_references(&project)?;
     validate_marks(&project)?;
     validate_visibility(&project)?;
     Ok(project)
+}
+
+fn restore_intersection_states(
+    project: &mut Project,
+    intersection_states: Vec<Vec<lexpr::Value>>,
+    version: i64,
+) -> Result<std::collections::BTreeSet<(Label, Label)>, ProjectError> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut restored = std::collections::BTreeSet::new();
+    for form in intersection_states {
+        let first = parse_label(&form, 1)?;
+        let second = parse_label(&form, 2)?;
+        if !seen.insert((first.clone(), second.clone())) {
+            return Err(ProjectError::Invalid("duplicate intersection state".into()));
+        }
+        if version == 14
+            && !project.construction.definitions().any(|(_, definition)| {
+                matches!(
+                    definition,
+                    geodesic_core::ObjectDefinition::Intersection {
+                        first: a, second: b, ..
+                    } | geodesic_core::ObjectDefinition::RemainingIntersection {
+                        first: a, second: b, ..
+                    } if a == &first && b == &second,
+                )
+            })
+        {
+            return Err(ProjectError::Invalid(
+                "unreferenced intersection state".into(),
+            ));
+        }
+        if version >= 15 && first > second {
+            return Err(ProjectError::Invalid(
+                "noncanonical intersection state".into(),
+            ));
+        }
+        let anchors = form[3..]
+            .iter()
+            .map(parse_intersection_anchor)
+            .collect::<Result<Vec<_>, _>>()?;
+        let pair = canonical_pair(&first, &second);
+        if restored.insert(pair) {
+            project
+                .construction
+                .restore_intersection_branches(&first, &second, anchors)?;
+        } else {
+            project
+                .construction
+                .merge_legacy_intersection_branches(&first, &second, &anchors)?;
+        }
+    }
+    Ok(restored)
+}
+
+fn canonical_pair(first: &Label, second: &Label) -> (Label, Label) {
+    if first <= second {
+        (first.clone(), second.clone())
+    } else {
+        (second.clone(), first.clone())
+    }
+}
+
+fn restore_intersection_views(
+    project: &mut Project,
+    forms: Vec<Vec<lexpr::Value>>,
+    restored: &std::collections::BTreeSet<(Label, Label)>,
+    version: i64,
+) -> Result<(), ProjectError> {
+    let mut seen = std::collections::BTreeSet::new();
+    for form in forms {
+        if form.len() != 6 {
+            return Err(ProjectError::Invalid("invalid intersection views".into()));
+        }
+        let first = parse_label(&form, 1)?;
+        let second = parse_label(&form, 2)?;
+        let pair = (first.clone(), second.clone());
+        if first > second || !restored.contains(&pair) || !seen.insert(pair) {
+            return Err(ProjectError::Invalid(
+                "invalid intersection view pair".into(),
+            ));
+        }
+        let views = [
+            parse_intersection_view(&form[3], "forward")?,
+            parse_intersection_view(&form[4], "reverse")?,
+            parse_intersection_view(&form[5], "remaining")?,
+        ];
+        project
+            .construction
+            .restore_intersection_views(&first, &second, views)?;
+    }
+    if version >= 15 && &seen != restored {
+        return Err(ProjectError::Invalid("missing intersection views".into()));
+    }
+    Ok(())
+}
+
+fn parse_intersection_view(
+    value: &lexpr::Value,
+    name: &str,
+) -> Result<Option<Vec<usize>>, ProjectError> {
+    let form = list(value, "intersection view")?;
+    if form.first().and_then(lexpr::Value::as_symbol) != Some(name) {
+        return Err(ProjectError::Invalid("invalid intersection view".into()));
+    }
+    if form.len() == 2 && form[1].as_symbol() == Some("none") {
+        return Ok(None);
+    }
+    form[1..]
+        .iter()
+        .map(|value| {
+            usize::try_from(integer(value)?)
+                .ok()
+                .and_then(|slot| slot.checked_sub(1))
+                .ok_or_else(|| ProjectError::Invalid("invalid intersection view slot".into()))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
+}
+
+fn parse_intersection_anchor(
+    value: &lexpr::Value,
+) -> Result<Option<ProjectivePoint>, ProjectError> {
+    if value.as_symbol() == Some("none") {
+        return Ok(None);
+    }
+    let form = list(value, "intersection anchor")?;
+    if form.len() != 7 || form.first().and_then(lexpr::Value::as_symbol) != Some("point") {
+        return Err(ProjectError::Invalid("invalid intersection anchor".into()));
+    }
+    ProjectivePoint::new(
+        num_complex::Complex64::new(number(&form, 1)?, number(&form, 2)?),
+        num_complex::Complex64::new(number(&form, 3)?, number(&form, 4)?),
+        num_complex::Complex64::new(number(&form, 5)?, number(&form, 6)?),
+    )
+    .map(Some)
+    .map_err(|error| error.to_string())
+    .map_err(ProjectError::Invalid)
 }
 
 fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), ProjectError> {

@@ -1,4 +1,5 @@
 mod apply;
+mod branch;
 mod builtin;
 mod command;
 mod conic;
@@ -26,9 +27,29 @@ pub use object::{
 };
 pub use transform::{ComplexAffineTransform, TransformDefinition, TransformError};
 
-use crate::Label;
+use crate::{CommandError, Label, ProjectivePoint};
 
+use self::branch::BranchState;
 use self::builtin::BuiltinObject;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct BranchMemory {
+    pairs: BTreeMap<(Label, Label), BranchState>,
+}
+
+fn canonical_intersection_pair(first: &Label, second: &Label) -> ((Label, Label), bool) {
+    if first <= second {
+        ((first.clone(), second.clone()), false)
+    } else {
+        ((second.clone(), first.clone()), true)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct ConstructionState {
+    definitions: BTreeMap<Label, ObjectDefinition>,
+    branches: BranchMemory,
+}
 
 /// The ordered, labeled graph of construction definitions.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,8 +58,12 @@ pub struct Construction {
     /// Definitions supplied by the construction itself. They are never part of
     /// the undo history or the persisted document.
     pub(super) builtins: BTreeMap<Label, ObjectDefinition>,
-    pub(super) undo_stack: Vec<BTreeMap<Label, ObjectDefinition>>,
-    pub(super) redo_stack: Vec<BTreeMap<Label, ObjectDefinition>>,
+    branches: BranchMemory,
+    legacy_intersection_order: bool,
+    preview_origin: Option<ConstructionState>,
+    preview_command: Option<GeoCommand>,
+    undo_stack: Vec<ConstructionState>,
+    redo_stack: Vec<ConstructionState>,
 }
 
 impl Default for Construction {
@@ -49,6 +74,10 @@ impl Default for Construction {
                 .into_iter()
                 .map(|builtin| (builtin.label(), builtin.definition()))
                 .collect(),
+            branches: BranchMemory::default(),
+            legacy_intersection_order: false,
+            preview_origin: None,
+            preview_command: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
         }
@@ -67,6 +96,11 @@ impl Construction {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Selects the legacy initial intersection order while loading older files.
+    pub fn set_legacy_intersection_order(&mut self, legacy: bool) {
+        self.legacy_intersection_order = legacy;
     }
 
     /// Returns whether a successful command is available to undo.
@@ -98,6 +132,155 @@ impl Construction {
     /// graph and are not yielded.
     pub fn definitions(&self) -> impl Iterator<Item = (&Label, &ObjectDefinition)> {
         self.definitions.iter()
+    }
+
+    /// Returns the persisted anchors of each canonical unordered intersection pair.
+    pub fn intersection_branch_states(
+        &self,
+    ) -> impl Iterator<Item = (&Label, &Label, &[Option<ProjectivePoint>])> {
+        self.branches
+            .pairs
+            .iter()
+            .map(|((first, second), state)| (first, second, state.anchors.as_slice()))
+    }
+
+    /// Iterates over the stable ordinary and remaining views of each root pool.
+    ///
+    /// The three entries are ordinary forward, ordinary reverse, and remaining.
+    /// Each present list is a permutation of zero-based root slots.
+    pub fn intersection_branch_views(
+        &self,
+    ) -> impl Iterator<Item = (&Label, &Label, [Option<&[usize]>; 3])> {
+        self.branches.pairs.iter().map(|((first, second), state)| {
+            (
+                first,
+                second,
+                [
+                    state.ordinary_forward.as_deref(),
+                    state.ordinary_reverse.as_deref(),
+                    state.remaining.as_deref(),
+                ],
+            )
+        })
+    }
+
+    /// Restores persisted branch anchors without changing command history.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the pair, slot count, or anchor coordinates are invalid.
+    pub fn restore_intersection_branches(
+        &mut self,
+        first: &Label,
+        second: &Label,
+        anchors: Vec<Option<ProjectivePoint>>,
+    ) -> Result<(), CommandError> {
+        let valid_pair = self.definitions.values().any(|definition| {
+            matches!(
+                definition,
+                ObjectDefinition::Intersection { first: a, second: b, .. }
+                    | ObjectDefinition::RemainingIntersection { first: a, second: b, .. }
+                    if (a == first && b == second) || (a == second && b == first),
+            )
+        });
+        let maximum = self.intersection_branch_limit(first, second)?;
+        if !valid_pair
+            || usize::try_from(maximum).ok() != Some(anchors.len())
+            || anchors
+                .iter()
+                .flatten()
+                .map(|point| point.normalized_coordinates())
+                .any(|point| point.is_none())
+        {
+            return Err(CommandError::InvalidIntersectionState {
+                reason: "invalid pair, slot count, or anchor".into(),
+            });
+        }
+        let (key, reversed) = canonical_intersection_pair(first, second);
+        let order: Vec<_> = (0..anchors.len()).collect();
+        let mut state = BranchState {
+            anchors,
+            ..BranchState::default()
+        };
+        if reversed {
+            state.ordinary_reverse = Some(order);
+        } else {
+            state.ordinary_forward = Some(order);
+        }
+        self.branches.pairs.insert(key, state);
+        Ok(())
+    }
+
+    /// Merges a second v14 ordering for the same unordered pair.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the pair or the incoming anchors are invalid.
+    pub fn merge_legacy_intersection_branches(
+        &mut self,
+        first: &Label,
+        second: &Label,
+        anchors: &[Option<ProjectivePoint>],
+    ) -> Result<(), CommandError> {
+        let (key, reversed) = canonical_intersection_pair(first, second);
+        let current = self.intersection_slots_for_migration(first, second).ok();
+        let Some(state) = self.branches.pairs.get_mut(&key) else {
+            return Err(CommandError::InvalidIntersectionState {
+                reason: "missing intersection pair".into(),
+            });
+        };
+        if anchors.len() != state.anchors.len()
+            || anchors
+                .iter()
+                .flatten()
+                .map(|point| point.normalized_coordinates())
+                .any(|point| point.is_none())
+        {
+            return Err(CommandError::InvalidIntersectionState {
+                reason: "invalid legacy anchors".into(),
+            });
+        }
+        state.merge_legacy_anchors(anchors, reversed, current.as_deref());
+        Ok(())
+    }
+
+    /// Restores the three views of a canonical intersection root pool.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a missing pair or an invalid slot permutation.
+    pub fn restore_intersection_views(
+        &mut self,
+        first: &Label,
+        second: &Label,
+        views: [Option<Vec<usize>>; 3],
+    ) -> Result<(), CommandError> {
+        let (key, reversed) = canonical_intersection_pair(first, second);
+        let Some(state) = self.branches.pairs.get_mut(&key).filter(|_| !reversed) else {
+            return Err(CommandError::InvalidIntersectionState {
+                reason: "missing or noncanonical intersection pair".into(),
+            });
+        };
+        let size = state.anchors.len();
+        if views.iter().flatten().any(|order| {
+            order.len() != size
+                || (0..size).any(|slot| order.iter().filter(|entry| **entry == slot).count() != 1)
+        }) {
+            return Err(CommandError::InvalidIntersectionState {
+                reason: "invalid intersection view".into(),
+            });
+        }
+        [
+            state.ordinary_forward,
+            state.ordinary_reverse,
+            state.remaining,
+        ] = views;
+        Ok(())
+    }
+
+    /// Completes missing intersection state after project loading.
+    pub fn initialize_intersection_branches(&mut self) {
+        self.refresh_branches();
     }
 
     /// Returns the stored or built-in definition of a label.

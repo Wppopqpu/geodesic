@@ -9,6 +9,7 @@ use crate::state::{ActiveTool, CanvasScene};
 use super::super::selection::{canvas_candidates, select_canvas_point};
 use super::intersection::{
     best_intersection_pair, closest_intersection_point, existing_intersection, is_intersectable,
+    is_remaining_candidate,
 };
 use super::locus::{locus_parameter, select_canvas_point_path, select_canvas_supporting_locus};
 
@@ -95,7 +96,9 @@ fn point_tool_preview(
         let Some(point) = closest_intersection_point(&state.project, &first, &second, world) else {
             return Vec::new();
         };
-        if existing_intersection(&state.project, &first, &second, point).is_some() {
+        if existing_intersection(&state.project, &first, &second, point).is_some()
+            || !is_remaining_candidate(&state.project, &first, &second, point)
+        {
             return Vec::new();
         }
         return vec![point];
@@ -159,7 +162,9 @@ fn intersection_tool_preview(
         let Some(point) = closest_intersection_point(&state.project, &first, &second, world) else {
             return Vec::new();
         };
-        if existing_intersection(&state.project, &first, &second, point).is_some() {
+        if existing_intersection(&state.project, &first, &second, point).is_some()
+            || !is_remaining_candidate(&state.project, &first, &second, point)
+        {
             return Vec::new();
         }
         return vec![point];

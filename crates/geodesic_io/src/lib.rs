@@ -15,7 +15,9 @@ pub use ggb::{ImportError, import_ggb};
 
 /// Current native document schema version.
 ///
-/// Version 13 adds ETC extraversions; version 12 adds diameter circles and
+/// Version 15 stores shared intersection views; version 14 stores intersection
+/// branch anchors; version 13 adds ETC
+/// extraversions; version 12 adds diameter circles and
 /// perpendicular feet; version 11 adds persisted canvas display settings;
 /// version 8 adds general conic
 /// constructions and centers; version 7 adds remaining-intersection
@@ -23,4 +25,4 @@ pub use ggb::{ImportError, import_ggb};
 /// point-trajectory marks; version 4 adds LaTeX captions; version 3 stores
 /// point diameters and line widths independently in PostScript points;
 /// versions 1 and 2 used one shared size value.
-pub const SCHEMA_VERSION: u32 = 13;
+pub const SCHEMA_VERSION: u32 = 15;

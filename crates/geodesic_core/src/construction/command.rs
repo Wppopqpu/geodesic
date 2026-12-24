@@ -25,24 +25,23 @@ pub enum GeoCommand {
         first: Label,
         second: Label,
     },
-    /// Adds one canonical branch of an intersection point derived from two loci.
+    /// Adds one tracked branch of an intersection point derived from two loci.
     ///
-    /// Branches are numbered from one in the ordered solution list: points
-    /// contained in both loci come first, and points outside a bounded locus
-    /// come last.
+    /// Branches are numbered from one. Initial ordering puts points contained in
+    /// both loci before points outside a bounded locus.
     AddIntersection {
         label: Label,
         first: Label,
         second: Label,
         branch: u32,
     },
-    /// Adds every canonical intersection branch of two loci in one undo unit.
+    /// Adds numbered intersection branches of two loci in one undo unit.
     AddIntersections {
         labels: Vec<Label>,
         first: Label,
         second: Label,
     },
-    /// Adds the n-th canonical intersection branch after excluding points.
+    /// Adds the n-th surviving solution in the pair's stable remaining view.
     AddRemainingIntersection {
         label: Label,
         first: Label,
@@ -50,7 +49,7 @@ pub enum GeoCommand {
         excluded: Vec<Label>,
         index: u32,
     },
-    /// Adds every canonical intersection branch after excluding points in one
+    /// Adds numbered solutions after excluding points in one
     /// undo unit.
     AddRemainingIntersections {
         labels: Vec<Label>,

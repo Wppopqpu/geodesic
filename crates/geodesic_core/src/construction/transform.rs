@@ -13,7 +13,7 @@ use crate::{
 };
 
 use super::ComplexProjectiveConic;
-use super::object::determinant3;
+use super::object::{CircleParameters, determinant3};
 
 /// A transform definition stored in an [`ObjectDefinition`](super::ObjectDefinition).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,10 +95,18 @@ pub(crate) fn affine_coordinates(
     point: ProjectivePoint,
 ) -> Result<(ComplexCoordinate, ComplexCoordinate), ProjectiveError> {
     let [x, y, z] = crate::projective::normalized(point.coordinates())?;
-    if z.norm() <= STANDARD_PRECISION {
+    if z.norm() == 0.0 {
         return Err(ProjectiveError::InfiniteAffinePoint);
     }
-    Ok((x / z, y / z))
+    let coordinates = (x / z, y / z);
+    if [coordinates.0, coordinates.1]
+        .iter()
+        .all(|value| value.re.is_finite() && value.im.is_finite())
+    {
+        Ok(coordinates)
+    } else {
+        Err(ProjectiveError::NonFiniteCoordinates)
+    }
 }
 
 impl ComplexAffineTransform {
@@ -345,6 +353,9 @@ impl ComplexAffineTransform {
         conic: ComplexProjectiveConic,
     ) -> Result<ComplexProjectiveConic, ProjectiveError> {
         let inverse = self.inverse()?;
+        if let Some(circle) = conic.circle {
+            return Ok(self.map_circle(circle));
+        }
         let [a, b, c, d, e, f] = conic.coefficients;
         let half = ComplexCoordinate::new(0.5, 0.0);
         let source = [
@@ -377,7 +388,15 @@ impl ComplexAffineTransform {
                 mapped[1][2] + mapped[2][1],
                 mapped[2][2],
             ],
+            circle: None,
         })
+    }
+
+    fn map_circle(&self, circle: CircleParameters) -> ComplexProjectiveConic {
+        let [[a, b, tx], [c, d, ty], _] = self.matrix;
+        let center_x = a * circle.center_x + b * circle.center_y + tx;
+        let center_y = c * circle.center_x + d * circle.center_y + ty;
+        ComplexProjectiveConic::circle(center_x, center_y, circle.radius_squared * (a * a + c * c))
     }
 
     fn map_affine(
@@ -530,6 +549,63 @@ mod tests {
         };
         assert_eq!(mapped.start, crate::RealAffinePoint { x: 0.0, y: 0.0 });
         assert_eq!(mapped.end, crate::RealAffinePoint { x: -1.0, y: 0.0 });
+    }
+
+    #[test]
+    fn translated_circle_retains_its_radius_and_local_incidence() {
+        let circle =
+            ComplexProjectiveConic::circle_center_radius(point(0.0, 0.0), 2.0).expect("circle");
+        let shift = ComplexAffineTransform::translation(point(0.0, 0.0), point(1e9, 0.0))
+            .expect("translation");
+        let GeometricObject::Conic(image) = shift
+            .apply(&GeometricObject::Conic(circle))
+            .expect("transformed circle")
+        else {
+            panic!("conic");
+        };
+        assert!(image.is_incident_with(point(1e9 + 2.0, 0.0)));
+        assert!(!image.is_incident_with(point(1e9, 0.0)));
+        let crate::ConicRenderability::Renderable(crate::AffineConic::Circle(rendered)) =
+            image.renderability()
+        else {
+            panic!("expected real circle");
+        };
+        assert!((rendered.center.x - 1e9).abs() < 1e-6);
+        assert!((rendered.radius - 2.0).abs() < 1e-8);
+        let center = image.center().expect("center").coordinates();
+        assert!(((center[0] / center[2]).re - 1e9).abs() < 1e-6);
+        let at_zero = image
+            .point_at_locus_parameter(crate::LocusParameter::real(0.0))
+            .expect("point");
+        assert!(image.is_incident_with(at_zero));
+    }
+
+    #[test]
+    fn reflection_preserves_distant_complex_circle_incidence() {
+        let center = ComplexCoordinate::new(1e9, 1.0);
+        let circle = ComplexProjectiveConic::circle(center, 0.0.into(), 4.0.into());
+        let axis = ProjectiveLine::new(1.0.into(), 0.0.into(), 0.0.into()).expect("axis");
+        let reflection = ComplexAffineTransform::reflection(axis).expect("reflection");
+        let GeometricObject::Conic(image) = reflection
+            .apply(&GeometricObject::Conic(circle))
+            .expect("image")
+        else {
+            panic!("conic");
+        };
+        let source =
+            ProjectivePoint::new(center + 2.0, 0.0.into(), 1.0.into()).expect("complex point");
+        assert!(circle.is_incident_with(source));
+        assert!(image.is_incident_with(mapped(&reflection, source)));
+        assert_eq!(image.renderability(), crate::ConicRenderability::NonReal);
+        for imaginary in [-1.0, 1.0] {
+            let infinity = ProjectivePoint::new(
+                1.0.into(),
+                ComplexCoordinate::new(0.0, imaginary),
+                0.0.into(),
+            )
+            .expect("circular point");
+            assert!(image.is_incident_with(infinity));
+        }
     }
 
     #[test]

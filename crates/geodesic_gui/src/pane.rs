@@ -248,6 +248,8 @@ pub(crate) struct DragGesture {
     pub(crate) target: DragTarget,
     /// Whether the pointer moved far enough to count as a drag.
     pub(crate) active: bool,
+    /// Latest uncommitted construction carrying the drag's branch positions.
+    pub(crate) preview_construction: Option<geodesic_core::Construction>,
 }
 
 #[derive(Clone)]

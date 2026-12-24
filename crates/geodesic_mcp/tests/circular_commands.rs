@@ -36,6 +36,44 @@ fn applies_circular_commands_through_json_rpc() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn moving_a_circle_over_json_rpc_preserves_the_intersection_branch() -> TestResult {
+    use geodesic_core::{GeometricObject, Label, Renderability};
+    let mut session = Session::start()?;
+    let first = 14.0_f64.to_radians();
+    let source = format!(
+        "(geodesic 13 (point A 0 0) (point B {} {}) (circle_center_radius c A 2) (circle_center_radius d B 2) (intersection X c d 1))",
+        2.0 * first.cos(),
+        2.0 * first.sin(),
+    );
+    let side = |source: &str, angle: f64| {
+        let project = geodesic_io::load(source).expect("project");
+        let Some(GeometricObject::Point(point)) = project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse("X").expect("label"))
+        else {
+            panic!("missing intersection");
+        };
+        let Renderability::Renderable(point) = point.renderability() else {
+            panic!("intersection is not real");
+        };
+        2.0 * (angle.cos() * point.y - angle.sin() * point.x)
+    };
+    let before = side(&source, first);
+    let second = 16.0_f64.to_radians();
+    let saved = session.apply(
+        1,
+        &source,
+        &serde_json::json!({"op":"move_point","label":"B","x":2.0 * second.cos(),"y":2.0 * second.sin()}),
+    )?;
+    assert!(saved.contains("(intersection_state c d"));
+    assert!(before * side(&saved, second) > 0.0);
+    session.finish();
+    Ok(())
+}
+
 fn circular_commands() -> [(i64, serde_json::Value); 12] {
     [
         (

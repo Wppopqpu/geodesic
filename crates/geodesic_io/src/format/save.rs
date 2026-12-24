@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use geodesic_core::{Label, LocusParameter, ObjectDefinition};
+use geodesic_core::{Construction, Label, LocusParameter, ObjectDefinition};
 use geodesic_document::{Project, ProjectError};
 
 use crate::SCHEMA_VERSION;
@@ -19,11 +19,54 @@ use super::transform::write_transform;
 pub fn save(project: &Project) -> Result<String, ProjectError> {
     let mut output = format!("(geodesic {SCHEMA_VERSION}");
     write_definitions(&mut output, project)?;
+    write_intersection_states(&mut output, project);
+    write_intersection_views(&mut output, project);
     write_scripts(&mut output, project);
     write_styles(&mut output, project);
     write_annotations(&mut output, project);
     output.push(')');
     Ok(pretty_document(&output))
+}
+
+fn write_intersection_views(output: &mut String, project: &Project) {
+    for (first, second, views) in project.construction.intersection_branch_views() {
+        let _ = write!(output, " (intersection_views {first} {second}");
+        for (name, view) in ["forward", "reverse", "remaining"].into_iter().zip(views) {
+            write_intersection_view(output, name, view);
+        }
+        output.push(')');
+    }
+}
+
+fn write_intersection_view(output: &mut String, name: &str, view: Option<&[usize]>) {
+    let _ = write!(output, " ({name}");
+    if let Some(order) = view {
+        for slot in order {
+            let _ = write!(output, " {}", slot + 1);
+        }
+    } else {
+        output.push_str(" none");
+    }
+    output.push(')');
+}
+
+fn write_intersection_states(output: &mut String, project: &Project) {
+    for (first, second, anchors) in project.construction.intersection_branch_states() {
+        let _ = write!(output, " (intersection_state {first} {second}");
+        for anchor in anchors {
+            if let Some(point) = anchor {
+                let [x, y, z] = point.coordinates();
+                let _ = write!(
+                    output,
+                    " (point {} {} {} {} {} {})",
+                    x.re, x.im, y.re, y.im, z.re, z.im,
+                );
+            } else {
+                output.push_str(" none");
+            }
+        }
+        output.push(')');
+    }
 }
 
 /// Writes every definition at most once, in dependency order.
@@ -33,22 +76,29 @@ fn write_definitions(output: &mut String, project: &Project) -> Result<(), Proje
         .iter()
         .map(|(label, definition)| ((*label).clone(), definition_dependencies(definition)))
         .collect();
-    for index in order_definitions(&dependencies)? {
+    for index in order_definitions(&dependencies, &project.construction)? {
         let (label, definition) = definitions[index];
         write_definition(output, label, definition);
     }
     Ok(())
 }
 
-/// Orders definitions so every dependency precedes its dependent.
+/// Orders definitions so every serialized dependency precedes its dependent.
 ///
 /// Repeatedly writes the ready definitions in declaration order. A whole pass
 /// may unlock later definitions which then also become ready in that pass, so
-/// the result matches the historical save order exactly.
+/// the result matches the historical save order exactly. Construction-provided
+/// built-ins are already available and are not serialized.
 fn order_definitions(
     dependencies: &[(Label, BTreeSet<Label>)],
+    construction: &Construction,
 ) -> Result<Vec<usize>, ProjectError> {
-    let mut written = BTreeSet::new();
+    let mut written: BTreeSet<_> = dependencies
+        .iter()
+        .flat_map(|(_, required)| required)
+        .filter(|dependency| construction.is_builtin(dependency))
+        .cloned()
+        .collect();
     let mut order = Vec::with_capacity(dependencies.len());
     while order.len() < dependencies.len() {
         let mut progressed = false;
@@ -685,7 +735,7 @@ fn write_triangle_center(output: &mut String, label: &Label, definition: &Object
 mod tests {
     use std::collections::BTreeSet;
 
-    use geodesic_core::Label;
+    use geodesic_core::{Construction, Label};
     use geodesic_document::ProjectError;
 
     use super::order_definitions;
@@ -704,7 +754,23 @@ mod tests {
     #[test]
     fn orders_dependencies_before_dependents_in_declaration_order() {
         let nodes = vec![node("A", &["Z"]), node("B", &[]), node("Z", &[])];
-        assert_eq!(order_definitions(&nodes).expect("ordered"), vec![1, 2, 0]);
+        assert_eq!(
+            order_definitions(&nodes, &Construction::new()).expect("ordered"),
+            vec![1, 2, 0],
+        );
+    }
+
+    #[test]
+    fn orders_builtin_dependencies_without_writing_them() {
+        let nodes = vec![
+            node("A", &["builtin::I", "Z"]),
+            node("B", &["builtin::infinity_line"]),
+            node("Z", &[]),
+        ];
+        assert_eq!(
+            order_definitions(&nodes, &Construction::new()).expect("ordered"),
+            vec![1, 2, 0],
+        );
     }
 
     #[test]
@@ -713,14 +779,20 @@ mod tests {
             node("A", &["B"]),
             node("B", &["A"]),
             node("C", &["missing"]),
+            node("D", &["builtin::missing"]),
         ];
-        let error = order_definitions(&nodes).expect_err("cyclic definitions");
+        let error =
+            order_definitions(&nodes, &Construction::new()).expect_err("cyclic definitions");
         assert!(matches!(error, ProjectError::Invalid(_)));
         let message = error.to_string();
         assert!(message.contains("`A` waits for `B`"), "{message}");
         assert!(message.contains("`B` waits for `A`"), "{message}");
         assert!(
             message.contains("`C` waits for `missing` (not in the construction)"),
+            "{message}",
+        );
+        assert!(
+            message.contains("`D` waits for `builtin::missing` (not in the construction)"),
             "{message}",
         );
     }

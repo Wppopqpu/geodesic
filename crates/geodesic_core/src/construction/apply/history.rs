@@ -1,8 +1,22 @@
 use crate::{CommandError, GeoCommand};
 
-use super::super::Construction;
+use super::super::{Construction, ConstructionState};
 
 impl Construction {
+    fn capture_state(&self) -> ConstructionState {
+        ConstructionState {
+            definitions: self.definitions.clone(),
+            branches: self.branches.clone(),
+        }
+    }
+
+    fn replace_state(&mut self, state: ConstructionState) -> ConstructionState {
+        ConstructionState {
+            definitions: std::mem::replace(&mut self.definitions, state.definitions),
+            branches: std::mem::replace(&mut self.branches, state.branches),
+        }
+    }
+
     /// Applies one command after validating all referenced labels and object kinds.
     ///
     /// # Errors
@@ -10,8 +24,9 @@ impl Construction {
     /// Returns [`CommandError`] when a label conflicts, a referenced object is
     /// missing, or a command expects the wrong geometric-object kind.
     pub fn apply(&mut self, command: GeoCommand) -> Result<(), CommandError> {
-        let before = self.definitions.clone();
+        let before = self.capture_state();
         self.apply_without_history(command)?;
+        self.refresh_branches();
         self.undo_stack.push(before);
         self.redo_stack.clear();
         Ok(())
@@ -29,12 +44,13 @@ impl Construction {
         &mut self,
         commands: impl IntoIterator<Item = GeoCommand>,
     ) -> Result<(), CommandError> {
-        let before = self.definitions.clone();
+        let before = self.capture_state();
         for command in commands {
             if let Err(error) = self.apply_without_history(command) {
-                self.definitions = before;
+                self.replace_state(before);
                 return Err(error);
             }
+            self.refresh_branches();
         }
         self.undo_stack.push(before);
         self.redo_stack.clear();
@@ -54,14 +70,94 @@ impl Construction {
         &self,
         command: GeoCommand,
     ) -> Result<super::super::GeometrySnapshot, crate::PreviewError> {
+        self.preview_construction(command, None)?
+            .evaluate()
+            .map_err(Into::into)
+    }
+
+    /// Applies a preview command using branch positions from the preceding preview.
+    ///
+    /// The returned construction has no undo history and does not modify `self`.
+    /// Successive previews must target the same edit, though its value may change.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the command or resulting evaluation is invalid.
+    pub fn preview_construction(
+        &self,
+        command: GeoCommand,
+        previous: Option<&Self>,
+    ) -> Result<Self, crate::PreviewError> {
+        let origin = self.capture_state();
+        if previous.is_some_and(|state| state.preview_origin.as_ref() != Some(&origin)) {
+            return Err(CommandError::InvalidIntersectionState {
+                reason: "preview belongs to a different construction state".into(),
+            }
+            .into());
+        }
+        if previous.is_some_and(|state| {
+            state
+                .preview_command
+                .as_ref()
+                .is_none_or(|previous| !same_preview_target(previous, &command))
+        }) {
+            return Err(CommandError::InvalidIntersectionState {
+                reason: "preview targets a different edit".into(),
+            }
+            .into());
+        }
         let mut preview = Self {
             definitions: self.definitions.clone(),
             builtins: self.builtins.clone(),
+            branches: previous
+                .map_or_else(|| self.branches.clone(), |state| state.branches.clone()),
+            legacy_intersection_order: self.legacy_intersection_order,
+            preview_origin: Some(origin),
+            preview_command: Some(command.clone()),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
         };
         preview.apply_without_history(command)?;
-        Ok(preview.evaluate()?)
+        preview.refresh_branches();
+        preview.evaluate()?;
+        Ok(preview)
+    }
+
+    /// Commits a command while continuing branches from its most recent preview.
+    /// The final command must target the previewed edit; its value may differ.
+    ///
+    /// # Errors
+    ///
+    /// Returns the command validation error and leaves the construction unchanged.
+    pub fn apply_with_preview(
+        &mut self,
+        command: GeoCommand,
+        preview: &Self,
+    ) -> Result<(), CommandError> {
+        let before = self.capture_state();
+        if preview.preview_origin.as_ref() != Some(&before) {
+            return Err(CommandError::InvalidIntersectionState {
+                reason: "preview belongs to a different construction state".into(),
+            });
+        }
+        if preview
+            .preview_command
+            .as_ref()
+            .is_none_or(|previous| !same_preview_target(previous, &command))
+        {
+            return Err(CommandError::InvalidIntersectionState {
+                reason: "preview targets a different edit".into(),
+            });
+        }
+        self.branches = preview.branches.clone();
+        if let Err(error) = self.apply_without_history(command) {
+            self.replace_state(before);
+            return Err(error);
+        }
+        self.refresh_branches();
+        self.undo_stack.push(before);
+        self.redo_stack.clear();
+        Ok(())
     }
 
     /// Restores the construction state before the most recent successful command.
@@ -74,8 +170,8 @@ impl Construction {
             .undo_stack
             .pop()
             .ok_or(crate::HistoryError::NothingToUndo)?;
-        self.redo_stack
-            .push(std::mem::replace(&mut self.definitions, prior));
+        let current = self.replace_state(prior);
+        self.redo_stack.push(current);
         Ok(())
     }
 
@@ -89,8 +185,27 @@ impl Construction {
             .redo_stack
             .pop()
             .ok_or(crate::HistoryError::NothingToRedo)?;
-        self.undo_stack
-            .push(std::mem::replace(&mut self.definitions, next));
+        let current = self.replace_state(next);
+        self.undo_stack.push(current);
         Ok(())
+    }
+}
+
+fn same_preview_target(first: &GeoCommand, second: &GeoCommand) -> bool {
+    match (first, second) {
+        (
+            GeoCommand::MovePoint { label: first, .. },
+            GeoCommand::MovePoint { label: second, .. },
+        )
+        | (GeoCommand::MoveLine { label: first, .. }, GeoCommand::MoveLine { label: second, .. })
+        | (
+            GeoCommand::MovePointOnLocus { label: first, .. },
+            GeoCommand::MovePointOnLocus { label: second, .. },
+        )
+        | (
+            GeoCommand::TranslateFilledPolygon { label: first, .. },
+            GeoCommand::TranslateFilledPolygon { label: second, .. },
+        ) => first == second,
+        _ => first == second,
     }
 }

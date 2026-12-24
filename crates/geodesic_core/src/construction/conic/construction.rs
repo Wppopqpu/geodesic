@@ -22,7 +22,10 @@ impl ComplexProjectiveConic {
             [x * x, x * y, y * y, x * z, y * z, z * z]
         });
         let coefficients = null_vector(rows).ok_or(ProjectiveError::DegenerateConic)?;
-        Ok(Self { coefficients })
+        Ok(Self {
+            coefficients,
+            circle: None,
+        })
     }
 
     /// The ellipse with the given foci passing through a point.
@@ -139,6 +142,7 @@ impl ComplexProjectiveConic {
             .unwrap_or_else(|| ComplexCoordinate::new(1.0, 0.0));
         Self {
             coefficients: coefficients.map(|value| value / pivot),
+            circle: None,
         }
     }
 
@@ -185,6 +189,13 @@ impl ComplexProjectiveConic {
         reason = "The coefficient names mirror the homogeneous conic equation."
     )]
     fn angle_parameterization(&self) -> Result<LocusParameterizationKind, ProjectiveError> {
+        if let Some(circle) = self.circle {
+            return Ok(LocusParameterizationKind::Angle {
+                center_x: circle.center_x,
+                center_y: circle.center_y,
+                radius: circle.radius_squared.sqrt(),
+            });
+        }
         let [a, b, c, d, e, f] = normalized_real_coefficients(self.coefficients)
             .ok_or(ProjectiveError::UnsupportedConicParameterization)?;
         if a.norm() <= STANDARD_PRECISION {
@@ -245,6 +256,9 @@ impl ComplexProjectiveConic {
         reason = "The names mirror the homogeneous conic equation."
     )]
     pub fn center(&self) -> Result<ProjectivePoint, ProjectiveError> {
+        if let Some(circle) = self.circle {
+            return ProjectivePoint::new(circle.center_x, circle.center_y, 1.0.into());
+        }
         let [a, b, c, d, e, _] = self.coefficients;
         let half_b = b / 2.0;
         let half_d = d / 2.0;

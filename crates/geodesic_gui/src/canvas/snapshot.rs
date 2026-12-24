@@ -4,7 +4,6 @@
 //! lives on the document and both painters read it.
 
 use bevy::prelude::*;
-use geodesic_core::{GeoCommand, LocusParameter};
 
 use crate::state::{DocumentId, DragPreview, GuiState};
 
@@ -16,28 +15,11 @@ pub(crate) fn preview_snapshot_from(
     let Some(preview) = preview else {
         return document.project.construction.evaluate().ok();
     };
-    let command = match preview {
-        DragPreview::Point { label, point } => GeoCommand::MovePoint {
-            label: label.clone(),
-            point: *point,
-        },
-        DragPreview::Line { label, line } => GeoCommand::MoveLine {
-            label: label.clone(),
-            line: *line,
-        },
-        DragPreview::ConstrainedPoint {
-            label, parameter, ..
-        } => GeoCommand::MovePointOnLocus {
-            label: label.clone(),
-            parameter: LocusParameter::real(*parameter),
-        },
-        DragPreview::Polygon { label, delta } => GeoCommand::TranslateFilledPolygon {
-            label: label.clone(),
-            dx: f64::from(delta.x),
-            dy: f64::from(delta.y),
-        },
-    };
-    document.project.construction.evaluate_preview(command).ok()
+    document
+        .project
+        .construction
+        .evaluate_preview(preview.command())
+        .ok()
 }
 
 /// Evaluates the active document with any active drag preview applied.
@@ -53,18 +35,34 @@ pub(crate) fn preview_snapshot(state: &GuiState) -> Option<geodesic_core::Geomet
 pub(crate) fn refresh_preview_snapshots(mut state: ResMut<GuiState>) {
     // One request per document; a drag preview from either pane wins so the
     // document is evaluated once and both panes show it.
-    let mut requests: Vec<(DocumentId, Option<DragPreview>)> = Vec::new();
+    let mut requests: Vec<(
+        DocumentId,
+        Option<DragPreview>,
+        Option<geodesic_core::Construction>,
+    )> = Vec::new();
     for slot in state.workspace.panes().visible_slots() {
         let pane = state.pane(slot);
-        if let Some((_, preview)) = requests.iter_mut().find(|(id, _)| *id == pane.document) {
+        let preview_construction = pane
+            .pointer
+            .dragging
+            .as_ref()
+            .and_then(|gesture| gesture.preview_construction.clone());
+        if let Some((_, preview, construction)) =
+            requests.iter_mut().find(|(id, _, _)| *id == pane.document)
+        {
             if preview.is_none() {
                 preview.clone_from(&pane.pointer.preview);
+                *construction = preview_construction;
             }
         } else {
-            requests.push((pane.document, pane.pointer.preview.clone()));
+            requests.push((
+                pane.document,
+                pane.pointer.preview.clone(),
+                preview_construction,
+            ));
         }
     }
-    for (id, preview) in requests {
+    for (id, preview, preview_construction) in requests {
         let revision = state
             .workspace
             .document(id)
@@ -78,12 +76,21 @@ pub(crate) fn refresh_preview_snapshots(mut state: ResMut<GuiState>) {
             continue;
         }
         if let Some(document) = state.workspace.document_mut(id) {
-            let snapshot = preview_snapshot_from(document, key.1.as_ref());
+            let snapshot = preview_construction
+                .as_ref()
+                .and_then(evaluate_construction)
+                .or_else(|| preview_snapshot_from(document, key.1.as_ref()));
             document.preview_snapshot = snapshot;
             document.preview_source = Some(key);
             document.preview_revision = document.preview_revision.wrapping_add(1);
         }
     }
+}
+
+fn evaluate_construction(
+    construction: &geodesic_core::Construction,
+) -> Option<geodesic_core::GeometrySnapshot> {
+    construction.evaluate().ok()
 }
 
 #[cfg(test)]

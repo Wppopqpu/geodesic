@@ -265,3 +265,75 @@ fn preview_evaluates_a_command_without_committing_it() {
     );
     assert_eq!(construction.undo_len(), 1);
 }
+
+#[test]
+fn stale_preview_cannot_replace_an_edited_construction() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "A", 0.0, 0.0);
+    let preview = construction
+        .preview_construction(
+            GeoCommand::MovePoint {
+                label: label("A"),
+                point: ProjectivePoint::real_affine(1.0, 0.0),
+            },
+            None,
+        )
+        .expect("preview");
+    add_point(&mut construction, "B", 2.0, 0.0);
+    let before = construction.clone();
+    let error = construction
+        .apply_with_preview(
+            GeoCommand::MovePoint {
+                label: label("A"),
+                point: ProjectivePoint::real_affine(3.0, 0.0),
+            },
+            &preview,
+        )
+        .expect_err("stale preview");
+    assert!(matches!(
+        error,
+        crate::CommandError::InvalidIntersectionState { .. }
+    ));
+    assert_eq!(construction, before);
+    assert!(
+        construction
+            .preview_construction(
+                GeoCommand::MovePoint {
+                    label: label("A"),
+                    point: ProjectivePoint::real_affine(3.0, 0.0),
+                },
+                Some(&preview)
+            )
+            .is_err(),
+    );
+}
+
+#[test]
+fn preview_path_cannot_switch_targets_but_release_can_move_further() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "A", 0.0, 0.0);
+    add_point(&mut construction, "B", 0.0, 1.0);
+    let move_to = |name, x| GeoCommand::MovePoint {
+        label: label(name),
+        point: ProjectivePoint::real_affine(x, 0.0),
+    };
+    let preview = construction
+        .preview_construction(move_to("A", 1.0), None)
+        .expect("preview");
+    assert!(
+        construction
+            .preview_construction(move_to("B", 1.0), Some(&preview))
+            .is_err(),
+    );
+    let before = construction.clone();
+    assert!(
+        construction
+            .apply_with_preview(move_to("B", 1.0), &preview)
+            .is_err(),
+    );
+    assert_eq!(construction, before);
+    construction
+        .apply_with_preview(move_to("A", 1.1), &preview)
+        .expect("later release");
+    assert!(point_at(&construction, "A").is_equivalent_to(ProjectivePoint::real_affine(1.1, 0.0)));
+}

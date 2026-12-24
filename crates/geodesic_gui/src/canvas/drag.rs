@@ -54,6 +54,7 @@ pub(super) fn apply_drag(
     construction: &mut geodesic_core::Construction,
     target: DragTarget,
     world: Vec2,
+    preview: Option<&geodesic_core::Construction>,
 ) -> Result<String, String> {
     let (command, message) = match target {
         DragTarget::Point(label) => (
@@ -93,10 +94,39 @@ pub(super) fn apply_drag(
             "moved selected polygon",
         ),
     };
-    construction
-        .apply(command)
+    let result = match preview {
+        Some(preview) => construction.apply_with_preview(command, preview),
+        None => construction.apply(command),
+    };
+    result
         .map(|()| message.to_owned())
         .map_err(|error| error.to_string())
+}
+
+impl DragPreview {
+    pub(super) fn command(&self) -> GeoCommand {
+        match self {
+            Self::Point { label, point } => GeoCommand::MovePoint {
+                label: label.clone(),
+                point: *point,
+            },
+            Self::Line { label, line } => GeoCommand::MoveLine {
+                label: label.clone(),
+                line: *line,
+            },
+            Self::ConstrainedPoint {
+                label, parameter, ..
+            } => GeoCommand::MovePointOnLocus {
+                label: label.clone(),
+                parameter: LocusParameter::real(*parameter),
+            },
+            Self::Polygon { label, delta } => GeoCommand::TranslateFilledPolygon {
+                label: label.clone(),
+                dx: f64::from(delta.x),
+                dy: f64::from(delta.y),
+            },
+        }
+    }
 }
 
 pub(super) fn drag_target(

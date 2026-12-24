@@ -367,6 +367,846 @@ fn round_trips_intersection_branches_and_defaults_legacy_forms_to_the_first() {
 }
 
 #[test]
+fn legacy_intersection_identity_survives_motion_save_and_reload() {
+    use geodesic_core::{GeoCommand, GeometricObject, ProjectivePoint};
+    let angle = 14.0_f64.to_radians();
+    let source = format!(
+        "(geodesic 13 (point A 0 0) (point B {} {}) (circle_center_radius c A 2) (circle_center_radius d B 2) (intersection X c d 1))",
+        2.0 * angle.cos(),
+        2.0 * angle.sin(),
+    );
+    let mut project = load(&source).expect("legacy project");
+    let x = Label::parse("X").expect("label");
+    let point = |project: &geodesic_document::Project| {
+        let Some(GeometricObject::Point(point)) = project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&x)
+        else {
+            panic!("expected intersection");
+        };
+        point
+    };
+    let before = point(&project);
+    let angle = 16.0_f64.to_radians();
+    project
+        .construction
+        .apply(GeoCommand::MovePoint {
+            label: Label::parse("B").expect("label"),
+            point: ProjectivePoint::real_affine(2.0 * angle.cos(), 2.0 * angle.sin()),
+        })
+        .expect("move");
+    let moved = point(&project);
+    let saved = save(&project);
+    assert!(saved.contains("(intersection_state c d"), "{saved}");
+    let restored = load(&saved).expect("reload");
+    assert!(point(&restored).is_equivalent_to(moved));
+    project.construction.undo().expect("undo");
+    assert!(point(&project).is_equivalent_to(before));
+    project.construction.redo().expect("redo");
+    assert!(point(&project).is_equivalent_to(moved));
+}
+
+#[test]
+fn distant_circle_branches_and_exclusions_survive_save_and_reload() {
+    use geodesic_core::{GeoCommand, GeometricObject, ProjectivePoint};
+    let mut project = load(
+        "(geodesic 14 (point A 1000000000 0) (point B 1000000002 0) \
+         (circle_center_radius c A 2) (circle_center_radius d B 2) \
+         (intersection E c d 1) (intersection F c d 2) \
+         (intersection_remaining R c d 1 E builtin::I builtin::J))",
+    )
+    .expect("project");
+    project
+        .construction
+        .apply(GeoCommand::MovePoint {
+            label: Label::parse("B").expect("label"),
+            point: ProjectivePoint::real_affine(1e9 + 2.0, 0.1),
+        })
+        .expect("move");
+    let restored = load(&save(&project)).expect("reload");
+    for name in ["E", "F", "R"] {
+        let point = |project: &geodesic_document::Project| {
+            let Some(GeometricObject::Point(point)) = project
+                .construction
+                .evaluate()
+                .expect("snapshot")
+                .object(&Label::parse(name).expect("label"))
+            else {
+                panic!("missing {name}");
+            };
+            point
+        };
+        assert!(point(&project).is_equivalent_to(point(&restored)), "{name}");
+    }
+}
+
+fn assert_circular_root(
+    snapshot: &geodesic_core::GeometrySnapshot,
+    roots: &[(u32, geodesic_core::ProjectivePoint)],
+    name: &str,
+    x: f64,
+) {
+    use geodesic_core::GeometricObject;
+    let Some(GeometricObject::Point(point)) = snapshot.object(&Label::parse(name).expect("label"))
+    else {
+        panic!("missing builtin");
+    };
+    let count = roots
+        .iter()
+        .filter(|(_, root)| root.is_equivalent_to(point))
+        .count();
+    assert_eq!(count, 1, "{x} {name}: {roots:?}");
+    let [point_x, point_y, _] = point.coordinates();
+    let residual = roots
+        .iter()
+        .filter_map(|(_, root)| {
+            let [root_x, root_y, root_z] = root.coordinates();
+            (root_z.norm() == 0.0).then(|| {
+                (root_x * point_y - root_y * point_x).norm() / root_x.norm().max(root_y.norm())
+            })
+        })
+        .fold(f64::INFINITY, f64::min);
+    eprintln!("point_3.x={x}: {name} minimum projective residual={residual:e}");
+    assert!(
+        residual <= geodesic_core::STANDARD_PRECISION,
+        "{x} {name}: {residual:e}",
+    );
+    for track in ["circle_1", "circle_three_points_1"] {
+        assert!(
+            snapshot
+                .object(&Label::parse(track).expect("label"))
+                .expect("circle")
+                .is_incident_with(point),
+            "{x} {name}: {track}",
+        );
+    }
+}
+
+fn reported_excircle_source(x: f64) -> String {
+    format!(
+            "(geodesic 14
+              (point point_1 -1.064091682434082 6.204301834106445)
+              (point point_2 -1.7527343034744263 3.6624999046325684)
+              (point point_3 {x} 3.5057578086853027)
+              (etc_center_extraversion point_4 1 point_1 point_2 point_3 a)
+              (circle_three_points circle_three_points_1 point_1 point_2 point_3)
+              (line_through line_1 point_2 point_3)
+              (perpendicular_foot perpendicular_foot_1 point_4 line_1)
+              (circle_center_point circle_1 point_4 perpendicular_foot_1)
+              (intersection_remaining intersection_1 circle_1 circle_three_points_1 1 builtin::I builtin::J)
+              (line_through line_2 point_1 intersection_1)
+              (line_through line_3 intersection_1 point_4))",
+    )
+}
+
+#[test]
+fn reported_excircle_document_keeps_both_circular_exclusions_across_nearby_positions() {
+    for x in [
+        1.141_337_990_760_803_2,
+        1.141_438_007_354_736_3,
+        1.141_538_023_948_669_4,
+    ] {
+        let project = load(&reported_excircle_source(x)).expect("user project");
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        for name in ["intersection_1", "line_2", "line_3"] {
+            assert!(
+                snapshot
+                    .object(&Label::parse(name).expect("label"))
+                    .is_some(),
+                "{x} {name}: {:?}",
+                snapshot.undefined().collect::<Vec<_>>(),
+            );
+        }
+        let first = Label::parse("circle_1").expect("label");
+        let second = Label::parse("circle_three_points_1").expect("label");
+        let roots = project
+            .construction
+            .remaining_intersection_candidates(&first, &second, &[])
+            .expect("all occurrences");
+        assert_eq!(roots.len(), 4, "{x}: {roots:?}");
+        eprintln!("point_3.x={x}: intersection occurrences={roots:?}");
+        for name in ["builtin::I", "builtin::J"] {
+            assert_circular_root(&snapshot, &roots, name, x);
+        }
+        let remaining = project
+            .construction
+            .remaining_intersection_candidates(
+                &first,
+                &second,
+                &[
+                    Label::parse("builtin::I").expect("I"),
+                    Label::parse("builtin::J").expect("J"),
+                ],
+            )
+            .expect("excluded circular points");
+        assert_eq!(remaining.len(), 2, "{x}: {remaining:?}");
+    }
+}
+
+#[test]
+fn million_unit_line_circle_exclusions_survive_save_and_reload() {
+    use geodesic_core::GeometricObject;
+    let project = load(
+        "(geodesic 14 (point O 1000000 0) (circle_center_radius c O 2) (line l 0 1 0) \
+         (intersection X l c 1) (intersection Y l c 2) \
+         (intersection_remaining RX l c 1 X) (intersection_remaining RY l c 1 Y))",
+    )
+    .expect("project");
+    let restored = load(&save(&project)).expect("reload");
+    for project in [&project, &restored] {
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        let point = |name| {
+            let Some(GeometricObject::Point(point)) =
+                snapshot.object(&Label::parse(name).expect("label"))
+            else {
+                panic!("missing {name}");
+            };
+            point
+        };
+        let (x, y) = (point("X"), point("Y"));
+        assert!(!x.is_equivalent_to(y));
+        assert!(point("RX").is_equivalent_to(y));
+        assert!(point("RY").is_equivalent_to(x));
+    }
+}
+
+#[test]
+fn ill_conditioned_circle_ellipse_stays_explicitly_undefined_after_reload() {
+    use geodesic_core::{EvaluationError, ProjectiveError};
+    let project = load(
+        "(geodesic 14 (point O 0 0) (point A 1000000000 0) \
+         (point F1 -1 0) (point F2 1 0) (point P 0 2) (point E 1000000000 2) \
+         (circle_center_radius c A 2) (ellipse e0 F1 F2 P) \
+         (transformed e e0 (translate O A)) \
+         (intersection X c e 1) (intersection Y e c 1) \
+         (intersection_remaining R c e 1 E))",
+    )
+    .expect("project");
+    let restored = load(&save(&project)).expect("reload");
+    for project in [&project, &restored] {
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        for name in ["X", "Y", "R"] {
+            assert!(
+                snapshot.undefined().any(|(label, error)| {
+                    label == &Label::parse(name).expect("label")
+                        && matches!(
+                            error,
+                            EvaluationError::Projective {
+                                source: ProjectiveError::UnreliableConicIntersection,
+                                ..
+                            }
+                        )
+                }),
+                "{name}: {:?}",
+                snapshot.undefined().collect::<Vec<_>>(),
+            );
+        }
+    }
+}
+
+#[test]
+fn legacy_intersection_keeps_old_initial_order_before_migration() {
+    use geodesic_core::{GeometricObject, ProjectivePoint};
+    let forms = "(point O 0 0) (circle_center_radius c O 2) (line l 0 -1 0) (intersection X l c 1)";
+    let legacy = load(&format!("(geodesic 13 {forms})")).expect("legacy");
+    let native = load(&format!("(geodesic 14 {forms})")).expect("native");
+    let point = |project: &geodesic_document::Project| {
+        let Some(GeometricObject::Point(point)) = project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse("X").expect("label"))
+        else {
+            panic!("missing intersection");
+        };
+        point
+    };
+    assert!(point(&legacy).is_equivalent_to(ProjectivePoint::real_affine(2.0, 0.0)));
+    assert!(point(&native).is_equivalent_to(ProjectivePoint::real_affine(-2.0, 0.0)));
+    let restored = load(&save(&legacy)).expect("migrated reload");
+    assert!(point(&restored).is_equivalent_to(point(&legacy)));
+}
+
+#[test]
+fn v14_opposite_pair_states_keep_both_ordinary_branch_mappings() {
+    use geodesic_core::{GeometricObject, ProjectivePoint};
+    let project = load(
+        "(geodesic 14 (point O 0 0) (circle_center_radius c O 2) (line l 0 1 0) \
+         (intersection X l c 1) (intersection Y c l 1) \
+         (intersection_state l c (point 2 0 0 0 1 0) (point -2 0 0 0 1 0)) \
+         (intersection_state c l (point -2 0 0 0 1 0) (point 2 0 0 0 1 0)))",
+    )
+    .expect("v14 state");
+    let restored = load(&save(&project)).expect("v15 reload");
+    for project in [&project, &restored] {
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        for (name, expected) in [("X", 2.0), ("Y", -2.0)] {
+            let Some(GeometricObject::Point(point)) =
+                snapshot.object(&Label::parse(name).expect("label"))
+            else {
+                panic!(
+                    "missing {name}: {:?}",
+                    snapshot.undefined().collect::<Vec<_>>(),
+                );
+            };
+            assert!(
+                point.is_equivalent_to(ProjectivePoint::real_affine(expected, 0.0)),
+                "{name}: {point:?}",
+            );
+        }
+    }
+}
+
+type SparseLegacyCase = (&'static str, &'static str, &'static str, &'static str, f64);
+
+const SPARSE_LEGACY_CASES: [SparseLegacyCase; 5] = [
+    (
+        "2",
+        "1",
+        "none (point 2 0 0 0 1 0)",
+        "(point -2 0 0 0 1 0) none",
+        -2.0,
+    ),
+    (
+        "1",
+        "2",
+        "(point 2 0 0 0 1 0) none",
+        "none (point -2 0 0 0 1 0)",
+        -2.0,
+    ),
+    (
+        "2",
+        "1",
+        "none (point 2 0 0 0 1 0)",
+        "(point 2 0 0 0 1 0) none",
+        2.0,
+    ),
+    (
+        "2",
+        "1",
+        "none (point 1.5 0 0 0 1 0)",
+        "(point -1.5 0 0 0 1 0) none",
+        -2.0,
+    ),
+    (
+        "2",
+        "1",
+        "none (point 1.5 0 0 0 1 0)",
+        "(point 2.2 0 0 0 1 0) none",
+        2.0,
+    ),
+];
+
+fn assert_migration_points(
+    project: &geodesic_document::Project,
+    expected: &[(&str, geodesic_core::ProjectivePoint)],
+    context: &str,
+) {
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    for (name, expected) in expected {
+        let Some(geodesic_core::GeometricObject::Point(point)) =
+            snapshot.object(&Label::parse(*name).expect("label"))
+        else {
+            panic!(
+                "{context}: {name} undefined: {:?}",
+                snapshot.undefined().collect::<Vec<_>>(),
+            );
+        };
+        assert!(
+            point.is_equivalent_to(*expected),
+            "{context}: {name} expected {expected:?}, got {point:?}",
+        );
+    }
+}
+
+#[test]
+fn v14_sparse_opposite_anchors_match_geometric_roots_in_either_order() {
+    for case in SPARSE_LEGACY_CASES {
+        assert_sparse_legacy_case(case);
+    }
+}
+
+fn assert_sparse_legacy_case((x_branch, y_branch, forward, reverse, y_expected): SparseLegacyCase) {
+    use geodesic_core::ProjectivePoint;
+    let forward = format!("(intersection_state c l {forward})");
+    let reverse = format!("(intersection_state l c {reverse})");
+    for states in [
+        format!("{forward} {reverse}"),
+        format!("{reverse} {forward}"),
+    ] {
+        let source = format!(
+            "(geodesic 14 (point O 0 0) (circle_center_radius c O 2) (line l 0 1 0) \
+             (intersection X c l {x_branch}) (intersection Y l c {y_branch}) \
+             (intersection_remaining R c l 1 X) (intersection_remaining S l c 1 Y) {states})",
+        );
+        let project = load(&source).expect("v14");
+        let reopened = load(&save(&project)).expect("v15 reload");
+        for project in [&project, &reopened] {
+            let expected = [
+                ("X", 2.0),
+                ("Y", y_expected),
+                ("R", -2.0),
+                ("S", -y_expected),
+            ]
+            .map(|(name, x)| (name, ProjectivePoint::real_affine(x, 0.0)));
+            assert_migration_points(project, &expected, &states);
+        }
+    }
+}
+
+#[test]
+fn v14_sparse_opposite_anchors_survive_an_undefined_pair_and_reopen() {
+    use geodesic_core::{GeoCommand, ProjectivePoint};
+    let upper = "(point 1 0 1.7320508075688772 0 1 0)";
+    let lower = "(point 1 0 -1.7320508075688772 0 1 0)";
+    let forward = format!("(intersection_state c d none {upper} none none)");
+    let reverse = format!("(intersection_state d c {lower} none none none)");
+    for states in [
+        format!("{forward} {reverse}"),
+        format!("{reverse} {forward}"),
+    ] {
+        let source = format!(
+            "(geodesic 14 (point A 0 0) (point B 0 0) \
+             (circle_center_radius c A 2) (circle_center_radius d B 2) \
+             (intersection X c d 2) (intersection Y d c 1) \
+             (intersection_remaining R c d 1 builtin::I builtin::J X) {states})",
+        );
+        let project = load(&source).expect("v14");
+        let reopened = load(&save(&project)).expect("v15 reload");
+        for mut project in [project, reopened] {
+            project
+                .construction
+                .apply(GeoCommand::MovePoint {
+                    label: Label::parse("B").expect("label"),
+                    point: ProjectivePoint::real_affine(2.0, 0.0),
+                })
+                .expect("separate");
+            let expected = [
+                ("X", 3.0_f64.sqrt()),
+                ("Y", -3.0_f64.sqrt()),
+                ("R", -3.0_f64.sqrt()),
+            ]
+            .map(|(name, y)| (name, ProjectivePoint::real_affine(1.0, y)));
+            assert_migration_points(&project, &expected, &states);
+        }
+    }
+}
+
+#[test]
+fn v14_existing_ordinary_anchors_do_not_change_remaining_initial_sort() {
+    use geodesic_core::{GeometricObject, ProjectivePoint};
+    let project = load(
+        "(geodesic 14 (point O 0 0) (circle_center_radius c O 2) (line l 0 -1 0) \
+         (intersection X l c 1) (intersection_remaining R l c 1) \
+         (intersection_state l c (point 2 0 0 0 1 0) (point -2 0 0 0 1 0)))",
+    )
+    .expect("v14");
+    let restored = load(&save(&project)).expect("v15");
+    for project in [&project, &restored] {
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        for (name, expected) in [("X", 2.0), ("R", -2.0)] {
+            let Some(GeometricObject::Point(point)) =
+                snapshot.object(&Label::parse(name).expect("label"))
+            else {
+                panic!("missing {name}");
+            };
+            assert!(
+                point.is_equivalent_to(ProjectivePoint::real_affine(expected, 0.0)),
+                "{name}: {point:?}",
+            );
+        }
+    }
+}
+
+#[test]
+fn remaining_branches_keep_identity_through_motion_save_and_reload() {
+    use geodesic_core::{GeoCommand, GeometricObject, ProjectivePoint};
+    let angle = 14.0_f64.to_radians();
+    let mut project = load(&format!(
+        "(geodesic 14 (point A 0 0) (point B {} {}) \
+         (circle_center_radius c A 2) (circle_center_radius d B 2) \
+         (intersection_remaining X c d 1 builtin::I builtin::J) \
+         (intersection_remaining Y d c 2 builtin::I builtin::J))",
+        2.0 * angle.cos(),
+        2.0 * angle.sin(),
+    ))
+    .expect("project");
+    let point = |project: &geodesic_document::Project, name: &str| {
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        let Some(GeometricObject::Point(point)) =
+            snapshot.object(&Label::parse(name).expect("label"))
+        else {
+            panic!(
+                "missing {name}: {:?}",
+                snapshot.undefined().collect::<Vec<_>>(),
+            );
+        };
+        point
+    };
+    let before = [point(&project, "X"), point(&project, "Y")];
+    let angle = 16.0_f64.to_radians();
+    project
+        .construction
+        .apply(GeoCommand::MovePoint {
+            label: Label::parse("B").expect("label"),
+            point: ProjectivePoint::real_affine(2.0 * angle.cos(), 2.0 * angle.sin()),
+        })
+        .expect("move");
+    for (index, name) in ["X", "Y"].into_iter().enumerate() {
+        let [x, y, z] = point(&project, name).coordinates();
+        let [old_x, old_y, old_z] = before[index].coordinates();
+        assert!(
+            ((x / z - old_x / old_z).norm()).hypot((y / z - old_y / old_z).norm()) < 0.1,
+            "{name}",
+        );
+    }
+    let saved = save(&project);
+    assert!(saved.contains("(intersection_views c d"), "{saved}");
+    let restored = load(&saved).expect("reload");
+    for name in ["X", "Y"] {
+        assert!(point(&project, name).is_equivalent_to(point(&restored, name)));
+    }
+}
+
+#[test]
+fn remaining_shared_roots_continue_the_same_path_after_reopening() {
+    use geodesic_core::{GeoCommand, GeometricObject, ProjectivePoint};
+    let mut project = load(
+        "(geodesic 14 (point A 0 0) (point B 2 0) \
+         (circle_center_radius c A 2) (circle_center_radius d B 2) \
+         (intersection_remaining R c d 1 builtin::I builtin::J) \
+         (intersection_remaining S d c 2 builtin::I builtin::J))",
+    )
+    .expect("project");
+    let step = |project: &mut geodesic_document::Project, degrees: f64| {
+        let angle = degrees.to_radians();
+        project
+            .construction
+            .apply(GeoCommand::MovePoint {
+                label: Label::parse("B").expect("label"),
+                point: ProjectivePoint::real_affine(2.0 * angle.cos(), 2.0 * angle.sin()),
+            })
+            .expect("move");
+    };
+    for degrees in [5.0, 10.0, 15.0, 20.0] {
+        step(&mut project, degrees);
+    }
+    let mut reopened = load(&save(&project)).expect("reopen");
+    for degrees in (25..=200).step_by(5) {
+        step(&mut project, f64::from(degrees));
+        step(&mut reopened, f64::from(degrees));
+        let original = project.construction.evaluate().expect("original");
+        let restored = reopened.construction.evaluate().expect("restored");
+        for name in ["R", "S"] {
+            let label = Label::parse(name).expect("label");
+            let (Some(GeometricObject::Point(first)), Some(GeometricObject::Point(second))) =
+                (original.object(&label), restored.object(&label))
+            else {
+                panic!("{degrees} {name} undefined");
+            };
+            assert!(
+                first.is_equivalent_to(second),
+                "{degrees} {name}: {first:?} / {second:?}",
+            );
+        }
+    }
+}
+
+#[test]
+fn tangent_save_keeps_shared_anchors_for_ordinary_and_remaining_branches() {
+    use geodesic_core::{GeoCommand, GeometricObject, ProjectivePoint};
+    let mut project = load(
+        "(geodesic 14 (point A 0 0) (point B 3.9 0) \
+         (circle_center_radius c A 2) (circle_center_radius d B 2) \
+         (intersection X c d 1) (intersection Y d c 2) \
+         (intersection_remaining R c d 1 builtin::I builtin::J) \
+         (intersection_remaining S d c 2 builtin::I builtin::J))",
+    )
+    .expect("project");
+    let point = |project: &geodesic_document::Project, name: &str| {
+        let Some(GeometricObject::Point(point)) = project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse(name).expect("label"))
+        else {
+            panic!("missing {name}");
+        };
+        point
+    };
+    let names = ["X", "Y", "R", "S"];
+    let before = names.map(|name| point(&project, name));
+    project
+        .construction
+        .apply(GeoCommand::MovePoint {
+            label: Label::parse("B").expect("label"),
+            point: ProjectivePoint::real_affine(4.0, 0.0),
+        })
+        .expect("tangent");
+    let mut restored = load(&save(&project)).expect("reload tangent");
+    restored
+        .construction
+        .apply(GeoCommand::MovePoint {
+            label: Label::parse("B").expect("label"),
+            point: ProjectivePoint::real_affine(3.9, 0.0),
+        })
+        .expect("separate");
+    for (name, expected) in names.into_iter().zip(before) {
+        let actual = point(&restored, name);
+        assert!(
+            actual.is_equivalent_to(expected),
+            "{name}: {expected:?} -> {actual:?}",
+        );
+    }
+}
+
+#[test]
+fn coincident_circles_preserve_undefined_branch_anchors_through_reopen() {
+    use geodesic_core::{GeoCommand, GeometricObject, ProjectivePoint};
+    let mut project = load(
+        "(geodesic 14 (point A 0 0) (point B 2 0) \
+         (circle_center_radius c A 2) (circle_center_radius d B 2) \
+         (intersection X c d 1) \
+         (intersection_remaining R c d 1 builtin::I builtin::J))",
+    )
+    .expect("project");
+    let read = |project: &geodesic_document::Project, name: &str| {
+        let Some(GeometricObject::Point(point)) = project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse(name).expect("label"))
+        else {
+            panic!("missing {name}");
+        };
+        point
+    };
+    let before = [read(&project, "X"), read(&project, "R")];
+    project
+        .construction
+        .apply(GeoCommand::MovePoint {
+            label: Label::parse("B").expect("label"),
+            point: ProjectivePoint::real_affine(0.0, 0.0),
+        })
+        .expect("coincide");
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    for name in ["X", "R"] {
+        assert!(
+            snapshot
+                .object(&Label::parse(name).expect("label"))
+                .is_none(),
+        );
+    }
+    let mut reopened = load(&save(&project)).expect("reopen");
+    reopened
+        .construction
+        .apply(GeoCommand::MovePoint {
+            label: Label::parse("B").expect("label"),
+            point: ProjectivePoint::real_affine(2.0, 0.0),
+        })
+        .expect("separate");
+    for (name, expected) in ["X", "R"].into_iter().zip(before) {
+        assert!(read(&reopened, name).is_equivalent_to(expected), "{name}");
+    }
+}
+
+#[test]
+fn legacy_remaining_intersection_uses_new_finite_before_infinite_order() {
+    let project = load(
+        "(geodesic 13
+          (point A -6 -2) (point B 0 -1) (point C 2 0) (point E 0 1) (point D -6 2)
+          (point F 2 -2) (point G -1.2 2)
+          (conic_five_points c A B C E D) (conic_five_points d F B C E G)
+          (intersection_remaining X c d 2 E))",
+    )
+    .expect("legacy conics");
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    let Some(geodesic_core::GeometricObject::Point(point)) =
+        snapshot.object(&Label::parse("X").expect("label"))
+    else {
+        panic!("missing remaining intersection");
+    };
+    assert!(point.is_equivalent_to(geodesic_core::ProjectivePoint::real_affine(2.0, 0.0)));
+    let restored = load(&save(&project)).expect("reload");
+    let Some(geodesic_core::GeometricObject::Point(restored)) = restored
+        .construction
+        .evaluate()
+        .expect("snapshot")
+        .object(&Label::parse("X").expect("label"))
+    else {
+        panic!("missing restored remaining intersection");
+    };
+    assert!(restored.is_equivalent_to(point));
+}
+
+#[test]
+fn path_dependent_intersection_identity_survives_save_and_reload() {
+    use geodesic_core::{GeoCommand, GeometricObject, ProjectivePoint};
+    let mut project = load(
+        "(geodesic 13 (point O 0 0) (point B 1 0) (circle_center_radius c O 2) (line_through l O B) (intersection X l c 1))",
+    ).expect("project");
+    let label = Label::parse("X").expect("label");
+    let before = project
+        .construction
+        .evaluate()
+        .expect("snapshot")
+        .object(&label)
+        .expect("point");
+    let mut preview = None;
+    for step in 1..=36 {
+        let angle = f64::from(step) * std::f64::consts::PI / 36.0;
+        preview = Some(
+            project
+                .construction
+                .preview_construction(
+                    GeoCommand::MovePoint {
+                        label: Label::parse("B").expect("label"),
+                        point: ProjectivePoint::real_affine(angle.cos(), angle.sin()),
+                    },
+                    preview.as_ref(),
+                )
+                .expect("preview"),
+        );
+    }
+    let preview = preview.expect("preview");
+    project
+        .construction
+        .apply_with_preview(
+            GeoCommand::MovePoint {
+                label: Label::parse("B").expect("label"),
+                point: ProjectivePoint::real_affine(-1.0, 0.0),
+            },
+            &preview,
+        )
+        .expect("commit");
+    let expected = project
+        .construction
+        .evaluate()
+        .expect("snapshot")
+        .object(&label)
+        .expect("point");
+    assert_ne!(before, expected);
+    let restored = load(&save(&project)).expect("reload");
+    let actual = restored
+        .construction
+        .evaluate()
+        .expect("snapshot")
+        .object(&label)
+        .expect("point");
+    let (GeometricObject::Point(actual), GeometricObject::Point(expected)) = (actual, expected)
+    else {
+        panic!("intersection points");
+    };
+    assert!(actual.is_equivalent_to(expected));
+}
+
+#[test]
+fn malformed_intersection_state_is_rejected() {
+    let definitions =
+        "(point O 0 0) (circle_center_radius c O 2) (line l 0 1 0) (intersection X l c 1)";
+    for state in [
+        "(intersection_state l c none)",
+        "(intersection_state l c (point 0 0 0 0 0 0) none)",
+        "(intersection_state l c none none) (intersection_state l c none none)",
+        "(intersection_state c l none none)",
+    ] {
+        let source = format!("(geodesic 14 {definitions} {state})");
+        assert!(load(&source).is_err(), "{source}");
+    }
+    let source = format!("(geodesic 13 {definitions} (intersection_state l c none none))");
+    assert!(load(&source).is_err(), "{source}");
+}
+
+#[test]
+fn malformed_intersection_views_are_rejected() {
+    let definitions =
+        "(point O 0 0) (circle_center_radius c O 2) (line l 0 1 0) (intersection X l c 1)";
+    let state = "(intersection_state c l none none)";
+    for views in [
+        "",
+        "(intersection_views c l (forward 1 1) (reverse none) (remaining none))",
+        "(intersection_views c l (forward 1 3) (reverse none) (remaining none))",
+        "(intersection_views c l (forward 0 2) (reverse none) (remaining none))",
+        "(intersection_views c l (forward 1) (reverse none) (remaining none))",
+        "(intersection_views c l (forward none) (reverse none) (remaining none)) \
+         (intersection_views c l (forward none) (reverse none) (remaining none))",
+        "(intersection_views l c (forward none) (reverse none) (remaining none))",
+        "(intersection_views c l (wrong none) (reverse none) (remaining none))",
+    ] {
+        let source = format!("(geodesic 15 {definitions} {state} {views})");
+        assert!(load(&source).is_err(), "{source}");
+    }
+    let source = format!(
+        "(geodesic 14 {definitions} (intersection_views c l (forward none) (reverse none) (remaining none)))",
+    );
+    assert!(load(&source).is_err(), "{source}");
+}
+
+#[test]
+fn legacy_tangent_remaining_intersection_uses_multiplicity_on_load() {
+    let project = load(
+        "(geodesic 13 (point O 0 0) (point E 0 2) (circle_center_radius c O 2) (line l 0 1 -2) (intersection_remaining X l c 1 E))",
+    ).expect("legacy project");
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    let Some(geodesic_core::GeometricObject::Point(point)) =
+        snapshot.object(&Label::parse("X").expect("label"))
+    else {
+        panic!("expected the remaining tangent root");
+    };
+    assert!(point.is_equivalent_to(geodesic_core::ProjectivePoint::real_affine(0.0, 2.0)));
+    let restored = load(&save(&project)).expect("reload");
+    assert_eq!(
+        restored
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse("X").expect("label")),
+        snapshot.object(&Label::parse("X").expect("label")),
+    );
+}
+
+#[test]
+fn legacy_tangent_ordinary_branches_are_both_the_touching_point() {
+    let project = load(
+        "(geodesic 13 (point O 0 0) (circle_center_radius c O 2) (line l 0 1 -2) (intersection X l c 1) (intersection Y l c 2))",
+    ).expect("legacy project");
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    for name in ["X", "Y"] {
+        let Some(geodesic_core::GeometricObject::Point(point)) =
+            snapshot.object(&Label::parse(name).expect("label"))
+        else {
+            panic!("missing tangent branch {name}");
+        };
+        assert!(point.is_equivalent_to(geodesic_core::ProjectivePoint::real_affine(0.0, 2.0)));
+    }
+}
+
+#[test]
+fn legacy_tangent_circle_third_branch_uses_the_new_multiplicity_order() {
+    let project = load(
+        "(geodesic 13 (point A 0 0) (point B 2 0) (circle_center_radius c A 1) (circle_center_radius d B 1) (intersection X c d 3))",
+    ).expect("legacy project");
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    let Some(geodesic_core::GeometricObject::Point(point)) =
+        snapshot.object(&Label::parse("X").expect("label"))
+    else {
+        panic!("missing circular point");
+    };
+    let expected = snapshot
+        .object(&Label::parse(geodesic_core::CIRCULAR_POINT_I).expect("label"))
+        .expect("built-in circular point");
+    let geodesic_core::GeometricObject::Point(expected) = expected else {
+        panic!("missing built-in point");
+    };
+    assert!(
+        point.is_equivalent_to(expected),
+        "expected new third branch: {point:?}",
+    );
+}
+
+#[test]
 fn round_trips_points_constrained_to_loci() {
     let source = "(geodesic 1 (point a 0 0) (point b 2 0) (segment segment a b) (point_on_locus constrained segment 0.25))";
     let project = load(source).expect("project");
@@ -845,6 +1685,55 @@ fn builtins_are_not_persisted() {
             .construction
             .is_builtin(&Label::parse(geodesic_core::CIRCULAR_POINT_I).expect("label")),
     );
+}
+
+#[test]
+fn builtin_intersection_round_trips_through_save() {
+    let project = load("(geodesic 14 (point O 0 0) (circle_center_radius c O 2) (intersection X c builtin::infinity_line 1))")
+        .expect("project with an ordinary intersection");
+    let before = project.construction.evaluate().expect("snapshot");
+    let saved = save_result(&project).expect("save intersection with a builtin line");
+    let restored = load(&saved).expect("reload");
+    let after = restored.construction.evaluate().expect("snapshot");
+    assert!(before.object(&Label::parse("X").expect("label")).is_some());
+    assert_eq!(
+        after.object(&Label::parse("X").expect("label")),
+        before.object(&Label::parse("X").expect("label")),
+    );
+    assert_eq!(save_result(&restored).expect("save again"), saved);
+}
+
+#[test]
+fn builtin_intersection_remaining_round_trips_through_save() {
+    let project = load("(geodesic 14 (point O 0 0) (circle_center_radius c O 2) (intersection_remaining X c builtin::infinity_line 1 builtin::I))")
+        .expect("project with a remaining intersection");
+    let before = project.construction.evaluate().expect("snapshot");
+    let saved = save_result(&project).expect("save remaining intersection with builtins");
+    let restored = load(&saved).expect("reload");
+    let after = restored.construction.evaluate().expect("snapshot");
+    assert!(before.object(&Label::parse("X").expect("label")).is_some());
+    assert_eq!(
+        after.object(&Label::parse("X").expect("label")),
+        before.object(&Label::parse("X").expect("label")),
+    );
+    assert_eq!(save_result(&restored).expect("save again"), saved);
+}
+
+#[test]
+fn remaining_two_circle_intersections_with_builtin_exclusions_round_trip() {
+    let project = load("(geodesic 14 (point A 0 0) (point B 2 0) (circle_center_radius c A 2) (circle_center_radius d B 2) (intersection_remaining X c d 1 builtin::I builtin::J) (intersection_remaining Y c d 2 builtin::I builtin::J))")
+        .expect("project");
+    let before = project.construction.evaluate().expect("snapshot");
+    let saved = save_result(&project).expect("save intersections");
+    assert!(saved.contains("(intersection_remaining X c d 1 builtin::I builtin::J)"));
+    let restored = load(&saved).expect("reload");
+    let after = restored.construction.evaluate().expect("snapshot");
+    for name in ["X", "Y"] {
+        let label = Label::parse(name).expect("label");
+        assert!(before.object(&label).is_some(), "missing {name}");
+        assert_eq!(after.object(&label), before.object(&label));
+    }
+    assert_eq!(save_result(&restored).expect("save again"), saved);
 }
 
 #[test]

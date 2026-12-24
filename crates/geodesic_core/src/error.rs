@@ -50,9 +50,15 @@ pub enum ProjectiveError {
     /// The intersection has fewer points than the requested branch.
     #[error("intersection does not have the requested branch")]
     IntersectionBranchMissing,
+    /// A point to exclude is not an intersection of the supplied loci.
+    #[error("excluded point is not an intersection of the supplied loci")]
+    ExcludedPointNotIntersection,
     /// Conic intersection is not supported for the supplied conics.
     #[error("unsupported conic intersection")]
     UnsupportedConicIntersection,
+    /// The conic coefficients or computed roots are too uncertain to use.
+    #[error("conic intersection is numerically unreliable")]
+    UnreliableConicIntersection,
     /// A circle needs a finite affine center, even when it is complex.
     #[error("circle construction requires a finite affine center")]
     NonFiniteConicCenter,
@@ -138,6 +144,9 @@ pub enum CommandError {
         index: u32,
         maximum: u32,
     },
+    /// Persisted intersection state is inconsistent with the construction.
+    #[error("invalid intersection state: {reason}")]
+    InvalidIntersectionState { reason: String },
 }
 
 /// Failure while evaluating a construction definition.

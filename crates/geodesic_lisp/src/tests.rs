@@ -199,6 +199,46 @@ fn dispatches_indexed_intersection_primitives() {
 }
 
 #[test]
+fn moving_a_constrained_circle_center_keeps_its_intersection_branch() {
+    use geodesic_core::{GeometricObject, Renderability};
+    let mut construction = Construction::new();
+    let first = 14.0_f64.to_radians();
+    let source = format!(
+        "(geo::point O 0 0) (geo::circle_center_radius path O 2) \
+         (geo::point_on_locus B path {first}) \
+         (geo::circle_center_radius c O 2) (geo::circle_center_radius d B 2) \
+         (geo::intersection X c d 1)",
+    );
+    dispatch(&source, &mut construction, ScriptLimits::default()).expect("construction");
+    let side = |construction: &Construction| {
+        let snapshot = construction.evaluate().expect("snapshot");
+        let coordinates = |name| {
+            let Some(GeometricObject::Point(point)) =
+                snapshot.object(&Label::parse(name).expect("label"))
+            else {
+                panic!("missing point {name}");
+            };
+            let Renderability::Renderable(point) = point.renderability() else {
+                panic!("point {name} is not real");
+            };
+            point
+        };
+        let center = coordinates("B");
+        let crossing = coordinates("X");
+        center.x * crossing.y - center.y * crossing.x
+    };
+    let before = side(&construction);
+    let second = 16.0_f64.to_radians();
+    dispatch(
+        &format!("(geo::move_point_on_locus B {second})"),
+        &mut construction,
+        ScriptLimits::default(),
+    )
+    .expect("move");
+    assert!(before * side(&construction) > 0.0);
+}
+
+#[test]
 fn rejects_unbalanced_and_deep_script_sources() {
     let mut construction = Construction::new();
     assert!(matches!(

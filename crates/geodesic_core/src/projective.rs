@@ -111,16 +111,56 @@ impl ProjectivePoint {
     }
 
     /// Returns whether two points represent the same projective point within
-    /// [`STANDARD_PRECISION`].
+    /// [`STANDARD_PRECISION`]. Finite points are compared in affine
+    /// coordinates with an additional floating-point rounding allowance.
+    /// If affine division is non-finite, normalized homogeneous coordinates
+    /// are compared using relative and subnormal rounding allowances.
     #[must_use]
     pub fn is_equivalent_to(self, other: Self) -> bool {
         let (Ok(left), Ok(right)) = (normalized(self.coordinates), normalized(other.coordinates))
         else {
             return false;
         };
-        left.iter()
-            .zip(right)
-            .all(|(left, right)| (left - right).norm() <= STANDARD_PRECISION)
+        let (left_infinite, right_infinite) = (
+            self.coordinates[2].norm() == 0.0,
+            other.coordinates[2].norm() == 0.0,
+        );
+        if left_infinite != right_infinite {
+            return false;
+        }
+        if left_infinite {
+            // A normalized point's pivot can switch between x and y, changing
+            // its phase even though the point at infinity is unchanged.
+            return (left[0] * right[1] - left[1] * right[0]).norm() <= STANDARD_PRECISION;
+        }
+        if left[2].norm() == 0.0 || right[2].norm() == 0.0 {
+            return bounded_homogeneous_equivalence(
+                self.coordinates,
+                other.coordinates,
+                left,
+                right,
+            );
+        }
+        // Homogeneous error can hide a large separation in affine space.
+        let left_affine = [left[0] / left[2], left[1] / left[2]];
+        let right_affine = [right[0] / right[2], right[1] / right[2]];
+        if left_affine
+            .iter()
+            .chain(&right_affine)
+            .any(|value| !value.re.is_finite() || !value.im.is_finite())
+        {
+            return bounded_homogeneous_equivalence(
+                self.coordinates,
+                other.coordinates,
+                left,
+                right,
+            );
+        }
+        left_affine.iter().zip(right_affine).all(|(left, right)| {
+            let scale = left.norm().max(right.norm()).max(1.0);
+            scale.is_finite()
+                && (*left - right).norm() <= STANDARD_PRECISION + 16.0 * f64::EPSILON * scale
+        })
     }
 
     /// Builds a point from unchecked homogeneous coordinates for tests that
@@ -172,6 +212,51 @@ impl ProjectivePoint {
             Renderability::NumericallyUncertain => Renderability::NumericallyUncertain,
         }
     }
+}
+
+fn bounded_homogeneous_equivalence(
+    left: [ComplexCoordinate; 3],
+    right: [ComplexCoordinate; 3],
+    left_normalized: [ComplexCoordinate; 3],
+    right_normalized: [ComplexCoordinate; 3],
+) -> bool {
+    let pivot = (0..3).max_by(|&a, &b| {
+        left_normalized[a]
+            .norm()
+            .min(right_normalized[a].norm())
+            .total_cmp(&left_normalized[b].norm().min(right_normalized[b].norm()))
+    });
+    let Some(pivot) = pivot else {
+        return false;
+    };
+    let pivot_scale = component_scale(left[pivot], right[pivot]);
+    if pivot_scale == 0.0 {
+        return false;
+    }
+    let left_pivot = left[pivot] / pivot_scale;
+    let right_pivot = right[pivot] / pivot_scale;
+    if left_pivot.norm() < f64::MIN_POSITIVE || right_pivot.norm() < f64::MIN_POSITIVE {
+        return false;
+    }
+    (0..3).all(|index| {
+        let scale = component_scale(left[index], right[index]);
+        if scale == 0.0 {
+            return true;
+        }
+        let first = (left[index] / scale) * right_pivot;
+        let second = (right[index] / scale) * left_pivot;
+        let rounding = (f64::from_bits(32) / scale).min(0.001);
+        let tolerance = (32.0 * f64::EPSILON + rounding) * first.norm().max(second.norm());
+        (first - second).norm() <= tolerance
+    })
+}
+
+fn component_scale(left: ComplexCoordinate, right: ComplexCoordinate) -> f64 {
+    left.re
+        .abs()
+        .max(left.im.abs())
+        .max(right.re.abs())
+        .max(right.im.abs())
 }
 
 /// Extracts a real finite affine point for a bounded construction.
@@ -665,6 +750,41 @@ pub(crate) fn compare_points(
     })
 }
 
+/// Orders finite real, infinite real, finite non-real, and infinite non-real points.
+pub(crate) fn compare_points_by_category(
+    left: &ProjectivePoint,
+    right: &ProjectivePoint,
+) -> std::cmp::Ordering {
+    let rank = |point: ProjectivePoint| {
+        let Some(coordinates) = point.normalized_coordinates() else {
+            return 4;
+        };
+        let infinite = coordinates[2].norm() == 0.0;
+        let real = if infinite {
+            coordinates
+                .iter()
+                .all(|value| value.im.abs() <= STANDARD_PRECISION)
+        } else {
+            (0..2).all(|index| {
+                let value = coordinates[index] / coordinates[2];
+                value.re.is_finite()
+                    && value.im.is_finite()
+                    && value.im.abs()
+                        <= STANDARD_PRECISION + 16.0 * f64::EPSILON * value.re.abs().max(1.0)
+            })
+        };
+        match (real, infinite) {
+            (true, false) => 0,
+            (true, true) => 1,
+            (false, false) => 2,
+            (false, true) => 3,
+        }
+    };
+    rank(*left)
+        .cmp(&rank(*right))
+        .then_with(|| compare_points(left, right))
+}
+
 // Keep the stored direction's orientation: a canonical pivot can flip the
 // representative's sign, which would make line parameters jump.
 fn normalized_oriented(
@@ -718,6 +838,116 @@ mod tests {
         ProjectiveLine, ProjectivePoint, RealAffinePoint, Renderability, line_through,
         parallel_through, perpendicular_through,
     };
+
+    #[test]
+    fn subnormal_finite_points_keep_reflexivity_and_scale_invariance() {
+        let p = ProjectivePoint::new(1.0.into(), 0.0.into(), 1e-320.into()).expect("point");
+        let scale = super::ComplexCoordinate::new(3.0, -4.0);
+        let scaled = ProjectivePoint::new(scale, 0.0.into(), scale * 1e-320).expect("scaled point");
+        let other = ProjectivePoint::new(1.0.into(), 0.0.into(), 2e-320.into())
+            .expect("other finite point");
+        let infinity = ProjectivePoint::new(1.0.into(), 0.0.into(), 0.0.into()).expect("infinity");
+        assert!(p.is_equivalent_to(p));
+        assert!(p.is_equivalent_to(scaled));
+        assert!(scaled.is_equivalent_to(p));
+        assert!(!p.is_equivalent_to(other));
+        assert!(!p.is_equivalent_to(infinity));
+    }
+
+    #[test]
+    fn extreme_finite_points_do_not_merge_with_infinity_or_distinct_subnormals() {
+        let tiny = f64::from_bits(1);
+        let first = ProjectivePoint::new(1.0.into(), 0.0.into(), tiny.into()).expect("point");
+        let second =
+            ProjectivePoint::new(1.0.into(), 0.0.into(), (33.0 * tiny).into()).expect("point");
+        let scaled =
+            ProjectivePoint::new(33.0.into(), 0.0.into(), (33.0 * tiny).into()).expect("point");
+        assert!(first.is_equivalent_to(first));
+        assert!(first.is_equivalent_to(scaled));
+        assert!(scaled.is_equivalent_to(first));
+        assert!(!first.is_equivalent_to(second));
+        assert!(!second.is_equivalent_to(first));
+    }
+
+    #[test]
+    fn nonzero_z_survives_normalization_underflow_for_equivalence() {
+        let extreme = ProjectivePoint::new(1e308.into(), 0.0.into(), 1e-320.into()).expect("point");
+        let infinity = ProjectivePoint::new(1.0.into(), 0.0.into(), 0.0.into()).expect("infinity");
+        let scaled = ProjectivePoint::new(5e307.into(), 0.0.into(), 5e-321.into()).expect("scaled");
+        assert!(extreme.is_equivalent_to(extreme));
+        assert!(extreme.is_equivalent_to(scaled));
+        assert!(scaled.is_equivalent_to(extreme));
+        assert!(!extreme.is_equivalent_to(infinity));
+        assert!(!infinity.is_equivalent_to(extreme));
+    }
+
+    #[test]
+    fn distinct_far_finite_points_do_not_merge_or_sort_as_infinite() {
+        let first = ProjectivePoint::real_affine(1e9, 1.0);
+        let second = ProjectivePoint::real_affine(1e9, -1.0);
+        let infinity =
+            ProjectivePoint::new(1.0.into(), 0.0.into(), 0.0.into()).expect("point at infinity");
+        assert!(!first.is_equivalent_to(second));
+        assert!(!first.is_equivalent_to(infinity));
+        assert_eq!(
+            super::compare_points_by_category(&first, &infinity),
+            std::cmp::Ordering::Less,
+        );
+        let complex = ProjectivePoint::new(
+            1e9.into(),
+            super::ComplexCoordinate::new(0.0, 1.0),
+            1.0.into(),
+        )
+        .expect("complex finite point");
+        assert_eq!(
+            super::compare_points_by_category(&infinity, &complex),
+            std::cmp::Ordering::Less,
+        );
+        let scale = super::ComplexCoordinate::new(3.0, -4.0);
+        let scaled = ProjectivePoint::new(scale * 1e9, scale, scale).expect("scaled point");
+        assert!(first.is_equivalent_to(scaled));
+        assert!(!scaled.is_equivalent_to(second));
+        assert_eq!(
+            super::compare_points_by_category(&scaled, &infinity),
+            std::cmp::Ordering::Less,
+        );
+    }
+
+    #[test]
+    fn intersection_categories_order_finite_real_before_infinite_and_complex() {
+        use super::ComplexCoordinate as C;
+        let real_finite = ProjectivePoint::real_affine(2.0, 0.0);
+        let real_infinite =
+            ProjectivePoint::new(1.0.into(), 0.0.into(), 0.0.into()).expect("point");
+        let complex_finite =
+            ProjectivePoint::new(C::new(1.0, 1.0), 0.0.into(), 1.0.into()).expect("point");
+        let complex_infinite =
+            ProjectivePoint::new(1.0.into(), C::new(0.0, 1.0), 0.0.into()).expect("point");
+        let mut points = [complex_infinite, real_infinite, complex_finite, real_finite];
+        points.sort_by(super::compare_points_by_category);
+        assert_eq!(
+            points,
+            [real_finite, real_infinite, complex_finite, complex_infinite],
+        );
+    }
+
+    #[test]
+    fn circular_point_equivalence_is_independent_of_normalization_pivot() {
+        let circular = ProjectivePoint::new(
+            1.0.into(),
+            super::ComplexCoordinate::new(0.0, 1.0),
+            0.0.into(),
+        )
+        .expect("circular point");
+        let computed = ProjectivePoint::new(
+            0.999_999_999_999_999_8.into(),
+            super::ComplexCoordinate::new(6.655_808_576_739_452e-18, 1.0),
+            0.0.into(),
+        )
+        .expect("computed circular point");
+        assert!(computed.is_equivalent_to(circular));
+        assert!(circular.is_equivalent_to(computed));
+    }
 
     #[test]
     fn real_extraction_is_invariant_under_complex_homogeneous_scaling() {

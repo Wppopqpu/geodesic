@@ -1,0 +1,414 @@
+//! Stable slots for the solutions of one unordered pair of loci.
+
+use crate::{ComplexCoordinate, ProjectivePoint};
+
+/// Last unambiguous positions associated with the numbered solution slots.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct BranchState {
+    pub(super) anchors: Vec<Option<ProjectivePoint>>,
+    pub(super) ordinary_forward: Option<Vec<usize>>,
+    pub(super) ordinary_reverse: Option<Vec<usize>>,
+    pub(super) remaining: Option<Vec<usize>>,
+}
+
+impl BranchState {
+    pub(super) fn merge_legacy_anchors(
+        &mut self,
+        incoming: &[Option<ProjectivePoint>],
+        reversed: bool,
+        current: Option<&[Option<ProjectivePoint>]>,
+    ) {
+        let mut references = self.migration_references(current);
+        let points: Vec<_> = incoming.iter().flatten().copied().collect();
+        fill_unknown_migration_references(&mut references, &points);
+        let mut best = None;
+        let scale = matching_scale(&points, &references);
+        find_assignment(
+            &points,
+            &references,
+            0,
+            &mut Vec::new(),
+            AssignmentCost::default(),
+            scale,
+            &mut best,
+        );
+        let assigned = best.map_or_else(Vec::new, |(_, assigned)| assigned);
+        let unused: Vec<_> = (0..incoming.len())
+            .filter(|slot| !assigned.contains(slot))
+            .collect();
+        let mut remaining = unused.into_iter();
+        let mut assigned = assigned.into_iter();
+        let mut order = Vec::with_capacity(incoming.len());
+        for point in incoming {
+            let slot = if point.is_some() {
+                assigned.next()
+            } else {
+                remaining.next()
+            };
+            if let Some(slot) = slot {
+                if self.anchors[slot].is_none() {
+                    self.anchors[slot] = *point;
+                }
+                order.push(slot);
+            }
+        }
+        if reversed {
+            self.ordinary_reverse = Some(order);
+        } else {
+            self.ordinary_forward = Some(order);
+        }
+        self.remaining = None;
+    }
+
+    fn migration_references(
+        &self,
+        current: Option<&[Option<ProjectivePoint>]>,
+    ) -> Vec<Option<ProjectivePoint>> {
+        let Some(current) = current.filter(|current| current.len() == self.anchors.len()) else {
+            return self.anchors.clone();
+        };
+        let roots: Vec<_> = current.iter().flatten().copied().collect();
+        current
+            .iter()
+            .zip(&self.anchors)
+            .map(|(point, anchor)| match point {
+                Some(point) if !is_multiple_root(&roots, *point) => Some(*point),
+                _ => *anchor,
+            })
+            .collect()
+    }
+
+    /// Assigns each current solution to one slot and advances usable anchors.
+    pub(super) fn assign(
+        &mut self,
+        solutions: &[ProjectivePoint],
+        maximum: usize,
+    ) -> Vec<Option<ProjectivePoint>> {
+        self.anchors.resize(maximum, None);
+        let mut assigned = vec![None; maximum];
+        if solutions.is_empty() {
+            return assigned;
+        }
+        let initial = self.anchors.iter().all(Option::is_none);
+        if initial {
+            for (slot, point) in assigned.iter_mut().zip(solutions) {
+                *slot = Some(*point);
+            }
+        } else {
+            let mut best = None;
+            let scale = matching_scale(solutions, &self.anchors);
+            find_assignment(
+                solutions,
+                &self.anchors,
+                0,
+                &mut Vec::new(),
+                AssignmentCost::default(),
+                scale,
+                &mut best,
+            );
+            if let Some((_, indices)) = best {
+                for (point, index) in solutions.iter().zip(indices) {
+                    assigned[index] = Some(*point);
+                }
+            }
+        }
+        if solutions.len() >= self.anchors.iter().flatten().count() {
+            self.update_anchors(solutions, &assigned, initial);
+        }
+        assigned
+    }
+
+    fn update_anchors(
+        &mut self,
+        solutions: &[ProjectivePoint],
+        assigned: &[Option<ProjectivePoint>],
+        initial: bool,
+    ) {
+        for (anchor, current) in self.anchors.iter_mut().zip(assigned) {
+            // Keep the last separated position for a multiple root, but
+            // continue tracking the other, unambiguous roots.
+            let repeated = current.is_some_and(|point| is_multiple_root(solutions, point));
+            if current.is_some() && (initial || !repeated) {
+                *anchor = *current;
+            }
+        }
+    }
+}
+
+fn fill_unknown_migration_references(
+    references: &mut [Option<ProjectivePoint>],
+    points: &[ProjectivePoint],
+) {
+    let mut used = vec![false; references.len()];
+    for point in points {
+        let matching = references
+            .iter()
+            .enumerate()
+            .position(|(index, candidate)| {
+                !used[index]
+                    && candidate.is_some_and(|candidate| candidate.is_equivalent_to(*point))
+            });
+        let free = references
+            .iter()
+            .enumerate()
+            .position(|(index, candidate)| !used[index] && candidate.is_none());
+        if let Some(slot) = matching.or(free) {
+            references[slot].get_or_insert(*point);
+            used[slot] = true;
+        }
+    }
+}
+
+fn is_multiple_root(solutions: &[ProjectivePoint], point: ProjectivePoint) -> bool {
+    solutions
+        .iter()
+        .filter(|other| point.is_equivalent_to(**other))
+        .count()
+        > 1
+}
+
+#[derive(Clone, Copy, Default)]
+struct AssignmentCost {
+    unanchored: usize,
+    distance: f64,
+}
+
+impl AssignmentCost {
+    fn better_than(self, other: Self) -> bool {
+        self.unanchored
+            .cmp(&other.unanchored)
+            .then_with(|| self.distance.total_cmp(&other.distance))
+            .is_lt()
+    }
+}
+
+fn affine_coordinates(point: ProjectivePoint) -> Option<[ComplexCoordinate; 2]> {
+    let [x, y, z] = point.coordinates();
+    if z.norm() == 0.0 {
+        return None;
+    }
+    let coordinates = [x / z, y / z];
+    coordinates
+        .iter()
+        .all(|value| value.re.is_finite() && value.im.is_finite())
+        .then_some(coordinates)
+}
+
+fn matching_scale(solutions: &[ProjectivePoint], anchors: &[Option<ProjectivePoint>]) -> f64 {
+    // Normalize by candidate separation, not distance from the affine origin.
+    let mut scale = 0.0_f64;
+    for anchor in anchors
+        .iter()
+        .flatten()
+        .filter_map(|point| affine_coordinates(*point))
+    {
+        for point in solutions
+            .iter()
+            .filter_map(|point| affine_coordinates(*point))
+        {
+            scale = scale.max(coordinate_difference_scale(anchor, point));
+        }
+    }
+    if scale == 0.0 { 1.0 } else { scale }
+}
+
+fn coordinate_difference_scale(
+    first: [ComplexCoordinate; 2],
+    second: [ComplexCoordinate; 2],
+) -> f64 {
+    first
+        .into_iter()
+        .zip(second)
+        .fold(0.0_f64, |scale, (left, right)| {
+            [(left.re, right.re), (left.im, right.im)]
+                .into_iter()
+                .map(|(left, right)| (left - right).abs())
+                .map(|delta| if delta.is_finite() { delta } else { f64::MAX })
+                .fold(scale, f64::max)
+        })
+}
+
+fn scaled_difference(first: f64, second: f64, scale: f64) -> f64 {
+    let difference = first - second;
+    if difference.is_finite() {
+        difference / scale
+    } else {
+        first / scale - second / scale
+    }
+}
+
+fn matching_cost(
+    anchor: Option<ProjectivePoint>,
+    point: ProjectivePoint,
+    scale: f64,
+) -> AssignmentCost {
+    let Some(anchor) = anchor else {
+        return AssignmentCost {
+            unanchored: 1,
+            ..AssignmentCost::default()
+        };
+    };
+    // The projective fallback keeps chart transitions eligible for matching.
+    let distance = match (affine_coordinates(anchor), affine_coordinates(point)) {
+        (Some(first), Some(second)) => first
+            .into_iter()
+            .zip(second)
+            .map(|(left, right)| {
+                scaled_difference(left.re, right.re, scale).powi(2)
+                    + scaled_difference(left.im, right.im, scale).powi(2)
+            })
+            .sum(),
+        _ => projective_distance(anchor, point),
+    };
+    AssignmentCost {
+        unanchored: 0,
+        distance,
+    }
+}
+
+fn find_assignment(
+    solutions: &[ProjectivePoint],
+    anchors: &[Option<ProjectivePoint>],
+    index: usize,
+    used: &mut Vec<usize>,
+    cost: AssignmentCost,
+    scale: f64,
+    best: &mut Option<(AssignmentCost, Vec<usize>)>,
+) {
+    if index == solutions.len() {
+        if best
+            .as_ref()
+            .is_none_or(|(previous, _)| cost.better_than(*previous))
+        {
+            *best = Some((cost, used.clone()));
+        }
+        return;
+    }
+    for (slot, anchor) in anchors.iter().enumerate() {
+        if used.contains(&slot) {
+            continue;
+        }
+        let added = matching_cost(*anchor, solutions[index], scale);
+        used.push(slot);
+        find_assignment(
+            solutions,
+            anchors,
+            index + 1,
+            used,
+            AssignmentCost {
+                unanchored: cost.unanchored + added.unanchored,
+                distance: cost.distance + added.distance,
+            },
+            scale,
+            best,
+        );
+        used.pop();
+    }
+}
+
+/// Squared chordal distance is invariant under complex homogeneous scaling.
+fn projective_distance(first: ProjectivePoint, second: ProjectivePoint) -> f64 {
+    let first = first
+        .normalized_coordinates()
+        .unwrap_or(first.coordinates());
+    let second = second
+        .normalized_coordinates()
+        .unwrap_or(second.coordinates());
+    let first_norm: f64 = first.iter().map(ComplexCoordinate::norm_sqr).sum();
+    let second_norm: f64 = second.iter().map(ComplexCoordinate::norm_sqr).sum();
+    let minors = [
+        first[0] * second[1] - first[1] * second[0],
+        first[0] * second[2] - first[2] * second[0],
+        first[1] * second[2] - first[2] * second[1],
+    ];
+    (minors.iter().map(ComplexCoordinate::norm_sqr).sum::<f64>() / (first_norm * second_norm))
+        .clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BranchState, projective_distance};
+    use crate::{ComplexCoordinate, ProjectivePoint};
+
+    #[test]
+    fn roots_can_continue_through_infinity_without_swapping_charts() {
+        let finite_x = ProjectivePoint::new(1.0.into(), 0.0.into(), 1e-6.into()).expect("point");
+        let infinite_y = ProjectivePoint::new(0.0.into(), 1.0.into(), 0.0.into()).expect("point");
+        let infinite_x = ProjectivePoint::new(1.0.into(), 0.0.into(), 0.0.into()).expect("point");
+        let finite_y = ProjectivePoint::new(0.0.into(), 1.0.into(), 1e-6.into()).expect("point");
+        let mut state = BranchState::default();
+        state.assign(&[finite_x, infinite_y], 2);
+        let assigned = state.assign(&[finite_y, infinite_x], 2);
+        assert_eq!(assigned, vec![Some(infinite_x), Some(finite_y)]);
+    }
+
+    #[test]
+    fn distance_distinguishes_far_finite_points() {
+        let first = ProjectivePoint::real_affine(1e9, 1.0);
+        let second = ProjectivePoint::real_affine(1e9, -1.0);
+        let distance = projective_distance(first, second);
+        assert!((distance - 4e-18).abs() < 1e-27, "distance: {distance}");
+    }
+
+    #[test]
+    fn distance_is_invariant_under_complex_scaling_at_infinity_and_far_away() {
+        let scale = ComplexCoordinate::new(3.0, -4.0);
+        let first = ProjectivePoint::real_affine(1e9, 1.0);
+        let second = ProjectivePoint::real_affine(1e9, -1.0);
+        let scaled = ProjectivePoint::new(scale * 1e9, scale, scale).expect("scaled point");
+        let expected = projective_distance(first, second);
+        assert!((projective_distance(scaled, second) - expected).abs() < 1e-27);
+
+        let infinity =
+            ProjectivePoint::new(1.0.into(), ComplexCoordinate::new(0.0, 1.0), 0.0.into())
+                .expect("point at infinity");
+        let scaled_infinity =
+            ProjectivePoint::new(scale, scale * ComplexCoordinate::new(0.0, 1.0), 0.0.into())
+                .expect("scaled point at infinity");
+        let other = ProjectivePoint::new(1.0.into(), ComplexCoordinate::new(0.0, -1.0), 0.0.into())
+            .expect("other point at infinity");
+        assert!((projective_distance(infinity, other) - 1.0).abs() < 1e-14);
+        assert!((projective_distance(scaled_infinity, other) - 1.0).abs() < 1e-14);
+    }
+
+    #[test]
+    fn preserves_slots_when_candidates_reverse_and_disappear() {
+        let left = ProjectivePoint::real_affine(-2.0, 0.0);
+        let right = ProjectivePoint::real_affine(2.0, 0.0);
+        let mut state = BranchState::default();
+        assert_eq!(
+            state.assign(&[left, right], 2),
+            vec![Some(left), Some(right)],
+        );
+        assert_eq!(
+            state.assign(&[right, left], 2),
+            vec![Some(left), Some(right)],
+        );
+        assert_eq!(state.assign(&[], 2), vec![None, None]);
+        assert_eq!(
+            state.assign(&[right, left], 2),
+            vec![Some(left), Some(right)],
+        );
+    }
+
+    #[test]
+    fn tracks_distinct_roots_while_another_pair_remains_coincident() {
+        let tangent = ProjectivePoint::real_affine(0.0, 0.0);
+        let point = |angle: f64| ProjectivePoint::real_affine(5.0 * angle.cos(), 5.0 * angle.sin());
+        let mut state = BranchState::default();
+        for step in 0..=36 {
+            let angle = std::f64::consts::PI * f64::from(step) / 36.0;
+            let first = point(angle);
+            let second = point(angle + std::f64::consts::PI);
+            let assigned = state.assign(&[tangent, tangent, first, second], 4);
+            assert!(
+                assigned[2].is_some_and(|actual| actual.is_equivalent_to(first)),
+                "first simple root swapped at step {step}",
+            );
+            assert!(
+                assigned[3].is_some_and(|actual| actual.is_equivalent_to(second)),
+                "second simple root swapped at step {step}",
+            );
+        }
+    }
+}

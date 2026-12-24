@@ -36,9 +36,19 @@ pub struct AffineVector {
 /// infinity; the general constructors cover ellipses, hyperbolas, parabolas,
 /// and the unique conic through five points. The value intentionally retains
 /// complex coefficients even when its real affine locus is not drawable.
+/// Constructed circles also retain their local center and squared radius:
+/// expanding these into `f64` coefficients can lose local geometric detail.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ComplexProjectiveConic {
     pub(super) coefficients: [ComplexCoordinate; 6],
+    pub(super) circle: Option<CircleParameters>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct CircleParameters {
+    pub(super) center_x: ComplexCoordinate,
+    pub(super) center_y: ComplexCoordinate,
+    pub(super) radius_squared: ComplexCoordinate,
 }
 
 /// A finite real circle available to canvas and export adapters.
@@ -68,7 +78,11 @@ pub enum ConicRenderability {
 }
 
 impl ComplexProjectiveConic {
-    /// Returns the homogeneous conic coefficients exactly as stored.
+    /// Returns the stored, expanded homogeneous coefficients.
+    ///
+    /// For a distant constructed circle these coefficients can lose information;
+    /// use geometric operations on the conic instead of reconstructing its
+    /// center or radius from them.
     #[must_use]
     pub fn coefficients(&self) -> [ComplexCoordinate; 6] {
         self.coefficients
@@ -92,6 +106,11 @@ impl ComplexProjectiveConic {
                 -center_y * 2.0,
                 center_x * center_x + center_y * center_y - radius_squared,
             ],
+            circle: Some(CircleParameters {
+                center_x,
+                center_y,
+                radius_squared,
+            }),
         }
     }
 
@@ -156,33 +175,21 @@ impl ComplexProjectiveConic {
             .collect::<Result<Vec<_>, _>>()?
             .try_into()
             .map_err(|_| crate::ProjectiveError::DegenerateConic)?;
-        let rhs = [
-            -(x1 * x1 + y1 * y1),
-            -(x2 * x2 + y2 * y2),
-            -(x3 * x3 + y3 * y3),
-        ];
-        let matrix = [
-            [x1, y1, ComplexCoordinate::new(1.0, 0.0)],
-            [x2, y2, ComplexCoordinate::new(1.0, 0.0)],
-            [x3, y3, ComplexCoordinate::new(1.0, 0.0)],
-        ];
-        let determinant = determinant3(matrix);
+        let (dx2, dy2) = (x2 - x1, y2 - y1);
+        let (dx3, dy3) = (x3 - x1, y3 - y1);
+        let determinant = dx2 * dy3 - dx3 * dy2;
         if determinant.norm() <= STANDARD_PRECISION {
             return Err(crate::ProjectiveError::DegenerateConic);
         }
-        let d = determinant3(replace_column(matrix, rhs, 0)) / determinant;
-        let e = determinant3(replace_column(matrix, rhs, 1)) / determinant;
-        let f = determinant3(replace_column(matrix, rhs, 2)) / determinant;
-        Ok(Self {
-            coefficients: [
-                ComplexCoordinate::new(1.0, 0.0),
-                ComplexCoordinate::new(0.0, 0.0),
-                ComplexCoordinate::new(1.0, 0.0),
-                d,
-                e,
-                f,
-            ],
-        })
+        let norm2 = dx2 * dx2 + dy2 * dy2;
+        let norm3 = dx3 * dx3 + dy3 * dy3;
+        let center_x = (norm2 * dy3 - norm3 * dy2) / (2.0 * determinant);
+        let center_y = (dx2 * norm3 - dx3 * norm2) / (2.0 * determinant);
+        Ok(Self::circle(
+            x1 + center_x,
+            y1 + center_y,
+            center_x * center_x + center_y * center_y,
+        ))
     }
 
     /// Evaluates conic incidence using the centralized numeric precision.
@@ -192,6 +199,9 @@ impl ComplexProjectiveConic {
     )]
     #[must_use]
     pub fn is_incident_with(&self, point: ProjectivePoint) -> bool {
+        if let Some(circle) = self.circle {
+            return circle_is_incident(circle, point);
+        }
         let Ok([x, y, z]) = crate::projective::normalized(point.coordinates()) else {
             return false;
         };
@@ -219,30 +229,52 @@ impl ComplexProjectiveConic {
     }
 }
 
+fn circle_is_incident(circle: CircleParameters, point: ProjectivePoint) -> bool {
+    let [x, y, z] = point.coordinates();
+    let dx = x - circle.center_x * z;
+    let dy = y - circle.center_y * z;
+    let scale = dx.norm().max(dy.norm()).max(z.norm());
+    if !scale.is_finite() || scale == 0.0 {
+        return false;
+    }
+    let (dx, dy, normalized_z) = (dx / scale, dy / scale, z / scale);
+    let value = dx * dx + dy * dy - circle.radius_squared * normalized_z * normalized_z;
+    let rounding = 16.0
+        * f64::EPSILON
+        * (x.norm() + y.norm() + (circle.center_x.norm() + circle.center_y.norm()) * z.norm())
+        / scale;
+    if !rounding.is_finite()
+        || !circle.radius_squared.re.is_finite()
+        || !circle.radius_squared.im.is_finite()
+    {
+        return false;
+    }
+    let tolerance = STANDARD_PRECISION + rounding * (1.0 + circle.radius_squared.norm());
+    tolerance.is_finite() && value.norm() <= tolerance
+}
+
 fn complex_affine_coordinates(
     point: ProjectivePoint,
 ) -> Result<(ComplexCoordinate, ComplexCoordinate), crate::ProjectiveError> {
     let [x, y, z] = crate::projective::normalized(point.coordinates())?;
-    (z.norm() > STANDARD_PRECISION)
-        .then_some((x / z, y / z))
-        .ok_or(crate::ProjectiveError::NonFiniteConicCenter)
+    if z.norm() == 0.0 {
+        return Err(crate::ProjectiveError::NonFiniteConicCenter);
+    }
+    let coordinates = (x / z, y / z);
+    if [coordinates.0, coordinates.1]
+        .iter()
+        .all(|value| value.re.is_finite() && value.im.is_finite())
+    {
+        Ok(coordinates)
+    } else {
+        Err(crate::ProjectiveError::NonFiniteConicCenter)
+    }
 }
 
 pub(super) fn determinant3(matrix: [[ComplexCoordinate; 3]; 3]) -> ComplexCoordinate {
     matrix[0][0] * (matrix[1][1] * matrix[2][2] - matrix[1][2] * matrix[2][1])
         - matrix[0][1] * (matrix[1][0] * matrix[2][2] - matrix[1][2] * matrix[2][0])
         + matrix[0][2] * (matrix[1][0] * matrix[2][1] - matrix[1][1] * matrix[2][0])
-}
-
-fn replace_column(
-    mut matrix: [[ComplexCoordinate; 3]; 3],
-    values: [ComplexCoordinate; 3],
-    column: usize,
-) -> [[ComplexCoordinate; 3]; 3] {
-    for (row, value) in matrix.iter_mut().zip(values) {
-        row[column] = value;
-    }
-    matrix
 }
 
 pub(super) fn normalized_real_coefficients(
@@ -361,13 +393,13 @@ pub enum ObjectDefinition {
     FreeLine(ProjectiveLine),
     /// A line derived from two existing points.
     LineThrough { first: Label, second: Label },
-    /// One canonical branch of the intersection of two existing loci.
+    /// One tracked branch of the intersection of two existing loci.
     Intersection {
         first: Label,
         second: Label,
         branch: u32,
     },
-    /// The n-th canonical intersection branch after excluding listed points.
+    /// The n-th surviving solution in the pair's stable remaining view.
     RemainingIntersection {
         first: Label,
         second: Label,

@@ -274,32 +274,47 @@ pub fn mark_rows(project: &Project, object: &Label) -> Vec<MarkRow> {
 
 /// Returns marked points that are currently intersection branches of a pair.
 ///
-/// A mark qualifies when its track is one of the two objects and its point
-/// evaluates to one of their canonical intersections. Marks that do not
-/// describe this intersection, such as a circle's automatic marks of the
-/// circular points on an ordinary secant, are ignored.
+/// A point qualifies when both tracks mark the same label and it currently
+/// evaluates to an intersection of the two loci. A label marked on both
+/// tracks is returned once. Ignored explicit marks count as known incidences.
 #[must_use]
 pub fn marked_intersections(project: &Project, first: &Label, second: &Label) -> Vec<Label> {
-    let Ok(candidates) = project.construction.intersection_candidates(first, second) else {
+    let Ok(candidates) = project
+        .construction
+        .remaining_intersection_candidates(first, second, &[])
+    else {
         return Vec::new();
     };
     let Ok(snapshot) = project.construction.evaluate() else {
         return Vec::new();
     };
-    merged_marks(project)
-        .into_keys()
-        .filter(|key| &key.track == first || &key.track == second)
+    let (Some(first_locus), Some(second_locus)) = (snapshot.object(first), snapshot.object(second))
+    else {
+        return Vec::new();
+    };
+    let marks = merged_marks(project);
+    marks
+        .keys()
+        .filter(|key| &key.track == first)
+        .filter(|key| {
+            marks.contains_key(&MarkKey {
+                track: second.clone(),
+                point: key.point.clone(),
+            })
+        })
         .filter(|key| {
             snapshot
                 .object(&key.point)
                 .and_then(|object| object.point_value())
                 .is_some_and(|point| {
-                    candidates
-                        .iter()
-                        .any(|(_, candidate)| point.is_equivalent_to(*candidate))
+                    first_locus.is_incident_with(point)
+                        && second_locus.is_incident_with(point)
+                        && candidates
+                            .iter()
+                            .any(|(_, candidate)| point.is_equivalent_to(*candidate))
                 })
         })
-        .map(|key| key.point)
+        .map(|key| key.point.clone())
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect()
@@ -667,6 +682,331 @@ mod tests {
         );
         assert_eq!(
             marked_intersections(&project, &label("circle"), &label(LINE_AT_INFINITY)),
+            vec![label(CIRCULAR_POINT_I), label(CIRCULAR_POINT_J)],
+        );
+    }
+
+    #[test]
+    fn distant_circle_intersection_remains_a_known_mark_on_both_tracks() {
+        let mut project = Project::default();
+        for (name, x) in [("A", 1e9), ("B", 1e9 + 2.0)] {
+            project
+                .construction
+                .apply(GeoCommand::AddPoint {
+                    label: label(name),
+                    point: ProjectivePoint::real_affine(x, 0.0),
+                })
+                .expect("point");
+        }
+        for (name, center) in [("c", "A"), ("d", "B")] {
+            project
+                .construction
+                .apply(GeoCommand::AddCircleCenterRadius {
+                    label: label(name),
+                    center: label(center),
+                    radius: 2.0,
+                })
+                .expect("circle");
+        }
+        project
+            .construction
+            .apply(GeoCommand::AddIntersection {
+                label: label("E"),
+                first: label("c"),
+                second: label("d"),
+                branch: 1,
+            })
+            .expect("intersection");
+        assert_eq!(
+            marked_intersections(&project, &label("c"), &label("d")),
+            vec![label("E"), label(CIRCULAR_POINT_I), label(CIRCULAR_POINT_J)],
+        );
+    }
+
+    #[test]
+    fn marked_intersections_require_both_tracks_and_count_one_label_once() {
+        let mut project = Project::default();
+        for (name, x) in [("O", 0.0), ("A", 2.0), ("B", 4.0), ("X", -2.0)] {
+            project
+                .construction
+                .apply(GeoCommand::AddPoint {
+                    label: label(name),
+                    point: ProjectivePoint::real_affine(x, 0.0),
+                })
+                .expect("point");
+        }
+        project
+            .construction
+            .apply(GeoCommand::AddLineThrough {
+                label: label("line"),
+                first: label("A"),
+                second: label("B"),
+            })
+            .expect("line");
+        project
+            .construction
+            .apply(GeoCommand::AddCircleCenterRadius {
+                label: label("circle"),
+                center: label("O"),
+                radius: 2.0,
+            })
+            .expect("circle");
+        apply_mark_command(
+            &mut project,
+            MarkCommand::Add {
+                track: label("circle"),
+                point: label("X"),
+                kind: MarkKind::Ignored,
+            },
+        )
+        .expect("explicit mark");
+        assert_eq!(
+            marked_intersections(&project, &label("line"), &label("circle")),
+            Vec::new(),
+        );
+        apply_mark_command(
+            &mut project,
+            MarkCommand::Add {
+                track: label("line"),
+                point: label("X"),
+                kind: MarkKind::Ordinary,
+            },
+        )
+        .expect("second mark");
+        assert_eq!(
+            marked_intersections(&project, &label("line"), &label("circle")),
+            vec![label("X")],
+        );
+        apply_mark_command(
+            &mut project,
+            MarkCommand::Add {
+                track: label("circle"),
+                point: label("A"),
+                kind: MarkKind::Ordinary,
+            },
+        )
+        .expect("second mark for automatic line point");
+        assert_eq!(
+            marked_intersections(&project, &label("line"), &label("circle")),
+            vec![label("A"), label("X")],
+        );
+    }
+
+    #[test]
+    fn marked_intersections_excludes_points_on_a_segment_extension() {
+        let mut project = Project::default();
+        for (name, x) in [("A", 0.0), ("B", 2.0), ("outside", -1.0)] {
+            project
+                .construction
+                .apply(GeoCommand::AddPoint {
+                    label: label(name),
+                    point: ProjectivePoint::real_affine(x, 0.0),
+                })
+                .expect("point");
+        }
+        project
+            .construction
+            .apply(GeoCommand::AddSegment {
+                label: label("segment"),
+                start: label("A"),
+                end: label("B"),
+            })
+            .expect("segment");
+        project
+            .construction
+            .apply(GeoCommand::AddCircleCenterRadius {
+                label: label("circle"),
+                center: label("A"),
+                radius: 1.0,
+            })
+            .expect("circle");
+        apply_mark_command(
+            &mut project,
+            MarkCommand::Add {
+                track: label("circle"),
+                point: label("outside"),
+                kind: MarkKind::Ordinary,
+            },
+        )
+        .expect("mark");
+        assert_eq!(
+            marked_intersections(&project, &label("segment"), &label("circle")),
+            Vec::new(),
+        );
+    }
+
+    #[test]
+    fn intersection_definition_automatically_marks_both_inputs_once() {
+        let mut project = project();
+        project
+            .construction
+            .apply(GeoCommand::AddCircleCenterRadius {
+                label: label("circle"),
+                center: label("A"),
+                radius: 2.0,
+            })
+            .expect("circle");
+        project
+            .construction
+            .apply(GeoCommand::AddIntersection {
+                label: label("E"),
+                first: label("AB"),
+                second: label("circle"),
+                branch: 1,
+            })
+            .expect("intersection");
+        let marks = automatic_marks(&project.construction);
+        for track in ["AB", "circle"] {
+            assert!(marks.contains(&super::MarkKey {
+                track: label(track),
+                point: label("E")
+            }));
+        }
+        assert_eq!(
+            marked_intersections(&project, &label("AB"), &label("circle")),
+            vec![label("E")],
+        );
+    }
+
+    #[test]
+    fn undefined_intersection_definition_is_not_a_current_exclusion() {
+        let mut project = project();
+        project
+            .construction
+            .apply(GeoCommand::AddCircleCenterRadius {
+                label: label("circle"),
+                center: label("A"),
+                radius: 2.0,
+            })
+            .expect("circle");
+        project
+            .construction
+            .apply(GeoCommand::AddIntersection {
+                label: label("E"),
+                first: label("AB"),
+                second: label("circle"),
+                branch: 1,
+            })
+            .expect("intersection");
+        assert_eq!(
+            marked_intersections(&project, &label("AB"), &label("circle")),
+            vec![label("E")],
+        );
+        project
+            .construction
+            .apply(GeoCommand::MovePoint {
+                label: label("A"),
+                point: ProjectivePoint::new(1.0.into(), 0.0.into(), 0.0.into())
+                    .expect("infinite point"),
+            })
+            .expect("make circle undefined");
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        assert!(snapshot.object(&label("E")).is_none());
+        assert_eq!(
+            marked_intersections(&project, &label("AB"), &label("circle")),
+            Vec::new(),
+        );
+        project
+            .construction
+            .apply(GeoCommand::MovePoint {
+                label: label("A"),
+                point: ProjectivePoint::real_affine(0.0, 0.0),
+            })
+            .expect("restore circle");
+        assert_eq!(
+            marked_intersections(&project, &label("AB"), &label("circle")),
+            vec![label("E")],
+        );
+    }
+
+    #[test]
+    fn stale_manual_marks_do_not_make_a_point_a_current_intersection() {
+        let mut project = project();
+        project
+            .construction
+            .apply(GeoCommand::AddCircleCenterRadius {
+                label: label("circle"),
+                center: label("A"),
+                radius: 2.0,
+            })
+            .expect("circle");
+        project
+            .construction
+            .apply(GeoCommand::AddPoint {
+                label: label("X"),
+                point: ProjectivePoint::real_affine(2.0, 0.0),
+            })
+            .expect("point");
+        for track in ["AB", "circle"] {
+            apply_mark_command(
+                &mut project,
+                MarkCommand::Add {
+                    track: label(track),
+                    point: label("X"),
+                    kind: MarkKind::Ordinary,
+                },
+            )
+            .expect("mark");
+        }
+        assert_eq!(
+            marked_intersections(&project, &label("AB"), &label("circle")),
+            vec![label("X")],
+        );
+        project
+            .construction
+            .apply(GeoCommand::AddRemainingIntersection {
+                label: label("R"),
+                first: label("AB"),
+                second: label("circle"),
+                excluded: vec![label("X")],
+                index: 1,
+            })
+            .expect("remaining intersection");
+        project
+            .construction
+            .apply(GeoCommand::MovePoint {
+                label: label("X"),
+                point: ProjectivePoint::real_affine(2.0, 1.0),
+            })
+            .expect("move point off both loci");
+        assert_eq!(
+            marked_intersections(&project, &label("AB"), &label("circle")),
+            Vec::new(),
+        );
+        assert!(
+            project
+                .construction
+                .evaluate()
+                .expect("snapshot")
+                .object(&label("R"))
+                .is_none(),
+        );
+    }
+
+    #[test]
+    fn two_circles_share_only_their_actual_automatic_circular_marks() {
+        let mut project = Project::default();
+        for (name, x) in [("A", 0.0), ("B", 2.0)] {
+            project
+                .construction
+                .apply(GeoCommand::AddPoint {
+                    label: label(name),
+                    point: ProjectivePoint::real_affine(x, 0.0),
+                })
+                .expect("point");
+        }
+        for (name, center) in [("c", "A"), ("d", "B")] {
+            project
+                .construction
+                .apply(GeoCommand::AddCircleCenterRadius {
+                    label: label(name),
+                    center: label(center),
+                    radius: 2.0,
+                })
+                .expect("circle");
+        }
+        assert_eq!(
+            marked_intersections(&project, &label("c"), &label("d")),
             vec![label(CIRCULAR_POINT_I), label(CIRCULAR_POINT_J)],
         );
     }

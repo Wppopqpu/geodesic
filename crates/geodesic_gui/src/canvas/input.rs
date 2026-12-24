@@ -18,6 +18,10 @@ use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiContexts, egui};
 use geodesic_core::GeoCommand;
 
+#[cfg(test)]
+#[path = "input/intersection_drag_tests.rs"]
+mod intersection_drag_tests;
+
 /// Everything one canvas input frame must route to a pane.
 struct InputDevices<'a> {
     window: &'a Window,
@@ -697,6 +701,7 @@ fn apply_move_press(
             origin: frame.cursor,
             target,
             active: false,
+            preview_construction: None,
         });
     pointer.pan_cursor =
         (state.selected.is_none() && pointer.marquee.is_none()).then_some(frame.cursor);
@@ -723,6 +728,15 @@ fn continue_primary_drag(
         .map(|gesture| gesture.target.clone());
     if let Some(target) = active_target {
         pointer.preview = drag_preview(&state.project.construction, &target, frame.world);
+        if let (Some(gesture), Some(preview)) =
+            (pointer.dragging.as_mut(), pointer.preview.as_ref())
+        {
+            gesture.preview_construction = state
+                .project
+                .construction
+                .preview_construction(preview.command(), gesture.preview_construction.as_ref())
+                .ok();
+        }
     } else if let Some(previous) = pointer.pan_cursor {
         let delta = frame.cursor - previous;
         view.translation.x -= delta.x * frame.scale;
@@ -749,8 +763,13 @@ fn finish_primary_release(
     } else if let Some(gesture) = pointer.dragging.take()
         && gesture.active
     {
-        state.message = apply_drag(&mut state.project.construction, gesture.target, frame.world)
-            .unwrap_or_else(|error| format!("error: {error}"));
+        state.message = apply_drag(
+            &mut state.project.construction,
+            gesture.target,
+            frame.world,
+            gesture.preview_construction.as_ref(),
+        )
+        .unwrap_or_else(|error| format!("error: {error}"));
         if !state.message.starts_with("error:") {
             state.sync_lisp_draft();
         }

@@ -18,6 +18,38 @@ impl ComplexProjectiveConic {
     )]
     #[must_use]
     pub fn renderability(&self) -> ConicRenderability {
+        if let Some(circle) = self.circle {
+            let values = [circle.center_x, circle.center_y, circle.radius_squared];
+            if values
+                .iter()
+                .any(|value| !value.re.is_finite() || !value.im.is_finite())
+            {
+                return ConicRenderability::NumericallyUncertain;
+            }
+            let residual = (2.0 * circle.center_x.im.abs())
+                .max(2.0 * circle.center_y.im.abs())
+                .max(circle.radius_squared.im.abs());
+            if residual > crate::projective::REALITY_AMBIGUITY_LIMIT {
+                return ConicRenderability::NonReal;
+            }
+            if residual > STANDARD_PRECISION {
+                return ConicRenderability::NumericallyUncertain;
+            }
+            let center = RealAffinePoint {
+                x: circle.center_x.re,
+                y: circle.center_y.re,
+            };
+            if circle.radius_squared.re < -STANDARD_PRECISION {
+                return ConicRenderability::NoRealPoints;
+            }
+            if circle.radius_squared.re <= STANDARD_PRECISION {
+                return ConicRenderability::Renderable(AffineConic::Point(center));
+            }
+            return ConicRenderability::Renderable(AffineConic::Circle(AffineCircle {
+                center,
+                radius: circle.radius_squared.re.sqrt(),
+            }));
+        }
         let [a, b, c, d, e, f] = match self.real_coefficients() {
             Ok(values) => values,
             Err(classification) => return classification,

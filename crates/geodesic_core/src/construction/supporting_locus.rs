@@ -10,7 +10,9 @@ use crate::{
     ProjectiveError, ProjectiveLine, ProjectivePoint, RealAffinePoint, STANDARD_PRECISION,
 };
 
-use super::intersection::{conic_conic, line_conic};
+use super::intersection::{
+    conic_conic, conic_conic_with_multiplicity, line_conic, line_conic_with_multiplicity,
+};
 
 #[derive(Clone, Copy)]
 pub(super) enum SupportingLocus {
@@ -66,6 +68,21 @@ impl SupportingLocus {
                 line_conic(straight.line()?, conic)
             }
             (first, second) => Ok(vec![first.line()?.intersection(second.line()?)?]),
+        }
+    }
+
+    pub(super) fn intersections_with_multiplicity(
+        self,
+        other: Self,
+    ) -> Result<Vec<(ProjectivePoint, usize)>, ProjectiveError> {
+        match (self, other) {
+            (Self::Conic(first), Self::Conic(second)) => {
+                conic_conic_with_multiplicity(first, second)
+            }
+            (Self::Conic(conic), straight) | (straight, Self::Conic(conic)) => {
+                line_conic_with_multiplicity(straight.line()?, conic)
+            }
+            (first, second) => Ok(vec![(first.line()?.intersection(second.line()?)?, 1)]),
         }
     }
 

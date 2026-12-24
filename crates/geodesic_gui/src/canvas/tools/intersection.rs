@@ -140,6 +140,25 @@ pub(super) fn closest_intersection_point(
         .map(|(_, point)| point)
 }
 
+/// Whether a crossing remains available after the current marks are excluded.
+pub(super) fn is_remaining_candidate(
+    project: &geodesic_document::Project,
+    first: &Label,
+    second: &Label,
+    point: ProjectivePoint,
+) -> bool {
+    let excluded = geodesic_document::marked_intersections(project, first, second);
+    excluded.is_empty()
+        || project
+            .construction
+            .remaining_intersection_candidates(first, second, &excluded)
+            .is_ok_and(|points| {
+                points
+                    .iter()
+                    .any(|(_, candidate)| candidate.is_equivalent_to(point))
+            })
+}
+
 pub(super) fn create_closest_intersection(
     state: &mut GuiState,
     first: Label,
@@ -156,6 +175,49 @@ pub(super) fn create_closest_intersection(
         return;
     }
     let excluded = geodesic_document::marked_intersections(&state.project, &first, &second);
+    if excluded.is_empty() {
+        create_ordinary_at(state, first, second, point);
+    } else {
+        create_remaining_at(state, first, second, point, excluded);
+    }
+}
+
+fn create_ordinary_at(state: &mut GuiState, first: Label, second: Label, point: ProjectivePoint) {
+    let Some(branch) = state
+        .project
+        .construction
+        .intersection_candidates(&first, &second)
+        .ok()
+        .and_then(|candidates| {
+            candidates
+                .into_iter()
+                .find(|(_, candidate)| candidate.is_equivalent_to(point))
+        })
+        .map(|(branch, _)| branch)
+    else {
+        "error: intersection has no branch".clone_into(&mut state.message);
+        return;
+    };
+    let Some(label) = next_tool_label(&state.project.construction, ActiveTool::Intersection) else {
+        "error: unable to create an object label".clone_into(&mut state.message);
+        return;
+    };
+    let command = GeoCommand::AddIntersection {
+        label: label.clone(),
+        first,
+        second,
+        branch,
+    };
+    apply_single_intersection(state, &label, command);
+}
+
+fn create_remaining_at(
+    state: &mut GuiState,
+    first: Label,
+    second: Label,
+    point: ProjectivePoint,
+    excluded: Vec<Label>,
+) {
     let remaining = state
         .project
         .construction
@@ -172,16 +234,18 @@ pub(super) fn create_closest_intersection(
         "error: unable to create an object label".clone_into(&mut state.message);
         return;
     };
-    match state
-        .project
-        .construction
-        .apply(GeoCommand::AddRemainingIntersection {
-            label: label.clone(),
-            first,
-            second,
-            excluded,
-            index: u32::try_from(index + 1).unwrap_or(u32::MAX),
-        }) {
+    let command = GeoCommand::AddRemainingIntersection {
+        label: label.clone(),
+        first,
+        second,
+        excluded,
+        index: u32::try_from(index + 1).unwrap_or(u32::MAX),
+    };
+    apply_single_intersection(state, &label, command);
+}
+
+fn apply_single_intersection(state: &mut GuiState, label: &Label, command: GeoCommand) {
+    match state.project.construction.apply(command) {
         Ok(()) => {
             state.select_only(label.clone());
             state.message = format!("created intersection {label}");
@@ -259,7 +323,7 @@ fn distance_to_cursor(point: ProjectivePoint, cursor: RealAffinePoint) -> f64 {
 pub(super) fn create_all_intersections(state: &mut GuiState, first: Label, second: Label) {
     let excluded = geodesic_document::marked_intersections(&state.project, &first, &second);
     if excluded.is_empty() {
-        create_all_intersections_exact(state, first, second);
+        create_all_intersections_exact(state, &first, &second);
         return;
     }
     let remaining = match state
@@ -293,64 +357,64 @@ pub(super) fn create_all_intersections(state: &mut GuiState, first: Label, secon
             second,
             excluded,
         }) {
-        Ok(()) => {
-            state.select_many(labels.iter().cloned());
-            state.message = format!(
-                "created intersections {}",
-                labels
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            );
-            state.sync_lisp_draft();
-        }
+        Ok(()) => finish_created_intersections(state, &labels),
         Err(error) => state.message = format!("error: {error}"),
     }
 }
 
-fn create_all_intersections_exact(state: &mut GuiState, first: Label, second: Label) {
-    let count = match state
+fn create_all_intersections_exact(state: &mut GuiState, first: &Label, second: &Label) {
+    let candidates = match state
         .project
         .construction
-        .intersection_candidates(&first, &second)
+        .intersection_candidates(first, second)
     {
-        Ok(candidates) => u32::try_from(candidates.len()).unwrap_or(u32::MAX),
+        Ok(candidates) => candidates,
         Err(error) => {
             state.message = format!("error: {error}");
             return;
         }
     };
-    if count == 0 {
+    if candidates.is_empty() {
         "no intersection exists".clone_into(&mut state.message);
         return;
     }
-    let Some(labels) =
-        next_tool_labels(&state.project.construction, ActiveTool::Intersection, count)
-    else {
+    let Some(labels) = next_tool_labels(
+        &state.project.construction,
+        ActiveTool::Intersection,
+        u32::try_from(candidates.len()).unwrap_or(u32::MAX),
+    ) else {
         "error: unable to create object labels".clone_into(&mut state.message);
         return;
     };
     match state
         .project
         .construction
-        .apply(GeoCommand::AddIntersections {
-            labels: labels.clone(),
-            first,
-            second,
-        }) {
-        Ok(()) => {
-            state.select_many(labels.iter().cloned());
-            state.message = format!(
-                "created intersections {}",
-                labels
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            );
-            state.sync_lisp_draft();
-        }
+        .apply_batch(
+            labels
+                .iter()
+                .cloned()
+                .zip(candidates)
+                .map(|(label, (branch, _))| GeoCommand::AddIntersection {
+                    label,
+                    first: first.clone(),
+                    second: second.clone(),
+                    branch,
+                }),
+        ) {
+        Ok(()) => finish_created_intersections(state, &labels),
         Err(error) => state.message = format!("error: {error}"),
     }
+}
+
+fn finish_created_intersections(state: &mut GuiState, labels: &[Label]) {
+    state.select_many(labels.iter().cloned());
+    state.message = format!(
+        "created intersections {}",
+        labels
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(" "),
+    );
+    state.sync_lisp_draft();
 }

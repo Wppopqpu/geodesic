@@ -13,9 +13,18 @@ mod centers;
 use super::supporting_locus::SupportingLocus;
 use super::transform::{ComplexAffineTransform, TransformDefinition, TransformError};
 use super::{
-    AffineCircularArc, AffineCircularSector, AffineRay, AffineSegment, AffineVector,
+    AffineCircularArc, AffineCircularSector, AffineRay, AffineSegment, AffineVector, BranchMemory,
     ComplexProjectiveConic, Construction, GeometricObject, GeometrySnapshot, ObjectDefinition,
 };
+
+type IntersectionSolutions = Vec<Option<ProjectivePoint>>;
+type IntersectionCache = BTreeMap<(Label, Label), Result<IntersectionSolutions, ProjectiveError>>;
+
+#[derive(Clone, Copy)]
+enum IntersectionView {
+    Ordinary,
+    Remaining,
+}
 
 /// State shared by one evaluation pass.
 ///
@@ -30,11 +39,19 @@ struct EvaluationContext {
     undefined: BTreeMap<Label, EvaluationError>,
     /// Vertex tables shared by all points derived from one polygon.
     polygon_vertices: BTreeMap<Label, Result<Vec<RealAffinePoint>, EvaluationError>>,
-    /// Intersection solutions shared by all branches of one ordered pair.
-    intersections: BTreeMap<(Label, Label), Result<Vec<ProjectivePoint>, ProjectiveError>>,
+    /// Intersection solutions shared by all views of one unordered pair.
+    intersections: IntersectionCache,
+    branches: BranchMemory,
 }
 
 impl Construction {
+    fn evaluation_context(&self) -> EvaluationContext {
+        EvaluationContext {
+            branches: self.branches.clone(),
+            ..EvaluationContext::default()
+        }
+    }
+
     /// Evaluates all construction definitions into an immutable snapshot.
     ///
     /// # Errors
@@ -43,7 +60,12 @@ impl Construction {
     /// Recoverable geometric degeneracies are recorded per object and omitted
     /// from [`GeometrySnapshot::iter`].
     pub fn evaluate(&self) -> Result<GeometrySnapshot, EvaluationError> {
-        let mut context = EvaluationContext::default();
+        let (snapshot, _) = self.evaluate_with_branches()?;
+        Ok(snapshot)
+    }
+
+    fn evaluate_with_branches(&self) -> Result<(GeometrySnapshot, BranchMemory), EvaluationError> {
+        let mut context = self.evaluation_context();
         for label in self.builtins.keys().chain(self.definitions.keys()) {
             if context.objects.contains_key(label) || context.undefined.contains_key(label) {
                 continue;
@@ -58,10 +80,36 @@ impl Construction {
                 Err(error) => return Err(error),
             }
         }
-        Ok(GeometrySnapshot {
-            objects: context.objects,
-            undefined: context.undefined,
-        })
+        Ok((
+            GeometrySnapshot {
+                objects: context.objects,
+                undefined: context.undefined,
+            },
+            context.branches,
+        ))
+    }
+
+    pub(super) fn refresh_branches(&mut self) {
+        if self.definitions.values().any(|definition| {
+            matches!(
+                definition,
+                ObjectDefinition::Intersection { .. }
+                    | ObjectDefinition::RemainingIntersection { .. },
+            )
+        }) && let Ok((_, branches)) = self.evaluate_with_branches()
+        {
+            self.branches = branches;
+        }
+        self.branches.pairs.retain(|(first, second), _| {
+            self.definitions.values().any(|definition| {
+                matches!(
+                    definition,
+                    ObjectDefinition::Intersection { first: a, second: b, .. }
+                        | ObjectDefinition::RemainingIntersection { first: a, second: b, .. }
+                        if (a == first && b == second) || (a == second && b == first),
+                )
+            })
+        });
     }
 
     fn evaluate_label(
@@ -600,13 +648,26 @@ impl Construction {
             } => {
                 let (first_locus, second_locus, solutions) =
                     self.intersection_solutions(label, first, second, context)?;
-                if solutions.is_empty() {
+                if solutions.iter().all(Option::is_none) {
                     return Err(projective_error(label, ProjectiveError::NoIntersection));
                 }
+                let order = self.intersection_view_order(
+                    label,
+                    (first, second),
+                    (first_locus, second_locus),
+                    &solutions,
+                    context,
+                    IntersectionView::Ordinary,
+                )?;
                 let index = usize::try_from(*branch)
                     .ok()
                     .and_then(|branch| branch.checked_sub(1));
-                let Some(point) = index.and_then(|index| solutions.get(index)).copied() else {
+                let Some(point) = index
+                    .and_then(|index| order.get(index))
+                    .and_then(|slot| solutions.get(*slot))
+                    .copied()
+                    .flatten()
+                else {
                     return Err(projective_error(
                         label,
                         ProjectiveError::IntersectionBranchMissing,
@@ -643,24 +704,13 @@ impl Construction {
         else {
             unreachable!("evaluate_remaining_intersection receives only remaining intersections");
         };
-        let points = self.intersection_branches(label, first, second, context)?;
-        if points.is_empty() {
-            return Err(projective_error(label, ProjectiveError::NoIntersection));
-        }
-        let excluded = self.excluded_point_values(excluded, context);
-        let remaining: Vec<_> = points
-            .into_iter()
-            .map(|(_, point)| point)
-            .filter(|point| {
-                !excluded
-                    .iter()
-                    .any(|excluded| point.is_equivalent_to(*excluded))
-            })
-            .collect();
-        let index = usize::try_from(*index)
+        let remaining = self.remaining_branches(label, first, second, excluded, context)?;
+        let Some((_, point)) = usize::try_from(*index)
             .ok()
-            .and_then(|index| index.checked_sub(1));
-        let Some(point) = index.and_then(|index| remaining.get(index)).copied() else {
+            .and_then(|index| index.checked_sub(1))
+            .and_then(|index| remaining.get(index))
+            .copied()
+        else {
             return Err(projective_error(
                 label,
                 ProjectiveError::IntersectionBranchMissing,
@@ -697,12 +747,12 @@ impl Construction {
         })
     }
 
-    /// Returns the canonical intersection branches of two objects.
+    /// Returns the current numbered intersection branches of two objects.
     ///
-    /// Branches are numbered from one in canonical order, matching
+    /// Numbers identify tracked slots, matching
     /// [`GeoCommand::AddIntersection`](super::GeoCommand::AddIntersection).
-    /// Points contained in both loci come first; points outside a bounded
-    /// locus are still listed, but last.
+    /// Missing slots leave gaps. Initial slots follow the documented category
+    /// order; subsequent edits preserve branch identity where unambiguous.
     ///
     /// # Errors
     ///
@@ -713,17 +763,25 @@ impl Construction {
         first: &Label,
         second: &Label,
     ) -> Result<Vec<(u32, ProjectivePoint)>, EvaluationError> {
-        let mut context = EvaluationContext::default();
+        let mut context = self.evaluation_context();
         self.intersection_branches(first, first, second, &mut context)
     }
 
-    /// Returns the canonical intersection branches of two objects that remain
-    /// after excluding the listed points.
+    pub(super) fn intersection_slots_for_migration(
+        &self,
+        first: &Label,
+        second: &Label,
+    ) -> Result<IntersectionSolutions, EvaluationError> {
+        let mut context = self.evaluation_context();
+        let (_, _, solutions) = self.intersection_solutions(first, first, second, &mut context)?;
+        Ok(solutions)
+    }
+
+    /// Returns ordered solution occurrences remaining after exclusions.
     ///
-    /// Branch numbers are positions in the same ordered list used by
-    /// [`GeoCommand::AddIntersection`](super::GeoCommand::AddIntersection),
-    /// so excluding a branch leaves a gap instead of renumbering the rest.
-    /// Excluded labels that are undefined or have no point value are ignored.
+    /// Each excluded label consumes one matching occurrence. Numbers are
+    /// positions in the pair's stable remaining view before exclusions, not
+    /// ordinary branch numbers. An invalid exclusion is an error.
     ///
     /// # Errors
     ///
@@ -735,23 +793,67 @@ impl Construction {
         second: &Label,
         excluded: &[Label],
     ) -> Result<Vec<(u32, ProjectivePoint)>, EvaluationError> {
-        let mut context = EvaluationContext::default();
-        let branches = self.intersection_branches(first, first, second, &mut context)?;
-        let excluded = self.excluded_point_values(excluded, &mut context);
-        Ok(branches
-            .into_iter()
-            .filter(|(_, point)| {
-                !excluded
-                    .iter()
-                    .any(|excluded| point.is_equivalent_to(*excluded))
-            })
-            .collect())
+        let mut context = self.evaluation_context();
+        self.remaining_branches(first, first, second, excluded, &mut context)
     }
 
-    /// Returns the actual intersection branches of two loci in canonical order.
-    ///
-    /// The solutions are already ordered with points contained in both loci
-    /// first, so a stored branch selects the same point this listing shows.
+    fn remaining_branches(
+        &self,
+        label: &Label,
+        first: &Label,
+        second: &Label,
+        excluded: &[Label],
+        context: &mut EvaluationContext,
+    ) -> Result<Vec<(u32, ProjectivePoint)>, EvaluationError> {
+        let (first_locus, second_locus, solutions) =
+            self.intersection_solutions(label, first, second, context)?;
+        let order = self.intersection_view_order(
+            label,
+            (first, second),
+            (first_locus, second_locus),
+            &solutions,
+            context,
+            IntersectionView::Remaining,
+        )?;
+        let mut remaining: Vec<_> = order
+            .iter()
+            .enumerate()
+            .filter_map(|(index, slot)| {
+                Some((
+                    u32::try_from(index + 1).ok()?,
+                    solutions.get(*slot).copied().flatten()?,
+                ))
+            })
+            .collect();
+        for dependency in excluded {
+            let point = self.point_dependency(label, dependency, context)?;
+            if !first_locus.contains(point)
+                || !second_locus.contains(point)
+                || !solutions
+                    .iter()
+                    .flatten()
+                    .any(|candidate| candidate.is_equivalent_to(point))
+            {
+                return Err(projective_error(
+                    label,
+                    ProjectiveError::ExcludedPointNotIntersection,
+                ));
+            }
+            let Some(index) = remaining
+                .iter()
+                .position(|(_, candidate)| candidate.is_equivalent_to(point))
+            else {
+                return Err(projective_error(
+                    label,
+                    ProjectiveError::IntersectionBranchMissing,
+                ));
+            };
+            remaining.remove(index);
+        }
+        Ok(remaining)
+    }
+
+    /// Returns the currently present intersection slots of two loci.
     fn intersection_branches(
         &self,
         label: &Label,
@@ -759,44 +861,75 @@ impl Construction {
         second: &Label,
         context: &mut EvaluationContext,
     ) -> Result<Vec<(u32, ProjectivePoint)>, EvaluationError> {
-        let (_, _, solutions) = self.intersection_solutions(label, first, second, context)?;
-        Ok(solutions
+        let (first_locus, second_locus, solutions) =
+            self.intersection_solutions(label, first, second, context)?;
+        let order = self.intersection_view_order(
+            label,
+            (first, second),
+            (first_locus, second_locus),
+            &solutions,
+            context,
+            IntersectionView::Ordinary,
+        )?;
+        Ok(order
             .into_iter()
             .enumerate()
-            .filter_map(|(index, point)| {
-                u32::try_from(index + 1).ok().map(|branch| (branch, point))
+            .filter_map(|(index, slot)| {
+                Some((
+                    u32::try_from(index + 1).ok()?,
+                    solutions.get(slot).copied().flatten()?,
+                ))
             })
             .collect())
     }
 
-    /// The intersection solutions of an ordered locus pair.
+    /// The shared intersection solutions of an unordered locus pair.
     ///
     /// The pair is solved once per evaluation pass, so every branch object on
-    /// the same two objects reuses one (potentially quartic) solve. Solutions
-    /// are stably partitioned with points contained in both loci first and
-    /// points outside a bounded locus last; the canonical order is preserved
-    /// within each group.
+    /// the same two objects reuses one (potentially quartic) solve. Initial
+    /// solutions are stably partitioned by bounded-locus membership; later
+    /// solutions are assigned to the remembered slots.
     fn intersection_solutions(
         &self,
         label: &Label,
         first: &Label,
         second: &Label,
         context: &mut EvaluationContext,
-    ) -> Result<(SupportingLocus, SupportingLocus, Vec<ProjectivePoint>), EvaluationError> {
+    ) -> Result<(SupportingLocus, SupportingLocus, IntersectionSolutions), EvaluationError> {
         let first_locus = self.supporting_locus_dependency(label, first, context)?;
         let second_locus = self.supporting_locus_dependency(label, second, context)?;
-        let key = (first.clone(), second.clone());
+        let (key, reversed) = super::canonical_intersection_pair(first, second);
+        let (solver_first, solver_second) = if reversed {
+            (second_locus, first_locus)
+        } else {
+            (first_locus, second_locus)
+        };
         let solutions = match context.intersections.get(&key) {
             Some(Ok(solutions)) => solutions.clone(),
             Some(Err(error)) => return Err(projective_error(label, *error)),
-            None => match first_locus.intersections(second_locus) {
-                Ok(mut solutions) => {
-                    // Stable partition: points contained in both loci first.
-                    solutions.sort_by_key(|point| {
-                        !(first_locus.contains(*point) && second_locus.contains(*point))
-                    });
-                    context.intersections.insert(key, Ok(solutions.clone()));
-                    solutions
+            None => match solver_first.intersections_with_multiplicity(solver_second) {
+                Ok(roots) => {
+                    let solutions = order_intersection_roots(solver_first, solver_second, roots);
+                    let maximum = self
+                        .intersection_branch_limit(first, second)
+                        .ok()
+                        .map(usize::try_from)
+                        .and_then(Result::ok)
+                        .unwrap_or(solutions.len());
+                    if solutions.len() > maximum {
+                        return Err(projective_error(
+                            label,
+                            ProjectiveError::UnsupportedConicIntersection,
+                        ));
+                    }
+                    let assigned = context
+                        .branches
+                        .pairs
+                        .entry(key.clone())
+                        .or_default()
+                        .assign(&solutions, maximum);
+                    context.intersections.insert(key, Ok(assigned.clone()));
+                    assigned
                 }
                 Err(error) => {
                     context.intersections.insert(key, Err(error));
@@ -805,6 +938,47 @@ impl Construction {
             },
         };
         Ok((first_locus, second_locus, solutions))
+    }
+
+    fn intersection_view_order(
+        &self,
+        label: &Label,
+        (first, second): (&Label, &Label),
+        (first_locus, second_locus): (SupportingLocus, SupportingLocus),
+        solutions: &IntersectionSolutions,
+        context: &mut EvaluationContext,
+        kind: IntersectionView,
+    ) -> Result<Vec<usize>, EvaluationError> {
+        let (key, reversed) = super::canonical_intersection_pair(first, second);
+        let state = context.branches.pairs.entry(key).or_default();
+        let view = if matches!(kind, IntersectionView::Remaining) {
+            &mut state.remaining
+        } else if reversed {
+            &mut state.ordinary_reverse
+        } else {
+            &mut state.ordinary_forward
+        };
+        if let Some(order) = view {
+            return Ok(order.clone());
+        }
+        let legacy = if self.legacy_intersection_order && matches!(kind, IntersectionView::Ordinary)
+        {
+            Some(
+                first_locus
+                    .intersections(second_locus)
+                    .map_err(|error| projective_error(label, error))?,
+            )
+        } else {
+            None
+        };
+        let order = initial_intersection_view_order(
+            first_locus,
+            second_locus,
+            solutions,
+            legacy.as_deref(),
+        );
+        *view = Some(order.clone());
+        Ok(order)
     }
 
     /// One vertex of a regular polygon.
@@ -851,18 +1025,6 @@ impl Construction {
                 }),
             Err(error) => Err(error.clone()),
         }
-    }
-
-    /// Evaluates excluded labels to point values, ignoring failures.
-    fn excluded_point_values(
-        &self,
-        excluded: &[Label],
-        context: &mut EvaluationContext,
-    ) -> Vec<ProjectivePoint> {
-        excluded
-            .iter()
-            .filter_map(|dependency| self.evaluate_label(dependency, context).ok()?.point_value())
-            .collect()
     }
 
     fn point_dependency(
@@ -1052,6 +1214,57 @@ impl Construction {
         }
         Ok((center, start, end))
     }
+}
+
+fn initial_intersection_view_order(
+    first: SupportingLocus,
+    second: SupportingLocus,
+    solutions: &IntersectionSolutions,
+    legacy: Option<&[ProjectivePoint]>,
+) -> Vec<usize> {
+    let mut order: Vec<_> = (0..solutions.len()).collect();
+    if let Some(legacy) = legacy {
+        order.sort_by_key(|slot| legacy_slot_position(solutions[*slot], legacy));
+    } else {
+        order.sort_by(|left, right| match (solutions[*left], solutions[*right]) {
+            (Some(left), Some(right)) => {
+                crate::projective::compare_points_by_category(&left, &right)
+            }
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        });
+    }
+    order.sort_by_key(|slot| {
+        !solutions[*slot].is_some_and(|point| first.contains(point) && second.contains(point))
+    });
+    order
+}
+
+fn legacy_slot_position(point: Option<ProjectivePoint>, legacy: &[ProjectivePoint]) -> usize {
+    let Some(point) = point else {
+        return usize::MAX;
+    };
+    legacy
+        .iter()
+        .position(|candidate| candidate.is_equivalent_to(point))
+        .unwrap_or(usize::MAX)
+}
+
+fn order_intersection_roots(
+    first: SupportingLocus,
+    second: SupportingLocus,
+    mut roots: Vec<(ProjectivePoint, usize)>,
+) -> Vec<ProjectivePoint> {
+    roots.sort_by(|(left, _), (right, _)| {
+        crate::projective::compare_points_by_category(left, right)
+    });
+    let mut solutions: Vec<_> = roots
+        .into_iter()
+        .flat_map(|(point, multiplicity)| std::iter::repeat_n(point, multiplicity))
+        .collect();
+    solutions.sort_by_key(|point| !(first.contains(*point) && second.contains(*point)));
+    solutions
 }
 
 impl GeometrySnapshot {
