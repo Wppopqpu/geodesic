@@ -107,8 +107,9 @@ directly, once per pane count. It uses an in-memory recovery backend, warms up
 30 frames, and reports 120 `frame_ns` values plus one `recovery_apply_ns`.
 It measures the elapsed interval between Bevy `First` and `Last`, not GPU
 completion time. `GEODESIC_PERF_FRAMES` and `GEODESIC_PERF_WARMUP` change the
-measured-frame and warmup counts. Each frame also reports the algebra panel
-width and the number of formula shape-cache misses across test-process threads.
+measured-frame and warmup counts. Each frame also reports the persisted algebra
+width, actual egui `PanelState.outer_rect` width, and the number of formula
+shape-cache misses across test-process threads.
 `GEODESIC_PERF_TRACE_CACHE=1` reports each thread's first typesetting miss.
 
 ```bash
@@ -143,11 +144,60 @@ algebra code while retaining the newer measurement harness. Baseline
 the new counter; they are not evidence of cache hits. Never apply the patch to a
 workspace containing changes you need to keep.
 
-The known independent side-panel width bug changes the viewport during the
-measurement; record `frame_algebra_width` and do not interpret these runs as a
-fixed-layout benchmark. The first visit to a formula still needs real layout.
-The test measures actual desktop scheduling, but input interaction and visible
-undefined text are separately exercised by the egui regression tests.
+The previous side-panel width bug was fixed in `7b9cab6`. Verify
+`frame_panel_width` over all measured frames rather than assuming the panel
+remained stable; `frame_algebra_width` is the separate persisted value. Width
+stability does not prove that all viewport or GPU conditions are identical.
+The first visit to a formula still needs real layout. The test measures actual
+desktop scheduling, but input interaction and visible undefined text are
+separately exercised by the egui regression tests.
+
+For the fixed-sidebar follow-up, the baseline patch was applied to an isolated
+copy of `7b9cab6`, with the current `performance_tests.rs` copied into it.
+The reverse patch applies cleanly without reverting the sidebar fix; check the
+resulting source diff before using it with a different revision. Build the
+copy with its own target directory and the same default wrapper and network,
+then set `BASE_TEST` to its printed test executable. With fresh output prefixes,
+the isolation and build commands used were:
+
+```bash
+mkdir -p "$WORKDIR/fixed-baseline"
+git archive 7b9cab6 | tar -x -C "$WORKDIR/fixed-baseline"
+cp crates/geodesic_gui/src/performance_tests.rs \
+  "$WORKDIR/fixed-baseline/crates/geodesic_gui/src/performance_tests.rs"
+patch -R -p1 -d "$WORKDIR/fixed-baseline" \
+  -i "$PWD/scripts/performance/gui-large-baseline.patch"
+cargo test --manifest-path "$WORKDIR/fixed-baseline/Cargo.toml" \
+  --release -p geodesic_gui --lib --no-run
+```
+
+The four measurements then ran sequentially:
+
+```bash
+GEODESIC_PERF_PROJECT="$WORKDIR/inputs/points5000.geodesic.lisp" \
+GEODESIC_PERF_PANES=1 GEODESIC_PERF_WARMUP=3 GEODESIC_PERF_FRAMES=40 \
+GEODESIC_PERF_TRACE_CACHE=1 \
+python scripts/performance/measure.py --wait-seconds 600 --output "$WORKDIR/fixed-points" -- \
+  "$GUI_TEST" --ignored --exact performance_tests::measure_recovered_project_frames --nocapture
+
+GEODESIC_PERF_PROJECT="$WORKDIR/inputs/polygon750.geodesic.lisp" \
+GEODESIC_PERF_PANES=1 GEODESIC_PERF_WARMUP=30 GEODESIC_PERF_FRAMES=120 \
+python scripts/performance/measure.py --wait-seconds 600 --output "$WORKDIR/fixed-polygon" -- \
+  "$GUI_TEST" --ignored --exact performance_tests::measure_recovered_project_frames --nocapture
+
+GEODESIC_PERF_PROJECT="$WORKDIR/inputs/points5000.geodesic.lisp" \
+GEODESIC_PERF_PANES=1 GEODESIC_PERF_WARMUP=3 GEODESIC_PERF_FRAMES=10 \
+python scripts/performance/measure.py --wait-seconds 600 --output "$WORKDIR/fixed-points-baseline" -- \
+  "$BASE_TEST" --ignored --exact performance_tests::measure_recovered_project_frames --nocapture
+
+GEODESIC_PERF_PROJECT="$WORKDIR/inputs/polygon750.geodesic.lisp" \
+GEODESIC_PERF_PANES=1 GEODESIC_PERF_WARMUP=30 GEODESIC_PERF_FRAMES=120 \
+python scripts/performance/measure.py --wait-seconds 600 --output "$WORKDIR/fixed-polygon-baseline" -- \
+  "$BASE_TEST" --ignored --exact performance_tests::measure_recovered_project_frames --nocapture
+```
+
+See the [fixed-sidebar results](../../docs/performance/2026-12-25-fixed-sidebar.md)
+for individual frames, environment, and comparison limitations.
 
 The shared recovery systems can also be measured without a display. The test
 uses a newly created scratch file and refuses to overwrite an existing path.

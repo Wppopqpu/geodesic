@@ -33,6 +33,7 @@ struct Measurements {
     elapsed_ns: Vec<u128>,
     typeset_misses: Vec<usize>,
     algebra_widths: Vec<f32>,
+    panel_widths: Vec<f32>,
     frames: usize,
     restored: bool,
     two_panes: bool,
@@ -104,6 +105,7 @@ fn finish_frame(
     mut measurements: ResMut<Measurements>,
     mut exit: MessageWriter<AppExit>,
     state: Res<GuiState>,
+    mut contexts: bevy_egui::EguiContexts,
 ) {
     let Some(started) = measurements.started.take() else {
         return;
@@ -115,17 +117,26 @@ fn finish_frame(
             - measurements.started_misses;
         measurements.typeset_misses.push(misses);
         measurements.algebra_widths.push(state.algebra_width);
+        let context = contexts.ctx_mut().expect("primary egui context");
+        let panel = bevy_egui::egui::containers::panel::PanelState::load(
+            context,
+            bevy_egui::egui::Id::new("algebra"),
+        )
+        .expect("expanded algebra panel");
+        measurements.panel_widths.push(panel.outer_rect.width());
     }
     if measurements.elapsed_ns.len() == measurements.target_frames {
-        for ((elapsed, misses), width) in measurements
+        for (((elapsed, misses), width), panel_width) in measurements
             .elapsed_ns
             .iter()
             .zip(&measurements.typeset_misses)
             .zip(&measurements.algebra_widths)
+            .zip(&measurements.panel_widths)
         {
             println!("frame_ns={elapsed}");
             println!("frame_typeset_misses={misses}");
             println!("frame_algebra_width={width}");
+            println!("frame_panel_width={panel_width}");
         }
         exit.write(AppExit::Success);
     }
