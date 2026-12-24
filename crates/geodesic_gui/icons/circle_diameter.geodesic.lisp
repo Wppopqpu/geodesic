@@ -2,4 +2,4 @@
   (point A -1 0)
   (point B 1 0)
   (circle_diameter c A B)
-  (hide A) (hide B))
+  (segment diameter A B))

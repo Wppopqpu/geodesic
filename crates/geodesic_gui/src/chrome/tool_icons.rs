@@ -603,8 +603,9 @@ fn to_bevy_color(color: egui::Color32) -> Color {
 
 #[cfg(test)]
 mod tests {
-    use super::{IconPrimitive, SOURCES, tool_icon};
+    use super::{IconPainter, IconPrimitive, SOURCES, tool_icon};
     use crate::state::ActiveTool;
+    use bevy_egui::egui;
 
     #[test]
     fn every_tool_has_one_source_and_drawable_geometry() {
@@ -623,6 +624,64 @@ mod tests {
                 "{} produced no primitives",
                 tool.name(),
             );
+        }
+    }
+
+    #[test]
+    fn diameter_circle_icon_shows_endpoints_and_diameter() {
+        let primitives = tool_icon(ActiveTool::CircleDiameter);
+        let (center, radius) = primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                IconPrimitive::Circle { center, radius } => Some((*center, *radius)),
+                _ => None,
+            })
+            .expect("diameter icon must contain a circle");
+        let (start, end) = primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                IconPrimitive::Line { start, end } => Some((*start, *end)),
+                _ => None,
+            })
+            .expect("diameter icon must contain the diameter segment");
+        let dots: Vec<_> = primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                IconPrimitive::Dot(point) => Some(*point),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(dots.len(), 2, "diameter endpoints must both be visible");
+        for endpoint in [start, end] {
+            assert!(dots.iter().any(|dot| dot.distance(endpoint) < 1e-5));
+            assert!((endpoint.distance(center) - radius).abs() < 1e-5);
+        }
+        assert!(((start + end) * 0.5).distance(center) < 1e-5);
+    }
+
+    #[test]
+    fn diameter_circle_icon_paints_at_desktop_and_touch_sizes() {
+        for size in [20.0, 32.0] {
+            let context = egui::Context::default();
+            let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+                let rect =
+                    egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::Vec2::splat(size));
+                IconPainter::default().draw(
+                    ui.painter(),
+                    rect,
+                    ActiveTool::CircleDiameter,
+                    egui::Color32::BLACK,
+                );
+            });
+            assert!(
+                output.shapes.iter().any(|shape| matches!(
+                    &shape.shape,
+                    egui::Shape::Mesh(mesh)
+                        if !mesh.vertices.is_empty() && !mesh.indices.is_empty()
+                )),
+                "diameter icon must paint a nonempty mesh at {size} points",
+            );
+            output.textures_delta.clear();
         }
     }
 
