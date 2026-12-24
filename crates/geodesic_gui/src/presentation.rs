@@ -30,7 +30,8 @@ pub(crate) fn submit_command(state: &mut GuiState) {
     let command = std::mem::take(&mut state.command);
     state.history_cursor = None;
     state.completion.query.clear();
-    state.message = match command.trim().trim_start_matches(':') {
+    let input = command.trim().trim_start_matches(':');
+    state.message = match input {
         "undo" => {
             if state.undo_last() {
                 "undone".to_owned()
@@ -45,6 +46,7 @@ pub(crate) fn submit_command(state: &mut GuiState) {
                 "error: nothing to redo".to_owned()
             }
         }
+        _ if input.split_whitespace().next() == Some("export") => request_export(state, input),
         _ => execute_project_command(state, &command)
             .unwrap_or_else(|error| format!("error: {error}")),
     };
@@ -55,6 +57,27 @@ pub(crate) fn submit_command(state: &mut GuiState) {
         state.command_history.push(command);
     }
     state.command_bar_visible = false;
+}
+
+fn request_export(state: &mut GuiState, input: &str) -> String {
+    let words: Vec<_> = input.split_whitespace().collect();
+    let format = match words.get(1) {
+        Some(&"svg") => Some(crate::ExportFormat::Svg),
+        Some(&"png") => Some(crate::ExportFormat::Png),
+        _ => None,
+    };
+    let target = match words.as_slice() {
+        [_, _] => Some(crate::FileTarget::Current),
+        [_, _, "as"] => Some(crate::FileTarget::New),
+        _ => None,
+    };
+    match (format, target) {
+        (Some(format), Some(target)) => {
+            state.export_request = Some((format, target));
+            "export requested".to_owned()
+        }
+        _ => "error: usage: :export svg|png [as]".to_owned(),
+    }
 }
 
 #[allow(
@@ -329,6 +352,46 @@ mod tests {
     };
     use bevy::window::WindowTheme;
     use bevy_egui::egui;
+
+    #[test]
+    fn export_commands_select_format_and_destination() {
+        for (input, format, target) in [
+            (
+                ":export svg",
+                crate::ExportFormat::Svg,
+                crate::FileTarget::Current,
+            ),
+            (
+                ":export png",
+                crate::ExportFormat::Png,
+                crate::FileTarget::Current,
+            ),
+            (
+                ":export svg as",
+                crate::ExportFormat::Svg,
+                crate::FileTarget::New,
+            ),
+            (
+                ":export png as",
+                crate::ExportFormat::Png,
+                crate::FileTarget::New,
+            ),
+        ] {
+            let mut state = crate::state::GuiState {
+                command: input.to_owned(),
+                ..Default::default()
+            };
+            super::submit_command(&mut state);
+            assert_eq!(state.export_request, Some((format, target)), "{input}");
+        }
+        let mut state = crate::state::GuiState {
+            command: ":export png unknown".to_owned(),
+            ..Default::default()
+        };
+        super::submit_command(&mut state);
+        assert!(state.export_request.is_none());
+        assert!(state.message.starts_with("error:"));
+    }
 
     #[test]
     fn platform_theme_hint_takes_precedence_over_desktop_and_window() {

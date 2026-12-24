@@ -18,7 +18,7 @@ use std::{
 };
 
 use bevy::android::{ANDROID_APP, android_activity::AndroidApp};
-use geodesic_gui::{FileBackend, FileKind, FileOutcome, FileRequest, FileTarget};
+use geodesic_gui::{ExportFormat, FileBackend, FileKind, FileOutcome, FileRequest, FileTarget};
 use jni::{
     JValue, JavaVM,
     errors::ThrowRuntimeExAndDefault,
@@ -45,6 +45,10 @@ enum FileOperation {
     ExportAs = 4,
     /// Write to the last project document, cancelling when there is none.
     SaveExisting = 5,
+    /// Write to the last PNG document without asking.
+    ExportPng = 6,
+    /// Always ask for a PNG document.
+    ExportPngAs = 7,
 }
 
 impl FileOperation {
@@ -56,7 +60,7 @@ impl FileOperation {
         match self {
             Self::Open => FileKind::Open,
             Self::Save | Self::SaveAs | Self::SaveExisting => FileKind::Save,
-            Self::Export | Self::ExportAs => FileKind::Export,
+            Self::Export | Self::ExportAs | Self::ExportPng | Self::ExportPngAs => FileKind::Export,
         }
     }
 
@@ -68,6 +72,8 @@ impl FileOperation {
             3 => Some(Self::Export),
             4 => Some(Self::ExportAs),
             5 => Some(Self::SaveExisting),
+            6 => Some(Self::ExportPng),
+            7 => Some(Self::ExportPngAs),
             _ => None,
         }
     }
@@ -145,13 +151,16 @@ impl FileBackend for AndroidFileBackend {
                 contents,
             } => stage_document(FileOperation::SaveExisting, suggested_name, &contents),
             FileRequest::Export {
+                format,
                 suggested_name,
                 contents,
                 target,
             } => stage_document(
-                match target {
-                    FileTarget::Current => FileOperation::Export,
-                    FileTarget::New => FileOperation::ExportAs,
+                match (format, target) {
+                    (ExportFormat::Svg, FileTarget::Current) => FileOperation::Export,
+                    (ExportFormat::Svg, FileTarget::New) => FileOperation::ExportAs,
+                    (ExportFormat::Png, FileTarget::Current) => FileOperation::ExportPng,
+                    (ExportFormat::Png, FileTarget::New) => FileOperation::ExportPngAs,
                 },
                 suggested_name,
                 &contents,
@@ -333,7 +342,10 @@ fn resolve(pending: PendingPickerResult) -> FileOutcome {
                     name: pending.display_name,
                 }
             }
-            FileOperation::Export | FileOperation::ExportAs => FileOutcome::Exported {
+            FileOperation::Export
+            | FileOperation::ExportAs
+            | FileOperation::ExportPng
+            | FileOperation::ExportPngAs => FileOutcome::Exported {
                 name: pending.display_name,
             },
         },

@@ -197,6 +197,10 @@ and broad Classic 6 tool parity are explicitly later milestones.
   or arrow options, and label.
 - A `StylePreset` may be referenced and locally overridden by an object.
 - SVG output must preserve supported point and line style semantics.
+- The GUI exports SVG and PNG through the same content-framed export view. PNG
+  uses the CLI's default 2x rasterization scale. The File menu chooses a new
+  destination; `:export svg` and `:export png` reuse their respective last
+  destinations, while `:export svg as` and `:export png as` choose a new one.
 
 ## Localization
 

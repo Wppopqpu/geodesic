@@ -71,6 +71,21 @@ pub(crate) fn export_svg(
         .map_err(|error| format!("could not export SVG: {error}"))
 }
 
+/// Rasterizes the same visible SVG view at the CLI's default scale.
+pub(crate) fn export_png(
+    project: &Project,
+    view: &crate::geodesic_presentation::ViewSpec,
+) -> Result<Vec<u8>, String> {
+    let svg = crate::geodesic_svg::render_project_for_export(project, view)
+        .map_err(|error| format!("could not export PNG: {error}"))?;
+    crate::geodesic_svg::render_png_with_fonts(
+        &svg,
+        2.0,
+        &[crate::geodesic_presentation::TEX_GYRE_DEJAVU_MATH],
+    )
+    .map_err(|error| format!("could not export PNG: {error}"))
+}
+
 /// Default project file name for a save dialog.
 pub(crate) fn project_file_name(document_name: Option<&str>) -> String {
     document_name
@@ -84,6 +99,15 @@ pub(crate) fn svg_file_name(document_name: Option<&str>) -> String {
     match document_name.and_then(|name| name.strip_suffix(&suffix)) {
         Some(stem) => format!("{stem}.svg"),
         None => "untitled.svg".to_owned(),
+    }
+}
+
+/// Default PNG file name derived from the project document name.
+pub(crate) fn png_file_name(document_name: Option<&str>) -> String {
+    let suffix = format!(".{PROJECT_EXTENSION}");
+    match document_name.and_then(|name| name.strip_suffix(&suffix)) {
+        Some(stem) => format!("{stem}.png"),
+        None => "untitled.png".to_owned(),
     }
 }
 
@@ -182,5 +206,34 @@ mod tests {
         let normal = crate::geodesic_presentation::NORMAL_WORLD_PER_PIXEL;
         assert!((width - view_box[2] / normal).abs() < 1e-9, "{root}");
         assert!((height - view_box[3] / normal).abs() < 1e-9, "{root}");
+    }
+
+    #[test]
+    fn empty_export_preserves_base_center_but_not_zoom() {
+        let project = Project::default();
+        let base = crate::geodesic_presentation::ViewSpec {
+            center_x: 7.0,
+            center_y: -3.0,
+            half_width: 1.0,
+            half_height: 2.0,
+            world_per_pixel: 0.5,
+            ..Default::default()
+        };
+        let zoomed = crate::geodesic_presentation::ViewSpec {
+            half_width: 4.0,
+            half_height: 6.0,
+            world_per_pixel: 0.1,
+            ..base.clone()
+        };
+        assert_eq!(export_svg(&project, &base), export_svg(&project, &zoomed));
+        let centered = crate::geodesic_presentation::ViewSpec {
+            center_x: 0.0,
+            ..base.clone()
+        };
+        assert_ne!(export_svg(&project, &base), export_svg(&project, &centered));
+        assert_eq!(
+            super::export_png(&project, &base),
+            super::export_png(&project, &zoomed),
+        );
     }
 }

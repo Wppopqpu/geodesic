@@ -36,7 +36,7 @@ geodesic_document = { path = "../geodesic_document" }
 geodesic_etc = { path = "../geodesic_etc" }
 geodesic_io = { path = "../geodesic_io" }
 geodesic_presentation = { path = "../geodesic_presentation" }
-geodesic_svg = { path = "../geodesic_svg" }
+geodesic_svg = { path = "../geodesic_svg", features = ["png"] }
 
 [lints]
 workspace = true

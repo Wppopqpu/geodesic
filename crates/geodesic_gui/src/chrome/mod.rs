@@ -139,12 +139,8 @@ fn viewport_ui(context: &egui::Context) -> egui::Ui {
     )
 }
 
-/// Mirrors the active pane's view and canvas palette into an SVG export view.
-///
-/// The export stays clipped to the visible pane rectangle: the canvas renders
-/// under the chrome on screen, but geometry hidden behind sidebars or toolbars
-/// must never appear in an exported SVG. Falls back to the default view while
-/// the window is unavailable, for example during the first frames of startup.
+/// Supplies the active pane as the base for the content-framed export.
+/// Falls back to the default while the window is unavailable.
 fn current_view(
     windows: &Query<&Window, With<PrimaryWindow>>,
     system_theme: Option<bevy::window::WindowTheme>,
@@ -153,6 +149,13 @@ fn current_view(
     let Ok(_window) = windows.single() else {
         return crate::geodesic_presentation::ViewSpec::default();
     };
+    current_pane_view(state, system_theme)
+}
+
+fn current_pane_view(
+    state: &GuiState,
+    system_theme: Option<bevy::window::WindowTheme>,
+) -> crate::geodesic_presentation::ViewSpec {
     let pane = state.pane(state.active_slot());
     crate::presentation::canvas_view(
         pane.rect.size(),
@@ -222,6 +225,9 @@ pub(crate) fn application_chrome(
         &math,
         *platform,
     );
+    if let Some((format, target)) = state.export_request.take() {
+        crate::file_service::export_document(&mut state, &mut files, &view, format, target);
+    }
     command_bar::show_message_bar(&mut viewport_ui, &mut state);
     show_canvas_overlays(&mut viewport_ui, &mut state, &math, &windows, *platform);
     // Every panel has been drawn: hide the IME if no text input kept focus.

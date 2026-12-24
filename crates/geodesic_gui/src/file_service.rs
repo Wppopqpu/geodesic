@@ -1,8 +1,9 @@
 //! Asynchronous, content-based file requests shared by every platform backend.
 //!
-//! The Bevy loop never blocks on a file picker. A request starts the platform
-//! interaction, and [`FileService::poll`] delivers its outcome on a later
-//! frame. Outcomes carry bytes instead of paths: a `.ggb` project is a ZIP
+//! A request starts the platform interaction, and [`FileService::poll`]
+//! delivers its outcome on a later frame. Desktop's native picker blocks while
+//! it is open; Android's SAF picker is asynchronous. Outcomes carry bytes
+//! instead of paths: a `.ggb` project is a ZIP
 //! archive, not UTF-8 text, and Android returns content URIs rather than
 //! filesystem paths.
 
@@ -20,6 +21,15 @@ pub enum FileKind {
     Save,
     /// Write an SVG rendering.
     Export,
+}
+
+/// Image format selected for an export.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ExportFormat {
+    /// Scalable Vector Graphics.
+    Svg,
+    /// Portable Network Graphics.
+    Png,
 }
 
 /// Where a save or export writes.
@@ -55,11 +65,13 @@ pub enum FileRequest {
         /// Project document bytes.
         contents: Vec<u8>,
     },
-    /// Write an SVG rendering, optionally reusing the last location.
+    /// Write an image, optionally reusing the last location for its format.
     Export {
+        /// Format of the rendered bytes.
+        format: ExportFormat,
         /// Default file name shown by the picker.
         suggested_name: String,
-        /// SVG document bytes.
+        /// Rendered image bytes.
         contents: Vec<u8>,
         /// Whether the backend may reuse its last location.
         target: FileTarget,
@@ -96,7 +108,7 @@ pub enum FileOutcome {
         /// Display name reported by the platform.
         name: String,
     },
-    /// An SVG rendering was written.
+    /// An image was written.
     Exported {
         /// Display name reported by the platform.
         name: String,
@@ -127,8 +139,8 @@ pub(crate) struct FileCompletion {
 
 /// A platform file picker.
 ///
-/// [`FileBackend::start`] must return promptly and may complete the request on
-/// another thread; [`FileBackend::poll`] drains completed requests from the GUI
+/// [`FileBackend::start`] may block for a native picker or complete the request
+/// on another thread; [`FileBackend::poll`] drains completed requests from the GUI
 /// thread. Implementations keep whatever location identity their platform
 /// needs (a filesystem path on desktop, a content URI on Android).
 pub trait FileBackend: Send + Sync {
@@ -270,16 +282,18 @@ impl FileService {
         }
     }
 
-    /// Requests an SVG export of one document.
+    /// Requests an image export of one document.
     pub(crate) fn request_export(
         &mut self,
         document: DocumentId,
+        format: ExportFormat,
         suggested_name: String,
         contents: Vec<u8>,
         target: FileTarget,
     ) -> bool {
         self.start(
             FileRequest::Export {
+                format,
                 suggested_name,
                 contents,
                 target,
@@ -327,6 +341,42 @@ impl FileService {
     /// Deletes the recovery copy, if one exists.
     pub(crate) fn discard_recovery(&self) {
         self.backend.discard_recovery();
+    }
+}
+
+/// Renders and starts an export for the active document and its visible view.
+pub(crate) fn export_document(
+    state: &mut GuiState,
+    files: &mut FileService,
+    view: &crate::geodesic_presentation::ViewSpec,
+    format: ExportFormat,
+    target: FileTarget,
+) {
+    if files.is_busy() {
+        "error: a file operation is already in progress".clone_into(&mut state.message);
+        return;
+    }
+    if !state.project_is_editable() {
+        "error: resolve or discard the invalid Lisp draft first".clone_into(&mut state.message);
+        return;
+    }
+    let (rendered, name) = match format {
+        ExportFormat::Svg => (
+            document::export_svg(&state.project, view),
+            document::svg_file_name(state.document_name.as_deref()),
+        ),
+        ExportFormat::Png => (
+            document::export_png(&state.project, view),
+            document::png_file_name(state.document_name.as_deref()),
+        ),
+    };
+    match rendered {
+        Ok(contents) => {
+            if !files.request_export(state.workspace.active_id(), format, name, contents, target) {
+                "error: a file operation is already in progress".clone_into(&mut state.message);
+            }
+        }
+        Err(error) => state.message = format!("error: {error}"),
     }
 }
 
@@ -539,602 +589,5 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        CloseChoice, FileBackend, FileCompletion, FileKind, FileOutcome, FileRequest, FileService,
-        FileTarget, apply_close_choice, apply_outcome, lock, request_close, save_all,
-    };
-    use crate::geodesic_document::Project;
-    use crate::state::{DocumentId, GuiState};
-    use std::collections::VecDeque;
-    use std::sync::{Arc, Mutex};
-
-    /// Backend whose outcomes the test completes by hand.
-    #[derive(Default, Clone)]
-    struct FakeFileBackend {
-        requests: Arc<Mutex<Vec<FileRequest>>>,
-        outcomes: Arc<Mutex<VecDeque<FileOutcome>>>,
-    }
-
-    impl FakeFileBackend {
-        fn requests(&self) -> Vec<FileRequest> {
-            lock(&self.requests).clone()
-        }
-
-        fn complete(&self, outcome: FileOutcome) {
-            lock(&self.outcomes).push_back(outcome);
-        }
-    }
-
-    impl FileBackend for FakeFileBackend {
-        fn start(&self, request: FileRequest) {
-            lock(&self.requests).push(request);
-        }
-
-        fn poll(&self) -> Option<FileOutcome> {
-            lock(&self.outcomes).pop_front()
-        }
-    }
-
-    /// A project that differs from [`Project::default`].
-    fn changed_project() -> Project {
-        let mut project = Project::default();
-        project.canvas.grid = !project.canvas.grid;
-        project
-    }
-
-    fn service() -> (FileService, FakeFileBackend) {
-        let backend = FakeFileBackend::default();
-        (FileService::new(Box::new(backend.clone())), backend)
-    }
-
-    /// A completion for a request made for one document.
-    fn completion(document: Option<DocumentId>, outcome: FileOutcome) -> FileCompletion {
-        FileCompletion { document, outcome }
-    }
-
-    /// Two open documents, with the first one active.
-    fn two_documents() -> (GuiState, DocumentId, DocumentId) {
-        let mut state = GuiState::default();
-        let first = state.workspace.active_id();
-        let second = state.workspace.new_untitled();
-        assert!(state.workspace.activate(first));
-        (state, first, second)
-    }
-
-    /// One dirty document with no persisted name.
-    fn dirty_document() -> (GuiState, DocumentId) {
-        let mut state = GuiState::default();
-        state.sync_lisp_draft();
-        let id = state.workspace.active_id();
-        (state, id)
-    }
-
-    /// Asserts one dispatched save request for `project`.
-    fn assert_save_request(request: &FileRequest, name: &str, project: &Project) {
-        assert_eq!(
-            request,
-            &FileRequest::Save {
-                suggested_name: name.to_owned(),
-                contents: crate::geodesic_io::save(project)
-                    .expect("project serializes")
-                    .into_bytes(),
-                target: FileTarget::Current,
-            },
-        );
-    }
-
-    /// Completes the in-flight save, applies it, and starts the next queued one.
-    fn complete_save(
-        state: &mut GuiState,
-        files: &mut FileService,
-        backend: &FakeFileBackend,
-        name: &str,
-    ) -> DocumentId {
-        backend.complete(FileOutcome::Saved {
-            name: name.to_owned(),
-        });
-        let outcome = files.poll().expect("save outcome");
-        let document = outcome.document.expect("save has a document");
-        apply_outcome(state, outcome);
-        files.start_queued_save();
-        document
-    }
-
-    #[test]
-    fn requests_wait_for_the_previous_outcome() {
-        let (mut service, backend) = service();
-        let document = GuiState::default().workspace.active_id();
-        assert!(service.request_open());
-        assert!(service.is_busy());
-        assert!(!service.request_save(
-            document,
-            "diagram.geodesic.lisp".to_owned(),
-            b"project".to_vec(),
-            FileTarget::New,
-        ));
-        assert_eq!(backend.requests(), vec![FileRequest::Open]);
-        assert_eq!(service.poll(), None);
-
-        backend.complete(FileOutcome::Cancelled {
-            kind: FileKind::Open,
-        });
-        assert_eq!(
-            service.poll(),
-            Some(completion(
-                None,
-                FileOutcome::Cancelled {
-                    kind: FileKind::Open
-                }
-            )),
-        );
-        assert!(!service.is_busy());
-        assert!(service.request_export(
-            document,
-            "diagram.svg".to_owned(),
-            b"<svg/>".to_vec(),
-            FileTarget::New
-        ));
-        assert_eq!(backend.requests().len(), 2);
-    }
-
-    #[test]
-    fn saves_serialise_behind_the_in_flight_save() {
-        let (mut service, backend) = service();
-        let document = GuiState::default().workspace.active_id();
-        assert!(service.request_save(
-            document,
-            "first.geodesic.lisp".to_owned(),
-            b"first".to_vec(),
-            FileTarget::Current,
-        ));
-        // A second save waits instead of racing the first write.
-        assert!(service.request_save(
-            document,
-            "second.geodesic.lisp".to_owned(),
-            b"second".to_vec(),
-            FileTarget::New,
-        ));
-        assert_eq!(backend.requests().len(), 1);
-
-        backend.complete(FileOutcome::Saved {
-            name: "first.geodesic.lisp".to_owned(),
-        });
-        assert_eq!(
-            service.poll(),
-            Some(completion(
-                Some(document),
-                FileOutcome::Saved {
-                    name: "first.geodesic.lisp".to_owned()
-                }
-            )),
-        );
-        service.start_queued_save();
-        assert_eq!(
-            backend.requests()[1],
-            FileRequest::Save {
-                suggested_name: "second.geodesic.lisp".to_owned(),
-                contents: b"second".to_vec(),
-                target: FileTarget::New,
-            },
-        );
-    }
-
-    #[test]
-    fn existing_only_saves_serialise_with_ordinary_saves() {
-        let (mut service, backend) = service();
-        let document = GuiState::default().workspace.active_id();
-        assert!(service.request_save(
-            document,
-            "first.geodesic.lisp".to_owned(),
-            b"first".to_vec(),
-            FileTarget::Current,
-        ));
-        let queued = service.request_save_existing(
-            document,
-            "recovery.geodesic.lisp".to_owned(),
-            b"automatic".to_vec(),
-        );
-        assert!(queued);
-        backend.complete(FileOutcome::Saved {
-            name: "first.geodesic.lisp".to_owned(),
-        });
-        assert!(service.poll().is_some());
-        service.start_queued_save();
-        assert_eq!(
-            backend.requests()[1],
-            FileRequest::SaveExisting {
-                suggested_name: "recovery.geodesic.lisp".to_owned(),
-                contents: b"automatic".to_vec(),
-            },
-        );
-    }
-
-    #[test]
-    fn the_newest_queued_save_replaces_the_older_one_for_its_document() {
-        let (mut service, backend) = service();
-        let document = GuiState::default().workspace.active_id();
-        assert!(service.request_save(
-            document,
-            "first.geodesic.lisp".to_owned(),
-            b"first".to_vec(),
-            FileTarget::Current,
-        ));
-        assert!(service.request_save(
-            document,
-            "second.geodesic.lisp".to_owned(),
-            b"second".to_vec(),
-            FileTarget::New,
-        ));
-        assert!(service.request_save(
-            document,
-            "third.geodesic.lisp".to_owned(),
-            b"third".to_vec(),
-            FileTarget::New,
-        ));
-        backend.complete(FileOutcome::Saved {
-            name: "first.geodesic.lisp".to_owned(),
-        });
-        assert!(service.poll().is_some());
-        service.start_queued_save();
-        assert_eq!(
-            backend.requests()[1],
-            FileRequest::Save {
-                suggested_name: "third.geodesic.lisp".to_owned(),
-                contents: b"third".to_vec(),
-                target: FileTarget::New,
-            },
-        );
-        assert_eq!(backend.requests().len(), 2);
-    }
-
-    #[test]
-    fn queued_saves_for_different_documents_are_all_kept() {
-        let (mut service, backend) = service();
-        let (_state, first, second) = two_documents();
-        assert!(service.request_save(
-            first,
-            "first.geodesic.lisp".to_owned(),
-            b"first".to_vec(),
-            FileTarget::Current,
-        ));
-        assert!(service.request_save(
-            second,
-            "second.geodesic.lisp".to_owned(),
-            b"second".to_vec(),
-            FileTarget::Current,
-        ));
-        assert_eq!(backend.requests().len(), 1);
-
-        backend.complete(FileOutcome::Saved {
-            name: "first.geodesic.lisp".to_owned(),
-        });
-        assert_eq!(service.poll().expect("first outcome").document, Some(first));
-        service.start_queued_save();
-        assert_eq!(
-            backend.requests()[1],
-            FileRequest::Save {
-                suggested_name: "second.geodesic.lisp".to_owned(),
-                contents: b"second".to_vec(),
-                target: FileTarget::Current,
-            },
-        );
-    }
-
-    #[test]
-    fn save_requests_carry_contents_and_target() {
-        let (mut service, backend) = service();
-        let document = GuiState::default().workspace.active_id();
-        assert!(service.request_save(
-            document,
-            "diagram.geodesic.lisp".to_owned(),
-            b"project".to_vec(),
-            FileTarget::Current,
-        ));
-        assert_eq!(
-            backend.requests(),
-            vec![FileRequest::Save {
-                suggested_name: "diagram.geodesic.lisp".to_owned(),
-                contents: b"project".to_vec(),
-                target: FileTarget::Current,
-            }],
-        );
-    }
-
-    #[test]
-    fn opening_a_valid_document_reuses_the_start_tab() {
-        let project = changed_project();
-        let bytes = crate::geodesic_io::save(&project)
-            .expect("project serializes")
-            .into_bytes();
-        let mut state = GuiState::default();
-        let start = state.workspace.active_id();
-        apply_outcome(
-            &mut state,
-            completion(
-                None,
-                FileOutcome::Opened {
-                    name: "diagram.geodesic.lisp".to_owned(),
-                    bytes,
-                },
-            ),
-        );
-        assert_eq!(state.workspace.active_id(), start);
-        assert_eq!(state.project, project);
-        assert_eq!(
-            state.document_name.as_deref(),
-            Some("diagram.geodesic.lisp"),
-        );
-        assert!(state.message.contains("opened diagram.geodesic.lisp"));
-    }
-
-    #[test]
-    fn opening_a_legacy_intersection_project_does_not_mark_it_dirty() {
-        let mut state = GuiState::default();
-        apply_outcome(
-            &mut state,
-            completion(
-                None,
-                FileOutcome::Opened {
-                    name: "legacy.geodesic.lisp".to_owned(),
-                    bytes: b"(geodesic 13 (point O 0 0) (circle_center_radius c O 2) (line l 0 1 0) (intersection X l c 1))".to_vec(),
-                },
-            ),
-        );
-        assert!(!state.workspace.active().is_dirty());
-        assert!(state.message.contains("opened legacy.geodesic.lisp"));
-    }
-
-    #[test]
-    fn opening_two_documents_keeps_two_tabs() {
-        let mut state = GuiState::default();
-        let first_project = changed_project();
-        apply_outcome(
-            &mut state,
-            completion(
-                None,
-                FileOutcome::Opened {
-                    name: "first.geodesic.lisp".to_owned(),
-                    bytes: crate::geodesic_io::save(&first_project)
-                        .expect("project serializes")
-                        .into_bytes(),
-                },
-            ),
-        );
-        let first = state.workspace.active_id();
-        apply_outcome(
-            &mut state,
-            completion(
-                None,
-                FileOutcome::Opened {
-                    name: "second.geodesic.lisp".to_owned(),
-                    bytes: crate::geodesic_io::save(&Project::default())
-                        .expect("project serializes")
-                        .into_bytes(),
-                },
-            ),
-        );
-        let second = state.workspace.active_id();
-        assert_ne!(first, second);
-        assert_eq!(state.workspace.documents().count(), 2);
-        assert_eq!(state.document_name.as_deref(), Some("second.geodesic.lisp"));
-
-        // Switching tabs restores the first document exactly.
-        assert!(state.workspace.activate(first));
-        assert_eq!(state.project, first_project);
-        assert_eq!(state.document_name.as_deref(), Some("first.geodesic.lisp"));
-    }
-
-    #[test]
-    fn invalid_document_bytes_keep_the_project_and_report_an_error() {
-        let mut state = GuiState::default();
-        let project = state.project.clone();
-        apply_outcome(
-            &mut state,
-            completion(
-                None,
-                FileOutcome::Opened {
-                    name: "broken.geodesic.lisp".to_owned(),
-                    bytes: vec![0xff, 0xfe],
-                },
-            ),
-        );
-        assert_eq!(state.project, project);
-        assert_eq!(state.document_name, None);
-        assert!(state.message.starts_with("error:"), "{}", state.message);
-    }
-
-    #[test]
-    fn cancelled_outcome_leaves_the_document_and_message_untouched() {
-        let mut state = GuiState {
-            message: "ready".to_owned(),
-            ..GuiState::default()
-        };
-        state.workspace.active_mut().document_name = Some("diagram.geodesic.lisp".to_owned());
-        let document = state.workspace.active_id();
-        apply_outcome(
-            &mut state,
-            completion(
-                Some(document),
-                FileOutcome::Cancelled {
-                    kind: FileKind::Save,
-                },
-            ),
-        );
-        assert_eq!(
-            state.document_name.as_deref(),
-            Some("diagram.geodesic.lisp"),
-        );
-        assert_eq!(state.message, "ready");
-    }
-
-    #[test]
-    fn failed_outcome_reports_the_backend_message() {
-        let mut state = GuiState::default();
-        apply_outcome(
-            &mut state,
-            completion(
-                None,
-                FileOutcome::Failed {
-                    kind: FileKind::Export,
-                    message: "could not write diagram.svg".to_owned(),
-                },
-            ),
-        );
-        assert_eq!(state.message, "error: could not write diagram.svg");
-    }
-
-    #[test]
-    fn save_and_export_outcomes_update_the_document_identity() {
-        let mut state = GuiState::default();
-        let document = state.workspace.active_id();
-        apply_outcome(
-            &mut state,
-            completion(
-                Some(document),
-                FileOutcome::Saved {
-                    name: "diagram.geodesic.lisp".to_owned(),
-                },
-            ),
-        );
-        assert_eq!(
-            state.document_name.as_deref(),
-            Some("diagram.geodesic.lisp"),
-        );
-        assert_eq!(state.message, "saved diagram.geodesic.lisp");
-
-        apply_outcome(
-            &mut state,
-            completion(
-                Some(document),
-                FileOutcome::Exported {
-                    name: "diagram.svg".to_owned(),
-                },
-            ),
-        );
-        assert_eq!(state.message, "exported diagram.svg");
-        assert_eq!(
-            state.document_name.as_deref(),
-            Some("diagram.geodesic.lisp"),
-        );
-    }
-
-    #[test]
-    fn save_all_saves_every_dirty_document_in_tab_order() {
-        let (mut state, first, second) = two_documents();
-        for (id, name) in [
-            (first, "first.geodesic.lisp"),
-            (second, "second.geodesic.lisp"),
-        ] {
-            let document = state.workspace.document_mut(id).expect("document");
-            document.document_name = Some(name.to_owned());
-            document.sync_lisp_draft();
-        }
-        assert!(state.workspace.activate(first));
-        let (mut files, backend) = service();
-
-        assert_eq!(save_all(&mut state, &mut files), 2);
-        assert_eq!(state.workspace.active_id(), first);
-        assert_eq!(backend.requests().len(), 1, "one save runs at a time");
-        assert_save_request(
-            &backend.requests()[0],
-            "first.geodesic.lisp",
-            &state.workspace.document(first).expect("first").project,
-        );
-
-        assert_eq!(
-            complete_save(&mut state, &mut files, &backend, "first.geodesic.lisp"),
-            first,
-        );
-        assert_save_request(
-            &backend.requests()[1],
-            "second.geodesic.lisp",
-            &state.workspace.document(second).expect("second").project,
-        );
-
-        assert_eq!(
-            complete_save(&mut state, &mut files, &backend, "second.geodesic.lisp"),
-            second,
-        );
-        assert!(!state.workspace.has_dirty());
-        assert_eq!(state.workspace.documents().count(), 2);
-    }
-
-    #[test]
-    fn closing_a_clean_document_closes_it_immediately() {
-        let mut state = GuiState::default();
-        let id = state.workspace.active_id();
-        request_close(&mut state, id);
-        assert_eq!(state.close_prompt, None);
-        assert!(state.workspace.document(id).is_none());
-        assert_eq!(state.workspace.documents().count(), 1);
-    }
-
-    #[test]
-    fn closing_a_dirty_document_waits_for_cancel_or_discard() {
-        let (mut state, id) = dirty_document();
-        let (mut files, _backend) = service();
-        request_close(&mut state, id);
-        assert_eq!(state.close_prompt, Some(id));
-
-        apply_close_choice(&mut state, &mut files, id, CloseChoice::Cancel);
-        assert_eq!(state.close_prompt, None);
-        assert!(state.workspace.document(id).is_some());
-
-        request_close(&mut state, id);
-        apply_close_choice(&mut state, &mut files, id, CloseChoice::Discard);
-        assert!(state.workspace.document(id).is_none());
-        assert_eq!(state.workspace.documents().count(), 1);
-    }
-
-    #[test]
-    fn closing_a_dirty_document_can_save_first() {
-        let (mut state, id) = dirty_document();
-        let (mut files, backend) = service();
-        request_close(&mut state, id);
-        apply_close_choice(&mut state, &mut files, id, CloseChoice::Save);
-        assert_eq!(state.close_after_save, Some(id));
-        assert_eq!(backend.requests().len(), 1);
-
-        backend.complete(FileOutcome::Saved {
-            name: "untitled.geodesic.lisp".to_owned(),
-        });
-        let outcome = files.poll().expect("save outcome");
-        assert_eq!(outcome.document, Some(id));
-        apply_outcome(&mut state, outcome);
-        assert_eq!(state.close_after_save, None);
-        assert!(state.workspace.document(id).is_none());
-        assert_eq!(state.workspace.documents().count(), 1);
-    }
-
-    #[test]
-    fn closing_save_waits_for_the_in_flight_request() {
-        let (mut state, id) = dirty_document();
-        let (mut files, backend) = service();
-        assert!(files.request_open());
-        request_close(&mut state, id);
-        apply_close_choice(&mut state, &mut files, id, CloseChoice::Save);
-        assert_eq!(state.close_prompt, Some(id), "the prompt stays open");
-        assert_eq!(state.close_after_save, None);
-        assert_eq!(backend.requests().len(), 1, "no save was queued");
-    }
-
-    #[test]
-    fn a_failed_close_save_keeps_the_document_open() {
-        let (mut state, id) = dirty_document();
-        let (mut files, backend) = service();
-        request_close(&mut state, id);
-        apply_close_choice(&mut state, &mut files, id, CloseChoice::Save);
-
-        backend.complete(FileOutcome::Failed {
-            kind: FileKind::Save,
-            message: "disk full".to_owned(),
-        });
-        let outcome = files.poll().expect("save outcome");
-        apply_outcome(&mut state, outcome);
-        assert_eq!(state.close_after_save, None);
-        assert!(state.workspace.document(id).is_some());
-        assert!(state.workspace.document(id).expect("document").is_dirty());
-        assert_eq!(state.message, "error: disk full");
-    }
-}
+#[path = "file_service_tests.rs"]
+mod file_service_tests;

@@ -1,7 +1,9 @@
 //! Desktop file backend using native `rfd` dialogs.
 
 use crate::document::{self, PROJECT_EXTENSION};
-use crate::file_service::{FileBackend, FileKind, FileOutcome, FileRequest, FileTarget};
+use crate::file_service::{
+    ExportFormat, FileBackend, FileKind, FileOutcome, FileRequest, FileTarget,
+};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -20,8 +22,8 @@ pub(crate) struct DesktopFileBackend {
     /// A document's display name is the GUI's identity for it; the platform
     /// path behind that identity stays in this adapter.
     saves: Mutex<HashMap<String, PathBuf>>,
-    /// Last SVG document, reused by an export that allows it.
-    last_export: Mutex<Option<PathBuf>>,
+    /// Last written path per image format.
+    last_exports: Mutex<HashMap<ExportFormat, PathBuf>>,
 }
 
 impl FileBackend for DesktopFileBackend {
@@ -43,10 +45,11 @@ impl FileBackend for DesktopFileBackend {
                 },
             },
             FileRequest::Export {
+                format,
                 suggested_name,
                 contents,
                 target,
-            } => self.export(&suggested_name, &contents, target),
+            } => self.export(format, &suggested_name, &contents, target),
         };
         lock(&self.outcomes).push_back(outcome);
     }
@@ -119,27 +122,75 @@ impl DesktopFileBackend {
         }
     }
 
-    fn export(&self, suggested_name: &str, contents: &[u8], target: FileTarget) -> FileOutcome {
-        let existing = match target {
-            FileTarget::Current => lock(&self.last_export).clone(),
-            FileTarget::New => None,
-        };
-        let path = existing.or_else(|| {
+    fn export(
+        &self,
+        format: ExportFormat,
+        suggested_name: &str,
+        contents: &[u8],
+        target: FileTarget,
+    ) -> FileOutcome {
+        self.export_with_picker(format, contents, target, || {
+            let (label, extension) = match format {
+                ExportFormat::Svg => ("Scalable Vector Graphics", "svg"),
+                ExportFormat::Png => ("Portable Network Graphics", "png"),
+            };
             rfd::FileDialog::new()
-                .add_filter("Scalable Vector Graphics", &["svg"])
+                .add_filter(label, &[extension])
                 .set_file_name(suggested_name)
                 .save_file()
-        });
+        })
+    }
+
+    fn export_with_picker(
+        &self,
+        format: ExportFormat,
+        contents: &[u8],
+        target: FileTarget,
+        picker: impl FnOnce() -> Option<PathBuf>,
+    ) -> FileOutcome {
+        let existing = match target {
+            FileTarget::Current => lock(&self.last_exports).get(&format).cloned(),
+            FileTarget::New => None,
+        };
+        let path = existing.or_else(picker);
         let Some(path) = path else {
             return FileOutcome::Cancelled {
                 kind: FileKind::Export,
             };
         };
-        match fs::write(&path, contents) {
+        self.write_export(format, &path, contents)
+    }
+
+    fn write_export(&self, format: ExportFormat, path: &Path, contents: &[u8]) -> FileOutcome {
+        if format == ExportFormat::Png
+            && !path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+        {
+            return FileOutcome::Failed {
+                kind: FileKind::Export,
+                message: "the PNG file name must end in .png".to_owned(),
+            };
+        }
+        let other_format = match format {
+            ExportFormat::Svg => ExportFormat::Png,
+            ExportFormat::Png => ExportFormat::Svg,
+        };
+        if lock(&self.last_exports)
+            .get(&other_format)
+            .is_some_and(|other| other == path)
+        {
+            return FileOutcome::Failed {
+                kind: FileKind::Export,
+                message: "the selected location is already used by the other export format"
+                    .to_owned(),
+            };
+        }
+        match fs::write(path, contents) {
             Ok(()) => {
-                *lock(&self.last_export) = Some(path.clone());
+                lock(&self.last_exports).insert(format, path.to_owned());
                 FileOutcome::Exported {
-                    name: display_name(&path),
+                    name: display_name(path),
                 }
             }
             Err(error) => FileOutcome::Failed {
@@ -177,7 +228,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use super::native_project_path;
+    use super::{DesktopFileBackend, native_project_path};
+    use crate::{ExportFormat, FileBackend, FileKind, FileOutcome, FileRequest, FileTarget};
     use std::path::PathBuf;
 
     #[test]
@@ -198,5 +250,94 @@ mod tests {
             native_project_path(&PathBuf::from("diagram.txt")),
             PathBuf::from("diagram.geodesic.lisp"),
         );
+    }
+
+    #[test]
+    fn export_paths_are_isolated_and_failed_writes_do_not_replace_them() {
+        let directory =
+            std::env::temp_dir().join(format!("geodesic-exports-{}", std::process::id()));
+        std::fs::create_dir(&directory).expect("fresh test directory");
+        let svg = directory.join("image.svg");
+        let png = directory.join("image.png");
+        let backend = DesktopFileBackend::default();
+        assert!(matches!(
+            backend.write_export(ExportFormat::Svg, &svg, b"svg"),
+            FileOutcome::Exported { .. }
+        ));
+        assert!(matches!(
+            backend.write_export(ExportFormat::Png, &png, b"png"),
+            FileOutcome::Exported { .. }
+        ));
+        assert!(matches!(
+            backend.write_export(ExportFormat::Png, &svg, b"wrong"),
+            FileOutcome::Failed {
+                kind: FileKind::Export,
+                ..
+            }
+        ));
+        assert!(matches!(
+            backend.write_export(
+                ExportFormat::Png,
+                &directory.join("missing/image.png"),
+                b"wrong"
+            ),
+            FileOutcome::Failed {
+                kind: FileKind::Export,
+                ..
+            }
+        ));
+        backend.start(FileRequest::Export {
+            format: ExportFormat::Png,
+            suggested_name: "ignored.png".to_owned(),
+            contents: b"new png".to_vec(),
+            target: FileTarget::Current,
+        });
+        assert!(matches!(backend.poll(), Some(FileOutcome::Exported { .. })));
+        assert_eq!(std::fs::read(&svg).expect("svg"), b"svg");
+        assert_eq!(std::fs::read(&png).expect("png"), b"new png");
+        let png_as = check_export_as(&backend, &directory, &png);
+        std::fs::remove_file(svg).expect("remove test svg");
+        std::fs::remove_file(png).expect("remove test png");
+        std::fs::remove_file(png_as).expect("remove test png");
+        std::fs::remove_dir(directory).expect("remove test directory");
+    }
+
+    fn check_export_as(
+        backend: &DesktopFileBackend,
+        directory: &std::path::Path,
+        png: &std::path::Path,
+    ) -> PathBuf {
+        assert!(matches!(
+            backend.export_with_picker(ExportFormat::Png, b"cancelled", FileTarget::New, || None),
+            FileOutcome::Cancelled {
+                kind: FileKind::Export
+            }
+        ));
+        let png_as = directory.join("other.png");
+        assert!(matches!(
+            backend.export_with_picker(ExportFormat::Png, b"as", FileTarget::New, || Some(
+                png_as.clone()
+            )),
+            FileOutcome::Exported { .. }
+        ));
+        assert!(matches!(
+            backend.export_with_picker(
+                ExportFormat::Png,
+                b"reuse",
+                FileTarget::Current,
+                || panic!("must reuse PNG")
+            ),
+            FileOutcome::Exported { .. }
+        ));
+        assert_eq!(std::fs::read(png).expect("original PNG"), b"new png");
+        assert_eq!(std::fs::read(&png_as).expect("new PNG"), b"reuse");
+        assert!(matches!(
+            backend.write_export(ExportFormat::Svg, &png_as, b"wrong"),
+            FileOutcome::Failed {
+                kind: FileKind::Export,
+                ..
+            }
+        ));
+        png_as
     }
 }

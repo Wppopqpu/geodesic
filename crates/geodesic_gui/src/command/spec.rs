@@ -119,6 +119,12 @@ pub(super) struct CommandSpec {
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
+        name: "export",
+        usage: "usage: :export svg|png [as]",
+        arguments: &[ArgKind::Text, ArgKind::Text],
+        variadic: false,
+    },
+    CommandSpec {
         name: "point",
         usage: "usage: :point label x y",
         arguments: &[ArgKind::NewLabel, ArgKind::Number, ArgKind::Number],

@@ -1,8 +1,7 @@
 use super::glass::{self, GlassSurface};
 use super::tool_icons::IconPainter;
 use super::touch;
-use crate::document;
-use crate::file_service::{FileService, FileTarget, save_all, save_document};
+use crate::file_service::{FileService, FileTarget, export_document, save_all, save_document};
 use crate::state::{AboutDialog, ActiveTool, GuiState, UiPlatform};
 use bevy_egui::egui;
 
@@ -322,6 +321,7 @@ fn file_menu(
             }
             ui.separator();
             export_svg_entry(ui, state, files, view, math, platform);
+            export_png_entry(ui, state, files, view);
         });
     });
 }
@@ -367,18 +367,13 @@ fn export_svg_entry(
         egui::Button::new("Export SVG…"),
     );
     if export.clicked() {
-        match document::export_svg(&state.project, view) {
-            Ok(contents) => start_file_request(
-                files.request_export(
-                    state.workspace.active_id(),
-                    document::svg_file_name(state.document_name.as_deref()),
-                    contents,
-                    FileTarget::New,
-                ),
-                state,
-            ),
-            Err(error) => state.message = format!("error: {error}"),
-        }
+        export_document(
+            state,
+            files,
+            view,
+            crate::ExportFormat::Svg,
+            FileTarget::New,
+        );
         ui.close();
     }
     if export_preview_visible(
@@ -388,6 +383,29 @@ fn export_svg_entry(
     ) {
         show_svg_preview(ui, state, view, export.rect, math);
     }
+}
+
+fn export_png_entry(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    files: &mut FileService,
+    view: &crate::geodesic_presentation::ViewSpec,
+) -> egui::Response {
+    let response = ui.add_enabled(
+        !files.is_busy() && state.project_is_editable(),
+        egui::Button::new("Export PNG…"),
+    );
+    if response.clicked() {
+        export_document(
+            state,
+            files,
+            view,
+            crate::ExportFormat::Png,
+            FileTarget::New,
+        );
+        ui.close();
+    }
+    response
 }
 
 /// Whether the SVG export preview should be shown.
@@ -699,8 +717,90 @@ fn handle_toolbar_wheel(
 #[cfg(test)]
 mod tests {
     use super::{export_preview_visible, tool_hover_text};
+    use crate::file_service::{FileBackend, FileOutcome, FileRequest, FileService, FileTarget};
     use crate::geodesic_core::Label;
     use crate::state::{ActiveTool, GuiState, UiPlatform};
+    use bevy_egui::egui;
+    use std::sync::{Arc, Mutex};
+
+    struct Capture(Arc<Mutex<Vec<FileRequest>>>);
+
+    impl FileBackend for Capture {
+        fn start(&self, request: FileRequest) {
+            self.0.lock().expect("requests").push(request);
+        }
+
+        fn poll(&self) -> Option<FileOutcome> {
+            None
+        }
+    }
+
+    fn png_entry_frame(
+        context: &egui::Context,
+        state: &mut GuiState,
+        files: &mut FileService,
+        events: Vec<egui::Event>,
+    ) -> egui::Rect {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(400.0, 200.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut rect = egui::Rect::NOTHING;
+        let mut output = context.run_ui(input, |ui| {
+            rect = super::export_png_entry(
+                ui,
+                state,
+                files,
+                &crate::geodesic_presentation::ViewSpec::default(),
+            )
+            .rect;
+        });
+        output.textures_delta.clear();
+        rect
+    }
+
+    #[test]
+    fn png_menu_entry_dispatches_on_desktop_and_touch() {
+        for touch in [false, true] {
+            let context = egui::Context::default();
+            let platform = UiPlatform { touch };
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let mut files = FileService::new(Box::new(Capture(Arc::clone(&requests))));
+            let mut state = GuiState::default();
+            crate::chrome::touch::apply_touch_style(&context, platform);
+            let mut frame = |events| png_entry_frame(&context, &mut state, &mut files, events);
+            let rect = frame(vec![]);
+            if touch {
+                assert!(rect.height() >= crate::state::TOUCH_TARGET);
+            }
+            let pos = rect.center();
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(vec![egui::Event::PointerMoved(pos), button(true)]);
+            frame(vec![button(false)]);
+            let requests = requests.lock().expect("requests");
+            assert!(
+                matches!(
+                    requests.as_slice(),
+                    [FileRequest::Export {
+                        format: crate::ExportFormat::Png,
+                        target: FileTarget::New,
+                        contents,
+                        ..
+                    }] if contents.starts_with(b"\x89PNG\r\n\x1a\n")
+                ),
+                "touch={touch}",
+            );
+        }
+    }
 
     #[test]
     fn every_tool_has_hover_documentation() {

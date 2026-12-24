@@ -259,6 +259,8 @@ pub(crate) struct GuiState {
     /// Every open document and the panes showing them.
     pub(crate) workspace: Workspace,
     pub(crate) command: String,
+    /// Export requested by the command bar for the current frame.
+    pub(crate) export_request: Option<(crate::ExportFormat, crate::FileTarget)>,
     pub(crate) command_bar_visible: bool,
     pub(crate) command_bar_focus_requested: bool,
     /// Caret position to restore after a touch control edits the command.
@@ -315,6 +317,7 @@ impl Default for GuiState {
         Self {
             workspace: Workspace::default(),
             command: String::new(),
+            export_request: None,
             command_bar_visible: false,
             command_bar_focus_requested: false,
             command_cursor_request: None,

@@ -136,6 +136,7 @@ mod tests {
 
     /// Every command-bar name, in registration order.
     const ALL_COMMAND_NAMES: &[&str] = &[
+        "export",
         "point",
         "line",
         "segment",
@@ -403,7 +404,7 @@ mod tests {
     fn command_hints_describe_the_expected_arguments() {
         assert_eq!(
             command_hint(":"),
-            "commands: :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :reflect_line | :reflect_point | :translate | :rotate | :rotate_pairs | :dilate | :circle_center_point | :circle_diameter | :circle_center_radius | :circle_three_points | :conic_five_points | :ellipse | :hyperbola | :parabola | :center | :circular_arc | :circular_sector | :semicircle | :midpoint | :etc_center | :triangle_center | :perpendicular_bisector | :perpendicular | :perpendicular_foot | :parallel | :intersection | :intersection_remaining | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :caption | :mark | :unmark | :hide | :show | :undo | :redo",
+            "commands: :export | :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :reflect_line | :reflect_point | :translate | :rotate | :rotate_pairs | :dilate | :circle_center_point | :circle_diameter | :circle_center_radius | :circle_three_points | :conic_five_points | :ellipse | :hyperbola | :parabola | :center | :circular_arc | :circular_sector | :semicircle | :midpoint | :etc_center | :triangle_center | :perpendicular_bisector | :perpendicular | :perpendicular_foot | :parallel | :intersection | :intersection_remaining | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :caption | :mark | :unmark | :hide | :show | :undo | :redo",
         );
         assert_eq!(
             command_hint(":line diagonal"),

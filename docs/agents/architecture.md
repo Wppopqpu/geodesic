@@ -82,14 +82,18 @@ Rules:
 
 ## File access
 
-The GUI requests file interactions through the asynchronous `FileBackend`
-boundary in `geodesic_gui`: the Bevy loop never blocks on a picker, and outcomes
-carry document bytes plus a display name instead of filesystem paths.
+The GUI requests file interactions through the `FileBackend` boundary in
+`geodesic_gui`; outcomes carry document bytes plus a display name instead of
+filesystem paths. Export rendering happens on the GUI thread before the file
+request starts. Desktop's synchronous `rfd` picker blocks that thread until it
+returns; Android launches SAF on the Java main thread and writes on its file
+worker, with the result applied on a later GUI frame.
 
-- Desktop implements the backend with `rfd`.
+- Desktop implements the backend with `rfd`. The last SVG and PNG paths are
+  tracked independently; a failed write does not replace the remembered path.
 - Android implements it in `geodesic_android` with the Storage Access Framework.
   Java owns content URIs, and only operation codes, display names, and cache
-  paths cross the JNI bridge.
+  paths cross the JNI bridge. SVG and PNG retain separate last URIs.
 - `geodesic_android` also owns the recovery copy in the application cache
   directory. `geodesic_gui` decides when to write or discard it; the file itself
   never crosses JNI.
@@ -171,6 +175,10 @@ frosted glass over it:
 - Panels are borderless, transparent containers. Each chrome card owns its
   rounded border and glass, and the gaps between cards show the canvas.
   The modal backdrop keeps the interface visible under a translucent veil.
-- SVG export stays clipped to the active pane's visible rectangle
-  (`canvas_view` from `pane_rect`), so geometry hidden behind the chrome never
-  reaches an exported file.
+- GUI SVG and PNG exports use the active pane's `ViewSpec` as the base for
+  `render_project_for_export`. This is not a viewport crop: the shared export
+  view frames visible project content at the fixed normal scale with a margin.
+  With no content it uses the default span and the base center. The base also
+  supplies the canvas chrome; caption placement and unbounded geometry can
+  depend on the derived export view. PNG rasterizes the same SVG at 2x, without
+  lowering the scale when the raster exceeds its pixel limit.

@@ -45,6 +45,8 @@ public class MainActivity extends GameActivity {
     private static final int OP_EXPORT = 3;
     private static final int OP_EXPORT_AS = 4;
     private static final int OP_SAVE_EXISTING = 5;
+    private static final int OP_EXPORT_PNG = 6;
+    private static final int OP_EXPORT_PNG_AS = 7;
 
     // Keep in sync with `STATUS_*` in `file_picker.rs`.
     private static final int STATUS_OK = 0;
@@ -54,6 +56,7 @@ public class MainActivity extends GameActivity {
     private static final String MIME_PROJECT = "text/plain";
     private static final String MIME_GGB = "application/zip";
     private static final String MIME_SVG = "image/svg+xml";
+    private static final String MIME_PNG = "image/png";
     private static final String MIME_BINARY = "application/octet-stream";
 
     private static final String STATE_OPERATION = "geodesic.file.operation";
@@ -102,6 +105,8 @@ public class MainActivity extends GameActivity {
     private volatile String lastSaveName;
     private volatile Uri lastExportUri;
     private volatile String lastExportName;
+    private volatile Uri lastPngUri;
+    private volatile String lastPngName;
 
     private static native void nativeSetDarkMode(boolean darkMode);
 
@@ -230,6 +235,20 @@ public class MainActivity extends GameActivity {
             case OP_EXPORT_AS:
                 launchCreate(OP_EXPORT_AS, displayName, MIME_SVG);
                 break;
+            case OP_EXPORT_PNG:
+                if (lastPngUri != null) {
+                    Uri uri = lastPngUri;
+                    String name = lastPngName;
+                    String path = pendingCachePath;
+                    clearPending();
+                    fileWorker.execute(() -> writeBack(OP_EXPORT_PNG, uri, name, path));
+                } else {
+                    launchCreate(OP_EXPORT_PNG, displayName, MIME_PNG);
+                }
+                break;
+            case OP_EXPORT_PNG_AS:
+                launchCreate(OP_EXPORT_PNG_AS, displayName, MIME_PNG);
+                break;
             case OP_SAVE_EXISTING:
                 // Automatic saves never open a picker. Without a remembered
                 // document the request is cancelled and Rust keeps a recovery
@@ -299,6 +318,16 @@ public class MainActivity extends GameActivity {
                 }
                 nativeFilePickerResult(operation, STATUS_OK, name, cache.getAbsolutePath());
             } else {
+                if ((operation == OP_EXPORT_PNG || operation == OP_EXPORT_PNG_AS)
+                        && !name.toLowerCase(java.util.Locale.ROOT).endsWith(".png")) {
+                    throw new IOException("the PNG file name must end in .png");
+                }
+                if (((operation == OP_EXPORT || operation == OP_EXPORT_AS)
+                                && uri.equals(lastPngUri))
+                        || ((operation == OP_EXPORT_PNG || operation == OP_EXPORT_PNG_AS)
+                                && uri.equals(lastExportUri))) {
+                    throw new IOException("the selected location is already used by the other export format");
+                }
                 if (hasAppendedTxt(requestedName, name)) {
                     Uri renamed = renameDocument(uri, requestedName);
                     if (renamed != null) {
@@ -312,6 +341,9 @@ public class MainActivity extends GameActivity {
                         || operation == OP_SAVE_EXISTING) {
                     lastSaveUri = uri;
                     lastSaveName = name;
+                } else if (operation == OP_EXPORT_PNG || operation == OP_EXPORT_PNG_AS) {
+                    lastPngUri = uri;
+                    lastPngName = name;
                 } else {
                     lastExportUri = uri;
                     lastExportName = name;
@@ -340,6 +372,9 @@ public class MainActivity extends GameActivity {
             } else if (operation == OP_EXPORT) {
                 lastExportUri = null;
                 lastExportName = null;
+            } else if (operation == OP_EXPORT_PNG) {
+                lastPngUri = null;
+                lastPngName = null;
             }
             nativeFilePickerResult(operation, STATUS_FAILED, error.getMessage(), null);
         } finally {
