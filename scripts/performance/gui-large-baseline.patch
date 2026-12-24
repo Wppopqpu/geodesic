@@ -1,0 +1,342 @@
+diff --git a/crates/geodesic_gui/src/chrome/algebra.rs b/crates/geodesic_gui/src/chrome/algebra.rs
+index 0ef8c96..3ceb4d3 100644
+--- a/crates/geodesic_gui/src/chrome/algebra.rs
++++ b/crates/geodesic_gui/src/chrome/algebra.rs
+@@ -5,6 +5,9 @@ use super::glass::GlassSurface;
+ use super::touch;
+ use crate::state::{GuiState, InputModifiers, TOUCH_TARGET, UiPlatform};
+ 
++#[cfg(test)]
++mod large_tests;
++
+ fn conic_renderability_hint(
+     classification: crate::geodesic_core::ConicRenderability,
+ ) -> Option<&'static str> {
+@@ -337,7 +340,9 @@ fn algebra_formula_response(
+         ui.painter()
+             .rect_filled(rect, 4.0, ui.visuals().selection.bg_fill);
+     }
+-    paint_algebra_formula(ui, math, latex, color, rect, font_size);
++    if ui.is_rect_visible(rect) {
++        paint_algebra_formula(ui, math, latex, color, rect, font_size);
++    }
+     response
+ }
+ 
+diff --git a/crates/geodesic_gui/src/math.rs b/crates/geodesic_gui/src/math.rs
+index 394dfd5..fbb30ce 100644
+--- a/crates/geodesic_gui/src/math.rs
++++ b/crates/geodesic_gui/src/math.rs
+@@ -1,7 +1,8 @@
+ //! LaTeX typesetting shared by the algebra panel and canvas captions.
+ 
+ use std::cell::RefCell;
+-use std::collections::HashMap;
++use std::collections::{HashMap, VecDeque};
++use std::sync::{Mutex, OnceLock};
+ 
+ use crate::geodesic_core::{Label, ObjectDefinition, ProjectiveLine, ProjectivePoint};
+ use bevy::prelude::Resource;
+@@ -9,6 +10,11 @@ use bevy_egui::egui;
+ 
+ /// Upper bound on cached formula layouts before the cache is dropped.
+ const MAX_CACHED_FORMULAS: usize = 2_048;
++const MAX_FORMULA_METRICS: usize = 8_192;
++const MAX_METRIC_SOURCE_BYTES: usize = 1_024;
++const METRIC_ADMISSION_INTERVAL: u8 = 64;
++
++static FORMULA_METRICS: OnceLock<Mutex<FormulaMetrics>> = OnceLock::new();
+ 
+ /// The embedded math face used to draw LaTeX.
+ ///
+@@ -30,10 +36,6 @@ impl MathTypesetting {
+     }
+ }
+ 
+-/// Paints one LaTeX formula and allocates its layout size.
+-///
+-/// Returns the row response for interaction, or a plain text response when the
+-/// embedded face or the formula cannot be laid out.
+ /// One laid-out formula anchored at the origin.
+ #[derive(Clone)]
+ struct TypesetFormula {
+@@ -48,15 +50,102 @@ struct FormulaKey {
+     color: [u8; 4],
+ }
+ 
++#[derive(Clone, PartialEq, Eq, Hash)]
++struct MetricKey {
++    latex: String,
++    font_size_pt: i64,
++}
++
++enum CachedRect {
++    Miss,
++    Hit(Option<egui::Rect>),
++}
++
++#[derive(Default)]
++struct FormulaMetrics {
++    entries: HashMap<MetricKey, Option<egui::Rect>>,
++    insertion_order: VecDeque<MetricKey>,
++    full_misses: u8,
++}
++
++impl FormulaMetrics {
++    fn insert(&mut self, key: MetricKey, rect: Option<egui::Rect>) {
++        if key.latex.len() > MAX_METRIC_SOURCE_BYTES || self.entries.contains_key(&key) {
++            return;
++        }
++        if self.entries.len() == MAX_FORMULA_METRICS {
++            // A sequential scan slightly larger than the cache must not evict
++            // every useful entry on every frame.
++            self.full_misses += 1;
++            if self.full_misses < METRIC_ADMISSION_INTERVAL {
++                return;
++            }
++            self.full_misses = 0;
++            if let Some(oldest) = self.insertion_order.pop_front() {
++                self.entries.remove(&oldest);
++            }
++        }
++        self.insertion_order.push_back(key.clone());
++        self.entries.insert(key, rect);
++    }
++}
++
+ thread_local! {
+     static FORMULA_CACHE: RefCell<HashMap<FormulaKey, Option<TypesetFormula>>> =
+         RefCell::new(HashMap::new());
++    #[cfg(test)]
++    pub(crate) static TYPESET_MISSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
++    #[cfg(test)]
++    static TRACED_TYPESET_THREAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++}
++
++fn cached_rect(latex: String, font_size_pt: i64) -> CachedRect {
++    let key = MetricKey {
++        latex,
++        font_size_pt,
++    };
++    match FORMULA_METRICS
++        .get_or_init(|| Mutex::new(FormulaMetrics::default()))
++        .lock()
++        .ok()
++        .and_then(|cache| cache.entries.get(&key).copied())
++    {
++        Some(rect) => CachedRect::Hit(rect),
++        None => CachedRect::Miss,
++    }
++}
++
++fn remember_rect(latex: String, font_size_pt: i64, formula: Option<&TypesetFormula>) {
++    let key = MetricKey {
++        latex,
++        font_size_pt,
++    };
++    if let Ok(mut cache) = FORMULA_METRICS
++        .get_or_init(|| Mutex::new(FormulaMetrics::default()))
++        .lock()
++    {
++        cache.insert(key, formula.map(|value| value.rect));
++    }
++}
++
++#[cfg(test)]
++fn record_typeset_miss() {
++    TYPESET_MISSES.with(|count| count.set(count.get() + 1));
++    crate::performance_tests::TOTAL_TYPESET_MISSES
++        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++    if std::env::var_os("GEODESIC_PERF_TRACE_CACHE").is_none() {
++        return;
++    }
++    TRACED_TYPESET_THREAD.with(|traced| {
++        if !traced.replace(true) {
++            println!("typeset_thread={:?}", std::thread::current().id());
++        }
++    });
+ }
+ 
+ /// Lays out a formula at the origin, reusing the cached result when possible.
+ ///
+-/// The cache keeps layout off the per-frame path; only the first frame for a
+-/// given formula pays for parsing and tessellation.
++/// Cached layouts can be evicted when the per-thread cache fills.
+ fn typeset(
+     font: &latex_rust::MathFont,
+     latex: &str,
+@@ -69,8 +158,11 @@ fn typeset(
+         color: color.to_array(),
+     };
+     if let Some(cached) = FORMULA_CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
++        remember_rect(latex.to_owned(), font_size_pt, cached.as_ref());
+         return cached;
+     }
++    #[cfg(test)]
++    record_typeset_miss();
+     let options = latex_rust::EguiOptions {
+         font_size_pt: latex_rust::Dim::from_i64(font_size_pt),
+         color: latex_rust::Color::rgb(color.r(), color.g(), color.b()),
+@@ -82,6 +174,7 @@ fn typeset(
+     let value = latex_rust::latex_to_shapes(latex, font, &options, egui::Pos2::ZERO, 1.0)
+         .ok()
+         .map(|(shapes, rect)| TypesetFormula { shapes, rect });
++    remember_rect(latex.to_owned(), font_size_pt, value.as_ref());
+     FORMULA_CACHE.with(|cache| {
+         let mut cache = cache.borrow_mut();
+         if cache.len() >= MAX_CACHED_FORMULAS {
+@@ -117,7 +210,7 @@ pub(crate) fn latex_size(
+     font_size_pt: i64,
+     color: egui::Color32,
+ ) -> Option<egui::Vec2> {
+-    typeset(font, latex, font_size_pt, color).map(|formula| formula.rect.size())
++    latex_rect(font, latex, font_size_pt, color).map(|rect| rect.size())
+ }
+ 
+ /// Lays out `latex` and returns its ink rectangle in egui points.
+@@ -127,6 +220,9 @@ pub(crate) fn latex_rect(
+     font_size_pt: i64,
+     color: egui::Color32,
+ ) -> Option<egui::Rect> {
++    if let CachedRect::Hit(rect) = cached_rect(latex.to_owned(), font_size_pt) {
++        return rect;
++    }
+     typeset(font, latex, font_size_pt, color).map(|formula| formula.rect)
+ }
+ 
+@@ -141,6 +237,10 @@ fn paint_formula(painter: &egui::Painter, formula: TypesetFormula, position: egu
+     painter.extend(shapes);
+ }
+ 
++/// Paints one LaTeX formula and allocates its layout size.
++///
++/// Returns the row response for interaction, or a plain text response when the
++/// embedded face or the formula cannot be laid out.
+ #[allow(
+     clippy::too_many_arguments,
+     reason = "The paint options stay explicit at the two call sites."
+@@ -157,10 +257,32 @@ pub(crate) fn paint_latex(
+     let Some(font) = typesetting.font.as_ref() else {
+         return ui.add(egui::Label::new(egui::RichText::new(latex).monospace()).sense(sense));
+     };
++    if let CachedRect::Hit(cached) = cached_rect(latex.to_owned(), font_size_pt) {
++        let Some(rect) = cached else {
++            return ui.add(egui::Label::new(egui::RichText::new(latex).monospace()).sense(sense));
++        };
++        let (allocated, response) = ui.allocate_exact_size(rect.size(), sense);
++        if ui.is_rect_visible(allocated)
++            && let Some(formula) = typeset(font, latex, font_size_pt, color)
++        {
++            if highlight {
++                ui.painter().rect_filled(
++                    allocated.expand2(egui::vec2(2.0, 1.0)),
++                    2.0,
++                    ui.visuals().selection.bg_fill,
++                );
++            }
++            paint_formula(ui.painter(), formula, allocated.min);
++        }
++        return response;
++    }
+     let Some(formula) = typeset(font, latex, font_size_pt, color) else {
+         return ui.add(egui::Label::new(egui::RichText::new(latex).monospace()).sense(sense));
+     };
+     let (allocated, response) = ui.allocate_exact_size(formula.rect.size(), sense);
++    if !ui.is_rect_visible(allocated) {
++        return response;
++    }
+     if highlight {
+         ui.painter().rect_filled(
+             allocated.expand2(egui::vec2(2.0, 1.0)),
+@@ -616,7 +738,11 @@ fn complex(re: f64, im: f64) -> String {
+ 
+ #[cfg(test)]
+ mod tests {
+-    use super::{FORMULA_CACHE, MathTypesetting, algebra_latex, label_latex, typeset};
++    use super::{
++        FORMULA_CACHE, FormulaMetrics, MAX_FORMULA_METRICS, MAX_METRIC_SOURCE_BYTES,
++        METRIC_ADMISSION_INTERVAL, MathTypesetting, MetricKey, TYPESET_MISSES, algebra_latex,
++        label_latex, latex_rect, typeset,
++    };
+     use crate::geodesic_core::{
+         Label, LineAngleBisectorBranch, LocusParameter, ObjectDefinition, ProjectivePoint,
+         TransformDefinition,
+@@ -638,6 +764,78 @@ mod tests {
+         FORMULA_CACHE.with(|cache| assert_eq!(cache.borrow().len(), 800));
+     }
+ 
++    #[test]
++    fn formula_metrics_have_bounded_entries_and_source_size() {
++        let mut metrics = FormulaMetrics::default();
++        for index in 0..=MAX_FORMULA_METRICS {
++            metrics.insert(
++                MetricKey {
++                    latex: format!("x_{index}"),
++                    font_size_pt: 11,
++                },
++                Some(egui::Rect::ZERO),
++            );
++        }
++        assert_eq!(metrics.entries.len(), MAX_FORMULA_METRICS);
++        assert!(metrics.entries.contains_key(&MetricKey {
++            latex: "x_0".to_owned(),
++            font_size_pt: 11,
++        }));
++        for index in 1..METRIC_ADMISSION_INTERVAL {
++            metrics.insert(
++                MetricKey {
++                    latex: format!("new_{index}"),
++                    font_size_pt: 11,
++                },
++                Some(egui::Rect::ZERO),
++            );
++        }
++        assert!(!metrics.entries.contains_key(&MetricKey {
++            latex: "x_0".to_owned(),
++            font_size_pt: 11,
++        }));
++        metrics.insert(
++            MetricKey {
++                latex: "x".repeat(MAX_METRIC_SOURCE_BYTES + 1),
++                font_size_pt: 11,
++            },
++            None,
++        );
++        assert_eq!(metrics.entries.len(), MAX_FORMULA_METRICS);
++    }
++
++    #[test]
++    fn formula_cache_keeps_colors_and_sizes_distinct() {
++        let font = MathTypesetting::load().font.expect("embedded math font");
++        let white = typeset(&font, "x_{12345}", 11, egui::Color32::WHITE).expect("white");
++        let red = typeset(&font, "x_{12345}", 11, egui::Color32::RED).expect("red");
++        let larger = typeset(&font, "x_{12345}", 13, egui::Color32::WHITE).expect("larger");
++        assert_eq!(white.rect, red.rect);
++        assert_ne!(format!("{:?}", white.shapes), format!("{:?}", red.shapes));
++        assert_ne!(white.rect, larger.rect);
++    }
++
++    #[test]
++    fn formula_metrics_are_reused_on_another_thread() {
++        const LATEX: &str = r"x_{87291}";
++        let first = std::thread::spawn(|| {
++            let font = MathTypesetting::load().font.expect("embedded math font");
++            latex_rect(&font, LATEX, 11, egui::Color32::WHITE).expect("layout")
++        })
++        .join()
++        .expect("first thread");
++        let second = std::thread::spawn(|| {
++            let font = MathTypesetting::load().font.expect("embedded math font");
++            TYPESET_MISSES.with(|count| count.set(0));
++            let rect = latex_rect(&font, LATEX, 11, egui::Color32::RED).expect("cached layout");
++            assert_eq!(TYPESET_MISSES.with(std::cell::Cell::get), 0);
++            rect
++        })
++        .join()
++        .expect("second thread");
++        assert_eq!(first, second);
++    }
++
+     #[test]
+     fn labels_stay_math_italic_only_when_they_are_one_letter() {
+         assert_eq!(label_latex(&label("A")), "A");

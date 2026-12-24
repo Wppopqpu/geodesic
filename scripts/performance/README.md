@@ -35,7 +35,9 @@ measurement report.
 
 Use a new output prefix for every run; the runner refuses to overwrite its
 `.stdout`, `.stderr`, `.json`, or `.profile` files. Output records include
-wall time, child CPU time, estimated other CPU time and process checks.
+wall time, child CPU time, Linux child peak RSS in KiB, estimated other CPU
+time and process checks. Peak RSS covers the entire child process, including
+startup and warmup; it is not a per-frame allocation measurement.
 
 ```bash
 python scripts/performance/measure.py --output "$WORKDIR/points-load" -- \
@@ -104,7 +106,10 @@ For the real GUI recovery and frame experiment, run the ignored test binary
 directly, once per pane count. It uses an in-memory recovery backend, warms up
 30 frames, and reports 120 `frame_ns` values plus one `recovery_apply_ns`.
 It measures the elapsed interval between Bevy `First` and `Last`, not GPU
-completion time. `GEODESIC_PERF_FRAMES` changes the measured-frame count.
+completion time. `GEODESIC_PERF_FRAMES` and `GEODESIC_PERF_WARMUP` change the
+measured-frame and warmup counts. Each frame also reports the algebra panel
+width and the number of formula shape-cache misses across test-process threads.
+`GEODESIC_PERF_TRACE_CACHE=1` reports each thread's first typesetting miss.
 
 ```bash
 GEODESIC_PERF_PROJECT="$WORKDIR/inputs/polygon750.geodesic.lisp" \
@@ -117,6 +122,32 @@ Repeat with `GEODESIC_PERF_PANES=2` and another output prefix. The test opens a
 real desktop window and requires a working display and GPU. This does not
 measure Android, GPU completion, or the time spent parsing a recovery file at
 startup.
+
+For the 5000-point investigation use three warmup frames and 40 measured frames:
+
+```bash
+GEODESIC_PERF_PROJECT="$WORKDIR/inputs/points5000.geodesic.lisp" \
+GEODESIC_PERF_PANES=1 GEODESIC_PERF_WARMUP=3 GEODESIC_PERF_FRAMES=40 \
+GEODESIC_PERF_TRACE_CACHE=1 \
+python scripts/performance/measure.py --output "$WORKDIR/gui-points" -- \
+  "$GUI_TEST" --ignored --exact performance_tests::measure_recovered_project_frames --nocapture
+```
+
+To reproduce the baseline, make a disposable copy of the complete current
+workspace and run `patch -R -p1 < scripts/performance/gui-large-baseline.patch`
+inside that copy. Build its GUI test executable and run the same command with
+`GEODESIC_PERF_FRAMES=10`, a fresh output prefix, and that executable as
+`GUI_TEST`. The reverse patch restores the pre-optimization production math and
+algebra code while retaining the newer measurement harness. Baseline
+`frame_typeset_misses` values are zero because the restored code does not update
+the new counter; they are not evidence of cache hits. Never apply the patch to a
+workspace containing changes you need to keep.
+
+The known independent side-panel width bug changes the viewport during the
+measurement; record `frame_algebra_width` and do not interpret these runs as a
+fixed-layout benchmark. The first visit to a formula still needs real layout.
+The test measures actual desktop scheduling, but input interaction and visible
+undefined text are separately exercised by the egui regression tests.
 
 The shared recovery systems can also be measured without a display. The test
 uses a newly created scratch file and refuses to overwrite an existing path.

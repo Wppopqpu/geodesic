@@ -83,6 +83,7 @@ record = {
     "precheck_idle_fraction": idle,
     "elapsed_seconds": elapsed,
     "child_cpu_seconds": child_cpu,
+    "child_max_rss_kib": after_usage.ru_maxrss,
     "other_busy_seconds_estimate": max(0, busy - child_cpu),
     "post_conflicts": conflicts(),
     "returncode": result.returncode,

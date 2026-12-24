@@ -5,6 +5,9 @@ use super::glass::GlassSurface;
 use super::touch;
 use crate::state::{GuiState, InputModifiers, TOUCH_TARGET, UiPlatform};
 
+#[cfg(test)]
+mod large_tests;
+
 fn conic_renderability_hint(
     classification: crate::geodesic_core::ConicRenderability,
 ) -> Option<&'static str> {
@@ -337,7 +340,9 @@ fn algebra_formula_response(
         ui.painter()
             .rect_filled(rect, 4.0, ui.visuals().selection.bg_fill);
     }
-    paint_algebra_formula(ui, math, latex, color, rect, font_size);
+    if ui.is_rect_visible(rect) {
+        paint_algebra_formula(ui, math, latex, color, rect, font_size);
+    }
     response
 }
 
