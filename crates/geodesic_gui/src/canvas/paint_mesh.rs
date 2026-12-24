@@ -29,10 +29,15 @@ struct PaintInputs {
     origin: Vec2,
     view_scale: f32,
     render_size: Vec2,
+    pixel_scale: f32,
     palette: crate::presentation::CanvasPalette,
 }
 
 impl PaintInputs {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "The cache key includes each independent pane rendering input."
+    )]
     fn new(
         document: &Document,
         pointer: &PanePointer,
@@ -40,6 +45,7 @@ impl PaintInputs {
         view: PaneView,
         origin: Vec2,
         render_size: Vec2,
+        pixel_scale: f32,
         palette: crate::presentation::CanvasPalette,
     ) -> Self {
         Self {
@@ -50,6 +56,7 @@ impl PaintInputs {
             origin,
             view_scale: view.scale,
             render_size,
+            pixel_scale,
             palette,
         }
     }
@@ -174,6 +181,7 @@ fn paint_pane(
         pane.view,
         origin,
         render_size,
+        pixel_scale,
         palette,
     );
     if can_reuse_mesh(
@@ -329,6 +337,7 @@ mod tests {
             view,
             view.translation,
             size,
+            1.0,
             canvas_palette(Some(WindowTheme::Light)),
         )
     }
@@ -366,6 +375,7 @@ mod tests {
             },
             view.translation,
             size,
+            1.0,
             canvas_palette(Some(WindowTheme::Light)),
         );
         assert_ne!(base, zoomed, "a view change repaints");
@@ -380,6 +390,7 @@ mod tests {
             view,
             view.translation,
             size,
+            1.0,
             canvas_palette(Some(WindowTheme::Dark)),
         );
         assert_ne!(base, dark, "a palette change repaints");
@@ -395,6 +406,72 @@ mod tests {
         state.active_pane_mut().pointer.cursor_world = Some(Vec2::ONE);
         let hovered = inputs(&state, view, size);
         assert_ne!(edited, hovered, "pointer movement repaints");
+    }
+
+    #[test]
+    fn pixel_scale_change_invalidates_the_mesh() {
+        let state = GuiState::default();
+        let view = PaneView::default();
+        let size = Vec2::new(640.0, 480.0);
+        let base = inputs(&state, view, size);
+        let scaled = PaintInputs::new(
+            state.workspace.active(),
+            &state.pane(crate::state::PaneSlot::Left).pointer,
+            state.active_tool,
+            view,
+            view.translation,
+            size,
+            2.0,
+            canvas_palette(Some(WindowTheme::Light)),
+        );
+        assert_ne!(base, scaled);
+    }
+
+    #[test]
+    #[ignore = "manual CPU baseline for two-pane canvas tessellation"]
+    fn benchmark_two_pane_tessellation() {
+        let mut state = GuiState::default();
+        for index in 0..500 {
+            state
+                .project
+                .construction
+                .apply(geodesic_core::GeoCommand::AddPoint {
+                    label: Label::parse(format!("P{index}")).expect("label"),
+                    point: geodesic_core::ProjectivePoint::real_affine(
+                        f64::from(index % 20 - 10),
+                        f64::from(index / 20 - 12),
+                    ),
+                })
+                .expect("point");
+        }
+        state.preview_snapshot = state.project.construction.evaluate().ok();
+        let scene = state.scene();
+        let palette = canvas_palette(Some(WindowTheme::Light));
+        let mut painter = crate::path_renderer::PathPainter::default();
+        painter.set_pixel_scale(1.0);
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            for (size, scale) in [
+                (Vec2::new(200.0, 400.0), 0.1),
+                (Vec2::new(440.0, 400.0), 0.2),
+            ] {
+                painter.clear();
+                super::super::paint::paint_scene(
+                    &mut painter,
+                    &scene,
+                    size,
+                    Vec2::ZERO,
+                    scale,
+                    palette,
+                    0.0,
+                );
+                std::hint::black_box(painter.mesh());
+            }
+        }
+        eprintln!(
+            "two-pane baseline: 500 points, 100 pairs, {:?}",
+            start.elapsed(),
+        );
     }
 
     /// A batch that already owns a mesh handle, as after one paint.

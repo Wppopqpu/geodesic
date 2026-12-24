@@ -151,6 +151,10 @@ fn show_algebra_list(
     math: &crate::math::MathTypesetting,
     platform: UiPlatform,
 ) {
+    let document_id = state.workspace.active_id();
+    let document = state.workspace.active_mut();
+    let revision = document.edit_revision;
+    let snapshot = document.take_algebra_snapshot();
     let content_height = ui.available_height();
     egui::ScrollArea::vertical()
         .id_salt("algebra_scroll")
@@ -158,12 +162,15 @@ fn show_algebra_list(
         .hscroll(true)
         .max_height(content_height)
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
-        .show(ui, |ui| match state.project.construction.evaluate() {
-            Ok(snapshot) => show_algebra_entries(ui, state, math, &snapshot, platform),
+        .show(ui, |ui| match &snapshot {
+            Ok(snapshot) => show_algebra_entries(ui, state, math, snapshot, platform),
             Err(error) => {
-                ui.colored_label(egui::Color32::RED, error.to_string());
+                ui.colored_label(egui::Color32::RED, error);
             }
         });
+    if let Some(document) = state.workspace.document_mut(document_id) {
+        document.algebra_snapshot = Some((revision, snapshot));
+    }
 }
 
 /// Narrow rail left by a collapsed Algebra panel, with its expand affordance.

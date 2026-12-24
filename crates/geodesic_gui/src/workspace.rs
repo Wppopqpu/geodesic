@@ -6,7 +6,7 @@ use geodesic_core::Label;
 use geodesic_document::Project;
 
 use crate::history::{DocumentSnapshot, History};
-use crate::pane::{Pane, PaneSet, PaneSlot};
+use crate::pane::{DragPreview, Pane, PaneSet, PaneSlot};
 
 /// Stable identity of one open document in a [`Workspace`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -41,6 +41,10 @@ pub(crate) struct Document {
     /// Monotonic revision of `preview_snapshot`, so pane paint caches notice a
     /// shared snapshot change even when the pointer is in the other pane.
     pub(crate) preview_revision: u64,
+    /// Project revision and drag preview used to produce `preview_snapshot`.
+    pub(crate) preview_source: Option<(u64, Option<DragPreview>)>,
+    /// Cached formal evaluation for the algebra panel, excluding drag previews.
+    pub(crate) algebra_snapshot: Option<(u64, Result<geodesic_core::GeometrySnapshot, String>)>,
     pub(crate) tool_inputs: Vec<Label>,
     /// First object chosen by the marking tool, awaiting its counterpart.
     pub(crate) mark_pending: Option<MarkPending>,
@@ -67,6 +71,8 @@ impl Document {
             history: History::default(),
             preview_snapshot: None,
             preview_revision: 0,
+            preview_source: None,
+            algebra_snapshot: None,
             tool_inputs: Vec::new(),
             mark_pending: None,
             regular_polygon_input: None,
@@ -312,6 +318,8 @@ impl Document {
         self.clear_selection();
         self.history = History::default();
         self.preview_snapshot = None;
+        self.preview_source = None;
+        self.algebra_snapshot = None;
         self.preview_revision = self.preview_revision.wrapping_add(1);
         self.tool_inputs.clear();
         self.regular_polygon_input = None;
@@ -372,6 +380,20 @@ impl Document {
 }
 
 impl Document {
+    /// Takes the cached formal evaluation, refreshing it when the project changed.
+    pub(crate) fn take_algebra_snapshot(
+        &mut self,
+    ) -> Result<geodesic_core::GeometrySnapshot, String> {
+        match self.algebra_snapshot.take() {
+            Some((revision, snapshot)) if revision == self.edit_revision => snapshot,
+            _ => self
+                .project
+                .construction
+                .evaluate()
+                .map_err(|error| error.to_string()),
+        }
+    }
+
     /// How many times an object was chosen as input of the active tool.
     ///
     /// Each occurrence earns its own highlight ring on the canvas.
@@ -520,6 +542,22 @@ mod tests {
     use crate::pane::{PaneSlot, PaneView};
     use bevy::prelude::Vec2;
     use geodesic_core::Label;
+
+    #[test]
+    fn algebra_cache_is_reused_only_for_its_document_revision() {
+        let mut workspace = Workspace::default();
+        let document = workspace.active_mut();
+        let revision = document.edit_revision;
+        document.algebra_snapshot = Some((revision, Err("cached result".to_owned())));
+        assert_eq!(
+            document.take_algebra_snapshot().expect_err("cached error"),
+            "cached result",
+        );
+
+        document.algebra_snapshot = Some((revision, Err("stale result".to_owned())));
+        document.mark_edited();
+        assert!(document.take_algebra_snapshot().is_ok());
+    }
 
     #[test]
     fn new_file_adds_an_untitled_tab_and_activates_it() {

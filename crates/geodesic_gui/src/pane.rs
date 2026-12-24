@@ -258,7 +258,7 @@ pub(crate) enum DragTarget {
     Polygon { label: Label, origin: Vec2 },
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) enum DragPreview {
     Point {
         label: Label,

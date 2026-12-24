@@ -49,12 +49,8 @@ pub(crate) fn preview_snapshot(state: &GuiState) -> Option<geodesic_core::Geomet
 /// Keeps every visible document's shared preview snapshot current.
 ///
 /// A document shown in both panes is evaluated once. The snapshot is cached
-/// per document revision; while a drag preview is active it follows the
-/// pointer and is refreshed every frame.
-pub(crate) fn refresh_preview_snapshots(
-    mut state: ResMut<GuiState>,
-    mut evaluated: Local<Vec<(DocumentId, u64, bool)>>,
-) {
+/// per document revision and drag preview; unchanged previews reuse the result.
+pub(crate) fn refresh_preview_snapshots(mut state: ResMut<GuiState>) {
     // One request per document; a drag preview from either pane wins so the
     // document is evaluated once and both panes show it.
     let mut requests: Vec<(DocumentId, Option<DragPreview>)> = Vec::new();
@@ -68,34 +64,35 @@ pub(crate) fn refresh_preview_snapshots(
             requests.push((pane.document, pane.pointer.preview.clone()));
         }
     }
-    let mut next = Vec::with_capacity(requests.len());
     for (id, preview) in requests {
         let revision = state
             .workspace
             .document(id)
             .map_or(0, |document| document.edit_revision);
-        let has_preview = preview.is_some();
-        let key = (id, revision, has_preview);
-        if !has_preview && evaluated.contains(&key) {
-            next.push(key);
+        let key = (revision, preview);
+        let cached_for_revision = state
+            .workspace
+            .document(id)
+            .is_some_and(|document| document.preview_source.as_ref() == Some(&key));
+        if cached_for_revision {
             continue;
         }
         if let Some(document) = state.workspace.document_mut(id) {
-            let snapshot = preview_snapshot_from(document, preview.as_ref());
+            let snapshot = preview_snapshot_from(document, key.1.as_ref());
             document.preview_snapshot = snapshot;
+            document.preview_source = Some(key);
             document.preview_revision = document.preview_revision.wrapping_add(1);
         }
-        next.push(key);
     }
-    *evaluated = next;
 }
 
 #[cfg(test)]
 mod tests {
     use super::refresh_preview_snapshots;
-    use crate::state::{DocumentId, GuiState, PaneSlot};
+    use crate::state::{DocumentId, DragPreview, GuiState, PaneSlot};
     use bevy::app::App;
     use bevy::prelude::Update;
+    use geodesic_core::{Label, ProjectivePoint};
 
     /// The shared snapshot revision of one document.
     fn preview_revision(app: &App, id: DocumentId) -> u64 {
@@ -138,5 +135,86 @@ mod tests {
         app.world_mut().resource_mut::<GuiState>().sync_lisp_draft();
         app.update();
         assert_ne!(preview_revision(&app, id), first);
+    }
+
+    #[test]
+    fn hidden_document_reuses_its_snapshot_until_edited() {
+        let mut app = App::new();
+        app.insert_resource(GuiState::default());
+        app.add_systems(Update, refresh_preview_snapshots);
+        app.update();
+        let first_id = app.world().resource::<GuiState>().workspace.active_id();
+        let first_revision = preview_revision(&app, first_id);
+
+        let second_id = app
+            .world_mut()
+            .resource_mut::<GuiState>()
+            .workspace
+            .new_untitled();
+        app.update();
+        {
+            let mut state = app.world_mut().resource_mut::<GuiState>();
+            assert!(state.workspace.activate(first_id));
+        }
+        app.update();
+        assert_eq!(preview_revision(&app, first_id), first_revision);
+
+        {
+            let mut state = app.world_mut().resource_mut::<GuiState>();
+            assert!(state.workspace.activate(second_id));
+            state
+                .workspace
+                .document_mut(first_id)
+                .expect("document")
+                .sync_lisp_draft();
+        }
+        app.update();
+        assert_eq!(preview_revision(&app, first_id), first_revision);
+        assert!(
+            app.world_mut()
+                .resource_mut::<GuiState>()
+                .workspace
+                .activate(first_id),
+        );
+        app.update();
+        assert_ne!(preview_revision(&app, first_id), first_revision);
+    }
+
+    #[test]
+    fn unchanged_drag_preview_reuses_the_snapshot() {
+        let mut state = GuiState::default();
+        state.replace_project(geodesic_io::load("(geodesic 1 (point A 0 0))").expect("project"));
+        let id = state.workspace.active_id();
+        let label = Label::parse("A").expect("label");
+        state.active_pane_mut().pointer.preview = Some(DragPreview::Point {
+            label: label.clone(),
+            point: ProjectivePoint::real_affine(1.0, 2.0),
+        });
+        let mut app = App::new();
+        app.insert_resource(state);
+        app.add_systems(Update, refresh_preview_snapshots);
+        app.update();
+        let first = preview_revision(&app, id);
+        app.update();
+        assert_eq!(preview_revision(&app, id), first);
+
+        app.world_mut()
+            .resource_mut::<GuiState>()
+            .active_pane_mut()
+            .pointer
+            .preview = Some(DragPreview::Point {
+            label,
+            point: ProjectivePoint::real_affine(2.0, 3.0),
+        });
+        app.update();
+        let moved = preview_revision(&app, id);
+        assert_ne!(moved, first);
+        app.world_mut()
+            .resource_mut::<GuiState>()
+            .active_pane_mut()
+            .pointer
+            .preview = None;
+        app.update();
+        assert_ne!(preview_revision(&app, id), moved);
     }
 }

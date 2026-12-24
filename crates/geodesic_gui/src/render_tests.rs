@@ -16,9 +16,153 @@ fn capture_canvas_paths() {
     let mut state = GuiState::default();
     add_styled_points(&mut state, scale);
     add_styled_lines(&mut state, scale);
+    add_line_marks(&mut state, scale);
     add_bounded_objects(&mut state);
     state.selected = Some(Label::parse("selected").expect("label"));
     run_capture(state, capture_dpi(), scale);
+}
+
+#[test]
+#[ignore = "requires a display/GPU; checks two independent canvas viewports"]
+fn capture_two_panes_large_coordinates() {
+    let mut app = App::new();
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "Geodesic two-pane regression".to_owned(),
+                    resolution: WindowResolution::new(640, 400).with_scale_factor_override(1.0),
+                    ..default()
+                }),
+                ..default()
+            })
+            .set(WinitPlugin {
+                run_on_any_thread: true,
+            }),
+    )
+    .insert_resource(ClearColor(Color::WHITE))
+    .insert_resource(two_pane_state())
+    .add_systems(Startup, setup_two_pane_cameras)
+    .add_systems(
+        Update,
+        (refresh_preview_snapshots, draw_canvas, capture_two_panes).chain(),
+    );
+    assert_eq!(app.run(), AppExit::Success);
+}
+
+fn two_pane_state() -> GuiState {
+    let mut state = GuiState::default();
+    state
+        .project
+        .construction
+        .apply(GeoCommand::AddPoint {
+            label: Label::parse("A").expect("label"),
+            point: ProjectivePoint::real_affine(16_777_217.0, 0.0),
+        })
+        .expect("point");
+    state.sync_lisp_draft();
+    state.set_right_pane_visible(true);
+    for (slot, min_x, max_x, scale) in [
+        (PaneSlot::Left, 0.0, 200.0, 0.1),
+        (PaneSlot::Right, 200.0, 640.0, 0.2),
+    ] {
+        let pane = state.workspace.panes_mut().pane_mut(slot);
+        pane.rect = Rect::from_corners(Vec2::new(min_x, 0.0), Vec2::new(max_x, 400.0));
+        pane.view = PaneView {
+            translation: Vec2::new(16_777_216.0, 0.0),
+            scale,
+        };
+    }
+    state
+}
+
+fn setup_two_pane_cameras(mut commands: Commands) {
+    use bevy::camera::Viewport;
+    use bevy::camera::visibility::RenderLayers;
+
+    for (slot, x, width, scale) in [
+        (PaneSlot::Left, 0, 200, 0.1),
+        (PaneSlot::Right, 200, 440, 0.2),
+    ] {
+        commands.spawn((
+            Camera2d,
+            Camera {
+                order: isize::try_from(slot.index()).unwrap_or(0),
+                viewport: Some(Viewport {
+                    physical_position: UVec2::new(x, 0),
+                    physical_size: UVec2::new(width, 400),
+                    ..default()
+                }),
+                clear_color: if slot == PaneSlot::Left {
+                    ClearColorConfig::Default
+                } else {
+                    ClearColorConfig::None
+                },
+                ..default()
+            },
+            Transform::from_xyz(16_777_216.0, 0.0, 0.0),
+            Msaa::Sample4,
+            Projection::Orthographic(OrthographicProjection {
+                scale,
+                ..OrthographicProjection::default_2d()
+            }),
+            RenderLayers::layer(slot.index()),
+        ));
+    }
+}
+
+fn capture_two_panes(
+    mut commands: Commands,
+    mut frames: Local<u32>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    *frames += 1;
+    if *frames == 30 {
+        commands.spawn(Screenshot::primary_window()).observe(
+            |capture: On<ScreenshotCaptured>, mut exit: MessageWriter<AppExit>| {
+                let image = &capture.event().image;
+                for (x, name) in [(110, "left"), (425, "right")] {
+                    let color = image.get_color_at(x, 200).expect("pixel").to_srgba();
+                    assert!(
+                        color.red < 0.8 || color.green < 0.8 || color.blue < 0.8,
+                        "{name} pane point at x={x}: {color:?}",
+                    );
+                }
+                exit.write(AppExit::Success);
+            },
+        );
+    }
+    if *frames == 600 {
+        exit.write(AppExit::error());
+    }
+}
+
+/// Keeps the tested line portions visible under mark-based line trimming.
+fn add_line_marks(state: &mut GuiState, scale: f32) {
+    for (name, y) in [("line_mark_top", 100.0), ("line_mark_bottom", -100.0)] {
+        state
+            .project
+            .construction
+            .apply(GeoCommand::AddPoint {
+                label: Label::parse(name).expect("label"),
+                point: ProjectivePoint::real_affine(150.0 * f64::from(scale), y * f64::from(scale)),
+            })
+            .expect("line mark point");
+    }
+    for (track, point) in [
+        ("horizontal", "selected"),
+        ("horizontal", "red"),
+        ("phase_real", "line_mark_top"),
+        ("phase_real", "line_mark_bottom"),
+    ] {
+        state.project.marks.insert(
+            geodesic_document::MarkKey {
+                track: Label::parse(track).expect("track"),
+                point: Label::parse(point).expect("point"),
+            },
+            geodesic_document::MarkKind::Ordinary,
+        );
+    }
 }
 
 /// Numeric environment override, or `default` when unset or unparsable.
