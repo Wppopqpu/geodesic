@@ -208,6 +208,40 @@ fn round_trips_bounded_objects_and_affine_constructions() {
 }
 
 #[test]
+fn etc_center_round_trip_preserves_dynamic_and_degenerate_definitions() {
+    let source =
+        "(geodesic 1 (point Z1 0 0) (point Z2 4 0) (point Z3 2 0) (etc_center A 1 Z1 Z2 Z3))";
+    let project = load(source).expect("degenerate project");
+    let saved = save(&project);
+    assert!(saved.contains("(etc_center A 1 Z1 Z2 Z3)"), "{saved}");
+    let mut restored = load(&saved).expect("reload");
+    assert_eq!(save(&restored), saved);
+    assert!(
+        restored
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse("A").expect("label"))
+            .is_none(),
+    );
+    restored
+        .construction
+        .apply(geodesic_core::GeoCommand::MovePoint {
+            label: Label::parse("Z3").expect("label"),
+            point: geodesic_core::ProjectivePoint::real_affine(0.0, 3.0),
+        })
+        .expect("recover");
+    let snapshot = restored.construction.evaluate().expect("snapshot");
+    let Some(geodesic_core::GeometricObject::Point(point)) =
+        snapshot.object(&Label::parse("A").expect("label"))
+    else {
+        panic!("center")
+    };
+    let affine = geodesic_core::real_affine_point(point).expect("affine");
+    assert!((affine.x - 1.0).abs() < 1e-10 && (affine.y - 1.0).abs() < 1e-10);
+}
+
+#[test]
 fn round_trips_triangle_centers_after_their_vertices() {
     let source = "(geodesic 1 (point Z1 0 0) (point Z2 6 0) (point Z3 0 6) (triangle_center A Z1 Z2 Z3 1 2 3) (triangle_center B Z1 Z2 Z3 1 -1 0))";
     let project = load(source).expect("project");

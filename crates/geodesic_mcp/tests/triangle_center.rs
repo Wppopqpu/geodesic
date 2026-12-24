@@ -3,6 +3,26 @@ mod common;
 use common::{Session, TestResult};
 
 #[test]
+fn applies_etc_center_through_json_rpc() -> TestResult {
+    let mut session = Session::start()?;
+    let project = session.apply(1, "(geodesic 1 (point A 0 0) (point B 4 0) (point C 0 3))",
+        &serde_json::json!({"op":"add_etc_center","label":"I","id":1,"first":"A","second":"B","third":"C"}))?;
+    assert!(project.contains("(etc_center I 1 A B C)"), "{project}");
+    let response = session.request(&serde_json::json!({
+        "jsonrpc":"2.0","id":2,"method":"eval","params":{"project":project}
+    }))?;
+    assert!(
+        response["result"]["objects"]
+            .as_array()
+            .expect("objects")
+            .iter()
+            .any(|item| item == "I"),
+    );
+    session.finish();
+    Ok(())
+}
+
+#[test]
 fn applies_triangle_center_through_json_rpc() -> TestResult {
     let mut session = Session::start()?;
     let project = "(geodesic 1 (point A 0 0) (point B 6 0) (point C 0 6))";

@@ -24,6 +24,14 @@ const MAX_DEPTH: usize = 256;
 /// Returns an error for unsupported symbols, malformed expressions, division by
 /// zero, or results that are not finite.
 pub fn evaluate(expression: &str, triangle: &ReferenceTriangle) -> Result<f64, EtcError> {
+    parse(expression)?.evaluate(triangle)
+}
+
+pub(crate) fn validate(expression: &str) -> Result<(), EtcError> {
+    parse(expression).map(|_| ())
+}
+
+fn parse(expression: &str) -> Result<Expr, EtcError> {
     let tokens = tokenize(expression)?;
     if tokens.is_empty() {
         return Err(EtcError::EmptyExpression);
@@ -40,7 +48,7 @@ pub fn evaluate(expression: &str, triangle: &ReferenceTriangle) -> Result<f64, E
             found: token.describe(),
         });
     }
-    parsed.evaluate(triangle)
+    Ok(parsed)
 }
 
 #[derive(Debug, Clone, PartialEq)]

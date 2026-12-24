@@ -494,9 +494,26 @@ fn dispatch_arcs(
             "midpoint",
         ),
         "triangle_center" if fields.len() == 8 => add_triangle_center(construction, fields),
+        "etc_center" if fields.len() == 6 => add_etc_center(construction, fields),
         _ => return Ok(None),
     };
     Ok(Some(result?))
+}
+
+fn add_etc_center(construction: &mut Construction, fields: &[&str]) -> Result<String, String> {
+    apply_relation(
+        construction,
+        GeoCommand::AddEtcCenter {
+            label: parse_label(fields[1])?,
+            id: fields[2]
+                .parse()
+                .map_err(|_| "ETC id must be an unsigned integer".to_owned())?,
+            first: parse_label(fields[3])?,
+            second: parse_label(fields[4])?,
+            third: parse_label(fields[5])?,
+        },
+        "ETC center",
+    )
 }
 
 /// Adds a barycentric center of three existing points.

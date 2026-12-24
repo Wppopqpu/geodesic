@@ -72,6 +72,61 @@ fn malformed_center_expression_reports_component_count() {
 }
 
 #[test]
+fn cyclic_coordinates_rotate_complete_symbols_and_preserve_functions() {
+    let detail = CenterDetail {
+        kind: CenterKind::Barycentric,
+        coordinates: "SA + 2a + cosA : :".to_owned(),
+        description: None,
+    };
+    detail.validate().expect("cyclic syntax");
+    let weights = detail.barycentric(&triangle()).expect("cyclic weights");
+    for (actual, expected) in weights.into_iter().zip([31.25, 24.0625, 14.625]) {
+        assert!((actual - expected).abs() < 1e-10, "{actual} != {expected}");
+    }
+    let trilinear = CenterDetail {
+        kind: CenterKind::Trilinear,
+        coordinates: "a : :".to_owned(),
+        description: None,
+    };
+    assert_eq!(
+        trilinear.barycentric(&triangle()).expect("trilinear"),
+        [16.0, 25.0, 36.0],
+    );
+}
+
+#[test]
+fn cyclic_shorthand_rejects_ambiguous_and_unsupported_forms() {
+    for coordinates in [
+        "a : b :",
+        "a : : c",
+        " : b : c",
+        " : :",
+        "a : q : c",
+        "q : :",
+    ] {
+        let detail = CenterDetail {
+            kind: CenterKind::Barycentric,
+            coordinates: coordinates.to_owned(),
+            description: None,
+        };
+        assert!(detail.validate().is_err(), "accepted {coordinates}");
+        assert!(
+            detail.barycentric(&triangle()).is_err(),
+            "evaluated {coordinates}",
+        );
+    }
+    let detail = CenterDetail {
+        kind: CenterKind::Barycentric,
+        coordinates: "a".to_owned(),
+        description: None,
+    };
+    assert!(matches!(
+        detail.validate(),
+        Err(EtcError::ComponentCount { found: 1 })
+    ));
+}
+
+#[test]
 fn zero_homogeneous_weights_are_rejected() {
     let detail = CenterDetail {
         kind: CenterKind::Barycentric,

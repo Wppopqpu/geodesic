@@ -257,6 +257,18 @@ fn derived_command(
             third: json_label(command, "third")?,
             weights: json_weights(command)?,
         }),
+        "add_etc_center" => Ok(GeoCommand::AddEtcCenter {
+            label: json_label(command, "label")?,
+            id: command
+                .get("id")
+                .and_then(serde_json::Value::as_u64)
+                .map(u32::try_from)
+                .and_then(Result::ok)
+                .ok_or_else(|| "command.id must be an unsigned integer".to_owned())?,
+            first: json_label(command, "first")?,
+            second: json_label(command, "second")?,
+            third: json_label(command, "third")?,
+        }),
         "add_perpendicular_bisector" => Ok(GeoCommand::AddPerpendicularBisector {
             label: json_label(command, "label")?,
             first: json_label(command, "first")?,

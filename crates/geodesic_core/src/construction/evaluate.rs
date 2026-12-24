@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use crate::projective::{
     angle_bisector, line_angle_bisector, line_through, midpoint, parallel_through,
     perpendicular_bisector, perpendicular_foot, perpendicular_through, real_affine_point,
@@ -8,6 +6,9 @@ use crate::projective::{
 use crate::{
     EvaluationError, Label, ProjectiveError, ProjectivePoint, RealAffinePoint, STANDARD_PRECISION,
 };
+use std::collections::BTreeMap;
+
+mod centers;
 
 use super::supporting_locus::SupportingLocus;
 use super::transform::{ComplexAffineTransform, TransformDefinition, TransformError};
@@ -95,6 +96,17 @@ impl Construction {
         match definition {
             ObjectDefinition::FreePoint(point) => Ok(GeometricObject::Point(*point)),
             ObjectDefinition::FreeLine(line) => Ok(GeometricObject::Line(*line)),
+            _ => self.evaluate_dependent_definition(label, definition, context),
+        }
+    }
+
+    fn evaluate_dependent_definition(
+        &self,
+        label: &Label,
+        definition: &ObjectDefinition,
+        context: &mut EvaluationContext,
+    ) -> Result<GeometricObject, EvaluationError> {
+        match definition {
             ObjectDefinition::LineThrough { .. }
             | ObjectDefinition::ParallelThrough { .. }
             | ObjectDefinition::PerpendicularThrough { .. } => {
@@ -107,6 +119,7 @@ impl Construction {
             | ObjectDefinition::Ray { .. }
             | ObjectDefinition::Vector { .. }
             | ObjectDefinition::Midpoint { .. }
+            | ObjectDefinition::EtcCenter { .. }
             | ObjectDefinition::TriangleCenter { .. }
             | ObjectDefinition::PerpendicularBisector { .. }
             | ObjectDefinition::PerpendicularFoot { .. }
@@ -141,6 +154,7 @@ impl Construction {
             | ObjectDefinition::Transformed { .. } => {
                 self.evaluate_derived(label, definition, context)
             }
+            _ => unreachable!("only dependent objects are routed here"),
         }
     }
 
@@ -264,14 +278,9 @@ impl Construction {
             ObjectDefinition::Midpoint { first, second } => Ok(GeometricObject::Point(
                 self.midpoint_dependency(label, first, second, context)?,
             )),
-            ObjectDefinition::TriangleCenter {
-                first,
-                second,
-                third,
-                weights,
-            } => Ok(GeometricObject::Point(self.triangle_center_dependency(
-                label, first, second, third, *weights, context,
-            )?)),
+            ObjectDefinition::TriangleCenter { .. } | ObjectDefinition::EtcCenter { .. } => {
+                self.evaluate_triangle_center(label, definition, context)
+            }
             ObjectDefinition::PerpendicularBisector { first, second } => Ok(GeometricObject::Line(
                 perpendicular_bisector(
                     self.point_dependency(label, first, context)?,
@@ -1074,6 +1083,7 @@ fn is_recoverably_undefined(error: &EvaluationError) -> bool {
     matches!(
         error,
         EvaluationError::Projective { .. }
+            | EvaluationError::EtcCenter { .. }
             | EvaluationError::Polygon { .. }
             | EvaluationError::MissingPolygonVertex { .. }
             | EvaluationError::UndefinedDependency { .. },

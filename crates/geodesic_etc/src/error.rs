@@ -22,6 +22,9 @@ pub enum EtcError {
     /// A center expression does not have exactly three homogeneous components.
     #[error("ETC expression has {found} components, expected 3")]
     ComponentCount { found: usize },
+    /// Only `x : :` is an unambiguous cyclic shorthand.
+    #[error("ETC expression has incomplete or ambiguous coordinate components")]
+    PartialCoordinates,
     /// A character outside the supported ETC vocabulary was found.
     #[error("unexpected character {ch:?} at byte {offset} in ETC expression")]
     UnexpectedCharacter { ch: char, offset: usize },

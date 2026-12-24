@@ -1,6 +1,147 @@
 use super::*;
 
 #[test]
+fn etc_center_tracks_vertices_and_recovers_from_degeneracy() {
+    let mut construction = Construction::new();
+    for (name, x, y) in [("A", 0.0, 0.0), ("B", 4.0, 0.0), ("C", 0.0, 3.0)] {
+        add_point(&mut construction, name, x, y);
+    }
+    construction
+        .apply(GeoCommand::AddEtcCenter {
+            label: label("I"),
+            id: 1,
+            first: label("A"),
+            second: label("B"),
+            third: label("C"),
+        })
+        .expect("incenter");
+    let position = |construction: &Construction| {
+        crate::real_affine_point(point_at(construction, "I")).expect("affine center")
+    };
+    let first = position(&construction);
+    assert!((first.x - 1.0).abs() < 1e-10 && (first.y - 1.0).abs() < 1e-10);
+    move_etc_vertex(&mut construction, 0.0, 6.0);
+    let moved = position(&construction);
+    let expected = 24.0 / (52.0_f64.sqrt() + 10.0);
+    assert!((moved.x - expected).abs() < 1e-10 && (moved.y - expected).abs() < 1e-10);
+    move_etc_vertex(&mut construction, 2.0, 0.0);
+    let snapshot = construction.evaluate().expect("snapshot");
+    assert!(snapshot.object(&label("I")).is_none());
+    assert!(snapshot.undefined().any(|(name, error)| name == &label("I")
+        && matches!(error, crate::EvaluationError::EtcCenter { .. })));
+    construction.undo().expect("undo move");
+    assert_eq!(position(&construction), moved);
+    construction.redo().expect("redo move");
+    assert!(
+        construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&label("I"))
+            .is_none(),
+    );
+    move_etc_vertex(&mut construction, 0.0, 3.0);
+    assert_eq!(position(&construction), first);
+}
+
+fn move_etc_vertex(construction: &mut Construction, x: f64, y: f64) {
+    construction
+        .apply(GeoCommand::MovePoint {
+            label: label("C"),
+            point: ProjectivePoint::real_affine(x, y),
+        })
+        .expect("move vertex");
+}
+
+#[test]
+fn etc_center_rejects_unknown_ids_and_incomplete_formulas() {
+    let mut construction = Construction::new();
+    for (name, x, y) in [("A", 0.0, 0.0), ("B", 4.0, 0.0), ("C", 0.0, 3.0)] {
+        add_point(&mut construction, name, x, y);
+    }
+    for id in [0, u32::MAX] {
+        assert!(
+            matches!(
+                construction.apply(GeoCommand::AddEtcCenter {
+                    label: label("I"),
+                    id,
+                    first: label("A"),
+                    second: label("B"),
+                    third: label("C"),
+                }),
+                Err(crate::CommandError::InvalidEtcCenter { .. })
+            ),
+            "id {id}",
+        );
+    }
+    assert!(matches!(
+        construction.apply(GeoCommand::AddEtcCenter {
+            label: label("I"),
+            id: 1,
+            first: label("missing"),
+            second: label("B"),
+            third: label("C"),
+        }),
+        Err(crate::CommandError::UnknownLabel { .. })
+    ));
+}
+
+#[test]
+fn etc_center_formula_singularity_is_recoverable() {
+    let mut construction = Construction::new();
+    for (name, x, y) in [("A", 0.0, 0.0), ("B", 4.0, 0.0), ("C", 0.0, 4.0)] {
+        add_point(&mut construction, name, x, y);
+    }
+    construction
+        .apply(GeoCommand::AddEtcCenter {
+            label: label("X"),
+            id: 101,
+            first: label("A"),
+            second: label("B"),
+            third: label("C"),
+        })
+        .expect("singular definition");
+    assert!(
+        construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&label("X"))
+            .is_none(),
+    );
+    construction
+        .apply(GeoCommand::MovePoint {
+            label: label("C"),
+            point: ProjectivePoint::real_affine(0.0, 3.0),
+        })
+        .expect("move");
+    assert!(
+        construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&label("X"))
+            .is_some(),
+    );
+}
+
+#[test]
+fn etc_center_expands_cyclic_archive_formula() {
+    let mut construction = Construction::new();
+    for (name, x, y) in [("A", 0.0, 0.0), ("B", 4.0, 0.0), ("C", 0.0, 3.0)] {
+        add_point(&mut construction, name, x, y);
+    }
+    construction
+        .apply(GeoCommand::AddEtcCenter {
+            label: label("X"),
+            id: 100,
+            first: label("A"),
+            second: label("B"),
+            third: label("C"),
+        })
+        .expect("cyclic center");
+    let point = crate::real_affine_point(point_at(&construction, "X")).expect("point");
+    assert!((point.x - 2.0).abs() < 1e-10 && (point.y + 1.0).abs() < 1e-10);
+}
+
+#[test]
 fn evaluates_bounded_objects_and_affine_constructions() {
     let mut construction = bounded_construction();
     assert_bounded_objects(&construction);

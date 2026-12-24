@@ -1,5 +1,5 @@
 (geodesic 6
   (point O 0 0)
-  (point A 0.9 -0.2)
-  (point B -0.16 0.91)
+  (point A 0.8 -0.6)
+  (point B -0.6 0.8)
   (circular_arc arc O A B))

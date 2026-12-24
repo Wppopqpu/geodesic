@@ -181,6 +181,7 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
         | Def::Ray { .. }
         | Def::Midpoint { .. }
         | Def::TriangleCenter { .. }
+        | Def::EtcCenter { .. }
         | Def::PerpendicularBisector { .. }
         | Def::AngleBisector { .. }
         | Def::LineAngleBisector { .. }
@@ -233,6 +234,17 @@ fn straight_latex(definition: &ObjectDefinition) -> String {
             third,
             weights,
         } => triangle_center_latex(first, second, third, *weights),
+        ObjectDefinition::EtcCenter {
+            id,
+            first,
+            second,
+            third,
+        } => format!(
+            r"= \mathrm{{ETC}}_{{{id}}}\left({},\ {},\ {}\right)",
+            label_latex(first),
+            label_latex(second),
+            label_latex(third),
+        ),
         ObjectDefinition::PerpendicularBisector { first, second } => {
             call("PerpBisector", &[first, second])
         }

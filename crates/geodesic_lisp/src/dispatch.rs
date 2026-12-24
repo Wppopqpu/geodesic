@@ -82,6 +82,22 @@ fn parse_command(
         | "geo::angle_bisector"
         | "geo::line_angle_bisectors" => parse_bisector_command(fields, source),
         "geo::triangle_center" => parse_triangle_center_command(fields, source),
+        "geo::etc_center" => parse_etc_center_command(fields, source),
+        _ => Err(ScriptError::Invalid(source.to_owned())),
+    }
+}
+
+fn parse_etc_center_command(fields: &[&str], source: &str) -> Result<GeoCommand, ScriptError> {
+    match fields {
+        [_, label, id, first, second, third] => Ok(GeoCommand::AddEtcCenter {
+            label: script_label(label)?,
+            id: id
+                .parse()
+                .map_err(|_| ScriptError::Invalid(source.to_owned()))?,
+            first: script_label(first)?,
+            second: script_label(second)?,
+            third: script_label(third)?,
+        }),
         _ => Err(ScriptError::Invalid(source.to_owned())),
     }
 }
@@ -552,6 +568,17 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
         | "geo::circular_sector" => steel_relation_form(fields),
         "geo::angle_bisector" | "geo::line_angle_bisectors" => steel_bisector_form(fields),
         "geo::triangle_center" => steel_triangle_center_form(fields),
+        "geo::etc_center" => match fields {
+            [_, label, id, first, second, third] => {
+                let id: u32 = id
+                    .parse()
+                    .map_err(|_| ScriptError::Invalid(fields.join(" ")))?;
+                Ok(format!(
+                    r#"(geo::etc_center "{label}" {id} "{first}" "{second}" "{third}")"#,
+                ))
+            }
+            _ => Err(ScriptError::Invalid(fields.join(" "))),
+        },
         "geo::move_line" | "geo::reflect_line" | "geo::reflect_point" | "geo::translate" => {
             steel_transform_form(fields)
         }

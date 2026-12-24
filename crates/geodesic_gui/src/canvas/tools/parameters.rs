@@ -59,6 +59,7 @@ pub(super) fn next_parameter(state: &GuiState) -> NextParameter {
             NextParameter::SupportingLocus
         }
         ActiveTool::Segment
+        | ActiveTool::EtcCenter
         | ActiveTool::Ray
         | ActiveTool::Vector
         | ActiveTool::CircularArc
@@ -102,7 +103,13 @@ pub(super) fn accepts_parameter(
             Some(object) if alt => object.point_value().is_some(),
             _ => false,
         },
-        NextParameter::RealAffinePoint => matches!(object, Some(GeometricObject::Point(_))),
+        NextParameter::RealAffinePoint => match object {
+            Some(GeometricObject::Point(point)) if state.active_tool == ActiveTool::EtcCenter => {
+                geodesic_core::real_affine_point(*point).is_ok()
+            }
+            Some(GeometricObject::Point(_)) => true,
+            _ => false,
+        },
         NextParameter::SupportingLocus => matches!(
             object,
             Some(GeometricObject::Line(_) | GeometricObject::Segment(_) | GeometricObject::Ray(_)),

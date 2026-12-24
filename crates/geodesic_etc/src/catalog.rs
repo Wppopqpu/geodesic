@@ -265,6 +265,24 @@ impl CenterCatalog {
         })
     }
 
+    /// Returns center summaries in ascending id order without loading details.
+    ///
+    /// # Errors
+    /// Returns an archive error when the embedded index is missing or malformed.
+    pub fn centers(&self) -> Result<Vec<Center>, EtcError> {
+        let index = self.index()?;
+        let mut centers: Vec<_> = index
+            .entries
+            .iter()
+            .map(|(&id, entry)| Center {
+                id,
+                name: entry.name.clone(),
+            })
+            .collect();
+        centers.sort_unstable_by_key(|center| center.id);
+        Ok(centers)
+    }
+
     /// Looks up the formula and prose of one center, decompressing its shard if
     /// it is not cached.
     ///
@@ -377,6 +395,16 @@ mod tests {
         let center = catalog.center(1).expect("X(1)");
         assert_eq!(center.id, 1);
         assert_eq!(center.name, "INCENTER");
+        assert_eq!(counters.reads.load(Ordering::SeqCst), 1);
+        assert_eq!(counters.shard_reads.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn listing_centers_is_sorted_and_does_not_load_shards() {
+        let (catalog, counters) = catalog();
+        let centers = catalog.centers().expect("center index");
+        assert_eq!(centers.first().map(|center| center.id), Some(1));
+        assert!(centers.windows(2).all(|pair| pair[0].id < pair[1].id));
         assert_eq!(counters.reads.load(Ordering::SeqCst), 1);
         assert_eq!(counters.shard_reads.load(Ordering::SeqCst), 0);
     }

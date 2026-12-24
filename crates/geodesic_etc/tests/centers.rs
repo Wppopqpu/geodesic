@@ -38,6 +38,16 @@ fn x1_is_the_incenter() {
 }
 
 #[test]
+fn x100_explicit_cyclic_shorthand_uses_ordered_vertices() {
+    let detail = CenterCatalog::new().detail(100).expect("X(100)");
+    detail.validate().expect("cyclic formula");
+    assert_proportional(
+        detail.barycentric(&triangle()).expect("weights"),
+        [8.0, -5.0, 12.0],
+    );
+}
+
+#[test]
 fn x2_is_the_centroid() {
     let detail = CenterCatalog::new().detail(2).expect("X(2)");
     let weights = detail.barycentric(&triangle()).expect("weights");

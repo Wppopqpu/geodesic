@@ -52,6 +52,7 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
         | "midpoint"
         | "triangle_center"
         | "perpendicular_bisector" => load_relation(project, name, form),
+        "etc_center" => load_etc_center(project, form),
         "parallel_through"
         | "perpendicular_through"
         | "perpendicular_foot"
@@ -182,6 +183,25 @@ fn load_relation(
         _ => return Err(unknown_form(name)),
     };
     apply(project, command)
+}
+
+fn load_etc_center(project: &mut Project, form: &[lexpr::Value]) -> Result<(), ProjectError> {
+    let id = form
+        .get(2)
+        .and_then(lexpr::Value::as_u64)
+        .map(u32::try_from)
+        .and_then(Result::ok)
+        .ok_or_else(|| ProjectError::Invalid("expected ETC id as unsigned integer".into()))?;
+    apply(
+        project,
+        GeoCommand::AddEtcCenter {
+            label: parse_label(form, 1)?,
+            id,
+            first: parse_label(form, 3)?,
+            second: parse_label(form, 4)?,
+            third: parse_label(form, 5)?,
+        },
+    )
 }
 
 fn load_through_or_bisector(

@@ -2,6 +2,7 @@ mod apply;
 mod builtin;
 mod command;
 mod conic;
+mod etc;
 mod evaluate;
 mod intersection;
 mod object;

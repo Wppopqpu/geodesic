@@ -17,6 +17,8 @@ lyon_tessellation = "1.0.22"
 fontique = "0.11"
 geodesic_core = { path = "../geodesic_core" }
 geodesic_document = { path = "../geodesic_document" }
+# The browser reads the existing index and loads only selected center details.
+geodesic_etc = { path = "../geodesic_etc" }
 geodesic_io = { path = "../geodesic_io" }
 geodesic_presentation = { path = "../geodesic_presentation" }
 geodesic_svg = { path = "../geodesic_svg" }

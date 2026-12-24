@@ -26,8 +26,10 @@ impl Construction {
             | GeoCommand::AddRay { .. }
             | GeoCommand::AddVector { .. }
             | GeoCommand::AddMidpoint { .. }
-            | GeoCommand::AddTriangleCenter { .. }
             | GeoCommand::AddPerpendicularBisector { .. } => self.apply_real_affine_points(command),
+            GeoCommand::AddTriangleCenter { .. } | GeoCommand::AddEtcCenter { .. } => {
+                self.apply_triangle_centers(command)
+            }
             GeoCommand::AddParallelThrough { .. }
             | GeoCommand::AddPerpendicularThrough { .. }
             | GeoCommand::AddPerpendicularFoot { .. }

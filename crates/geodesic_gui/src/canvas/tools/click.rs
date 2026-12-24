@@ -24,6 +24,9 @@ pub(in crate::canvas) fn apply_tool_click(
     if state.regular_polygon_input.is_some() {
         return;
     }
+    if state.active_tool == ActiveTool::EtcCenter && state.etc_browser.open {
+        return;
+    }
     if state.active_tool == ActiveTool::PolygonArea {
         apply_polygon_area_click(state, world, camera_scale);
         return;
@@ -54,8 +57,7 @@ pub(in crate::canvas) fn apply_tool_click(
         apply_filled_polygon_input(state, input);
         return;
     }
-    state.tool_inputs.push(input);
-    finish_collected_inputs(state, world);
+    collect_tool_input(state, input, world);
 }
 
 /// The Polygon area tool: measures the filled polygon under the cursor.
@@ -86,7 +88,12 @@ fn select_tool_input(
     } else if parameter == NextParameter::Transformable {
         select_transformable_object(state, world, camera_scale)
     } else {
-        select_point_input(state, world, camera_scale, alt)
+        select_point_input(
+            state,
+            world,
+            camera_scale,
+            alt && state.active_tool != ActiveTool::EtcCenter,
+        )
     }
 }
 
@@ -121,10 +128,23 @@ fn apply_filled_polygon_input(state: &mut GuiState, input: Label) {
 }
 
 /// Finishes the construction once its inputs are collected.
+pub(super) fn collect_tool_input(state: &mut GuiState, input: Label, world: Vec2) {
+    if state.active_tool == ActiveTool::EtcCenter && state.tool_inputs.contains(&input) {
+        "select a different vertex".clone_into(&mut state.message);
+        return;
+    }
+    state.tool_inputs.push(input);
+    finish_collected_inputs(state, world);
+}
+
 pub(super) fn finish_collected_inputs(state: &mut GuiState, world: Vec2) {
     let expected = required_inputs(state);
     if state.tool_inputs.len() < expected {
         state.message = state.tool_hint().to_owned();
+        return;
+    }
+    if state.active_tool == ActiveTool::EtcCenter {
+        state.etc_browser.open_for(state.workspace.active_id());
         return;
     }
     let inputs = std::mem::take(&mut state.tool_inputs);
@@ -249,5 +269,32 @@ pub(super) fn create_conic_center(state: &mut GuiState, conic: Label) {
             state.sync_lisp_draft();
         }
         Err(error) => state.message = format!("error: {error}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn etc_tool_opens_browser_after_three_canvas_points() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            geodesic_io::load("(geodesic 8 (point A 0 0) (point B 100 0) (point C 0 100))")
+                .expect("project"),
+        );
+        state.select_tool(ActiveTool::EtcCenter);
+        for point in [Vec2::ZERO, Vec2::new(100.0, 0.0), Vec2::new(0.0, 100.0)] {
+            apply_tool_click(&mut state, point, 1.0, false);
+        }
+        assert!(state.etc_browser.open);
+        assert_eq!(
+            state
+                .tool_inputs
+                .iter()
+                .map(Label::as_str)
+                .collect::<Vec<_>>(),
+            ["A", "B", "C"],
+        );
     }
 }

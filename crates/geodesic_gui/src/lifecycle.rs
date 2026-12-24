@@ -134,7 +134,7 @@ pub(crate) fn back_surfaces(state: &GuiState, recovery_open: bool) -> BackSurfac
         completion_open,
         command_bar_visible: state.command_bar_visible,
         context_menu_open: state.pointer().context_menu.is_some(),
-        dialog_open: state.has_open_dialog() || recovery_open,
+        dialog_open: state.has_open_dialog() || state.etc_browser.open || recovery_open,
     }
 }
 
@@ -175,6 +175,12 @@ fn close_open_dialog(state: &mut GuiState, recovery: &mut RecoveryPrompt) {
         return;
     }
     if state.regular_polygon_input.take().is_some() {
+        return;
+    }
+    if state.etc_browser.open {
+        state.etc_browser.open = false;
+        state.tool_inputs.clear();
+        request_soft_keyboard(false);
         return;
     }
     // Dismissing the prompt keeps the recovery copy for the next start.
@@ -298,5 +304,28 @@ mod tests {
             &mut autosave,
         );
         assert!(!state.command_bar_visible);
+    }
+
+    #[test]
+    fn back_closes_etc_browser_and_clears_pending_vertices() {
+        let mut state = GuiState::default();
+        state.etc_browser.open_for(state.workspace.active_id());
+        state
+            .tool_inputs
+            .push(geodesic_core::Label::parse("A").expect("label"));
+        let mut recovery = RecoveryPrompt::default();
+        let mut autosave = AutosaveState::default();
+        assert_eq!(
+            decide_back(back_surfaces(&state, false)),
+            BackAction::CloseDialog,
+        );
+        apply_back_action(
+            BackAction::CloseDialog,
+            &mut state,
+            &mut recovery,
+            &mut autosave,
+        );
+        assert!(!state.etc_browser.open);
+        assert_eq!(state.tool_inputs, []);
     }
 }

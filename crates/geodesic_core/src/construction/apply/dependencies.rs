@@ -16,6 +16,7 @@ pub(super) fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Lab
         | ObjectDefinition::Vector { .. }
         | ObjectDefinition::Midpoint { .. }
         | ObjectDefinition::TriangleCenter { .. }
+        | ObjectDefinition::EtcCenter { .. }
         | ObjectDefinition::PerpendicularBisector { .. }
         | ObjectDefinition::AngleBisector { .. }
         | ObjectDefinition::LineAngleBisector { .. }
@@ -69,6 +70,12 @@ fn straight_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
         | ObjectDefinition::PerpendicularBisector { first, second }
         | ObjectDefinition::LineAngleBisector { first, second, .. } => vec![first, second],
         ObjectDefinition::TriangleCenter {
+            first,
+            second,
+            third,
+            ..
+        }
+        | ObjectDefinition::EtcCenter {
             first,
             second,
             third,
@@ -200,6 +207,7 @@ pub(super) fn is_point_definition(definition: &ObjectDefinition) -> bool {
             | ObjectDefinition::RemainingIntersection { .. }
             | ObjectDefinition::Midpoint { .. }
             | ObjectDefinition::TriangleCenter { .. }
+            | ObjectDefinition::EtcCenter { .. }
             | ObjectDefinition::PerpendicularFoot { .. }
             | ObjectDefinition::PointOnLocus { .. }
             | ObjectDefinition::ConicCenter { .. }

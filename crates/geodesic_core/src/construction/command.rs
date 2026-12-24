@@ -226,6 +226,14 @@ pub enum GeoCommand {
         third: Label,
         weights: [f64; 3],
     },
+    /// Adds an ETC center evaluated from three ordered vertices.
+    AddEtcCenter {
+        label: Label,
+        id: u32,
+        first: Label,
+        second: Label,
+        third: Label,
+    },
     /// Adds the perpendicular bisector of two real finite points.
     AddPerpendicularBisector {
         label: Label,

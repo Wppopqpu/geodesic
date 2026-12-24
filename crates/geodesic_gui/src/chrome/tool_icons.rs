@@ -42,6 +42,10 @@ const SOURCES: &[(ActiveTool, &str)] = &[
         include_str!("../../icons/point_on_locus.geodesic.lisp"),
     ),
     (
+        ActiveTool::EtcCenter,
+        include_str!("../../icons/etc_center.geodesic.lisp"),
+    ),
+    (
         ActiveTool::Line,
         include_str!("../../icons/line.geodesic.lisp"),
     ),
@@ -599,7 +603,7 @@ fn to_bevy_color(color: egui::Color32) -> Color {
 
 #[cfg(test)]
 mod tests {
-    use super::{SOURCES, tool_icon};
+    use super::{IconPrimitive, SOURCES, tool_icon};
     use crate::state::ActiveTool;
 
     #[test]
@@ -620,5 +624,28 @@ mod tests {
                 tool.name(),
             );
         }
+    }
+
+    #[test]
+    fn circular_icons_contain_their_curves_and_sector_fill() {
+        let arc = tool_icon(ActiveTool::CircularArc);
+        let sector = tool_icon(ActiveTool::CircularSector);
+        let semicircle = tool_icon(ActiveTool::Semicircle);
+        let curve = |primitives: &[IconPrimitive]| {
+            primitives.iter().find_map(|primitive| match primitive {
+                IconPrimitive::Polyline(points) if points.len() > 2 => Some(points.clone()),
+                _ => None,
+            })
+        };
+        let arc_points = curve(arc).expect("arc icon must contain a curve");
+        let semicircle_points = curve(semicircle).expect("semicircle icon must contain a curve");
+        assert!(sector.iter().any(|primitive| matches!(
+            primitive,
+            IconPrimitive::FilledPolygon(points) if points.len() > 3
+        )));
+        // World-space counterclockwise arcs become clockwise in the y-down icon frame.
+        assert!(arc_points.first().expect("start").x > arc_points.last().expect("end").x);
+        assert!(arc_points.first().expect("start").y > arc_points.last().expect("end").y);
+        assert!(semicircle_points.iter().any(|point| point.y > 0.0));
     }
 }

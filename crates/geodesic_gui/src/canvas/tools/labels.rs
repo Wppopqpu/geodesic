@@ -3,7 +3,7 @@ use geodesic_core::{GeometricObject, GeometrySnapshot, Label};
 
 use crate::state::{ActiveTool, GuiState};
 
-use super::click::{create_conic_center, create_polygon_area, finish_collected_inputs};
+use super::click::{collect_tool_input, create_conic_center, create_polygon_area};
 use super::intersection::{create_all_intersections, is_intersectable};
 use super::parameters::{NextParameter, accepts_parameter, is_area_target, next_parameter};
 
@@ -86,9 +86,11 @@ fn apply_filled_polygon_label(
 
 /// Feeds one algebra-panel object to the remaining tools.
 fn apply_generic_label(state: &mut GuiState, snapshot: &GeometrySnapshot, label: Label, alt: bool) {
+    if state.active_tool == ActiveTool::EtcCenter && state.etc_browser.open {
+        return;
+    }
     if !accepts_parameter(state, snapshot, &label, next_parameter(state), alt) {
         return;
     }
-    state.tool_inputs.push(label);
-    finish_collected_inputs(state, Vec2::ZERO);
+    collect_tool_input(state, label, Vec2::ZERO);
 }

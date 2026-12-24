@@ -152,6 +152,11 @@ and broad Classic 6 tool parity are explicitly later milestones.
 - The touch toolbar uses two 36-point rows, side panels default wider, and
   floating windows, menus, and prompts constrain themselves to the viewport
   above the IME inset and scroll when taller than it.
+- The point-tool group includes the perpendicular foot and ETC center tools.
+  ETC center takes three ordered real finite points A, B, C, then opens a
+  searchable center browser. The resulting point receives an automatic unique
+  label and preserves its ETC ID and ordered dependencies. Switching documents
+  closes the browser without transferring pending input to another document.
 
 ## Vim-style command bar
 

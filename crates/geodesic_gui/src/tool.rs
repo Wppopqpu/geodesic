@@ -12,6 +12,8 @@ pub(crate) enum ActiveTool {
     Point,
     /// Create a movable point constrained to a line, segment, or ray.
     PointOnLocus,
+    /// Construct an ETC triangle center from three ordered points.
+    EtcCenter,
     /// Create an infinite line through two points.
     Line,
     /// Create an intersection of two supported loci.
@@ -172,10 +174,11 @@ const fn rotate_hint(similarity: SimilaritySourceChoice, step: usize) -> &'stati
 }
 
 impl ActiveTool {
-    pub(crate) const ALL: [Self; 34] = [
+    pub(crate) const ALL: [Self; 35] = [
         Self::Move,
         Self::Point,
         Self::PointOnLocus,
+        Self::EtcCenter,
         Self::Line,
         Self::Intersection,
         Self::Segment,
@@ -214,6 +217,7 @@ impl ActiveTool {
             Self::Move => "Move",
             Self::Point => "Point",
             Self::PointOnLocus => "Point on object",
+            Self::EtcCenter => "ETC center",
             Self::Line => "Line",
             Self::Intersection => "Intersect",
             Self::Segment => "Segment",
@@ -254,6 +258,7 @@ impl ActiveTool {
             Self::Move => "Select, drag, and marquee objects.",
             Self::Point => "Create a free point, a point on an object, or an intersection.",
             Self::PointOnLocus => "Attach a movable point to a line, segment, ray, or circle.",
+            Self::EtcCenter => "Construct a triangle center from three ordered points.",
             Self::Line => "Draw an infinite line through two points.",
             Self::Intersection => "Intersect two lines, segments, rays, or conics.",
             Self::Segment => "Join two points with a bounded segment.",
@@ -315,6 +320,7 @@ impl ActiveTool {
             Self::Translate => 3,
             Self::Rotate | Self::Dilate => 4,
             Self::AngleBisector
+            | Self::EtcCenter
             | Self::CircleThreePoints
             | Self::Ellipse
             | Self::Hyperbola
@@ -358,6 +364,10 @@ impl ActiveTool {
             Self::Move => "select and drag free objects",
             Self::Point => "click the canvas to create a point",
             Self::PointOnLocus => "select a line, segment, ray, or circle",
+            Self::EtcCenter => hint(
+                step,
+                &["select vertex A", "select vertex B", "select vertex C"],
+            ),
             Self::Line | Self::PerpendicularBisector => hint(step, FIRST_POINT),
             Self::Intersection => hint(step, FIRST_OBJECT),
             Self::Segment | Self::Vector => hint(step, START_END),
@@ -391,7 +401,7 @@ impl ActiveTool {
 
     pub(crate) const fn label_prefix(self) -> &'static str {
         match self {
-            Self::Move | Self::Point => "point",
+            Self::Move | Self::Point | Self::EtcCenter => "point",
             Self::PointOnLocus => "point_on_locus",
             Self::Line => "line",
             Self::Intersection => "intersection",

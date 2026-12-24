@@ -291,6 +291,7 @@ pub(crate) struct GuiState {
     pub(crate) toolbar_overflows: bool,
     /// The currently open product attribution dialog, if any.
     pub(crate) about_dialog: Option<AboutDialog>,
+    pub(crate) etc_browser: crate::chrome::etc_browser::Browser,
     pub(crate) active_tool: ActiveTool,
     /// Touch-latched stand-ins for held modifier keys.
     pub(crate) modifier_latch: ModifierLatch,
@@ -334,6 +335,7 @@ impl Default for GuiState {
             toolbar_scroll_offset: 0.0,
             toolbar_overflows: false,
             about_dialog: None,
+            etc_browser: crate::chrome::etc_browser::Browser::default(),
             active_tool: ActiveTool::default(),
             modifier_latch: ModifierLatch::default(),
             mark_kind: MarkKind::default(),

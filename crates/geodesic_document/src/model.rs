@@ -74,6 +74,7 @@ impl StyleCategory {
             | ObjectDefinition::RemainingIntersection { .. }
             | ObjectDefinition::Midpoint { .. }
             | ObjectDefinition::TriangleCenter { .. }
+            | ObjectDefinition::EtcCenter { .. }
             | ObjectDefinition::PerpendicularFoot { .. }
             | ObjectDefinition::PointOnLocus { .. }
             | ObjectDefinition::ConicCenter { .. }

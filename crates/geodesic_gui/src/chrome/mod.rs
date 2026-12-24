@@ -8,6 +8,7 @@ mod command_bar;
 mod command_completion;
 mod context_menu;
 mod dialogs;
+pub(crate) mod etc_browser;
 pub(crate) mod glass;
 mod mark_tool;
 mod recovery_prompt;
@@ -201,6 +202,7 @@ pub(crate) fn application_chrome(
         &math,
         *platform,
     );
+    etc_browser::show(context, &mut state, *platform);
     dialogs::show_attribution_window(context, &mut state.about_dialog, *platform);
     tabs::show_close_prompt(context, &mut state, &mut files, *platform);
     context_menu::show_context_menu(context, &mut state, *platform);

@@ -53,6 +53,39 @@ pub struct CenterDetail {
 }
 
 impl CenterDetail {
+    /// Validates the coordinate syntax without evaluating a particular triangle.
+    ///
+    /// # Errors
+    /// Returns an error for unsupported, malformed, or ambiguous components.
+    pub fn validate(&self) -> Result<(), EtcError> {
+        match self.components()? {
+            Coordinates::Cyclic(component) => expression::validate(component)?,
+            Coordinates::Explicit(components) => {
+                for component in components {
+                    expression::validate(component)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn components(&self) -> Result<Coordinates<'_>, EtcError> {
+        let components = expression::components(&self.coordinates);
+        match components.as_slice() {
+            [first, second, third] => {
+                let [first, second, third] = [first.trim(), second.trim(), third.trim()];
+                match (first.is_empty(), second.is_empty(), third.is_empty()) {
+                    (false, true, true) => Ok(Coordinates::Cyclic(first)),
+                    (false, false, false) => Ok(Coordinates::Explicit([first, second, third])),
+                    _ => Err(EtcError::PartialCoordinates),
+                }
+            }
+            _ => Err(EtcError::ComponentCount {
+                found: components.len(),
+            }),
+        }
+    }
+
     /// Evaluates the center over a reference triangle.
     ///
     /// Returns homogeneous barycentric weights for the vertices `A`, `B`, and
@@ -63,16 +96,21 @@ impl CenterDetail {
     /// Returns an error when the expression does not have exactly three
     /// components or any component is malformed, unsupported, or not finite.
     pub fn barycentric(&self, triangle: &ReferenceTriangle) -> Result<[f64; 3], EtcError> {
-        let components = expression::components(&self.coordinates);
-        if components.len() != 3 {
-            return Err(EtcError::ComponentCount {
-                found: components.len(),
-            });
-        }
-        let mut weights = [0.0; 3];
-        for (weight, component) in weights.iter_mut().zip(components) {
-            *weight = expression::evaluate(component.trim(), triangle)?;
-        }
+        let mut weights = match self.components()? {
+            Coordinates::Explicit(components) => [
+                expression::evaluate(components[0], triangle)?,
+                expression::evaluate(components[1], triangle)?,
+                expression::evaluate(components[2], triangle)?,
+            ],
+            Coordinates::Cyclic(component) => {
+                let next = triangle.cyclic();
+                [
+                    expression::evaluate(component, triangle)?,
+                    expression::evaluate(component, &next)?,
+                    expression::evaluate(component, &next.cyclic())?,
+                ]
+            }
+        };
         if self.kind == CenterKind::Trilinear {
             weights[0] *= triangle.a();
             weights[1] *= triangle.b();
@@ -86,4 +124,9 @@ impl CenterDetail {
         }
         Ok(weights)
     }
+}
+
+enum Coordinates<'a> {
+    Explicit([&'a str; 3]),
+    Cyclic(&'a str),
 }

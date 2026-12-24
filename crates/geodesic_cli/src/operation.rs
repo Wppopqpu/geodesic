@@ -185,6 +185,13 @@ pub(crate) enum Operation {
         v: f64,
         w: f64,
     },
+    AddEtcCenter {
+        label: String,
+        id: u32,
+        first: String,
+        second: String,
+        third: String,
+    },
     AddPerpendicularBisector {
         label: String,
         first: String,

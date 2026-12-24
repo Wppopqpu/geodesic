@@ -33,6 +33,18 @@ Rules:
 - Keep platform-specific code at adapter edges. `geodesic_gui` keeps
   `#![forbid(unsafe_code)]`; Android entry points, JNI and other unsafe
   integration belong in `geodesic_android`.
+- `geodesic_core` depends on the platform-neutral `geodesic_etc` evaluator for
+  ETC definitions. A shared catalog lazily reads the embedded index and caches
+  a bounded number of shards; projects persist IDs and ordered vertices, not
+  evaluated weights. Formula syntax is validated on insertion, while geometric
+  degeneracy and numeric singularities remain recoverable during evaluation.
+  ETC's explicit `x : :` shorthand evaluates `x` over cyclically permuted
+  triangles; incomplete partial triples and bare single expressions are rejected.
+  The redistribution rights of the existing archive remain unverified.
+- The command bar accepts `:etc_center label id A B C`; its project form is
+  `(etc_center label id A B C)`. Steel uses `(geo::etc_center label id A B C)`
+  and JSON adapters use `add_etc_center` with `label`, `id`, `first`, `second`,
+  and `third`.
 
 ## File access
 

@@ -15,6 +15,14 @@ pub struct ReferenceTriangle {
 }
 
 impl ReferenceTriangle {
+    pub(crate) const fn cyclic(self) -> Self {
+        Self {
+            a: self.b,
+            b: self.c,
+            c: self.a,
+        }
+    }
+
     /// Creates a reference triangle from side lengths.
     ///
     /// # Errors

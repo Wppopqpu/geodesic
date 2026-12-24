@@ -35,6 +35,7 @@ errors.
 | `RemainingIntersection` | A dependent point defined as the n-th canonical intersection of two loci after excluding listed points. Its definition stores the excluded labels explicitly. |
 | `CircleDiameter` | A circle defined by two diameter ends: its center is their midpoint and its radius is half their distance, kept exact in complex affine coordinates. |
 | `TriangleCenter` | A dependent point defined by three reference points and homogeneous barycentric weights `u:v:w` as `u*A + v*B + w*C`. The weights need not sum to one: a zero sum is a point at infinity and is never divided. Every reference point must be a real finite point; a vertex at infinity has no barycentric representative. |
+| `ETCCenter` | A dependent point defined by an ETC ID and ordered vertices A, B, C. Its barycentric weights are re-evaluated from the current real finite nondegenerate triangle; invalid geometry, an angle at A whose sine is at most `STANDARD_PRECISION`, or a formula singularity makes the point temporarily undefined. |
 | `PerpendicularFoot` | The orthogonal projection of a point onto the supporting line of a line, segment, or ray; on a bounded track the foot may lie outside it. |
 | `AffineConic` | The supported real affine locus of a projective conic: a circle, ellipse, hyperbola, or parabola, with parametric sampling used by renderers. |
 | `RecoveryCopy` | A project document written automatically to the platform cache directory when a session could not persist its latest edits; the next start offers to restore it. |

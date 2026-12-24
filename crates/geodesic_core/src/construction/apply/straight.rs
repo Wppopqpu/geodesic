@@ -67,13 +67,6 @@ impl Construction {
                 self.require_real_affine_points([&first, &second])?;
                 self.insert(label, ObjectDefinition::Midpoint { first, second })
             }
-            GeoCommand::AddTriangleCenter {
-                label,
-                first,
-                second,
-                third,
-                weights,
-            } => self.add_triangle_center(label, first, second, third, weights),
             GeoCommand::AddPerpendicularBisector {
                 label,
                 first,
@@ -86,6 +79,47 @@ impl Construction {
                 )
             }
             _ => unreachable!("apply_real_affine_points receives only bounded commands"),
+        }
+    }
+
+    pub(super) fn apply_triangle_centers(
+        &mut self,
+        command: GeoCommand,
+    ) -> Result<(), CommandError> {
+        match command {
+            GeoCommand::AddTriangleCenter {
+                label,
+                first,
+                second,
+                third,
+                weights,
+            } => self.add_triangle_center(label, first, second, third, weights),
+            GeoCommand::AddEtcCenter {
+                label,
+                id,
+                first,
+                second,
+                third,
+            } => {
+                self.require_points([&first, &second, &third])?;
+                super::super::etc::catalog()
+                    .detail(id)
+                    .and_then(|detail| detail.validate())
+                    .map_err(|error| CommandError::InvalidEtcCenter {
+                        id,
+                        reason: error.to_string(),
+                    })?;
+                self.insert(
+                    label,
+                    ObjectDefinition::EtcCenter {
+                        id,
+                        first,
+                        second,
+                        third,
+                    },
+                )
+            }
+            _ => unreachable!("apply_triangle_centers receives only triangle centers"),
         }
     }
 

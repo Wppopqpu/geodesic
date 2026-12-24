@@ -303,6 +303,25 @@ fn dispatches_transform_primitives() {
 }
 
 #[test]
+fn constructs_etc_center_through_steel_dispatch() {
+    let mut construction = Construction::new();
+    dispatch(
+        "(geo::point A 0 0) (geo::point B 4 0) (geo::point C 0 3) (geo::etc_center I 1 A B C)",
+        &mut construction,
+        ScriptLimits::default(),
+    )
+    .expect("ETC script");
+    let snapshot = construction.evaluate().expect("snapshot");
+    let Some(geodesic_core::GeometricObject::Point(point)) =
+        snapshot.object(&Label::parse("I").expect("label"))
+    else {
+        panic!("center")
+    };
+    let point = geodesic_core::real_affine_point(point).expect("affine");
+    assert!((point.x - 1.0).abs() < 1e-10 && (point.y - 1.0).abs() < 1e-10);
+}
+
+#[test]
 fn constructs_triangle_centers_through_steel_dispatch() {
     let mut construction = Construction::new();
     dispatch(

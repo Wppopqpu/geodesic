@@ -16,6 +16,8 @@ pub(super) const TOOL_STACKS: [&[ActiveTool]; 9] = [
         ActiveTool::PointOnLocus,
         ActiveTool::Intersection,
         ActiveTool::Midpoint,
+        ActiveTool::PerpendicularFoot,
+        ActiveTool::EtcCenter,
         ActiveTool::Mark,
     ],
     &[
@@ -27,7 +29,6 @@ pub(super) const TOOL_STACKS: [&[ActiveTool]; 9] = [
     &[
         ActiveTool::Parallel,
         ActiveTool::Perpendicular,
-        ActiveTool::PerpendicularFoot,
         ActiveTool::PerpendicularBisector,
         ActiveTool::AngleBisector,
     ],
@@ -709,6 +710,16 @@ mod tests {
             assert!(text.contains(tool.name()), "{text}");
             assert!(text.contains(tool.documentation()), "{text}");
         }
+    }
+
+    #[test]
+    fn point_tools_include_etc_and_perpendicular_foot() {
+        let point_stack = super::TOOL_STACKS
+            .iter()
+            .find(|stack| stack.contains(&ActiveTool::Point))
+            .expect("point stack");
+        assert!(point_stack.contains(&ActiveTool::EtcCenter));
+        assert!(point_stack.contains(&ActiveTool::PerpendicularFoot));
     }
 
     #[test]

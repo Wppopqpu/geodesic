@@ -469,6 +469,13 @@ pub enum ObjectDefinition {
         third: Label,
         weights: [f64; 3],
     },
+    /// An ETC center evaluated from its id and three ordered vertices.
+    EtcCenter {
+        id: u32,
+        first: Label,
+        second: Label,
+        third: Label,
+    },
     /// The perpendicular bisector of two real finite points.
     PerpendicularBisector { first: Label, second: Label },
     /// The internal angle bisector through a real finite vertex.

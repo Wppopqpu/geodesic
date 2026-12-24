@@ -27,6 +27,7 @@ const CIRCULAR_OPERATIONS: &[&[&str]] = &[
         "2",
         "3",
     ],
+    &["add-etc-center", "incenter", "1", "O", "A", "B"],
 ];
 
 const EXPECTED_OBJECTS: &[&str] = &[
@@ -42,6 +43,7 @@ const EXPECTED_OBJECTS: &[&str] = &[
     "polygon_area area poly",
     "translated_polygon image poly 2 3",
     "triangle_center centroid O A B 1 2 3",
+    "etc_center incenter 1 O A B",
 ];
 
 #[test]

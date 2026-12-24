@@ -79,6 +79,9 @@ pub enum ProjectiveError {
 /// Failure while applying a command to a construction.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CommandError {
+    /// The ETC id or its formula cannot be loaded or parsed.
+    #[error("invalid ETC center X({id}): {reason}")]
+    InvalidEtcCenter { id: u32, reason: String },
     /// A label is already bound in the construction.
     #[error("object label `{label}` already exists")]
     DuplicateLabel { label: Label },
@@ -140,6 +143,13 @@ pub enum CommandError {
 /// Failure while evaluating a construction definition.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum EvaluationError {
+    /// The ETC formula is undefined for the current triangle.
+    #[error("cannot evaluate ETC center `{label}` X({id}): {reason}")]
+    EtcCenter {
+        label: Label,
+        id: u32,
+        reason: String,
+    },
     /// An object definition references no existing object.
     #[error("object `{label}` depends on missing object `{dependency}")]
     MissingDependency { label: Label, dependency: Label },

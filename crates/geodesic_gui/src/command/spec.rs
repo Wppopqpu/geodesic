@@ -368,6 +368,18 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         variadic: false,
     },
     CommandSpec {
+        name: "etc_center",
+        usage: "usage: :etc_center label id first second third",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::Number,
+            ArgKind::Point,
+            ArgKind::Point,
+            ArgKind::Point,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
         name: "triangle_center",
         usage: "usage: :triangle_center label first second third u v w",
         arguments: &[
@@ -542,6 +554,7 @@ pub(crate) fn commands_for_tool(tool: ActiveTool) -> &'static [&'static str] {
         ActiveTool::PolygonArea => &["polygon_area"],
         ActiveTool::Point => &["point"],
         ActiveTool::PointOnLocus => &["point_on_locus"],
+        ActiveTool::EtcCenter => &["etc_center"],
         ActiveTool::Intersection => &["intersection"],
         ActiveTool::Midpoint => &["midpoint", "center"],
         ActiveTool::Line => &["line"],

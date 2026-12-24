@@ -381,15 +381,6 @@ fn apply_intersection_operation(
                 second: parse_label(&second)?,
             },
         ),
-        Operation::AddTriangleCenter {
-            label,
-            first,
-            second,
-            third,
-            u,
-            v,
-            w,
-        } => add_triangle_center(project, &label, &first, &second, &third, [u, v, w]),
         Operation::AddPerpendicularBisector {
             label,
             first,
@@ -402,8 +393,53 @@ fn apply_intersection_operation(
                 second: parse_label(&second)?,
             },
         ),
+        operation => apply_center_operation(project, operation),
+    }
+}
+
+fn apply_center_operation(
+    project: &mut geodesic_document::Project,
+    operation: Operation,
+) -> Result<(), String> {
+    match operation {
+        Operation::AddTriangleCenter {
+            label,
+            first,
+            second,
+            third,
+            u,
+            v,
+            w,
+        } => add_triangle_center(project, &label, &first, &second, &third, [u, v, w]),
+        Operation::AddEtcCenter {
+            label,
+            id,
+            first,
+            second,
+            third,
+        } => add_etc_center(project, &label, id, &first, &second, &third),
         operation => apply_angle_operation(project, operation),
     }
+}
+
+fn add_etc_center(
+    project: &mut geodesic_document::Project,
+    label: &str,
+    id: u32,
+    first: &str,
+    second: &str,
+    third: &str,
+) -> Result<(), String> {
+    apply_relation(
+        project,
+        GeoCommand::AddEtcCenter {
+            label: parse_label(label)?,
+            id,
+            first: parse_label(first)?,
+            second: parse_label(second)?,
+            third: parse_label(third)?,
+        },
+    )
 }
 
 /// Applies a barycentric triangle-center construction.

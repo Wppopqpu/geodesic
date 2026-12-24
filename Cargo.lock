@@ -3309,6 +3309,7 @@ dependencies = [
 name = "geodesic_core"
 version = "0.1.0"
 dependencies = [
+ "geodesic_etc",
  "num-complex",
  "thiserror 2.0.21",
 ]
@@ -3339,6 +3340,7 @@ dependencies = [
  "fontique",
  "geodesic_core",
  "geodesic_document",
+ "geodesic_etc",
  "geodesic_io",
  "geodesic_presentation",
  "geodesic_svg",

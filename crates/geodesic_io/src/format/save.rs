@@ -182,6 +182,7 @@ fn definition_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
         | ObjectDefinition::Vector { .. }
         | ObjectDefinition::Midpoint { .. }
         | ObjectDefinition::TriangleCenter { .. }
+        | ObjectDefinition::EtcCenter { .. }
         | ObjectDefinition::PerpendicularBisector { .. }
         | ObjectDefinition::AngleBisector { .. }
         | ObjectDefinition::LineAngleBisector { .. }
@@ -239,6 +240,12 @@ fn straight_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
         | ObjectDefinition::PerpendicularFoot { point, line } => label_set(&[point, line]),
         ObjectDefinition::Ray { origin, through } => label_set(&[origin, through]),
         ObjectDefinition::TriangleCenter {
+            first,
+            second,
+            third,
+            ..
+        }
+        | ObjectDefinition::EtcCenter {
             first,
             second,
             third,
@@ -330,6 +337,18 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
     match definition {
         ObjectDefinition::FreePoint(_) | ObjectDefinition::FreeLine(_) => {
             write_free_object(output, label, definition);
+        }
+        ObjectDefinition::TriangleCenter { .. } => write_triangle_center(output, label, definition),
+        ObjectDefinition::EtcCenter {
+            id,
+            first,
+            second,
+            third,
+        } => {
+            let _ = write!(
+                output,
+                " (etc_center {label} {id} {first} {second} {third})",
+            );
         }
         ObjectDefinition::FilledPolygon { .. }
         | ObjectDefinition::TranslatedPolygon { .. }
@@ -612,9 +631,6 @@ fn write_relation(output: &mut String, label: &Label, definition: &ObjectDefinit
         }
         ObjectDefinition::Midpoint { first, second } => {
             let _ = write!(output, " (midpoint {label} {first} {second})");
-        }
-        ObjectDefinition::TriangleCenter { .. } => {
-            write_triangle_center(output, label, definition);
         }
         ObjectDefinition::PerpendicularBisector { first, second } => {
             let _ = write!(output, " (perpendicular_bisector {label} {first} {second})");
