@@ -49,6 +49,12 @@ mod gui_tests;
 mod render_tests;
 
 #[cfg(test)]
+mod performance_tests;
+
+#[cfg(test)]
+mod recovery_performance_tests;
+
+#[cfg(test)]
 pub(crate) use crate::geodesic_presentation::format_coordinate;
 #[cfg(test)]
 pub(crate) use canvas::{

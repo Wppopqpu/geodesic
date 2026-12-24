@@ -116,11 +116,10 @@ impl StyleCategory {
         let mut current = label.clone();
         let mut visited = BTreeSet::new();
         while visited.insert(current.clone()) {
-            let definition = construction
-                .definitions()
-                .find_map(|(candidate, definition)| {
-                    (candidate == &current).then_some(definition)
-                })?;
+            if construction.is_builtin(&current) {
+                return None;
+            }
+            let definition = construction.definition(&current)?;
             match definition {
                 ObjectDefinition::Transformed { object, .. } => current = object.clone(),
                 other => return Some(Self::for_definition(other)),

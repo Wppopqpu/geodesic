@@ -6,6 +6,7 @@ use crate::{
 mod builtin;
 mod conic;
 mod history;
+mod history_differential;
 mod intersection;
 mod locus;
 mod polygon;

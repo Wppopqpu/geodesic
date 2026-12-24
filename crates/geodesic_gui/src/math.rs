@@ -8,7 +8,7 @@ use bevy::prelude::Resource;
 use bevy_egui::egui;
 
 /// Upper bound on cached formula layouts before the cache is dropped.
-const MAX_CACHED_FORMULAS: usize = 256;
+const MAX_CACHED_FORMULAS: usize = 2_048;
 
 /// The embedded math face used to draw LaTeX.
 ///
@@ -616,14 +616,26 @@ fn complex(re: f64, im: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{algebra_latex, label_latex};
+    use super::{FORMULA_CACHE, MathTypesetting, algebra_latex, label_latex, typeset};
     use crate::geodesic_core::{
         Label, LineAngleBisectorBranch, LocusParameter, ObjectDefinition, ProjectivePoint,
         TransformDefinition,
     };
+    use bevy_egui::egui;
 
     fn label(value: &str) -> Label {
         Label::parse(value).expect("label")
+    }
+
+    #[test]
+    fn cache_keeps_formulas_for_large_constructions() {
+        let font = MathTypesetting::load().font.expect("embedded math font");
+        FORMULA_CACHE.with(|cache| cache.borrow_mut().clear());
+        for index in 0..800 {
+            let latex = format!("x_{{{index}}}");
+            assert!(typeset(&font, &latex, 11, egui::Color32::BLACK).is_some());
+        }
+        FORMULA_CACHE.with(|cache| assert_eq!(cache.borrow().len(), 800));
     }
 
     #[test]

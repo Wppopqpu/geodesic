@@ -1,6 +1,6 @@
 use crate::{CommandError, GeoCommand};
 
-use super::super::{Construction, ConstructionState};
+use super::super::{Construction, ConstructionState, HistoryState};
 
 impl Construction {
     fn capture_state(&self) -> ConstructionState {
@@ -17,6 +17,27 @@ impl Construction {
         }
     }
 
+    fn replace_history(&mut self, state: HistoryState) -> HistoryState {
+        match state {
+            HistoryState::Snapshot(state) => HistoryState::Snapshot(self.replace_state(state)),
+            HistoryState::Point {
+                label,
+                definition,
+                branches,
+            } => {
+                let previous = match definition {
+                    Some(definition) => self.definitions.insert(label.clone(), definition),
+                    None => self.definitions.remove(&label),
+                };
+                HistoryState::Point {
+                    label,
+                    definition: previous,
+                    branches: std::mem::replace(&mut self.branches, branches),
+                }
+            }
+        }
+    }
+
     /// Applies one command after validating all referenced labels and object kinds.
     ///
     /// # Errors
@@ -24,7 +45,14 @@ impl Construction {
     /// Returns [`CommandError`] when a label conflicts, a referenced object is
     /// missing, or a command expects the wrong geometric-object kind.
     pub fn apply(&mut self, command: GeoCommand) -> Result<(), CommandError> {
-        let before = self.capture_state();
+        let before = match &command {
+            GeoCommand::AddPoint { label, .. } => HistoryState::Point {
+                label: label.clone(),
+                definition: None,
+                branches: self.branches.clone(),
+            },
+            _ => HistoryState::Snapshot(self.capture_state()),
+        };
         self.apply_without_history(command)?;
         self.refresh_branches();
         self.undo_stack.push(before);
@@ -52,7 +80,7 @@ impl Construction {
             }
             self.refresh_branches();
         }
-        self.undo_stack.push(before);
+        self.undo_stack.push(HistoryState::Snapshot(before));
         self.redo_stack.clear();
         Ok(())
     }
@@ -155,7 +183,7 @@ impl Construction {
             return Err(error);
         }
         self.refresh_branches();
-        self.undo_stack.push(before);
+        self.undo_stack.push(HistoryState::Snapshot(before));
         self.redo_stack.clear();
         Ok(())
     }
@@ -170,7 +198,7 @@ impl Construction {
             .undo_stack
             .pop()
             .ok_or(crate::HistoryError::NothingToUndo)?;
-        let current = self.replace_state(prior);
+        let current = self.replace_history(prior);
         self.redo_stack.push(current);
         Ok(())
     }
@@ -185,7 +213,7 @@ impl Construction {
             .redo_stack
             .pop()
             .ok_or(crate::HistoryError::NothingToRedo)?;
-        let current = self.replace_state(next);
+        let current = self.replace_history(next);
         self.undo_stack.push(current);
         Ok(())
     }

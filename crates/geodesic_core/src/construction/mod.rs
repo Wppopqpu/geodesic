@@ -51,8 +51,18 @@ struct ConstructionState {
     branches: BranchMemory,
 }
 
-/// The ordered, labeled graph of construction definitions.
 #[derive(Clone, Debug, PartialEq)]
+enum HistoryState {
+    Snapshot(ConstructionState),
+    Point {
+        label: Label,
+        definition: Option<ObjectDefinition>,
+        branches: BranchMemory,
+    },
+}
+
+/// The ordered, labeled graph of construction definitions.
+#[derive(Clone, Debug)]
 pub struct Construction {
     pub(super) definitions: BTreeMap<Label, ObjectDefinition>,
     /// Definitions supplied by the construction itself. They are never part of
@@ -62,8 +72,69 @@ pub struct Construction {
     legacy_intersection_order: bool,
     preview_origin: Option<ConstructionState>,
     preview_command: Option<GeoCommand>,
-    undo_stack: Vec<ConstructionState>,
-    redo_stack: Vec<ConstructionState>,
+    undo_stack: Vec<HistoryState>,
+    redo_stack: Vec<HistoryState>,
+}
+
+impl PartialEq for Construction {
+    fn eq(&self, other: &Self) -> bool {
+        self.definitions == other.definitions
+            && self.builtins == other.builtins
+            && self.branches == other.branches
+            && self.legacy_intersection_order == other.legacy_intersection_order
+            && self.preview_origin == other.preview_origin
+            && self.preview_command == other.preview_command
+            && self.history_equals(other, &self.undo_stack, &other.undo_stack)
+            && self.history_equals(other, &self.redo_stack, &other.redo_stack)
+    }
+}
+
+impl Construction {
+    fn history_equals(&self, other: &Self, left: &[HistoryState], right: &[HistoryState]) -> bool {
+        if left.len() != right.len() {
+            return false;
+        }
+        if left
+            .iter()
+            .all(|entry| matches!(entry, HistoryState::Point { .. }))
+            && left == right
+        {
+            return true;
+        }
+        let mut left_state = ConstructionState {
+            definitions: self.definitions.clone(),
+            branches: self.branches.clone(),
+        };
+        let mut right_state = ConstructionState {
+            definitions: other.definitions.clone(),
+            branches: other.branches.clone(),
+        };
+        left.iter().rev().zip(right.iter().rev()).all(|(a, b)| {
+            left_state.restore_history(a);
+            right_state.restore_history(b);
+            left_state == right_state
+        })
+    }
+}
+
+impl ConstructionState {
+    fn restore_history(&mut self, state: &HistoryState) {
+        match state {
+            HistoryState::Snapshot(snapshot) => self.clone_from(snapshot),
+            HistoryState::Point {
+                label,
+                definition,
+                branches,
+            } => {
+                if let Some(definition) = definition {
+                    self.definitions.insert(label.clone(), definition.clone());
+                } else {
+                    self.definitions.remove(label);
+                }
+                self.branches.clone_from(branches);
+            }
+        }
+    }
 }
 
 impl Default for Construction {

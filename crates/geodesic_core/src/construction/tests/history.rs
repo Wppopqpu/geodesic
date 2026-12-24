@@ -1,6 +1,106 @@
 use super::*;
 
 #[test]
+fn point_history_matches_snapshot_history_through_undo_and_redo() {
+    let commands = [
+        GeoCommand::AddPoint {
+            label: label("A"),
+            point: ProjectivePoint::real_affine(1.0, 2.0),
+        },
+        GeoCommand::AddPoint {
+            label: label("B"),
+            point: ProjectivePoint::real_affine(3.0, 4.0),
+        },
+        GeoCommand::MovePoint {
+            label: label("A"),
+            point: ProjectivePoint::real_affine(5.0, 6.0),
+        },
+        GeoCommand::AddPoint {
+            label: label("C"),
+            point: ProjectivePoint::real_affine(7.0, 8.0),
+        },
+    ];
+    let mut compact = Construction::new();
+    let mut snapshots = Construction::new();
+    for command in commands {
+        compact.apply(command.clone()).expect("command");
+        snapshots.apply_batch([command]).expect("snapshot command");
+        assert_eq!(compact, snapshots);
+    }
+    for _ in 0..4 {
+        compact.undo().expect("undo");
+        snapshots.undo().expect("snapshot undo");
+        assert_eq!(compact, snapshots);
+    }
+    for _ in 0..4 {
+        compact.redo().expect("redo");
+        snapshots.redo().expect("snapshot redo");
+        assert_eq!(compact, snapshots);
+    }
+}
+
+#[test]
+fn point_history_preserves_duplicate_failure_and_redo() {
+    let mut construction = Construction::new();
+    let point = GeoCommand::AddPoint {
+        label: label("A"),
+        point: ProjectivePoint::real_affine(1.0, 2.0),
+    };
+    construction.apply(point.clone()).expect("point");
+    construction.undo().expect("undo");
+    construction.redo().expect("redo");
+    let before = construction.clone();
+    assert!(construction.apply(point).is_err());
+    assert_eq!(construction, before);
+    construction.undo().expect("undo");
+    assert!(construction.can_redo());
+}
+
+#[test]
+fn point_history_preserves_existing_intersection_branch_state() {
+    let mut compact = Construction::new();
+    add_point(&mut compact, "O", 0.0, 0.0);
+    add_point(&mut compact, "A", 1.0, 0.0);
+    compact
+        .apply(GeoCommand::AddCircleCenterRadius {
+            label: label("circle"),
+            center: label("O"),
+            radius: 2.0,
+        })
+        .expect("circle");
+    compact
+        .apply(GeoCommand::AddLineThrough {
+            label: label("line"),
+            first: label("O"),
+            second: label("A"),
+        })
+        .expect("line");
+    compact
+        .apply(GeoCommand::AddIntersection {
+            label: label("X"),
+            first: label("line"),
+            second: label("circle"),
+            branch: 1,
+        })
+        .expect("intersection");
+    let mut snapshots = compact.clone();
+    let command = GeoCommand::AddPoint {
+        label: label("extra"),
+        point: ProjectivePoint::real_affine(3.0, 4.0),
+    };
+    compact.apply(command.clone()).expect("point");
+    snapshots.apply_batch([command]).expect("point snapshot");
+    assert_eq!(compact, snapshots);
+    compact.undo().expect("undo");
+    snapshots.undo().expect("snapshot undo");
+    assert_eq!(compact, snapshots);
+    compact.redo().expect("redo");
+    snapshots.redo().expect("snapshot redo");
+    assert_eq!(compact, snapshots);
+    assert!(point_at(&compact, "X").is_equivalent_to(point_at(&snapshots, "X")));
+}
+
+#[test]
 fn rejects_duplicate_public_labels() {
     let mut construction = Construction::new();
     let command = GeoCommand::AddPoint {
