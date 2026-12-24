@@ -60,6 +60,26 @@ carry document bytes plus a display name instead of filesystem paths.
   directory. `geodesic_gui` decides when to write or discard it; the file itself
   never crosses JNI.
 
+## Text and fonts
+
+- The egui adapter puts the platform's proportional and monospace faces before
+  egui's bundled faces and appends discovered script fallbacks after them. Linux
+  uses fontconfig matches; other platforms use fontique's system database.
+  Candidates are validated with egui's font parser, including collection face
+  indices, and unavailable or invalid files are skipped. Android additionally
+  queries common CJK family names and selected system/product font paths because
+  its fontique backend cannot resolve every `fonts.xml` fallback entry or scan
+  every device font directory. Discovery uses representative characters,
+  not exhaustive Unicode coverage, and depends on fonts installed on the device.
+- Algebra and canvas captions first use `latex-rust` with the embedded math
+  face; on layout failure the GUI displays the raw source through egui (if
+  the math face itself cannot load, canvas captions are omitted). The
+  math engine itself does not use egui's font chain, so mixed CJK/math
+  typesetting is not fixed by the UI fallback. SVG export independently creates
+  deterministic paths using the embedded math face; it does not use system
+  fonts and cannot export missing glyphs in that face. Optional PNG rendering
+  resolves external SVG text only against explicitly supplied font bytes.
+
 ## Implementation order
 
 1. Create the workspace and domain-only `geodesic_core`; define the glossary as

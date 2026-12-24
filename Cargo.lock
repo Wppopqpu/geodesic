@@ -3347,6 +3347,7 @@ dependencies = [
  "latex-rust",
  "lyon_tessellation",
  "rfd",
+ "skrifa 0.44.0",
 ]
 
 [[package]]

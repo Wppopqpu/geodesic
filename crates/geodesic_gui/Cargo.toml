@@ -12,9 +12,11 @@ bevy_egui = "0.43.1"
 # provided by Bevy's primitive meshes or gizmos. Kept inside the GUI adapter.
 lyon_tessellation = "1.0.22"
 # The standard library has no cross-platform font discovery. Unix resolves
-# generic families with fc-match; fontique matches through CoreText or
-# DirectWrite elsewhere.
+# generic families with fc-match; fontique queries platform font databases.
 fontique = "0.11"
+# egui uses the same parser and panics on invalid font data. Validate system
+# files and collection face indices before passing them to egui.
+skrifa = "0.44"
 geodesic_core = { path = "../geodesic_core" }
 geodesic_document = { path = "../geodesic_document" }
 # The browser reads the existing index and loads only selected center details.
