@@ -79,7 +79,10 @@ fn applies_circular_commands_through_the_command_line() -> Result<(), Box<dyn st
 #[test]
 fn moving_a_circle_through_the_cli_persists_intersection_identity()
 -> Result<(), Box<dyn std::error::Error>> {
-    use geodesic_core::{GeometricObject, Label, Renderability};
+    use geodesic_desktop_shared::{
+        geodesic_core::{GeometricObject, Label, Renderability},
+        geodesic_io,
+    };
     let directory = TestDirectory(
         std::env::temp_dir().join(format!("geodesic-cli-intersection-{}", std::process::id())),
     );

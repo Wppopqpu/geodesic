@@ -1,8 +1,8 @@
 use std::ops::{Deref, DerefMut};
 
+use crate::geodesic_core::Label;
+use crate::geodesic_document::{MarkKind, Project};
 use bevy::prelude::{Resource, Vec2};
-use geodesic_core::Label;
-use geodesic_document::{MarkKind, Project};
 
 use crate::history::History;
 
@@ -521,7 +521,7 @@ impl<'a> CanvasScene<'a> {
     }
 
     /// Resolved style for painting, including the hidden-object ghost.
-    pub(crate) fn display_style(&self, label: &Label) -> geodesic_document::ObjectStyle {
+    pub(crate) fn display_style(&self, label: &Label) -> crate::geodesic_document::ObjectStyle {
         let mut style = self.base_style(label);
         if !self.project.is_visible(label) {
             style.opacity *= f64::from(self.hidden_ghost_opacity());
@@ -530,8 +530,8 @@ impl<'a> CanvasScene<'a> {
     }
 
     /// Project style of one object, before the hidden-object ghost.
-    pub(crate) fn base_style(&self, label: &Label) -> geodesic_document::ObjectStyle {
-        geodesic_document::effective_style(&self.project, label)
+    pub(crate) fn base_style(&self, label: &Label) -> crate::geodesic_document::ObjectStyle {
+        crate::geodesic_document::effective_style(&self.project, label)
     }
 
     /// Opacity multiplier for hidden objects on this pane.
@@ -568,7 +568,7 @@ impl GuiState {
         if now_seconds - changed_at_seconds < LISP_DRAFT_DEBOUNCE_SECONDS {
             return;
         }
-        match geodesic_io::load(&self.lisp_draft.source) {
+        match crate::geodesic_io::load(&self.lisp_draft.source) {
             Ok(project) => {
                 self.project = project;
                 self.clear_selection();
@@ -641,7 +641,7 @@ impl GuiState {
     ///
     /// View settings are not part of the undo history; they are persisted with
     /// the project but never change the construction.
-    pub(crate) fn set_canvas(&mut self, canvas: geodesic_document::CanvasSettings) {
+    pub(crate) fn set_canvas(&mut self, canvas: crate::geodesic_document::CanvasSettings) {
         if !self.project_is_editable() {
             "resolve or discard the Lisp draft before changing the view"
                 .clone_into(&mut self.message);
@@ -660,7 +660,7 @@ impl GuiState {
     /// baseline applies, with a stronger ghost while the show/hide tool is
     /// active.
     #[cfg(test)]
-    pub(crate) fn display_style(&self, label: &Label) -> geodesic_document::ObjectStyle {
+    pub(crate) fn display_style(&self, label: &Label) -> crate::geodesic_document::ObjectStyle {
         let mut style = self.base_style(label);
         if !self.project.is_visible(label) {
             style.opacity *= f64::from(self.hidden_ghost_opacity());
@@ -670,8 +670,8 @@ impl GuiState {
 
     /// Effective style before the canvas-only hidden-object ghost.
     #[cfg(test)]
-    pub(crate) fn base_style(&self, label: &Label) -> geodesic_document::ObjectStyle {
-        geodesic_document::effective_style(&self.project, label)
+    pub(crate) fn base_style(&self, label: &Label) -> crate::geodesic_document::ObjectStyle {
+        crate::geodesic_document::effective_style(&self.project, label)
     }
 
     /// Opacity multiplier for hidden objects on the canvas.

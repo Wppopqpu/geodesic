@@ -1,7 +1,7 @@
+use crate::geodesic_core::Label;
 use crate::presentation::{egui_color, hex_color};
 use crate::state::{GuiState, TOUCH_TARGET, UiPlatform};
 use bevy_egui::egui;
-use geodesic_core::Label;
 
 use super::glass::GlassSurface;
 use super::touch;
@@ -48,7 +48,7 @@ pub(super) fn style_length_editor(
 /// The selected object and the style context shared by the panel sections.
 struct StyleEditTarget {
     label: Label,
-    category: geodesic_document::StyleCategory,
+    category: crate::geodesic_document::StyleCategory,
     selection: Vec<Label>,
     multi: bool,
     /// Preset bound directly on the object, if any.
@@ -63,16 +63,16 @@ impl StyleEditTarget {
         let selection = state.selection();
         let multi = selection.len() > 1;
         let category =
-            geodesic_document::StyleCategory::for_label(&state.project.construction, &label)
-                .unwrap_or(geodesic_document::StyleCategory::Point);
+            crate::geodesic_document::StyleCategory::for_label(&state.project.construction, &label)
+                .unwrap_or(crate::geodesic_document::StyleCategory::Point);
         let bound_preset = match state.project.object_styles.get(&label) {
-            Some(geodesic_document::StyleBinding::Fallback(preset)) => Some(preset.clone()),
-            Some(geodesic_document::StyleBinding::Concrete(_)) | None => None,
+            Some(crate::geodesic_document::StyleBinding::Fallback(preset)) => Some(preset.clone()),
+            Some(crate::geodesic_document::StyleBinding::Concrete(_)) | None => None,
         };
         let edited_preset = if multi {
             None
         } else {
-            geodesic_document::resolved_style_preset(&state.project, &label)
+            crate::geodesic_document::resolved_style_preset(&state.project, &label)
                 .or_else(|| bound_preset.clone())
         };
         Some(Self {
@@ -87,10 +87,10 @@ impl StyleEditTarget {
 
     fn category_name(&self) -> &'static str {
         match self.category {
-            geodesic_document::StyleCategory::Point => "point",
-            geodesic_document::StyleCategory::Line => "line",
-            geodesic_document::StyleCategory::Conic => "conic",
-            geodesic_document::StyleCategory::Polygon => "polygon",
+            crate::geodesic_document::StyleCategory::Point => "point",
+            crate::geodesic_document::StyleCategory::Line => "line",
+            crate::geodesic_document::StyleCategory::Conic => "conic",
+            crate::geodesic_document::StyleCategory::Polygon => "polygon",
         }
     }
 }
@@ -152,7 +152,7 @@ fn show_style_editor(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatfo
         show_selection_header(ui, &target);
         show_visibility_toggle(ui, state, &target);
         show_preset_controls(ui, state, &target, platform);
-        let mut style = geodesic_document::effective_style(&state.project, &target.label);
+        let mut style = crate::geodesic_document::effective_style(&state.project, &target.label);
         let changed = show_style_controls(ui, &mut style, target.category, platform);
         show_reset_button(ui, state, &target);
         show_caption_editor(ui, state, &target, platform);
@@ -313,7 +313,7 @@ fn apply_preset_choice(state: &mut GuiState, target: &StyleEditTarget, chosen: P
         PresetChoice::Bind(preset) => {
             state.project.object_styles.insert(
                 target.label.clone(),
-                geodesic_document::StyleBinding::Fallback(preset),
+                crate::geodesic_document::StyleBinding::Fallback(preset),
             );
         }
         PresetChoice::Unbind => {
@@ -348,11 +348,11 @@ fn show_edited_preset(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEdi
             state.sync_lisp_draft();
         }
         if ui.button("Detach").clicked() {
-            let style = geodesic_document::effective_style(&state.project, &target.label);
+            let style = crate::geodesic_document::effective_style(&state.project, &target.label);
             state.record_style_edit(false);
             state.project.object_styles.insert(
                 target.label.clone(),
-                geodesic_document::StyleBinding::Concrete(style),
+                crate::geodesic_document::StyleBinding::Concrete(style),
             );
             state.sync_lisp_draft();
         }
@@ -386,12 +386,12 @@ fn show_preset_name_editor(
         if ui.button("Create").clicked()
             && let Some(name) = draft_name.clone()
         {
-            let style = geodesic_document::effective_style(&state.project, &target.label);
+            let style = crate::geodesic_document::effective_style(&state.project, &target.label);
             state.record_style_edit(false);
-            state
-                .project
-                .style_presets
-                .insert(name, geodesic_document::StyleBinding::Concrete(style));
+            state.project.style_presets.insert(
+                name,
+                crate::geodesic_document::StyleBinding::Concrete(style),
+            );
             state.style_preset_name.clear();
             state.sync_lisp_draft();
         }
@@ -400,7 +400,7 @@ fn show_preset_name_editor(
             && let Some(name) = draft_name
         {
             state.record_style_edit(false);
-            if geodesic_document::rename_style_preset(&mut state.project, preset, &name) {
+            if crate::geodesic_document::rename_style_preset(&mut state.project, preset, &name) {
                 state.style_preset_name.clear();
                 state.sync_lisp_draft();
             }
@@ -411,7 +411,7 @@ fn show_preset_name_editor(
             && let Some(preset) = &target.edited_preset
         {
             state.record_style_edit(false);
-            geodesic_document::delete_style_preset(&mut state.project, preset);
+            crate::geodesic_document::delete_style_preset(&mut state.project, preset);
             state.style_preset_name.clear();
             state.sync_lisp_draft();
         }
@@ -421,8 +421,8 @@ fn show_preset_name_editor(
 /// Draws every style control and returns whether the style changed.
 fn show_style_controls(
     ui: &mut egui::Ui,
-    style: &mut geodesic_document::ObjectStyle,
-    category: geodesic_document::StyleCategory,
+    style: &mut crate::geodesic_document::ObjectStyle,
+    category: crate::geodesic_document::StyleCategory,
     platform: UiPlatform,
 ) -> bool {
     let mut changed = show_color_controls(ui, style, platform);
@@ -433,7 +433,7 @@ fn show_style_controls(
 
 fn show_color_controls(
     ui: &mut egui::Ui,
-    style: &mut geodesic_document::ObjectStyle,
+    style: &mut crate::geodesic_document::ObjectStyle,
     platform: UiPlatform,
 ) -> bool {
     let mut changed = false;
@@ -444,13 +444,13 @@ fn show_color_controls(
             changed = true;
         }
         for palette in [
-            geodesic_document::flandre::PLUM,
-            geodesic_document::flandre::VIOLET,
-            geodesic_document::flandre::ORCHID,
-            geodesic_document::flandre::ROSE,
-            geodesic_document::flandre::INK,
-            geodesic_document::flandre::MATHROSE,
-            geodesic_document::flandre::EMPHASIS,
+            crate::geodesic_document::flandre::PLUM,
+            crate::geodesic_document::flandre::VIOLET,
+            crate::geodesic_document::flandre::ORCHID,
+            crate::geodesic_document::flandre::ROSE,
+            crate::geodesic_document::flandre::INK,
+            crate::geodesic_document::flandre::MATHROSE,
+            crate::geodesic_document::flandre::EMPHASIS,
         ] {
             if palette_swatch(ui, palette, platform).clicked() {
                 palette.clone_into(&mut style.color);
@@ -463,12 +463,12 @@ fn show_color_controls(
 
 fn show_metric_controls(
     ui: &mut egui::Ui,
-    style: &mut geodesic_document::ObjectStyle,
-    category: geodesic_document::StyleCategory,
+    style: &mut crate::geodesic_document::ObjectStyle,
+    category: crate::geodesic_document::StyleCategory,
 ) -> bool {
     let mut changed = false;
     match category {
-        geodesic_document::StyleCategory::Point => {
+        crate::geodesic_document::StyleCategory::Point => {
             changed |= style_length_editor(
                 ui,
                 "Diameter",
@@ -478,7 +478,8 @@ fn show_metric_controls(
                 crate::canvas::point_radius_pixels_from_diameter,
             );
         }
-        geodesic_document::StyleCategory::Line | geodesic_document::StyleCategory::Conic => {
+        crate::geodesic_document::StyleCategory::Line
+        | crate::geodesic_document::StyleCategory::Conic => {
             changed |= style_length_editor(
                 ui,
                 "Line width",
@@ -488,7 +489,7 @@ fn show_metric_controls(
                 crate::canvas::line_width_pixels,
             );
         }
-        geodesic_document::StyleCategory::Polygon => {}
+        crate::geodesic_document::StyleCategory::Polygon => {}
     }
     changed |= ui
         .add(egui::Slider::new(&mut style.opacity, 0.0..=1.0).text("Opacity"))
@@ -498,20 +499,19 @@ fn show_metric_controls(
 
 fn show_shape_controls(
     ui: &mut egui::Ui,
-    style: &mut geodesic_document::ObjectStyle,
-    category: geodesic_document::StyleCategory,
+    style: &mut crate::geodesic_document::ObjectStyle,
+    category: crate::geodesic_document::StyleCategory,
 ) -> bool {
     match category {
-        geodesic_document::StyleCategory::Point => show_point_shape(ui, style),
-        geodesic_document::StyleCategory::Line | geodesic_document::StyleCategory::Conic => {
-            show_line_pattern(ui, style)
-        }
-        geodesic_document::StyleCategory::Polygon => false,
+        crate::geodesic_document::StyleCategory::Point => show_point_shape(ui, style),
+        crate::geodesic_document::StyleCategory::Line
+        | crate::geodesic_document::StyleCategory::Conic => show_line_pattern(ui, style),
+        crate::geodesic_document::StyleCategory::Polygon => false,
     }
 }
 
-fn show_point_shape(ui: &mut egui::Ui, style: &mut geodesic_document::ObjectStyle) -> bool {
-    use geodesic_document::PointShape;
+fn show_point_shape(ui: &mut egui::Ui, style: &mut crate::geodesic_document::ObjectStyle) -> bool {
+    use crate::geodesic_document::PointShape;
     let previous = style.point_shape;
     egui::ComboBox::from_label("Point shape")
         .selected_text(format!("{:?}", style.point_shape))
@@ -528,8 +528,8 @@ fn show_point_shape(ui: &mut egui::Ui, style: &mut geodesic_document::ObjectStyl
     style.point_shape != previous
 }
 
-fn show_line_pattern(ui: &mut egui::Ui, style: &mut geodesic_document::ObjectStyle) -> bool {
-    use geodesic_document::LinePattern;
+fn show_line_pattern(ui: &mut egui::Ui, style: &mut crate::geodesic_document::ObjectStyle) -> bool {
+    use crate::geodesic_document::LinePattern;
     let previous = style.line_pattern;
     egui::ComboBox::from_label("Line pattern")
         .selected_text(format!("{:?}", style.line_pattern))
@@ -564,9 +564,9 @@ fn show_reset_button(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEdit
     } else if let Some(preset) = &target.edited_preset {
         state.project.style_presets.insert(
             preset.clone(),
-            geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle::default_for(
-                target.category,
-            )),
+            crate::geodesic_document::StyleBinding::Concrete(
+                crate::geodesic_document::ObjectStyle::default_for(target.category),
+            ),
         );
     } else {
         state.project.object_styles.remove(&target.label);
@@ -609,11 +609,11 @@ fn show_caption_editor(
     }
 }
 
-const fn mark_kind_name(kind: geodesic_document::MarkKind) -> &'static str {
+const fn mark_kind_name(kind: crate::geodesic_document::MarkKind) -> &'static str {
     match kind {
-        geodesic_document::MarkKind::Ordinary => "ordinary",
-        geodesic_document::MarkKind::Trivial => "trivial",
-        geodesic_document::MarkKind::Ignored => "ignored",
+        crate::geodesic_document::MarkKind::Ordinary => "ordinary",
+        crate::geodesic_document::MarkKind::Trivial => "trivial",
+        crate::geodesic_document::MarkKind::Ignored => "ignored",
     }
 }
 
@@ -626,7 +626,7 @@ fn show_marks_section(
 ) {
     ui.separator();
     ui.label("Marks");
-    let rows = geodesic_document::mark_rows(&state.project, &target.label);
+    let rows = crate::geodesic_document::mark_rows(&state.project, &target.label);
     if rows.is_empty() {
         ui.weak("No incidences involve this object.");
         return;
@@ -649,9 +649,9 @@ fn show_marks_section(
 fn show_mark_row(
     ui: &mut egui::Ui,
     target: &StyleEditTarget,
-    row: &geodesic_document::MarkRow,
+    row: &crate::geodesic_document::MarkRow,
     platform: UiPlatform,
-) -> Option<geodesic_document::MarkCommand> {
+) -> Option<crate::geodesic_document::MarkCommand> {
     let counterpart = if row.key.track == target.label {
         &row.key.point
     } else {
@@ -661,11 +661,11 @@ fn show_mark_row(
     responsive_row(ui, platform, |ui| {
         ui.label(counterpart.to_string());
         command = match row.origin {
-            geodesic_document::MarkOrigin::Automatic => {
+            crate::geodesic_document::MarkOrigin::Automatic => {
                 ui.weak("construction");
                 None
             }
-            geodesic_document::MarkOrigin::Explicit(kind) => {
+            crate::geodesic_document::MarkOrigin::Explicit(kind) => {
                 show_explicit_mark_controls(ui, row, kind, platform)
             }
         };
@@ -676,11 +676,11 @@ fn show_mark_row(
 /// Kind picker and remove button for a user-authored mark.
 fn show_explicit_mark_controls(
     ui: &mut egui::Ui,
-    row: &geodesic_document::MarkRow,
-    kind: geodesic_document::MarkKind,
+    row: &crate::geodesic_document::MarkRow,
+    kind: crate::geodesic_document::MarkKind,
     platform: UiPlatform,
-) -> Option<geodesic_document::MarkCommand> {
-    use geodesic_document::{MarkCommand, MarkKind};
+) -> Option<crate::geodesic_document::MarkCommand> {
+    use crate::geodesic_document::{MarkCommand, MarkKind};
     let mut chosen = kind;
     egui::ComboBox::from_id_salt(("mark_kind", &row.key.track, &row.key.point))
         .selected_text(mark_kind_name(chosen))
@@ -713,7 +713,7 @@ fn commit_style_changes(
     ui: &mut egui::Ui,
     state: &mut GuiState,
     target: &StyleEditTarget,
-    style: geodesic_document::ObjectStyle,
+    style: crate::geodesic_document::ObjectStyle,
     changed: bool,
 ) {
     if !changed {
@@ -726,18 +726,18 @@ fn commit_style_changes(
         for selection in &target.selection {
             state.project.object_styles.insert(
                 selection.clone(),
-                geodesic_document::StyleBinding::Concrete(style.clone()),
+                crate::geodesic_document::StyleBinding::Concrete(style.clone()),
             );
         }
     } else if let Some(preset) = &target.edited_preset {
         state.project.style_presets.insert(
             preset.clone(),
-            geodesic_document::StyleBinding::Concrete(style),
+            crate::geodesic_document::StyleBinding::Concrete(style),
         );
     } else {
         state.project.object_styles.insert(
             target.label.clone(),
-            geodesic_document::StyleBinding::Concrete(style),
+            crate::geodesic_document::StyleBinding::Concrete(style),
         );
     }
     state.sync_lisp_draft();
@@ -754,8 +754,8 @@ fn finish_style_interaction(ui: &egui::Ui, state: &mut GuiState) {
 #[cfg(test)]
 mod tests {
     use super::delete_action_enabled;
+    use crate::geodesic_core::Label;
     use crate::state::GuiState;
-    use geodesic_core::Label;
 
     #[test]
     fn delete_action_follows_the_selection() {

@@ -149,9 +149,9 @@ fn current_view(
     windows: &Query<&Window, With<PrimaryWindow>>,
     system_theme: Option<bevy::window::WindowTheme>,
     state: &GuiState,
-) -> geodesic_presentation::ViewSpec {
+) -> crate::geodesic_presentation::ViewSpec {
     let Ok(_window) = windows.single() else {
-        return geodesic_presentation::ViewSpec::default();
+        return crate::geodesic_presentation::ViewSpec::default();
     };
     let pane = state.pane(state.active_slot());
     crate::presentation::canvas_view(
@@ -246,7 +246,7 @@ fn show_document_chrome(
     ui: &mut egui::Ui,
     state: &mut GuiState,
     files: &mut FileService,
-    view: &geodesic_presentation::ViewSpec,
+    view: &crate::geodesic_presentation::ViewSpec,
     math: &crate::math::MathTypesetting,
     platform: UiPlatform,
 ) {
@@ -269,7 +269,8 @@ fn show_canvas_captions(
         return;
     };
     let rects = crate::canvas::pane_rects(window, state, platform);
-    let caption_color = crate::presentation::egui_color(geodesic_document::flandre::MATHROSE);
+    let caption_color =
+        crate::presentation::egui_color(crate::geodesic_document::flandre::MATHROSE);
     for slot in PaneSlot::ALL {
         if slot == PaneSlot::Right && !state.right_pane_visible() {
             continue;

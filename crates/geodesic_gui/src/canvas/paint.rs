@@ -3,23 +3,23 @@ use super::hit::{
     selection_highlight_radius, selection_highlight_width,
 };
 use super::view::{clipped_ray, grid_step};
+use crate::geodesic_core::{GeometricObject, ProjectiveLine, ProjectivePoint};
+use crate::geodesic_document::{LinePattern, PointShape};
 use crate::path_renderer::PathPainter;
 use crate::presentation::bevy_color;
 use crate::state::{ActiveTool, CanvasScene};
 use bevy::color::Alpha;
 use bevy::prelude::*;
-use geodesic_core::{GeometricObject, ProjectiveLine, ProjectivePoint};
-use geodesic_document::{LinePattern, PointShape};
 
 #[allow(
     clippy::cast_possible_truncation,
     reason = "Bevy's color alpha channel uses f32."
 )]
-pub(super) fn canvas_color(style: &geodesic_document::ObjectStyle) -> Color {
+pub(super) fn canvas_color(style: &crate::geodesic_document::ObjectStyle) -> Color {
     bevy_color(&style.color).with_alpha(style.opacity.clamp(0.0, 1.0) as f32)
 }
 
-pub(super) fn selected_canvas_color(style: &geodesic_document::ObjectStyle) -> Color {
+pub(super) fn selected_canvas_color(style: &crate::geodesic_document::ObjectStyle) -> Color {
     let color = canvas_color(style);
     color.with_alpha(color.alpha() * 0.2)
 }
@@ -28,7 +28,7 @@ pub(super) fn selected_canvas_color(style: &geodesic_document::ObjectStyle) -> C
 /// selected object in the move tool, or the object under the cursor.
 ///
 /// Hover is a transient hint and never counts as a selection.
-pub(super) fn is_highlighted(state: &CanvasScene<'_>, label: &geodesic_core::Label) -> bool {
+pub(super) fn is_highlighted(state: &CanvasScene<'_>, label: &crate::geodesic_core::Label) -> bool {
     let confirmed = state.tool_inputs.contains(label)
         || (state.active_tool == ActiveTool::Mark
             && state
@@ -41,7 +41,10 @@ pub(super) fn is_highlighted(state: &CanvasScene<'_>, label: &geodesic_core::Lab
 
 /// Halo layers for an object: one per repeated tool input, otherwise one when
 /// it is hovered or selected.
-pub(super) fn highlight_rings(state: &CanvasScene<'_>, label: &geodesic_core::Label) -> usize {
+pub(super) fn highlight_rings(
+    state: &CanvasScene<'_>,
+    label: &crate::geodesic_core::Label,
+) -> usize {
     match state.input_ring_count(label) {
         0 => usize::from(is_highlighted(state, label)),
         repeats => repeats,
@@ -53,7 +56,7 @@ pub(super) fn highlight_rings(state: &CanvasScene<'_>, label: &geodesic_core::La
     clippy::cast_precision_loss,
     reason = "Ring counts are tiny compared with f32's exact integer range."
 )]
-fn ring_color(style: &geodesic_document::ObjectStyle, ring: usize) -> Color {
+fn ring_color(style: &crate::geodesic_document::ObjectStyle, ring: usize) -> Color {
     let color = selected_canvas_color(style);
     color.with_alpha(color.alpha() / ring as f32)
 }
@@ -201,7 +204,7 @@ fn paint_marquee(
 fn paint_objects(
     painter: &mut PathPainter,
     state: &CanvasScene<'_>,
-    snapshot: &geodesic_core::GeometrySnapshot,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
     show_hidden: bool,
     half: Vec2,
     origin: Vec2,
@@ -216,7 +219,7 @@ fn paint_objects(
 fn paint_filled_polygons(
     painter: &mut PathPainter,
     state: &CanvasScene<'_>,
-    snapshot: &geodesic_core::GeometrySnapshot,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
     show_hidden: bool,
     origin: Vec2,
     scale: f32,
@@ -235,7 +238,7 @@ fn paint_filled_polygons(
 fn paint_strokes(
     painter: &mut PathPainter,
     state: &CanvasScene<'_>,
-    snapshot: &geodesic_core::GeometrySnapshot,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
     show_hidden: bool,
     half: Vec2,
     origin: Vec2,
@@ -286,7 +289,7 @@ fn paint_strokes(
 fn paint_points(
     painter: &mut PathPainter,
     state: &CanvasScene<'_>,
-    snapshot: &geodesic_core::GeometrySnapshot,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
     show_hidden: bool,
     half: Vec2,
     origin: Vec2,
@@ -307,7 +310,7 @@ fn paint_points(
     reason = "Viewport-local mesh coordinates use f32."
 )]
 pub(super) fn affine_to_screen(
-    point: geodesic_core::RealAffinePoint,
+    point: crate::geodesic_core::RealAffinePoint,
     origin: Vec2,
     scale: f32,
 ) -> Vec2 {
@@ -318,9 +321,13 @@ pub(super) fn affine_to_screen(
 }
 
 /// The world-coordinate window covered by a viewport.
-pub(super) fn affine_view(origin: Vec2, half: Vec2, scale: f32) -> geodesic_core::AffineView {
-    geodesic_core::AffineView {
-        center: geodesic_core::RealAffinePoint {
+pub(super) fn affine_view(
+    origin: Vec2,
+    half: Vec2,
+    scale: f32,
+) -> crate::geodesic_core::AffineView {
+    crate::geodesic_core::AffineView {
+        center: crate::geodesic_core::RealAffinePoint {
             x: f64::from(origin.x),
             y: f64::from(origin.y),
         },
@@ -332,8 +339,8 @@ pub(super) fn affine_view(origin: Vec2, half: Vec2, scale: f32) -> geodesic_core
 pub(super) fn paint_filled_polygon(
     painter: &mut PathPainter,
     state: &CanvasScene<'_>,
-    label: &geodesic_core::Label,
-    polygon: &geodesic_core::FilledPolygon,
+    label: &crate::geodesic_core::Label,
+    polygon: &crate::geodesic_core::FilledPolygon,
     origin: Vec2,
     scale: f32,
 ) {
@@ -354,9 +361,9 @@ pub(super) fn paint_filled_polygon(
 pub(super) fn paint_bounded_line(
     painter: &mut PathPainter,
     state: &CanvasScene<'_>,
-    label: &geodesic_core::Label,
-    start: geodesic_core::RealAffinePoint,
-    end: geodesic_core::RealAffinePoint,
+    label: &crate::geodesic_core::Label,
+    start: crate::geodesic_core::RealAffinePoint,
+    end: crate::geodesic_core::RealAffinePoint,
     origin: Vec2,
     scale: f32,
 ) {
@@ -454,8 +461,8 @@ pub(super) fn paint_styled_stroke(
             rest,
             width,
             color,
-            bp_to_pixels(geodesic_document::flandre::DASHED_BP.0) * draw_scale,
-            bp_to_pixels(geodesic_document::flandre::DASHED_BP.1) * draw_scale,
+            bp_to_pixels(crate::geodesic_document::flandre::DASHED_BP.0) * draw_scale,
+            bp_to_pixels(crate::geodesic_document::flandre::DASHED_BP.1) * draw_scale,
         ),
         LinePattern::Dotted => paint_dotted_stroke(painter, first, rest, width, color),
     }
@@ -469,7 +476,7 @@ pub(super) fn paint_dotted_stroke(
     width: f32,
     color: Color,
 ) {
-    let gap = bp_to_pixels(geodesic_document::flandre::DOTTED_BP.1) * painter.draw_scale();
+    let gap = bp_to_pixels(crate::geodesic_document::flandre::DOTTED_BP.1) * painter.draw_scale();
     if gap <= f32::EPSILON {
         return;
     }
@@ -584,8 +591,8 @@ fn paint_dashed_segment(
 pub(super) fn paint_ray(
     painter: &mut PathPainter,
     state: &CanvasScene<'_>,
-    label: &geodesic_core::Label,
-    ray: geodesic_core::AffineRay,
+    label: &crate::geodesic_core::Label,
+    ray: crate::geodesic_core::AffineRay,
     half: Vec2,
     origin: Vec2,
     scale: f32,
@@ -600,7 +607,7 @@ pub(super) fn paint_ray(
         state,
         label,
         ray.origin,
-        geodesic_core::RealAffinePoint {
+        crate::geodesic_core::RealAffinePoint {
             x: f64::from(end.x.mul_add(scale, origin.x)),
             y: f64::from(end.y.mul_add(scale, origin.y)),
         },
@@ -612,8 +619,8 @@ pub(super) fn paint_ray(
 pub(super) fn paint_vector(
     painter: &mut PathPainter,
     state: &CanvasScene<'_>,
-    label: &geodesic_core::Label,
-    vector: geodesic_core::AffineVector,
+    label: &crate::geodesic_core::Label,
+    vector: crate::geodesic_core::AffineVector,
     origin: Vec2,
     scale: f32,
 ) {
@@ -643,17 +650,17 @@ pub(super) fn paint_vector(
 pub(super) fn paint_conic(
     painter: &mut PathPainter,
     state: &CanvasScene<'_>,
-    label: &geodesic_core::Label,
-    conic: geodesic_core::ComplexProjectiveConic,
+    label: &crate::geodesic_core::Label,
+    conic: crate::geodesic_core::ComplexProjectiveConic,
     half: Vec2,
     origin: Vec2,
     scale: f32,
 ) {
-    let geodesic_core::ConicRenderability::Renderable(shape) = conic.renderability() else {
+    let crate::geodesic_core::ConicRenderability::Renderable(shape) = conic.renderability() else {
         return;
     };
     let style = state.display_style(label);
-    if let geodesic_core::AffineConic::Circle(circle) = shape {
+    if let crate::geodesic_core::AffineConic::Circle(circle) = shape {
         paint_conic_circle(painter, state, label, &style, circle, origin, scale);
         return;
     }
@@ -670,8 +677,8 @@ pub(super) fn paint_conic(
 fn paint_conic_polyline(
     painter: &mut PathPainter,
     state: &CanvasScene<'_>,
-    label: &geodesic_core::Label,
-    style: &geodesic_document::ObjectStyle,
+    label: &crate::geodesic_core::Label,
+    style: &crate::geodesic_document::ObjectStyle,
     points: &[Vec2],
 ) {
     let width = line_width_pixels(style.line_width);
@@ -708,9 +715,9 @@ fn paint_conic_polyline(
 fn paint_conic_circle(
     painter: &mut PathPainter,
     state: &CanvasScene<'_>,
-    label: &geodesic_core::Label,
-    style: &geodesic_document::ObjectStyle,
-    circle: geodesic_core::AffineCircle,
+    label: &crate::geodesic_core::Label,
+    style: &crate::geodesic_document::ObjectStyle,
+    circle: crate::geodesic_core::AffineCircle,
     origin: Vec2,
     scale: f32,
 ) {
@@ -748,8 +755,8 @@ fn paint_conic_circle(
 pub(super) fn paint_arc(
     painter: &mut PathPainter,
     state: &CanvasScene<'_>,
-    label: &geodesic_core::Label,
-    arc: geodesic_core::AffineCircularArc,
+    label: &crate::geodesic_core::Label,
+    arc: crate::geodesic_core::AffineCircularArc,
     origin: Vec2,
     scale: f32,
 ) {
@@ -788,8 +795,8 @@ pub(super) fn paint_arc(
 pub(super) fn paint_sector(
     painter: &mut PathPainter,
     state: &CanvasScene<'_>,
-    label: &geodesic_core::Label,
-    sector: geodesic_core::AffineCircularSector,
+    label: &crate::geodesic_core::Label,
+    sector: crate::geodesic_core::AffineCircularSector,
     origin: Vec2,
     scale: f32,
 ) {
@@ -807,8 +814,8 @@ pub(super) fn paint_sector(
 fn paint_sector_rings(
     painter: &mut PathPainter,
     state: &CanvasScene<'_>,
-    label: &geodesic_core::Label,
-    style: &geodesic_document::ObjectStyle,
+    label: &crate::geodesic_core::Label,
+    style: &crate::geodesic_document::ObjectStyle,
     center: Vec2,
     start: Vec2,
     end: Vec2,
@@ -826,7 +833,7 @@ fn paint_sector_rings(
 /// Paints a sector's arc and radii with its line pattern.
 fn paint_sector_outline(
     painter: &mut PathPainter,
-    style: &geodesic_document::ObjectStyle,
+    style: &crate::geodesic_document::ObjectStyle,
     center: Vec2,
     start: Vec2,
     end: Vec2,
@@ -868,13 +875,14 @@ fn paint_point_preview(
     if points.is_empty() {
         return;
     }
-    let style =
-        geodesic_document::ObjectStyle::default_for(geodesic_document::StyleCategory::Point);
+    let style = crate::geodesic_document::ObjectStyle::default_for(
+        crate::geodesic_document::StyleCategory::Point,
+    );
     let color = canvas_color(&style);
     let color = color.with_alpha(color.alpha() * 0.5);
     let radius = point_radius_pixels_from_diameter(style.point_diameter);
     for point in points {
-        let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+        let crate::geodesic_core::Renderability::Renderable(point) = point.renderability() else {
             continue;
         };
         let center = affine_to_screen(point, origin, scale);
@@ -892,13 +900,13 @@ fn paint_point_preview(
 pub(super) fn paint_point(
     painter: &mut PathPainter,
     state: &CanvasScene<'_>,
-    label: &geodesic_core::Label,
+    label: &crate::geodesic_core::Label,
     point: ProjectivePoint,
     half: Vec2,
     origin: Vec2,
     scale: f32,
 ) {
-    let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+    let crate::geodesic_core::Renderability::Renderable(point) = point.renderability() else {
         return;
     };
     let center = Vec2::new(
@@ -971,8 +979,8 @@ fn paint_point_marker(
 pub(super) fn paint_line(
     painter: &mut PathPainter,
     state: &CanvasScene<'_>,
-    snapshot: &geodesic_core::GeometrySnapshot,
-    label: &geodesic_core::Label,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
+    label: &crate::geodesic_core::Label,
     line: ProjectiveLine,
     half: Vec2,
     origin: Vec2,

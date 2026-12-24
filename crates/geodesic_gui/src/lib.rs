@@ -1,6 +1,24 @@
 //! Native Bevy canvas and `egui` application chrome.
 #![forbid(unsafe_code)]
 
+#[cfg(target_os = "android")]
+pub(crate) use geodesic_core;
+#[cfg(not(target_os = "android"))]
+pub(crate) use geodesic_desktop_shared::{
+    geodesic_core, geodesic_document, geodesic_etc, geodesic_io, geodesic_presentation,
+    geodesic_svg,
+};
+#[cfg(target_os = "android")]
+pub(crate) use geodesic_document;
+#[cfg(target_os = "android")]
+pub(crate) use geodesic_etc;
+#[cfg(target_os = "android")]
+pub(crate) use geodesic_io;
+#[cfg(target_os = "android")]
+pub(crate) use geodesic_presentation;
+#[cfg(target_os = "android")]
+pub(crate) use geodesic_svg;
+
 mod app;
 mod autosave;
 mod canvas;
@@ -31,6 +49,8 @@ mod gui_tests;
 mod render_tests;
 
 #[cfg(test)]
+pub(crate) use crate::geodesic_presentation::format_coordinate;
+#[cfg(test)]
 pub(crate) use canvas::{
     canvas_contains, clipped_line, grid_step, line_is_hit, next_zoom_scale, point_is_hit,
     point_radius_pixels_from_diameter, point_radius_world, point_selection_radius_world,
@@ -40,8 +60,6 @@ pub(crate) use command::{
     command_completions, command_hint, execute_command, execute_project_command, history_next,
     history_previous, replace_completion,
 };
-#[cfg(test)]
-pub(crate) use geodesic_presentation::format_coordinate;
 #[cfg(test)]
 pub(crate) use presentation::{clamp_label_position, hex_color, rgb, submit_command};
 #[cfg(test)]

@@ -1,5 +1,5 @@
+use crate::geodesic_core::{GeoCommand, Label, LocusParameter, TransformDefinition};
 use bevy::prelude::*;
-use geodesic_core::{GeoCommand, Label, LocusParameter, TransformDefinition};
 
 use crate::state::{ActiveTool, GuiState, SimilaritySourceChoice};
 

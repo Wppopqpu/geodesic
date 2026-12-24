@@ -18,7 +18,7 @@ const PAN_PIXELS_PER_SECOND: f32 = 480.0;
     clippy::cast_possible_truncation,
     reason = "The camera projection stores the shared view constant as f32."
 )]
-const NORMAL_SCALE: f32 = geodesic_presentation::NORMAL_WORLD_PER_PIXEL as f32;
+const NORMAL_SCALE: f32 = crate::geodesic_presentation::NORMAL_WORLD_PER_PIXEL as f32;
 
 /// A one-shot keyboard action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

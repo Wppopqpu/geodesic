@@ -185,14 +185,14 @@ pub(super) fn pan_camera(translation: Vec2, scale: f32, delta: Vec2) -> Vec2 {
 pub(super) fn clipped_ray(origin: Vec2, through: Vec2, half: Vec2) -> Option<Vec2> {
     let direction = through - origin;
     let mut parameters = Vec::with_capacity(4);
-    if direction.x.abs() >= geodesic_core::STANDARD_PRECISION_F32 {
+    if direction.x.abs() >= crate::geodesic_core::STANDARD_PRECISION_F32 {
         parameters.extend([-half.x, half.x].into_iter().filter_map(|x| {
             let parameter = (x - origin.x) / direction.x;
             let y = origin.y + parameter * direction.y;
             (parameter >= 0.0 && (-half.y..=half.y).contains(&y)).then_some(parameter)
         }));
     }
-    if direction.y.abs() >= geodesic_core::STANDARD_PRECISION_F32 {
+    if direction.y.abs() >= crate::geodesic_core::STANDARD_PRECISION_F32 {
         parameters.extend([-half.y, half.y].into_iter().filter_map(|y| {
             let parameter = (y - origin.y) / direction.y;
             let x = origin.x + parameter * direction.x;
@@ -205,7 +205,7 @@ pub(super) fn clipped_ray(origin: Vec2, through: Vec2, half: Vec2) -> Option<Vec
         .map(|parameter| origin + direction * parameter)
 }
 
-pub(crate) use geodesic_presentation::grid_step;
+pub(crate) use crate::geodesic_presentation::grid_step;
 
 pub(crate) fn clipped_line(
     a: f32,
@@ -217,7 +217,7 @@ pub(crate) fn clipped_line(
     top: f32,
 ) -> Option<(Vec2, Vec2)> {
     let mut points = Vec::with_capacity(4);
-    if b.abs() >= geodesic_core::STANDARD_PRECISION_F32 {
+    if b.abs() >= crate::geodesic_core::STANDARD_PRECISION_F32 {
         for x in [left, right] {
             let y = -(a * x + c) / b;
             if (bottom..=top).contains(&y) {
@@ -225,12 +225,12 @@ pub(crate) fn clipped_line(
             }
         }
     }
-    if a.abs() >= geodesic_core::STANDARD_PRECISION_F32 {
+    if a.abs() >= crate::geodesic_core::STANDARD_PRECISION_F32 {
         for y in [bottom, top] {
             let x = -(b * y + c) / a;
             if (left..=right).contains(&x)
                 && !points.iter().any(|point| {
-                    point.distance(Vec2::new(x, y)) < geodesic_core::STANDARD_PRECISION_F32
+                    point.distance(Vec2::new(x, y)) < crate::geodesic_core::STANDARD_PRECISION_F32
                 })
             {
                 points.push(Vec2::new(x, y));

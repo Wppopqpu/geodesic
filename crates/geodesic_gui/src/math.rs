@@ -3,9 +3,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use crate::geodesic_core::{Label, ObjectDefinition, ProjectiveLine, ProjectivePoint};
 use bevy::prelude::Resource;
 use bevy_egui::egui;
-use geodesic_core::{Label, ObjectDefinition, ProjectiveLine, ProjectivePoint};
 
 /// Upper bound on cached formula layouts before the cache is dropped.
 const MAX_CACHED_FORMULAS: usize = 256;
@@ -22,8 +22,10 @@ pub(crate) struct MathTypesetting {
 impl MathTypesetting {
     pub(crate) fn load() -> Self {
         Self {
-            font: latex_rust::MathFont::from_bytes(geodesic_presentation::TEX_GYRE_DEJAVU_MATH)
-                .ok(),
+            font: latex_rust::MathFont::from_bytes(
+                crate::geodesic_presentation::TEX_GYRE_DEJAVU_MATH,
+            )
+            .ok(),
         }
     }
 }
@@ -241,7 +243,7 @@ fn straight_latex(definition: &ObjectDefinition) -> String {
             third,
             mode,
         } => {
-            let suffix = if *mode == geodesic_core::Extraversion::Central {
+            let suffix = if *mode == crate::geodesic_core::Extraversion::Central {
                 String::new()
             } else {
                 format!(r"^{{\mathrm{{{}}}}}", mode.as_str())
@@ -461,7 +463,10 @@ fn regular_polygon_vertex_latex(polygon: &Label, index: u32) -> String {
     )
 }
 
-fn transformed_latex(object: &Label, transform: &geodesic_core::TransformDefinition) -> String {
+fn transformed_latex(
+    object: &Label,
+    transform: &crate::geodesic_core::TransformDefinition,
+) -> String {
     format!(
         r"= \mathrm{{Transform}}\left({};\ {}\right)",
         label_latex(object),
@@ -478,8 +483,8 @@ fn translated_polygon_latex(polygon: &Label, dx: f64, dy: f64) -> String {
     )
 }
 
-fn transform_latex(transform: &geodesic_core::TransformDefinition) -> String {
-    use geodesic_core::TransformDefinition as T;
+fn transform_latex(transform: &crate::geodesic_core::TransformDefinition) -> String {
+    use crate::geodesic_core::TransformDefinition as T;
     let pair = |first: &Label, second: &Label| {
         format!(r"{},\ {}", label_latex(first), label_latex(second))
     };
@@ -612,7 +617,7 @@ fn complex(re: f64, im: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{algebra_latex, label_latex};
-    use geodesic_core::{
+    use crate::geodesic_core::{
         Label, LineAngleBisectorBranch, LocusParameter, ObjectDefinition, ProjectivePoint,
         TransformDefinition,
     };
@@ -637,7 +642,7 @@ mod tests {
         let latex = algebra_latex(
             &name,
             &ObjectDefinition::FreeLine(
-                geodesic_core::ProjectiveLine::new(0.0.into(), 0.0.into(), 1.0.into())
+                crate::geodesic_core::ProjectiveLine::new(0.0.into(), 0.0.into(), 1.0.into())
                     .expect("line"),
             ),
         );
@@ -669,7 +674,7 @@ mod tests {
         vec![
             ObjectDefinition::FreePoint(ProjectivePoint::real_affine(1.5, -2.0)),
             ObjectDefinition::FreeLine(
-                geodesic_core::ProjectiveLine::new(
+                crate::geodesic_core::ProjectiveLine::new(
                     1.0_f64.into(),
                     (-1.0_f64).into(),
                     2.0_f64.into(),

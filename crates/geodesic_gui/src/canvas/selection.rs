@@ -1,5 +1,5 @@
+use crate::geodesic_core::GeometricObject;
 use bevy::prelude::*;
-use geodesic_core::GeometricObject;
 
 use crate::state::{GuiState, SelectionRadius};
 
@@ -55,9 +55,9 @@ pub(super) fn apply_marquee_selection(
     reason = "The sampler needs the document, snapshot, object identity, and viewport."
 )]
 pub(super) fn marquee_captures(
-    project: &geodesic_document::Project,
-    snapshot: &geodesic_core::GeometrySnapshot,
-    label: &geodesic_core::Label,
+    project: &crate::geodesic_document::Project,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
+    label: &crate::geodesic_core::Label,
     object: &GeometricObject,
     minimum: Vec2,
     maximum: Vec2,
@@ -85,16 +85,17 @@ pub(super) fn marquee_captures(
     reason = "Caption anchors only need screen-space precision."
 )]
 pub(crate) fn caption_anchor(
-    project: &geodesic_document::Project,
-    snapshot: &geodesic_core::GeometrySnapshot,
-    label: &geodesic_core::Label,
+    project: &crate::geodesic_document::Project,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
+    label: &crate::geodesic_core::Label,
     object: &GeometricObject,
     origin: Vec2,
     scale: f32,
     half: Vec2,
 ) -> Option<Vec2> {
     if let GeometricObject::Conic(conic) = object {
-        let geodesic_core::ConicRenderability::Renderable(shape) = conic.renderability() else {
+        let crate::geodesic_core::ConicRenderability::Renderable(shape) = conic.renderability()
+        else {
             return None;
         };
         let anchor = shape
@@ -109,18 +110,19 @@ pub(crate) fn caption_anchor(
 
 /// Viewport-local sample points that bound an object for marquee selection.
 pub(super) fn marquee_sample_points(
-    project: &geodesic_document::Project,
-    snapshot: &geodesic_core::GeometrySnapshot,
-    label: &geodesic_core::Label,
+    project: &crate::geodesic_document::Project,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
+    label: &crate::geodesic_core::Label,
     object: &GeometricObject,
     origin: Vec2,
     scale: f32,
     half: Vec2,
 ) -> Option<Vec<Vec2>> {
-    let point = |point: geodesic_core::RealAffinePoint| affine_to_screen(point, origin, scale);
+    let point =
+        |point: crate::geodesic_core::RealAffinePoint| affine_to_screen(point, origin, scale);
     match object {
         GeometricObject::Point(point_object) => {
-            let geodesic_core::Renderability::Renderable(point_object) =
+            let crate::geodesic_core::Renderability::Renderable(point_object) =
                 point_object.renderability()
             else {
                 return None;
@@ -160,20 +162,21 @@ pub(super) fn marquee_sample_points(
     reason = "Canvas rendering uses Bevy f32 mesh coordinates."
 )]
 fn line_sample_points(
-    project: &geodesic_document::Project,
-    snapshot: &geodesic_core::GeometrySnapshot,
-    label: &geodesic_core::Label,
-    line: geodesic_core::ProjectiveLine,
+    project: &crate::geodesic_document::Project,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
+    label: &crate::geodesic_core::Label,
+    line: crate::geodesic_core::ProjectiveLine,
     origin: Vec2,
     scale: f32,
     half: Vec2,
 ) -> Option<Vec<Vec2>> {
-    let point = |point: geodesic_core::RealAffinePoint| affine_to_screen(point, origin, scale);
+    let point =
+        |point: crate::geodesic_core::RealAffinePoint| affine_to_screen(point, origin, scale);
     match line_extent(project, snapshot, label, line, line_extension(scale)) {
         LineExtent::Hidden => None,
         LineExtent::Span(start, end) => Some(vec![point(start), point(end)]),
         LineExtent::Unmarked => {
-            let geodesic_core::Renderability::Renderable(line) = line.renderability() else {
+            let crate::geodesic_core::Renderability::Renderable(line) = line.renderability() else {
                 return None;
             };
             let constant = (line.a * f64::from(origin.x) + line.b * f64::from(origin.y) + line.c)
@@ -197,12 +200,12 @@ fn line_sample_points(
 
 /// Sample points bounding a conic inside the viewport.
 fn conic_sample_points(
-    conic: &geodesic_core::ComplexProjectiveConic,
+    conic: &crate::geodesic_core::ComplexProjectiveConic,
     origin: Vec2,
     scale: f32,
     half: Vec2,
 ) -> Option<Vec<Vec2>> {
-    let geodesic_core::ConicRenderability::Renderable(shape) = conic.renderability() else {
+    let crate::geodesic_core::ConicRenderability::Renderable(shape) = conic.renderability() else {
         return None;
     };
     Some(
@@ -215,34 +218,34 @@ fn conic_sample_points(
 }
 
 pub(super) fn select_canvas_object(
-    project: &geodesic_document::Project,
+    project: &crate::geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
     selection: SelectionRadius,
-) -> Option<geodesic_core::Label> {
+) -> Option<crate::geodesic_core::Label> {
     select_canvas_object_with(project, world, camera_scale, selection, false)
 }
 
 /// Like [`select_canvas_object`] but also hits hidden objects, so the
 /// show/hide tool can restore them.
 pub(super) fn select_canvas_object_including_hidden(
-    project: &geodesic_document::Project,
+    project: &crate::geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
     selection: SelectionRadius,
-) -> Option<geodesic_core::Label> {
+) -> Option<crate::geodesic_core::Label> {
     select_canvas_object_with(project, world, camera_scale, selection, true)
 }
 
 fn select_canvas_object_with(
-    project: &geodesic_document::Project,
+    project: &crate::geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
     selection: SelectionRadius,
     include_hidden: bool,
-) -> Option<geodesic_core::Label> {
+) -> Option<crate::geodesic_core::Label> {
     let snapshot = project.construction.evaluate().ok()?;
-    let visible = |label: &geodesic_core::Label| include_hidden || project.is_visible(label);
+    let visible = |label: &crate::geodesic_core::Label| include_hidden || project.is_visible(label);
     snapshot
         .iter()
         .filter(|(label, _)| visible(label))
@@ -273,17 +276,17 @@ fn select_canvas_object_with(
     reason = "Bevy's 2D renderer uses f32 coordinates."
 )]
 fn point_hit(
-    project: &geodesic_document::Project,
-    label: &geodesic_core::Label,
+    project: &crate::geodesic_document::Project,
+    label: &crate::geodesic_core::Label,
     object: &GeometricObject,
     world: Vec2,
     camera_scale: f32,
     selection: SelectionRadius,
-) -> Option<geodesic_core::Label> {
+) -> Option<crate::geodesic_core::Label> {
     let GeometricObject::Point(point) = object else {
         return None;
     };
-    let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+    let crate::geodesic_core::Renderability::Renderable(point) = point.renderability() else {
         return None;
     };
     point_is_hit_radius(
@@ -298,14 +301,14 @@ fn point_hit(
 
 /// The label of a non-point object under the cursor, if any.
 fn object_hit(
-    project: &geodesic_document::Project,
-    snapshot: &geodesic_core::GeometrySnapshot,
-    label: &geodesic_core::Label,
+    project: &crate::geodesic_document::Project,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
+    label: &crate::geodesic_core::Label,
     object: &GeometricObject,
     world: Vec2,
     camera_scale: f32,
     selection: SelectionRadius,
-) -> Option<geodesic_core::Label> {
+) -> Option<crate::geodesic_core::Label> {
     let hit = match object {
         GeometricObject::Line(line) => super::extent::marked_line_is_hit(
             project,
@@ -336,7 +339,7 @@ fn object_hit(
             sector_is_hit(sector, world, camera_scale, selection)
         }
         GeometricObject::FilledPolygon(polygon) => {
-            polygon.contains(geodesic_core::RealAffinePoint {
+            polygon.contains(crate::geodesic_core::RealAffinePoint {
                 x: f64::from(world.x),
                 y: f64::from(world.y),
             })
@@ -348,14 +351,14 @@ fn object_hit(
 
 /// Whether the cursor is near a conic object's real affine locus.
 fn conic_object_is_hit(
-    conic: &geodesic_core::ComplexProjectiveConic,
+    conic: &crate::geodesic_core::ComplexProjectiveConic,
     world: Vec2,
     camera_scale: f32,
     selection: SelectionRadius,
 ) -> bool {
     matches!(
         conic.renderability(),
-        geodesic_core::ConicRenderability::Renderable(shape)
+        crate::geodesic_core::ConicRenderability::Renderable(shape)
             if conic_is_hit(shape, world, camera_scale, selection),
     )
 }
@@ -366,13 +369,13 @@ fn conic_object_is_hit(
 )]
 /// Whether the cursor is near a conic's real affine locus.
 fn conic_is_hit(
-    shape: geodesic_core::AffineConic,
+    shape: crate::geodesic_core::AffineConic,
     world: Vec2,
     camera_scale: f32,
     selection: SelectionRadius,
 ) -> bool {
-    use geodesic_core::AffineConic;
-    let cursor = geodesic_core::RealAffinePoint {
+    use crate::geodesic_core::AffineConic;
+    let cursor = crate::geodesic_core::RealAffinePoint {
         x: f64::from(world.x),
         y: f64::from(world.y),
     };
@@ -396,7 +399,7 @@ fn conic_is_hit(
         AffineConic::Point(point) => return point.distance_to(cursor) <= tolerance,
     };
     let reach = anchor.distance_to(cursor) + 1.0;
-    let view = geodesic_core::AffineView {
+    let view = crate::geodesic_core::AffineView {
         center: anchor,
         half_width: reach * 2.0,
         half_height: reach * 2.0,
@@ -413,8 +416,8 @@ fn conic_is_hit(
 }
 
 fn line_distance(
-    line: geodesic_core::RealAffineLine,
-    point: geodesic_core::RealAffinePoint,
+    line: crate::geodesic_core::RealAffineLine,
+    point: crate::geodesic_core::RealAffinePoint,
 ) -> f64 {
     (line.a * point.x + line.b * point.y + line.c).abs()
 }
@@ -432,11 +435,11 @@ fn segment_distance(point: (f64, f64), start: (f64, f64), end: (f64, f64)) -> f6
 }
 
 pub(super) fn canvas_candidates(
-    project: &geodesic_document::Project,
+    project: &crate::geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
     selection: SelectionRadius,
-) -> Vec<geodesic_core::Label> {
+) -> Vec<crate::geodesic_core::Label> {
     let Ok(snapshot) = project.construction.evaluate() else {
         return Vec::new();
     };
@@ -472,9 +475,9 @@ pub(super) fn canvas_candidates(
     reason = "Canvas hit testing uses Bevy's f32 world coordinates."
 )]
 fn object_is_hit(
-    project: &geodesic_document::Project,
-    snapshot: &geodesic_core::GeometrySnapshot,
-    label: &geodesic_core::Label,
+    project: &crate::geodesic_document::Project,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
+    label: &crate::geodesic_core::Label,
     object: &GeometricObject,
     world: Vec2,
     camera_scale: f32,
@@ -494,7 +497,7 @@ fn object_is_hit(
     };
     matches!(
         point.renderability(),
-        geodesic_core::Renderability::Renderable(point)
+        crate::geodesic_core::Renderability::Renderable(point)
             if point_is_hit_radius(
                 Vec2::new(point.x as f32, point.y as f32),
                 world,
@@ -510,9 +513,9 @@ pub(crate) fn context_menu_is_click(origin: Vec2, cursor: Vec2) -> bool {
 }
 
 pub(crate) fn context_menu_target(
-    selected: Option<&geodesic_core::Label>,
-    candidates: &[geodesic_core::Label],
-) -> Option<geodesic_core::Label> {
+    selected: Option<&crate::geodesic_core::Label>,
+    candidates: &[crate::geodesic_core::Label],
+) -> Option<crate::geodesic_core::Label> {
     selected
         .filter(|selected| candidates.contains(selected))
         .cloned()
@@ -520,9 +523,9 @@ pub(crate) fn context_menu_target(
 }
 
 pub(crate) fn context_menu_alternatives(
-    candidates: &[geodesic_core::Label],
-    target: &geodesic_core::Label,
-) -> Vec<geodesic_core::Label> {
+    candidates: &[crate::geodesic_core::Label],
+    target: &crate::geodesic_core::Label,
+) -> Vec<crate::geodesic_core::Label> {
     candidates
         .iter()
         .filter(|candidate| *candidate != target)
@@ -535,15 +538,15 @@ pub(crate) fn context_menu_alternatives(
     reason = "Canvas hit testing is performed in Bevy's f32 world coordinates."
 )]
 pub(super) fn select_canvas_point(
-    project: &geodesic_document::Project,
+    project: &crate::geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
     selection: SelectionRadius,
-) -> Option<geodesic_core::Label> {
+) -> Option<crate::geodesic_core::Label> {
     let snapshot = project.construction.evaluate().ok()?;
     snapshot.iter().find_map(|(label, object)| match object {
         GeometricObject::Point(point) => match point.renderability() {
-            geodesic_core::Renderability::Renderable(point)
+            crate::geodesic_core::Renderability::Renderable(point)
                 if point_is_hit_radius(
                     Vec2::new(point.x as f32, point.y as f32),
                     world,

@@ -28,9 +28,9 @@ pub(super) fn show_mark_window(
         let mut contents = |ui: &mut egui::Ui| {
             ui.label("Mark type");
             for kind in [
-                geodesic_document::MarkKind::Ordinary,
-                geodesic_document::MarkKind::Trivial,
-                geodesic_document::MarkKind::Ignored,
+                crate::geodesic_document::MarkKind::Ordinary,
+                crate::geodesic_document::MarkKind::Trivial,
+                crate::geodesic_document::MarkKind::Ignored,
             ] {
                 ui.radio_value(&mut state.mark_kind, kind, mark_kind_name(kind));
             }
@@ -59,10 +59,10 @@ pub(super) fn show_mark_window(
     });
 }
 
-const fn mark_kind_name(kind: geodesic_document::MarkKind) -> &'static str {
+const fn mark_kind_name(kind: crate::geodesic_document::MarkKind) -> &'static str {
     match kind {
-        geodesic_document::MarkKind::Ordinary => "ordinary",
-        geodesic_document::MarkKind::Trivial => "trivial",
-        geodesic_document::MarkKind::Ignored => "ignored",
+        crate::geodesic_document::MarkKind::Ordinary => "ordinary",
+        crate::geodesic_document::MarkKind::Trivial => "trivial",
+        crate::geodesic_document::MarkKind::Ignored => "ignored",
     }
 }

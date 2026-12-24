@@ -1,4 +1,4 @@
-use geodesic_core::{Construction, GeoCommand, Label};
+use crate::geodesic_core::{Construction, GeoCommand, Label};
 
 use crate::state::ActiveTool;
 

@@ -859,7 +859,7 @@ mod tests {
             state
                 .project
                 .construction
-                .contains_label(&geodesic_core::Label::parse("A").expect("label")),
+                .contains_label(&crate::geodesic_core::Label::parse("A").expect("label")),
         );
     }
 

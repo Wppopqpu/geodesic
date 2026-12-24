@@ -38,7 +38,10 @@ fn applies_circular_commands_through_json_rpc() -> TestResult {
 
 #[test]
 fn moving_a_circle_over_json_rpc_preserves_the_intersection_branch() -> TestResult {
-    use geodesic_core::{GeometricObject, Label, Renderability};
+    use geodesic_desktop_shared::{
+        geodesic_core::{GeometricObject, Label, Renderability},
+        geodesic_io,
+    };
     let mut session = Session::start()?;
     let first = 14.0_f64.to_radians();
     let source = format!(

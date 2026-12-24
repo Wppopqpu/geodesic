@@ -8,6 +8,7 @@ use super::tools::{apply_tool_click, tool_hover_target};
 use super::view::{
     canvas_contains, cursor_to_pane, pan_camera, pane_at, screen_to_world, zoom_about,
 };
+use crate::geodesic_core::GeoCommand;
 use crate::state::{
     ActiveTool, DragGesture, GuiState, InputModifiers, Marquee, PanePointer, PaneSlot, PaneView,
     UiPlatform,
@@ -16,7 +17,6 @@ use bevy::input::mouse::{MouseMotion, MouseWheel};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiContexts, egui};
-use geodesic_core::GeoCommand;
 
 #[cfg(test)]
 #[path = "input/intersection_drag_tests.rs"]
@@ -946,7 +946,7 @@ pub(crate) fn delete_selection(state: &mut GuiState) {
     }
     match state.project.construction.apply_batch(commands) {
         Ok(()) => {
-            geodesic_document::prune_removed_object_data(&mut state.project);
+            crate::geodesic_document::prune_removed_object_data(&mut state.project);
             state.clear_selection();
             "deleted selected objects".clone_into(&mut state.message);
             state.sync_lisp_draft();

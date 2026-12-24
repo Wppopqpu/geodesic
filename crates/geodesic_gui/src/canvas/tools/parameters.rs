@@ -1,5 +1,5 @@
+use crate::geodesic_core::{GeometricObject, GeometrySnapshot, Label, ObjectDefinition};
 use bevy::prelude::*;
-use geodesic_core::{GeometricObject, GeometrySnapshot, Label, ObjectDefinition};
 
 use crate::state::{ActiveTool, GuiState, SimilaritySourceChoice};
 
@@ -105,7 +105,7 @@ pub(super) fn accepts_parameter(
         },
         NextParameter::RealAffinePoint => match object {
             Some(GeometricObject::Point(point)) if state.active_tool == ActiveTool::EtcCenter => {
-                geodesic_core::real_affine_point(*point).is_ok()
+                crate::geodesic_core::real_affine_point(*point).is_ok()
             }
             Some(GeometricObject::Point(_)) => true,
             _ => false,
@@ -170,7 +170,7 @@ pub(in crate::canvas) fn tool_hover_target(
     world: Vec2,
     camera_scale: f32,
     alt: bool,
-) -> Vec<geodesic_core::Label> {
+) -> Vec<crate::geodesic_core::Label> {
     if state.regular_polygon_input.is_some() {
         return Vec::new();
     }
@@ -202,7 +202,7 @@ pub(in crate::canvas) fn tool_hover_target(
 }
 
 /// Whether a label names a filled polygon the area tool can measure.
-pub(super) fn is_area_target(state: &GuiState, label: &geodesic_core::Label) -> bool {
+pub(super) fn is_area_target(state: &GuiState, label: &crate::geodesic_core::Label) -> bool {
     state
         .project
         .construction

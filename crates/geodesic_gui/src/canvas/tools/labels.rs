@@ -1,5 +1,5 @@
+use crate::geodesic_core::{GeometricObject, GeometrySnapshot, Label};
 use bevy::prelude::*;
-use geodesic_core::{GeometricObject, GeometrySnapshot, Label};
 
 use crate::state::{ActiveTool, GuiState};
 

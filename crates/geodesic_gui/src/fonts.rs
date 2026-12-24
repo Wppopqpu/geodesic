@@ -344,7 +344,7 @@ mod tests {
         assert!(font_file(std::path::Path::new("/not/a/geodesic/font"), 0).is_none());
         assert!(font_file(std::path::Path::new("/"), 0).is_none());
         assert!(font_data(b"not a font".to_vec(), 0).is_none());
-        let bytes = geodesic_presentation::TEX_GYRE_DEJAVU_MATH.to_vec();
+        let bytes = crate::geodesic_presentation::TEX_GYRE_DEJAVU_MATH.to_vec();
         assert!(font_data(bytes.clone(), 0).is_some());
         assert!(font_data(bytes, u32::MAX).is_none());
     }
@@ -355,8 +355,11 @@ mod tests {
         let proportional = definitions.families[&egui::FontFamily::Proportional].clone();
         let monospace = definitions.families[&egui::FontFamily::Monospace].clone();
         let mut covered = vec![false; SAMPLES.len()];
-        let font = font_data(geodesic_presentation::TEX_GYRE_DEJAVU_MATH.to_vec(), 0)
-            .expect("embedded math font");
+        let font = font_data(
+            crate::geodesic_presentation::TEX_GYRE_DEJAVU_MATH.to_vec(),
+            0,
+        )
+        .expect("embedded math font");
         add_fallback(&mut definitions, font.clone(), &mut covered);
         let count = definitions.font_data.len();
         add_fallback(&mut definitions, font, &mut covered);

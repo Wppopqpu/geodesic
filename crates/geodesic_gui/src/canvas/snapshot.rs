@@ -11,7 +11,7 @@ use crate::state::{DocumentId, DragPreview, GuiState};
 pub(crate) fn preview_snapshot_from(
     document: &crate::state::Document,
     preview: Option<&DragPreview>,
-) -> Option<geodesic_core::GeometrySnapshot> {
+) -> Option<crate::geodesic_core::GeometrySnapshot> {
     let Some(preview) = preview else {
         return document.project.construction.evaluate().ok();
     };
@@ -24,7 +24,7 @@ pub(crate) fn preview_snapshot_from(
 
 /// Evaluates the active document with any active drag preview applied.
 #[cfg(test)]
-pub(crate) fn preview_snapshot(state: &GuiState) -> Option<geodesic_core::GeometrySnapshot> {
+pub(crate) fn preview_snapshot(state: &GuiState) -> Option<crate::geodesic_core::GeometrySnapshot> {
     preview_snapshot_from(state.workspace.active(), state.pointer().preview.as_ref())
 }
 
@@ -38,7 +38,7 @@ pub(crate) fn refresh_preview_snapshots(mut state: ResMut<GuiState>) {
     let mut requests: Vec<(
         DocumentId,
         Option<DragPreview>,
-        Option<geodesic_core::Construction>,
+        Option<crate::geodesic_core::Construction>,
     )> = Vec::new();
     for slot in state.workspace.panes().visible_slots() {
         let pane = state.pane(slot);
@@ -88,18 +88,18 @@ pub(crate) fn refresh_preview_snapshots(mut state: ResMut<GuiState>) {
 }
 
 fn evaluate_construction(
-    construction: &geodesic_core::Construction,
-) -> Option<geodesic_core::GeometrySnapshot> {
+    construction: &crate::geodesic_core::Construction,
+) -> Option<crate::geodesic_core::GeometrySnapshot> {
     construction.evaluate().ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::refresh_preview_snapshots;
+    use crate::geodesic_core::{Label, ProjectivePoint};
     use crate::state::{DocumentId, DragPreview, GuiState, PaneSlot};
     use bevy::app::App;
     use bevy::prelude::Update;
-    use geodesic_core::{Label, ProjectivePoint};
 
     /// The shared snapshot revision of one document.
     fn preview_revision(app: &App, id: DocumentId) -> u64 {
@@ -117,7 +117,9 @@ mod tests {
         state.set_right_pane_visible(true);
         let id = state.workspace.active_id();
         state.workspace.panes_mut().assign(PaneSlot::Right, id);
-        state.replace_project(geodesic_io::load("(geodesic 1 (point A 1 2))").expect("project"));
+        state.replace_project(
+            crate::geodesic_io::load("(geodesic 1 (point A 1 2))").expect("project"),
+        );
         let mut app = App::new();
         app.insert_resource(state);
         app.add_systems(Update, refresh_preview_snapshots);
@@ -190,7 +192,9 @@ mod tests {
     #[test]
     fn unchanged_drag_preview_reuses_the_snapshot() {
         let mut state = GuiState::default();
-        state.replace_project(geodesic_io::load("(geodesic 1 (point A 0 0))").expect("project"));
+        state.replace_project(
+            crate::geodesic_io::load("(geodesic 1 (point A 0 0))").expect("project"),
+        );
         let id = state.workspace.active_id();
         let label = Label::parse("A").expect("label");
         state.active_pane_mut().pointer.preview = Some(DragPreview::Point {

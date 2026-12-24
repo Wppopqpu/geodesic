@@ -2,11 +2,11 @@
 
 use std::sync::{Arc, Mutex, mpsc};
 
-use bevy_egui::egui;
-use geodesic_core::{
+use crate::geodesic_core::{
     Extraversion, GeoCommand, GeometricObject, GeometrySnapshot, Label, real_affine_point,
 };
-use geodesic_etc::{Center, CenterCatalog, CenterDetail};
+use crate::geodesic_etc::{Center, CenterCatalog, CenterDetail};
+use bevy_egui::egui;
 
 use super::{glass, touch};
 use crate::state::{ActiveTool, DocumentId, GuiState, TOUCH_TARGET, UiPlatform};
@@ -118,7 +118,7 @@ fn load_detail(catalog: &CenterCatalog, id: u32) -> Result<(CenterDetail, Option
 }
 
 fn warm_core_catalog(id: u32) {
-    let mut construction = geodesic_core::Construction::new();
+    let mut construction = crate::geodesic_core::Construction::new();
     for (name, x, y) in [("A", 0.0, 0.0), ("B", 1.0, 0.0), ("C", 0.0, 1.0)] {
         let Ok(label) = Label::parse(name) else {
             return;
@@ -126,7 +126,7 @@ fn warm_core_catalog(id: u32) {
         if construction
             .apply(GeoCommand::AddPoint {
                 label,
-                point: geodesic_core::ProjectivePoint::real_affine(x, y),
+                point: crate::geodesic_core::ProjectivePoint::real_affine(x, y),
             })
             .is_err()
         {
@@ -494,7 +494,7 @@ mod tests {
     fn tool_collects_ordered_distinct_points_and_creates_a_dynamic_center() {
         let mut state = GuiState::default();
         state.replace_project(
-            geodesic_io::load(
+            crate::geodesic_io::load(
                 "(geodesic 8 (point A 0 0) (point B 4 0) (point C 0 3) (point point_1 9 9))",
             )
             .expect("project"),
@@ -506,8 +506,12 @@ mod tests {
             .construction
             .apply(GeoCommand::AddPoint {
                 label: infinity.clone(),
-                point: geodesic_core::ProjectivePoint::new(1.0.into(), 0.0.into(), 0.0.into())
-                    .expect("point"),
+                point: crate::geodesic_core::ProjectivePoint::new(
+                    1.0.into(),
+                    0.0.into(),
+                    0.0.into(),
+                )
+                .expect("point"),
             })
             .expect("add infinity");
         crate::canvas::apply_tool_label(&mut state, infinity, false);
@@ -545,7 +549,7 @@ mod tests {
             .construction
             .apply(GeoCommand::MovePoint {
                 label: Label::parse("B").expect("label"),
-                point: geodesic_core::ProjectivePoint::real_affine(8.0, 0.0),
+                point: crate::geodesic_core::ProjectivePoint::real_affine(8.0, 0.0),
             })
             .expect("move");
         let after = state.project.construction.evaluate().expect("snapshot");
@@ -612,7 +616,7 @@ mod tests {
             selected: Some(1),
             detail: Some(Ok((
                 CenterDetail {
-                    kind: geodesic_etc::CenterKind::Barycentric,
+                    kind: crate::geodesic_etc::CenterKind::Barycentric,
                     coordinates: "a+b+c+".repeat(80),
                     description: Some("A long description. ".repeat(20)),
                 },

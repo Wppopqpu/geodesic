@@ -1,14 +1,14 @@
+use crate::geodesic_core::{Label, natural_label_cmp};
 use bevy_egui::egui;
-use geodesic_core::{Label, natural_label_cmp};
 
 use super::glass::GlassSurface;
 use super::touch;
 use crate::state::{GuiState, InputModifiers, TOUCH_TARGET, UiPlatform};
 
 fn conic_renderability_hint(
-    classification: geodesic_core::ConicRenderability,
+    classification: crate::geodesic_core::ConicRenderability,
 ) -> Option<&'static str> {
-    use geodesic_core::ConicRenderability;
+    use crate::geodesic_core::ConicRenderability;
     match classification {
         ConicRenderability::Renderable(_) => None,
         ConicRenderability::NonReal => Some("Hidden: no supported real affine representation"),
@@ -22,9 +22,9 @@ fn conic_renderability_hint(
 }
 
 fn renderability_hint<T: Copy>(
-    classification: geodesic_core::Renderability<T>,
+    classification: crate::geodesic_core::Renderability<T>,
 ) -> Option<&'static str> {
-    use geodesic_core::Renderability;
+    use crate::geodesic_core::Renderability;
     match classification {
         Renderability::Renderable(_) => None,
         Renderability::NonReal => Some("Hidden: no supported real affine representation"),
@@ -246,7 +246,7 @@ fn show_algebra_rail(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatfo
 ///
 /// Undefined objects keep their definition text so the algebra panel shows
 /// what they were meant to be, not just an error.
-fn definition_latex(project: &geodesic_document::Project, label: &Label) -> String {
+fn definition_latex(project: &crate::geodesic_document::Project, label: &Label) -> String {
     project.construction.definition(label).map_or_else(
         || label.to_string(),
         |definition| crate::math::algebra_latex(label, definition),
@@ -257,7 +257,7 @@ fn show_algebra_entries(
     ui: &mut egui::Ui,
     state: &mut GuiState,
     math: &crate::math::MathTypesetting,
-    snapshot: &geodesic_core::GeometrySnapshot,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
     platform: UiPlatform,
 ) {
     let mut entries: Vec<_> = snapshot.iter().collect();
@@ -360,9 +360,9 @@ fn show_algebra_row(
     ui: &mut egui::Ui,
     state: &mut GuiState,
     math: &crate::math::MathTypesetting,
-    snapshot: &geodesic_core::GeometrySnapshot,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
     label: &Label,
-    object: &geodesic_core::GeometricObject,
+    object: &crate::geodesic_core::GeometricObject,
     platform: UiPlatform,
 ) {
     let latex = definition_latex(&state.project, label);
@@ -397,7 +397,7 @@ fn show_algebra_row(
 fn select_algebra_row(
     ui: &egui::Ui,
     state: &mut GuiState,
-    snapshot: &geodesic_core::GeometrySnapshot,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
     label: &Label,
 ) {
     let keyboard = ui.input(|input| input.modifiers);
@@ -421,8 +421,8 @@ fn select_algebra_row(
 }
 
 /// Why an evaluated object is missing from the canvas, if it is.
-fn object_hint(object: &geodesic_core::GeometricObject) -> Option<&'static str> {
-    use geodesic_core::GeometricObject;
+fn object_hint(object: &crate::geodesic_core::GeometricObject) -> Option<&'static str> {
+    use crate::geodesic_core::GeometricObject;
     match object {
         GeometricObject::Point(point) => renderability_hint(point.renderability()),
         GeometricObject::Line(line) => renderability_hint(line.renderability()),
@@ -443,10 +443,10 @@ mod tests {
         algebra_formula_response, algebra_scroll_source, definition_latex, show_algebra_contents,
         show_algebra_list, show_algebra_panel,
     };
+    use crate::geodesic_core::Label;
     use crate::math::MathTypesetting;
     use crate::state::{GuiState, TOUCH_TARGET, UiPlatform};
     use bevy_egui::egui;
-    use geodesic_core::Label;
 
     const LONG_FORMULA: &str = r"\mathrm{VeryLongAlgebraObjectNameVeryLongAlgebraObjectName}";
 
@@ -614,7 +614,7 @@ mod tests {
         for touch in [true, false] {
             let context = egui::Context::default();
             let mut state = GuiState::default();
-            let project = geodesic_io::load("(geodesic 6 (point A 0 0))").expect("project");
+            let project = crate::geodesic_io::load("(geodesic 6 (point A 0 0))").expect("project");
             state.workspace.active_mut().replace_project(project);
             let math = MathTypesetting::load();
             let platform = UiPlatform { touch };
@@ -774,7 +774,7 @@ mod tests {
         let math = MathTypesetting::load();
         let label =
             Label::parse("VeryLongAlgebraObjectNameVeryLongAlgebraObjectName").expect("label");
-        let project = geodesic_io::load(
+        let project = crate::geodesic_io::load(
             "(geodesic 6 (point VeryLongAlgebraObjectNameVeryLongAlgebraObjectName 0 0))",
         )
         .expect("project");
@@ -842,7 +842,7 @@ mod tests {
     #[test]
     fn undefined_objects_keep_their_definition() {
         // A circle through three collinear points has no value.
-        let project = geodesic_io::load(
+        let project = crate::geodesic_io::load(
             "(geodesic 6 (point A 0 0) (point B 1 0) (point C 2 0) (circle_three_points k A B C))",
         )
         .expect("project");

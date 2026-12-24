@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use geodesic_core::{Construction, Label};
-use geodesic_document::{MarkKey, MarkKind, Project, StyleBinding, StyleCategory};
+use crate::geodesic_core::{Construction, Label};
+use crate::geodesic_document::{MarkKey, MarkKind, Project, StyleBinding, StyleCategory};
 
 /// Project document maps captured for one undo unit.
 #[derive(Clone, Debug, Default, PartialEq)]

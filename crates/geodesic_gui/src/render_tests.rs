@@ -1,13 +1,13 @@
 //! Opt-in GPU regression capture: requires a display and a working GPU adapter.
 
 use crate::canvas::{draw_canvas, refresh_preview_snapshots};
+use crate::geodesic_core::{ComplexCoordinate, GeoCommand, Label, ProjectiveLine, ProjectivePoint};
 use crate::state::{GuiState, PaneSlot, PaneView};
 use bevy::app::AppExit;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
 use bevy::window::WindowResolution;
 use bevy::winit::WinitPlugin;
-use geodesic_core::{ComplexCoordinate, GeoCommand, Label, ProjectiveLine, ProjectivePoint};
 
 #[test]
 #[ignore = "requires a display/GPU; saves a reviewable canvas screenshot"]
@@ -156,11 +156,11 @@ fn add_line_marks(state: &mut GuiState, scale: f32) {
         ("phase_real", "line_mark_bottom"),
     ] {
         state.project.marks.insert(
-            geodesic_document::MarkKey {
+            crate::geodesic_document::MarkKey {
                 track: Label::parse(track).expect("track"),
                 point: Label::parse(point).expect("point"),
             },
-            geodesic_document::MarkKind::Ordinary,
+            crate::geodesic_document::MarkKind::Ordinary,
         );
     }
 }
@@ -200,12 +200,14 @@ fn add_styled_points(state: &mut GuiState, scale: f32) {
             .expect("point");
         state.project.object_styles.insert(
             label,
-            geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle {
-                point_diameter: size * 50.0,
-                color: color.to_owned(),
-                opacity,
-                ..geodesic_document::ObjectStyle::default()
-            }),
+            crate::geodesic_document::StyleBinding::Concrete(
+                crate::geodesic_document::ObjectStyle {
+                    point_diameter: size * 50.0,
+                    color: color.to_owned(),
+                    opacity,
+                    ..crate::geodesic_document::ObjectStyle::default()
+                },
+            ),
         );
     }
 }
@@ -271,11 +273,11 @@ fn add_styled_line(
         .expect("add line");
     state.project.object_styles.insert(
         label,
-        geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle {
+        crate::geodesic_document::StyleBinding::Concrete(crate::geodesic_document::ObjectStyle {
             line_width: size * 12.5,
             color: color.to_owned(),
             opacity,
-            ..geodesic_document::ObjectStyle::default()
+            ..crate::geodesic_document::ObjectStyle::default()
         }),
     );
 }
@@ -318,13 +320,15 @@ fn add_bounded_objects(state: &mut GuiState) {
             .expect("bounded object");
         state.project.object_styles.insert(
             Label::parse(label).expect("label"),
-            geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle {
-                color: color.to_owned(),
-                point_diameter: 6.0,
-                line_width: 2.0,
-                opacity: 1.0,
-                ..geodesic_document::ObjectStyle::default()
-            }),
+            crate::geodesic_document::StyleBinding::Concrete(
+                crate::geodesic_document::ObjectStyle {
+                    color: color.to_owned(),
+                    point_diameter: 6.0,
+                    line_width: 2.0,
+                    opacity: 1.0,
+                    ..crate::geodesic_document::ObjectStyle::default()
+                },
+            ),
         );
     }
 }
@@ -671,12 +675,14 @@ fn capture_application_chrome() {
                 .expect("point");
             state.project.object_styles.insert(
                 label,
-                geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle {
-                    point_diameter: 200.0,
-                    color: color.to_owned(),
-                    opacity: 1.0,
-                    ..geodesic_document::ObjectStyle::default()
-                }),
+                crate::geodesic_document::StyleBinding::Concrete(
+                    crate::geodesic_document::ObjectStyle {
+                        point_diameter: 200.0,
+                        color: color.to_owned(),
+                        opacity: 1.0,
+                        ..crate::geodesic_document::ObjectStyle::default()
+                    },
+                ),
             );
         }
         state.sync_lisp_draft();

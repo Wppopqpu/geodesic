@@ -75,8 +75,8 @@ pub(super) fn show_regular_polygon_dialog(
 /// Builds the requested polygon and reports the outcome in the message bar.
 fn create_regular_polygon(
     state: &mut GuiState,
-    first: &geodesic_core::Label,
-    second: &geodesic_core::Label,
+    first: &crate::geodesic_core::Label,
+    second: &crate::geodesic_core::Label,
 ) {
     let Some(label) =
         crate::canvas::next_tool_label(&state.project.construction, ActiveTool::RegularPolygon)

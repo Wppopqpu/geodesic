@@ -4,9 +4,9 @@
 //! the SVG writer uses, then the whole mesh is scaled into the thumbnail so
 //! proportions stay identical at any canvas zoom.
 
+use crate::geodesic_presentation::ViewSpec;
 use bevy::prelude::*;
 use bevy_egui::egui;
-use geodesic_presentation::ViewSpec;
 
 use crate::path_renderer::PathPainter;
 use crate::presentation::{CanvasPalette, bevy_color, egui_color};
@@ -65,7 +65,7 @@ pub(crate) fn preview_render_scale(canvas: egui::Vec2) -> f32 {
     reason = "Caption sizing rounds a bounded point size into an integer."
 )]
 pub(crate) fn caption_font_size(factor: f32) -> i64 {
-    ((geodesic_presentation::CAPTION_FONT_SIZE_PT as f32 * factor).round() as i64).max(1)
+    ((crate::geodesic_presentation::CAPTION_FONT_SIZE_PT as f32 * factor).round() as i64).max(1)
 }
 
 /// Paints the SVG viewport into a small egui area.
@@ -83,7 +83,7 @@ pub(crate) fn paint_svg_preview(
     let Ok(snapshot) = state.project.construction.evaluate() else {
         return;
     };
-    let export = geodesic_svg::export_view(&state.project, &snapshot, view);
+    let export = crate::geodesic_svg::export_view(&state.project, &snapshot, view);
     let canvas = preview_canvas(&export);
     if canvas.x <= 0.0 || canvas.y <= 0.0 {
         return;
@@ -155,7 +155,7 @@ pub(super) fn place_for_egui(mesh: &mut egui::Mesh, factor: f32, offset: egui::V
 fn paint_captions(
     painter: &egui::Painter,
     state: &GuiState,
-    snapshot: &geodesic_core::GeometrySnapshot,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
     view: &ViewSpec,
     factor: f32,
     rect: egui::Rect,
@@ -165,9 +165,9 @@ fn paint_captions(
         return;
     };
     let font_size = caption_font_size(factor);
-    for placed in geodesic_svg::caption_placements(&state.project, snapshot, view) {
+    for placed in crate::geodesic_svg::caption_placements(&state.project, snapshot, view) {
         let position = caption_position(placed.origin, view, factor, rect);
-        let color = crate::presentation::egui_color(geodesic_document::flandre::MATHROSE);
+        let color = crate::presentation::egui_color(crate::geodesic_document::flandre::MATHROSE);
         if !crate::math::paint_latex_at(painter, font, &placed.caption, font_size, color, position)
         {
             painter.text(

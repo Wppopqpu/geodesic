@@ -312,7 +312,7 @@ mod tests {
         state.etc_browser.open_for(state.workspace.active_id());
         state
             .tool_inputs
-            .push(geodesic_core::Label::parse("A").expect("label"));
+            .push(crate::geodesic_core::Label::parse("A").expect("label"));
         let mut recovery = RecoveryPrompt::default();
         let mut autosave = AutosaveState::default();
         assert_eq!(

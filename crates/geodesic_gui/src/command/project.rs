@@ -1,4 +1,4 @@
-use geodesic_document::Project;
+use crate::geodesic_document::Project;
 
 use crate::state::GuiState;
 
@@ -134,11 +134,11 @@ fn edit_mark_command(
     let point = parse_label(point)?;
     let mark = if command == "unmark" {
         ensure_no_more_arguments(&mut fields, usage)?;
-        geodesic_document::MarkCommand::Remove { track, point }
+        crate::geodesic_document::MarkCommand::Remove { track, point }
     } else {
         let kind = parse_mark_kind(fields.next().unwrap_or("ordinary"))?;
         ensure_no_more_arguments(&mut fields, usage)?;
-        geodesic_document::MarkCommand::Add { track, point, kind }
+        crate::geodesic_document::MarkCommand::Add { track, point, kind }
     };
     state.edit_mark(mark).map_err(|error| error.to_string())?;
     Ok(format!(
@@ -159,8 +159,8 @@ fn mark_usage(command: &str) -> &'static str {
     }
 }
 
-fn parse_mark_kind(name: &str) -> Result<geodesic_document::MarkKind, String> {
-    use geodesic_document::MarkKind;
+fn parse_mark_kind(name: &str) -> Result<crate::geodesic_document::MarkKind, String> {
+    use crate::geodesic_document::MarkKind;
     match name {
         "ordinary" => Ok(MarkKind::Ordinary),
         "trivial" => Ok(MarkKind::Trivial),

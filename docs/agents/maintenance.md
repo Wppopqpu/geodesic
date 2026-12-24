@@ -37,6 +37,29 @@ cargo run -p geodesic_cli -- --help
 GUI tests run headless. `render_tests::capture_canvas_paths` is ignored because
 it needs a display and GPU.
 
+## Linux desktop directory
+
+`bash scripts/package-linux.sh NEW_DIRECTORY` builds the desktop GUI and CLI
+together with the current Rust toolchain and lockfile. It requires `readelf`,
+`patchelf`, `ldd`, `python3`, and `realpath`, and refuses to overwrite an existing
+destination. A relative destination is resolved from the invoking directory.
+`CARGO_BUILD_TARGET` and `RUSTC_WORKSPACE_WRAPPER` are rejected, and Cargo's reported artifact paths are checked
+to reject non-default targets selected by Cargo configuration. It explicitly
+selects dynamic linking for each executable through a workspace compiler wrapper
+while building both in a single Cargo invocation with unified dependency features.
+The directory contains both executables, their common
+`libgeodesic_desktop_shared.so`, the matching Rust standard-library dylib, and
+application assets. The ELF runpaths point to the executable/library directory,
+so the directory can be moved without setting `LD_LIBRARY_PATH`.
+
+The shared library and executables are one release unit: Rust's ABI is not
+stable across independently built versions. Rebuild and replace them together,
+including the matching Rust standard library. System libraries, including glibc,
+remain external and the build host determines their minimum compatible versions.
+This workflow is Linux-only; macOS and Windows packaging is not yet provided.
+The directory is a local staging artifact, not a redistribution approval:
+the embedded ETC archive's redistribution rights are still unverified.
+
 ## Dylint
 
 `cargo dylint --all -- --all-targets` runs the perfectionist lints configured in

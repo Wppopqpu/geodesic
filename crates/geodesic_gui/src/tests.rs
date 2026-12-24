@@ -1,5 +1,9 @@
 #[cfg(test)]
 mod tests {
+    use crate::geodesic_core::{
+        Construction, GeoCommand, GeometricObject, Label, ProjectiveLine, ProjectivePoint,
+    };
+    use crate::geodesic_document::Project;
     use crate::state::SelectionRadius;
     use crate::{
         GuiState, command_completions, command_hint, execute_command, execute_project_command,
@@ -7,10 +11,6 @@ mod tests {
     };
     use bevy::prelude::Vec2;
     use bevy_egui::egui;
-    use geodesic_core::{
-        Construction, GeoCommand, GeometricObject, Label, ProjectiveLine, ProjectivePoint,
-    };
-    use geodesic_document::Project;
 
     /// Accepted texts of the current completion candidates.
     fn completion_inserts(completions: crate::command::CompletionState) -> Vec<String> {
@@ -57,7 +57,7 @@ mod tests {
             execute_command(&mut construction, command).expect(command);
         }
         execute_command(&mut construction, ":translate_filled_polygon P 2 3").expect("translate");
-        let point = geodesic_core::Label::parse("A").expect("label");
+        let point = crate::geodesic_core::Label::parse("A").expect("label");
         assert_eq!(
             construction.evaluate().expect("snapshot").object(&point),
             Some(GeometricObject::Point(ProjectivePoint::real_affine(
@@ -89,7 +89,7 @@ mod tests {
         }
         for label in ["semi", "sector", "arc", "circle"] {
             execute_command(&mut construction, ":undo").expect("undo");
-            let label = geodesic_core::Label::parse(label).expect("label");
+            let label = crate::geodesic_core::Label::parse(label).expect("label");
             assert!(
                 construction
                     .evaluate()
@@ -101,7 +101,7 @@ mod tests {
         }
         for label in ["circle", "arc", "sector", "semi"] {
             execute_command(&mut construction, ":redo").expect("redo");
-            let label = geodesic_core::Label::parse(label).expect("label");
+            let label = crate::geodesic_core::Label::parse(label).expect("label");
             assert!(
                 construction
                     .evaluate()
@@ -117,16 +117,16 @@ mod tests {
         let mut construction = Construction::new();
         construction
             .apply(GeoCommand::AddLine {
-                label: geodesic_core::Label::parse("vertical").expect("label"),
+                label: crate::geodesic_core::Label::parse("vertical").expect("label"),
                 line: ProjectiveLine::new(1.0.into(), 0.0.into(), (-1.0).into()).expect("line"),
             })
             .expect("add line");
 
         execute_command(&mut construction, ":move vertical 3 2").expect("move line");
-        let Some(geodesic_core::GeometricObject::Line(line)) = construction
+        let Some(crate::geodesic_core::GeometricObject::Line(line)) = construction
             .evaluate()
             .expect("evaluation")
-            .object(&geodesic_core::Label::parse("vertical").expect("label"))
+            .object(&crate::geodesic_core::Label::parse("vertical").expect("label"))
         else {
             panic!("line");
         };
@@ -369,7 +369,7 @@ mod tests {
         );
 
         execute_project_command(&mut state, r#":segment s "J" B"#).expect("caption reference");
-        let saved = geodesic_io::save(&state.project).expect("project serializes");
+        let saved = crate::geodesic_io::save(&state.project).expect("project serializes");
         assert!(saved.contains("(segment s A B)"), "{saved}");
         assert!(!saved.contains(r#"(segment s "J""#), "{saved}");
     }
@@ -460,7 +460,7 @@ mod tests {
 
     #[test]
     fn etc_center_command_is_completed() {
-        let project = geodesic_document::Project::default();
+        let project = crate::geodesic_document::Project::default();
         assert!(
             completion_inserts(command_completions(&project, ":etc_"))
                 .contains(&"etc_center".to_owned()),
@@ -487,10 +487,9 @@ mod tests {
         };
         assert_eq!(
             point.renderability(),
-            geodesic_core::Renderability::Renderable(geodesic_core::RealAffinePoint {
-                x: 2.0,
-                y: 3.0,
-            }),
+            crate::geodesic_core::Renderability::Renderable(
+                crate::geodesic_core::RealAffinePoint { x: 2.0, y: 3.0 }
+            ),
         );
     }
 
@@ -521,15 +520,15 @@ mod tests {
             10,
         );
         assert!(matches!(
-            evaluation.object(&geodesic_core::Label::parse("circle").expect("label")),
+            evaluation.object(&crate::geodesic_core::Label::parse("circle").expect("label")),
             Some(GeometricObject::Conic(_))
         ));
         assert!(matches!(
-            evaluation.object(&geodesic_core::Label::parse("arc").expect("label")),
+            evaluation.object(&crate::geodesic_core::Label::parse("arc").expect("label")),
             Some(GeometricObject::CircularArc(_))
         ));
         assert!(matches!(
-            evaluation.object(&geodesic_core::Label::parse("sector").expect("label")),
+            evaluation.object(&crate::geodesic_core::Label::parse("sector").expect("label")),
             Some(GeometricObject::CircularSector(_))
         ));
     }
@@ -582,7 +581,7 @@ mod tests {
 
     #[test]
     fn point_radius_is_constant_in_screen_pixels_across_zoom_levels() {
-        let diameter = geodesic_document::flandre::DEFAULT_POINT_DIAMETER_BP;
+        let diameter = crate::geodesic_document::flandre::DEFAULT_POINT_DIAMETER_BP;
         let zoomed_out = crate::point_radius_world(diameter, 0.01);
         let zoomed_in = crate::point_radius_world(diameter, 0.04);
 
@@ -596,7 +595,7 @@ mod tests {
         for (actual, expected) in [
             (
                 crate::point_radius_pixels_from_diameter(
-                    geodesic_document::flandre::DEFAULT_POINT_DIAMETER_BP,
+                    crate::geodesic_document::flandre::DEFAULT_POINT_DIAMETER_BP,
                 ),
                 14.0 / 3.0,
             ),
@@ -610,7 +609,7 @@ mod tests {
     #[test]
     fn point_hit_target_has_a_zoom_independent_minimum_radius() {
         let point = bevy::prelude::Vec2::ZERO;
-        let diameter = geodesic_document::flandre::ORDINARY_POINT_DIAMETER_BP;
+        let diameter = crate::geodesic_document::flandre::ORDINARY_POINT_DIAMETER_BP;
         for scale in [0.01, 0.04] {
             assert!(crate::point_is_hit(
                 point,
@@ -766,9 +765,9 @@ mod tests {
 
     #[test]
     fn context_menu_keeps_the_selected_hit_and_lists_other_hits() {
-        let point_a = geodesic_core::Label::parse("point_a").expect("label");
-        let point_b = geodesic_core::Label::parse("point_b").expect("label");
-        let line = geodesic_core::Label::parse("line").expect("label");
+        let point_a = crate::geodesic_core::Label::parse("point_a").expect("label");
+        let point_b = crate::geodesic_core::Label::parse("point_b").expect("label");
+        let line = crate::geodesic_core::Label::parse("line").expect("label");
         let candidates = vec![point_a.clone(), point_b.clone(), line.clone()];
 
         assert_eq!(
@@ -835,7 +834,7 @@ mod tests {
         assert!(state.project_is_editable());
         assert_eq!(
             state.lisp_draft.source,
-            format!("(geodesic {})", geodesic_io::SCHEMA_VERSION),
+            format!("(geodesic {})", crate::geodesic_io::SCHEMA_VERSION),
         );
     }
 
@@ -847,7 +846,7 @@ mod tests {
                 .project
                 .construction
                 .apply(GeoCommand::AddPoint {
-                    label: geodesic_core::Label::parse(name).expect("label"),
+                    label: crate::geodesic_core::Label::parse(name).expect("label"),
                     point: ProjectivePoint::real_affine(x, y),
                 })
                 .expect("point");
@@ -856,20 +855,20 @@ mod tests {
             .project
             .construction
             .apply(GeoCommand::AddLineThrough {
-                label: geodesic_core::Label::parse("moving_line").expect("label"),
-                first: geodesic_core::Label::parse("point_a").expect("label"),
-                second: geodesic_core::Label::parse("point_b").expect("label"),
+                label: crate::geodesic_core::Label::parse("moving_line").expect("label"),
+                first: crate::geodesic_core::Label::parse("point_a").expect("label"),
+                second: crate::geodesic_core::Label::parse("point_b").expect("label"),
             })
             .expect("line");
         state.pointer_mut().preview = Some(crate::state::DragPreview::Point {
-            label: geodesic_core::Label::parse("point_b").expect("label"),
+            label: crate::geodesic_core::Label::parse("point_b").expect("label"),
             point: ProjectivePoint::real_affine(0.0, 1.0),
         });
         let formal_construction = state.project.construction.clone();
 
         let snapshot = crate::canvas::preview_snapshot(&state).expect("preview snapshot");
         let Some(GeometricObject::Line(line)) =
-            snapshot.object(&geodesic_core::Label::parse("moving_line").expect("label"))
+            snapshot.object(&crate::geodesic_core::Label::parse("moving_line").expect("label"))
         else {
             panic!("line");
         };
@@ -888,7 +887,9 @@ mod tests {
             state.record_style_edit(true);
             state.project.object_styles.insert(
                 Label::parse(name).expect("label"),
-                geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle::default()),
+                crate::geodesic_document::StyleBinding::Concrete(
+                    crate::geodesic_document::ObjectStyle::default(),
+                ),
             );
         }
         state.finish_style_edit();
@@ -910,22 +911,26 @@ mod tests {
         state.record_style_edit(false);
         state.project.object_styles.insert(
             label.clone(),
-            geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle::default()),
+            crate::geodesic_document::StyleBinding::Concrete(
+                crate::geodesic_document::ObjectStyle::default(),
+            ),
         );
         state.record_style_edit(false);
         state.project.object_styles.insert(
             label.clone(),
-            geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle {
-                opacity: 0.5,
-                ..geodesic_document::ObjectStyle::default()
-            }),
+            crate::geodesic_document::StyleBinding::Concrete(
+                crate::geodesic_document::ObjectStyle {
+                    opacity: 0.5,
+                    ..crate::geodesic_document::ObjectStyle::default()
+                },
+            ),
         );
 
         assert!(state.undo_last());
         assert_eq!(
             state.project.object_styles.get(&label),
-            Some(&geodesic_document::StyleBinding::Concrete(
-                geodesic_document::ObjectStyle::default()
+            Some(&crate::geodesic_document::StyleBinding::Concrete(
+                crate::geodesic_document::ObjectStyle::default()
             )),
         );
         assert!(state.undo_last());
@@ -948,7 +953,9 @@ mod tests {
         state.record_style_edit(false);
         state.project.object_styles.insert(
             first,
-            geodesic_document::StyleBinding::Concrete(geodesic_document::ObjectStyle::default()),
+            crate::geodesic_document::StyleBinding::Concrete(
+                crate::geodesic_document::ObjectStyle::default(),
+            ),
         );
         state
             .project
@@ -1029,7 +1036,7 @@ mod tests {
     fn ex_mark_commands_edit_marks_and_record_history() {
         let mut state = GuiState::default();
         state.replace_project(
-            geodesic_io::load("(geodesic 6 (point P 1 1) (line l 0 1 0))").expect("project"),
+            crate::geodesic_io::load("(geodesic 6 (point P 1 1) (line l 0 1 0))").expect("project"),
         );
         execute_project_command(&mut state, ":mark l P ignored").expect("mark");
         assert_eq!(state.project.marks.len(), 1);
@@ -1043,7 +1050,7 @@ mod tests {
     fn ex_intersection_remaining_replaces_default_exclusions() {
         let mut state = GuiState::default();
         state.replace_project(
-            geodesic_io::load(
+            crate::geodesic_io::load(
                 "(geodesic 6 (point O 0 0) (circle_center_radius c O 2) (line l 1 0 0) (intersection x1 l c 1))",
             )
             .expect("project"),
@@ -1110,7 +1117,7 @@ mod tests {
         else {
             panic!("expected an intersection point");
         };
-        let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+        let crate::geodesic_core::Renderability::Renderable(point) = point.renderability() else {
             panic!("expected a renderable point");
         };
         assert!(point.x.abs() < 1e-9);
@@ -1153,13 +1160,13 @@ mod tests {
     fn mark_edits_join_the_shared_history() {
         let mut state = GuiState::default();
         state.replace_project(
-            geodesic_io::load("(geodesic 5 (point P 1 1) (line l 0 1 0))").expect("project"),
+            crate::geodesic_io::load("(geodesic 5 (point P 1 1) (line l 0 1 0))").expect("project"),
         );
         state
-            .edit_mark(geodesic_document::MarkCommand::Add {
+            .edit_mark(crate::geodesic_document::MarkCommand::Add {
                 track: Label::parse("l").expect("label"),
                 point: Label::parse("P").expect("label"),
-                kind: geodesic_document::MarkKind::Ordinary,
+                kind: crate::geodesic_document::MarkKind::Ordinary,
             })
             .expect("mark");
         assert_eq!(state.project.marks.len(), 1);
@@ -1172,7 +1179,9 @@ mod tests {
     #[test]
     fn visibility_edits_join_the_shared_history() {
         let mut state = GuiState::default();
-        state.replace_project(geodesic_io::load("(geodesic 6 (point P 1 1))").expect("project"));
+        state.replace_project(
+            crate::geodesic_io::load("(geodesic 6 (point P 1 1))").expect("project"),
+        );
         let label = Label::parse("P").expect("label");
         state.toggle_visibility(&label);
         assert!(!state.project.is_visible(&label));
@@ -1186,10 +1195,10 @@ mod tests {
     fn hidden_objects_ghost_fainter_outside_the_visibility_tool() {
         let mut state = GuiState::default();
         state.replace_project(
-            geodesic_io::load("(geodesic 6 (point P 1 1) (hide P))").expect("project"),
+            crate::geodesic_io::load("(geodesic 6 (point P 1 1) (hide P))").expect("project"),
         );
         let label = Label::parse("P").expect("label");
-        let base = geodesic_document::effective_style(&state.project, &label).opacity;
+        let base = crate::geodesic_document::effective_style(&state.project, &label).opacity;
         state.pointer_mut().cursor_world = Some(Vec2::ZERO);
         let normal = state.display_style(&label).opacity;
         assert!(

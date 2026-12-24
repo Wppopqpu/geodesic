@@ -1,16 +1,16 @@
+use crate::geodesic_core::GeometricObject;
 use bevy::prelude::*;
-use geodesic_core::GeometricObject;
 
 use crate::state::SelectionRadius;
 
 use super::super::selection::select_canvas_object;
 
 pub(super) fn select_canvas_supporting_locus(
-    project: &geodesic_document::Project,
+    project: &crate::geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
     selection: SelectionRadius,
-) -> Option<geodesic_core::Label> {
+) -> Option<crate::geodesic_core::Label> {
     let label = select_canvas_object(project, world, camera_scale, selection)?;
     matches!(
         project.construction.evaluate().ok()?.object(&label),
@@ -20,11 +20,11 @@ pub(super) fn select_canvas_supporting_locus(
 }
 
 pub(super) fn select_canvas_point_path(
-    project: &geodesic_document::Project,
+    project: &crate::geodesic_document::Project,
     world: Vec2,
     camera_scale: f32,
     selection: SelectionRadius,
-) -> Option<geodesic_core::Label> {
+) -> Option<crate::geodesic_core::Label> {
     let label = select_canvas_object(project, world, camera_scale, selection)?;
     matches!(
         project.construction.evaluate().ok()?.object(&label),
@@ -39,15 +39,17 @@ pub(super) fn select_canvas_point_path(
 }
 
 pub(in crate::canvas) fn locus_parameter(
-    construction: &geodesic_core::Construction,
-    label: &geodesic_core::Label,
+    construction: &crate::geodesic_core::Construction,
+    label: &crate::geodesic_core::Label,
     world: Vec2,
 ) -> Option<f64> {
     match construction.evaluate().ok()?.object(label)? {
-        GeometricObject::Line(line) => line.affine_parameter(geodesic_core::RealAffinePoint {
-            x: f64::from(world.x),
-            y: f64::from(world.y),
-        }),
+        GeometricObject::Line(line) => {
+            line.affine_parameter(crate::geodesic_core::RealAffinePoint {
+                x: f64::from(world.x),
+                y: f64::from(world.y),
+            })
+        }
         GeometricObject::Segment(segment) => {
             Some(affine_locus_parameter(segment.start, segment.end, world).clamp(0.0, 1.0))
         }
@@ -55,8 +57,8 @@ pub(in crate::canvas) fn locus_parameter(
             Some(affine_locus_parameter(ray.origin, ray.through, world).max(0.0))
         }
         GeometricObject::Conic(conic) => {
-            if let geodesic_core::ConicRenderability::Renderable(
-                geodesic_core::AffineConic::Circle(circle),
+            if let crate::geodesic_core::ConicRenderability::Renderable(
+                crate::geodesic_core::AffineConic::Circle(circle),
             ) = conic.renderability()
             {
                 return Some(
@@ -76,8 +78,8 @@ pub(in crate::canvas) fn locus_parameter(
 }
 
 pub(super) fn affine_locus_parameter(
-    start: geodesic_core::RealAffinePoint,
-    end: geodesic_core::RealAffinePoint,
+    start: crate::geodesic_core::RealAffinePoint,
+    end: crate::geodesic_core::RealAffinePoint,
     world: Vec2,
 ) -> f64 {
     let dx = end.x - start.x;
@@ -99,10 +101,10 @@ const GOLDEN_RATIO_COMPLEMENT: f64 = 0.618_033_988_749_894_9;
 /// `(-PI/2, PI/2)`; the best sample is then refined by golden-section search so
 /// the result is continuous rather than quantized to the sample grid.
 fn closest_conic_parameter(
-    conic: geodesic_core::ComplexProjectiveConic,
+    conic: crate::geodesic_core::ComplexProjectiveConic,
     world: Vec2,
 ) -> Option<f64> {
-    let cursor = geodesic_core::RealAffinePoint {
+    let cursor = crate::geodesic_core::RealAffinePoint {
         x: f64::from(world.x),
         y: f64::from(world.y),
     };
@@ -114,8 +116,8 @@ fn closest_conic_parameter(
 
 /// Distance from the cursor to the conic point at `angle`, if it is renderable.
 fn conic_distance_at(
-    parameterization: &geodesic_core::LocusParameterization,
-    cursor: geodesic_core::RealAffinePoint,
+    parameterization: &crate::geodesic_core::LocusParameterization,
+    cursor: crate::geodesic_core::RealAffinePoint,
     angle: f64,
 ) -> Option<f64> {
     let parameter = angle.tan();
@@ -123,9 +125,9 @@ fn conic_distance_at(
         return None;
     }
     let point = parameterization
-        .point(geodesic_core::LocusParameter::real(parameter).value())
+        .point(crate::geodesic_core::LocusParameter::real(parameter).value())
         .ok()?;
-    let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+    let crate::geodesic_core::Renderability::Renderable(point) = point.renderability() else {
         return None;
     };
     Some(point.distance_to(cursor))
@@ -133,8 +135,8 @@ fn conic_distance_at(
 
 /// The sampled angle whose conic point is nearest the cursor, with its distance.
 fn nearest_conic_sample(
-    parameterization: &geodesic_core::LocusParameterization,
-    cursor: geodesic_core::RealAffinePoint,
+    parameterization: &crate::geodesic_core::LocusParameterization,
+    cursor: crate::geodesic_core::RealAffinePoint,
 ) -> Option<(f64, f64)> {
     let mut best: Option<(f64, f64)> = None;
     for index in 0..=CONIC_PARAMETER_SAMPLES {
@@ -151,8 +153,8 @@ fn nearest_conic_sample(
 
 /// Golden-section refinement of the angle around one sample.
 fn refine_conic_angle(
-    parameterization: &geodesic_core::LocusParameterization,
-    cursor: geodesic_core::RealAffinePoint,
+    parameterization: &crate::geodesic_core::LocusParameterization,
+    cursor: crate::geodesic_core::RealAffinePoint,
     best_angle: f64,
     step: f64,
 ) -> f64 {

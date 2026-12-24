@@ -6,13 +6,13 @@
 
 use std::sync::LazyLock;
 
+use crate::geodesic_core::{
+    AffineConic, AffineView, ConicRenderability, GeometricObject, GeometrySnapshot, Renderability,
+};
+use crate::geodesic_presentation::Bounds2;
 use bevy::color::Alpha;
 use bevy::prelude::*;
 use bevy_egui::egui;
-use geodesic_core::{
-    AffineConic, AffineView, ConicRenderability, GeometricObject, GeometrySnapshot, Renderability,
-};
-use geodesic_presentation::Bounds2;
 
 use crate::path_renderer::PathPainter;
 use crate::state::ActiveTool;
@@ -217,7 +217,7 @@ impl IconFrame {
         }
     }
 
-    fn point(&self, point: geodesic_core::RealAffinePoint) -> Vec2 {
+    fn point(&self, point: crate::geodesic_core::RealAffinePoint) -> Vec2 {
         Vec2::new(
             (point.x as f32 - self.center.x) / self.half,
             -(point.y as f32 - self.center.y) / self.half,
@@ -230,7 +230,7 @@ impl IconFrame {
 }
 
 fn icon_from_source(source: &str) -> Result<Vec<IconPrimitive>, String> {
-    let project = geodesic_io::load(source).map_err(|error| error.to_string())?;
+    let project = crate::geodesic_io::load(source).map_err(|error| error.to_string())?;
     let snapshot = project
         .construction
         .evaluate()
@@ -281,7 +281,7 @@ fn object_primitives(object: &GeometricObject, frame: &IconFrame) -> Vec<IconPri
 }
 
 fn point_primitives(
-    point: &geodesic_core::ProjectivePoint,
+    point: &crate::geodesic_core::ProjectivePoint,
     frame: &IconFrame,
 ) -> Vec<IconPrimitive> {
     let Renderability::Renderable(point) = point.renderability() else {
@@ -291,7 +291,7 @@ fn point_primitives(
 }
 
 fn conic_primitives(
-    conic: &geodesic_core::ComplexProjectiveConic,
+    conic: &crate::geodesic_core::ComplexProjectiveConic,
     frame: &IconFrame,
 ) -> Vec<IconPrimitive> {
     let ConicRenderability::Renderable(shape) = conic.renderability() else {
@@ -322,7 +322,7 @@ fn conic_primitives(
 }
 
 fn sector_primitives(
-    sector: &geodesic_core::AffineCircularSector,
+    sector: &crate::geodesic_core::AffineCircularSector,
     frame: &IconFrame,
 ) -> Vec<IconPrimitive> {
     let mut points = vec![frame.point(sector.center)];
@@ -340,13 +340,13 @@ fn sector_primitives(
     reason = "The fixed sample count is tiny compared with f64's exact integer range."
 )]
 fn arc_samples(
-    center: geodesic_core::RealAffinePoint,
-    start: geodesic_core::RealAffinePoint,
-    end: geodesic_core::RealAffinePoint,
-) -> Vec<geodesic_core::RealAffinePoint> {
+    center: crate::geodesic_core::RealAffinePoint,
+    start: crate::geodesic_core::RealAffinePoint,
+    end: crate::geodesic_core::RealAffinePoint,
+) -> Vec<crate::geodesic_core::RealAffinePoint> {
     const SEGMENTS: usize = 24;
     let radius = center.distance_to(start);
-    if radius <= geodesic_core::STANDARD_PRECISION {
+    if radius <= crate::geodesic_core::STANDARD_PRECISION {
         return vec![center];
     }
     let start_angle = (start.y - center.y).atan2(start.x - center.x);
@@ -357,7 +357,7 @@ fn arc_samples(
     (0..=SEGMENTS)
         .map(|index| {
             let angle = start_angle + sweep * index as f64 / SEGMENTS as f64;
-            geodesic_core::RealAffinePoint {
+            crate::geodesic_core::RealAffinePoint {
                 x: center.x + radius * angle.cos(),
                 y: center.y + radius * angle.sin(),
             }
@@ -366,7 +366,7 @@ fn arc_samples(
 }
 
 fn icon_bounds(
-    project: &geodesic_document::Project,
+    project: &crate::geodesic_document::Project,
     snapshot: &GeometrySnapshot,
 ) -> Option<(f64, f64, f64, f64)> {
     let mut bounds = Bounds2::default();
@@ -413,13 +413,16 @@ fn include_object_bounds(bounds: &mut Bounds2, object: &GeometricObject) {
     }
 }
 
-fn include_point_bounds(bounds: &mut Bounds2, point: &geodesic_core::ProjectivePoint) {
+fn include_point_bounds(bounds: &mut Bounds2, point: &crate::geodesic_core::ProjectivePoint) {
     if let Renderability::Renderable(point) = point.renderability() {
         bounds.include(point.x, point.y);
     }
 }
 
-fn include_conic_bounds(bounds: &mut Bounds2, conic: &geodesic_core::ComplexProjectiveConic) {
+fn include_conic_bounds(
+    bounds: &mut Bounds2,
+    conic: &crate::geodesic_core::ComplexProjectiveConic,
+) {
     let ConicRenderability::Renderable(shape) = conic.renderability() else {
         return;
     };
@@ -473,7 +476,7 @@ fn conic_view(shape: AffineConic) -> AffineView {
         }
         AffineConic::LinePair(_) | AffineConic::DoubleLine(_) | AffineConic::Point(_) => {
             AffineView {
-                center: geodesic_core::RealAffinePoint { x: 0.0, y: 0.0 },
+                center: crate::geodesic_core::RealAffinePoint { x: 0.0, y: 0.0 },
                 half_width: 2.0,
                 half_height: 2.0,
             }

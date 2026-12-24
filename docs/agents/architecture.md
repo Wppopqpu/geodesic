@@ -7,6 +7,7 @@ intended responsibilities; adjust only with a documented reason.
 
 ```text
 geodesic_core         <- domain model, construction graph, evaluation, tolerances
+geodesic_desktop_shared <- desktop-only Rust library for shared application crates
 geodesic_document     <- project document model, styles, presets, captions, visual constants
 geodesic_etc          <- embedded ETC triangle-center data and expression evaluation
 geodesic_presentation <- view geometry, axis labels, embedded math font shared by renderers
@@ -49,6 +50,12 @@ Rules:
 - Keep platform-specific code at adapter edges. `geodesic_gui` keeps
   `#![forbid(unsafe_code)]`; Android entry points, JNI and other unsafe
   integration belong in `geodesic_android`.
+- Desktop GUI and CLI resolve their common domain, document, IO, presentation,
+  ETC, and SVG implementations through `geodesic_desktop_shared`, a Rust
+  library that re-exports those unchanged APIs. Workspace tests may link its
+  `rlib`; Linux desktop packaging explicitly links its `dylib`. Android keeps direct
+  dependencies on the original crates, so its entry remains one `cdylib` and
+  does not require the desktop Rust dylib.
 - `geodesic_core` depends on the platform-neutral `geodesic_etc` evaluator for
   ETC definitions. A shared catalog lazily reads the embedded index and caches
   a bounded number of shards; projects persist IDs, ordered vertices, and

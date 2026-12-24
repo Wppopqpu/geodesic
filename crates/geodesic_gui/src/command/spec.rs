@@ -1,5 +1,5 @@
-use geodesic_core::{GeometricObject, GeometrySnapshot, Label, ObjectDefinition};
-use geodesic_document::Project;
+use crate::geodesic_core::{GeometricObject, GeometrySnapshot, Label, ObjectDefinition};
+use crate::geodesic_document::Project;
 
 use crate::state::ActiveTool;
 

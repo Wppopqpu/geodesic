@@ -1,8 +1,8 @@
 use super::*;
 use crate::canvas::snapshot::refresh_preview_snapshots;
+use crate::geodesic_core::{GeometricObject, Label};
 use crate::path_renderer::PathPainter;
 use bevy::app::App;
-use geodesic_core::{GeometricObject, Label};
 
 const PROJECT: &str = "(geodesic 14
   (point point_1 -1.064091682434082 6.204301834106445)
@@ -116,7 +116,7 @@ fn check_snapshot(app: &App, context: &str) {
 
 fn assert_object_painted(
     state: &GuiState,
-    snapshot: &geodesic_core::GeometrySnapshot,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
     name: &str,
     context: &str,
 ) {
@@ -167,10 +167,10 @@ fn assert_object_painted(
 }
 
 fn assert_intersection_marks(state: &GuiState, context: &str) {
-    let marks = geodesic_document::automatic_marks(&state.project.construction);
+    let marks = crate::geodesic_document::automatic_marks(&state.project.construction);
     for track in ["circle_1", "circle_three_points_1", "line_2", "line_3"] {
         assert!(
-            marks.contains(&geodesic_document::MarkKey {
+            marks.contains(&crate::geodesic_document::MarkKey {
                 track: Label::parse(track).expect("track"),
                 point: Label::parse("intersection_1").expect("point"),
             }),
@@ -181,7 +181,7 @@ fn assert_intersection_marks(state: &GuiState, context: &str) {
 
 fn assert_drag_snapshot(
     state: &GuiState,
-    snapshot: &geodesic_core::GeometrySnapshot,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
     context: &str,
 ) {
     if let Some(gesture) = state
@@ -213,7 +213,7 @@ fn committed_objects(app: &App) -> Vec<GeometricObject> {
         crate::workspace::LispDraftState::Clean
     ));
     let actual = state.project.construction.evaluate().expect("committed");
-    let loaded = geodesic_io::load(&state.lisp_draft.source).expect("reload");
+    let loaded = crate::geodesic_io::load(&state.lisp_draft.source).expect("reload");
     let restored = loaded.construction.evaluate().expect("restored");
     ["intersection_1", "line_2", "line_3"]
         .into_iter()
@@ -311,7 +311,7 @@ fn reported_excircle_scene_stays_drawable_during_pointer_drags() {
         ("point_3", Vec2::new(1.181_438, 3.505_757_8)),
     ] {
         let mut state = GuiState::default();
-        state.replace_project(geodesic_io::load(PROJECT).expect("exact user project"));
+        state.replace_project(crate::geodesic_io::load(PROJECT).expect("exact user project"));
         state.active_pane_mut().view.scale = 0.01;
         let mut app = App::new();
         app.insert_resource(state);
@@ -395,7 +395,7 @@ fn drag_translated(app: &mut App, from: Vec2, to: Vec2, steps: u8, tolerance: f6
 fn translated_circle_branches_follow_real_pointer_frames_and_history() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 14 (point A 10000 0) (point B 10000 2) \
          (circle_center_radius c A 2) (circle_center_radius d B 2) \
          (intersection X c d 1) (intersection Y d c 2))",
@@ -428,7 +428,7 @@ fn translated_circle_branches_follow_real_pointer_frames_and_history() {
 fn radius_control_point_drag_preserves_both_shared_intersections() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 14 (point A 0 0) (point P 2 0) (point B 2 0.2) (point Q 4 0.2) \
          (circle_center_point c A P) (circle_center_point d B Q) \
          (intersection X c d 1) (intersection Y d c 2) \

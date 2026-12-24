@@ -1,4 +1,4 @@
-use geodesic_core::Label;
+use crate::geodesic_core::Label;
 
 pub(super) fn parse_label(source: &str) -> Result<Label, String> {
     Label::parse(source).map_err(|error| error.to_string())

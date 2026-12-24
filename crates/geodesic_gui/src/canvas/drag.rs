@@ -1,15 +1,15 @@
-use bevy::prelude::*;
-use geodesic_core::{
+use crate::geodesic_core::{
     GeoCommand, GeometricObject, LocusParameter, ObjectDefinition, ProjectivePoint,
     parallel_through,
 };
+use bevy::prelude::*;
 
 use crate::state::{DragPreview, DragTarget};
 
 use super::tools::locus_parameter;
 
 pub(super) fn drag_preview(
-    construction: &geodesic_core::Construction,
+    construction: &crate::geodesic_core::Construction,
     target: &DragTarget,
     world: Vec2,
 ) -> Option<DragPreview> {
@@ -51,10 +51,10 @@ pub(super) fn drag_preview(
 }
 
 pub(super) fn apply_drag(
-    construction: &mut geodesic_core::Construction,
+    construction: &mut crate::geodesic_core::Construction,
     target: DragTarget,
     world: Vec2,
-    preview: Option<&geodesic_core::Construction>,
+    preview: Option<&crate::geodesic_core::Construction>,
 ) -> Result<String, String> {
     let (command, message) = match target {
         DragTarget::Point(label) => (
@@ -130,8 +130,8 @@ impl DragPreview {
 }
 
 pub(super) fn drag_target(
-    construction: &geodesic_core::Construction,
-    label: &geodesic_core::Label,
+    construction: &crate::geodesic_core::Construction,
+    label: &crate::geodesic_core::Label,
     world: Vec2,
 ) -> Option<DragTarget> {
     let definition = construction
@@ -168,8 +168,8 @@ pub(super) fn drag_target(
 
 /// Whether every label names a free point, so the whole polygon can be dragged.
 fn all_free_points<'a>(
-    construction: &geodesic_core::Construction,
-    labels: impl IntoIterator<Item = &'a geodesic_core::Label>,
+    construction: &crate::geodesic_core::Construction,
+    labels: impl IntoIterator<Item = &'a crate::geodesic_core::Label>,
 ) -> bool {
     labels.into_iter().all(|label| {
         construction.definitions().any(|(candidate, definition)| {

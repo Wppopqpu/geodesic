@@ -5,8 +5,8 @@
 //! document to the active pane. Views are independent even when both panes show
 //! the same document: only the document's own state is shared by [`DocumentId`].
 
+use crate::geodesic_core::{Label, ProjectiveLine, ProjectivePoint};
 use bevy::math::{Rect, Vec2};
-use geodesic_core::{Label, ProjectiveLine, ProjectivePoint};
 
 use crate::workspace::DocumentId;
 
@@ -47,7 +47,7 @@ impl Default for PaneView {
                 clippy::cast_possible_truncation,
                 reason = "The camera projection stores the shared view constant as f32."
             )]
-            scale: geodesic_presentation::NORMAL_WORLD_PER_PIXEL as f32,
+            scale: crate::geodesic_presentation::NORMAL_WORLD_PER_PIXEL as f32,
         }
     }
 }
@@ -249,7 +249,7 @@ pub(crate) struct DragGesture {
     /// Whether the pointer moved far enough to count as a drag.
     pub(crate) active: bool,
     /// Latest uncommitted construction carrying the drag's branch positions.
-    pub(crate) preview_construction: Option<geodesic_core::Construction>,
+    pub(crate) preview_construction: Option<crate::geodesic_core::Construction>,
 }
 
 #[derive(Clone)]

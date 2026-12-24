@@ -1,6 +1,6 @@
 //! Project document operations shared by the platform file backends.
 
-use geodesic_document::Project;
+use crate::geodesic_document::Project;
 
 pub(crate) const PROJECT_EXTENSION: &str = "geodesic.lisp";
 pub(crate) const DEFAULT_PROJECT_FILE_NAME: &str = "untitled.geodesic.lisp";
@@ -31,7 +31,7 @@ fn is_ggb(name: &str, bytes: &[u8]) -> bool {
 /// native documents are parsed as UTF-8 S-expressions.
 pub(crate) fn load_project(name: &str, bytes: &[u8]) -> Result<(Project, String), String> {
     if is_ggb(name, bytes) {
-        return geodesic_io::import_ggb(bytes)
+        return crate::geodesic_io::import_ggb(bytes)
             .map(|(project, report)| {
                 let message = format!(
                     "imported {} object(s); {} compatibility placeholder(s)",
@@ -44,7 +44,7 @@ pub(crate) fn load_project(name: &str, bytes: &[u8]) -> Result<(Project, String)
     }
     let source =
         std::str::from_utf8(bytes).map_err(|error| format!("could not read {name}: {error}"))?;
-    geodesic_io::load(source)
+    crate::geodesic_io::load(source)
         .map(|project| (project, format!("opened {name}")))
         .map_err(|error| format!("could not open {name}: {error}"))
 }
@@ -56,7 +56,7 @@ pub(crate) fn load_project(name: &str, bytes: &[u8]) -> Result<(Project, String)
 /// Returns a user-facing message when the project's definitions cannot be
 /// ordered, so no caller can write a truncated document by accident.
 pub(crate) fn save_project(project: &Project) -> Result<Vec<u8>, String> {
-    geodesic_io::save(project)
+    crate::geodesic_io::save(project)
         .map(String::into_bytes)
         .map_err(|error| error.to_string())
 }
@@ -64,9 +64,9 @@ pub(crate) fn save_project(project: &Project) -> Result<Vec<u8>, String> {
 /// Renders the SVG export as the bytes an export writes.
 pub(crate) fn export_svg(
     project: &Project,
-    view: &geodesic_presentation::ViewSpec,
+    view: &crate::geodesic_presentation::ViewSpec,
 ) -> Result<Vec<u8>, String> {
-    geodesic_svg::render_project_for_export(project, view)
+    crate::geodesic_svg::render_project_for_export(project, view)
         .map(String::into_bytes)
         .map_err(|error| format!("could not export SVG: {error}"))
 }
@@ -93,7 +93,7 @@ mod tests {
         export_svg, is_archive_name, is_project_name, load_project, project_file_name,
         save_project, svg_file_name,
     };
-    use geodesic_document::Project;
+    use crate::geodesic_document::Project;
 
     #[test]
     fn document_names_select_matching_default_file_names() {
@@ -154,11 +154,11 @@ mod tests {
     fn exported_svg_uses_the_view_spec() {
         let svg = export_svg(
             &Project::default(),
-            &geodesic_presentation::ViewSpec {
+            &crate::geodesic_presentation::ViewSpec {
                 half_width: 1.0,
                 half_height: 1.0,
                 world_per_pixel: 0.5,
-                ..geodesic_presentation::ViewSpec::default()
+                ..crate::geodesic_presentation::ViewSpec::default()
             },
         )
         .expect("export");
@@ -179,7 +179,7 @@ mod tests {
             .map(str::parse)
             .collect::<Result<_, _>>()
             .expect("viewBox component");
-        let normal = geodesic_presentation::NORMAL_WORLD_PER_PIXEL;
+        let normal = crate::geodesic_presentation::NORMAL_WORLD_PER_PIXEL;
         assert!((width - view_box[2] / normal).abs() < 1e-9, "{root}");
         assert!((height - view_box[3] / normal).abs() < 1e-9, "{root}");
     }

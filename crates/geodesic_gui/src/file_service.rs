@@ -544,8 +544,8 @@ mod tests {
         CloseChoice, FileBackend, FileCompletion, FileKind, FileOutcome, FileRequest, FileService,
         FileTarget, apply_close_choice, apply_outcome, lock, request_close, save_all,
     };
+    use crate::geodesic_document::Project;
     use crate::state::{DocumentId, GuiState};
-    use geodesic_document::Project;
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
 
@@ -616,7 +616,7 @@ mod tests {
             request,
             &FileRequest::Save {
                 suggested_name: name.to_owned(),
-                contents: geodesic_io::save(project)
+                contents: crate::geodesic_io::save(project)
                     .expect("project serializes")
                     .into_bytes(),
                 target: FileTarget::Current,
@@ -844,7 +844,7 @@ mod tests {
     #[test]
     fn opening_a_valid_document_reuses_the_start_tab() {
         let project = changed_project();
-        let bytes = geodesic_io::save(&project)
+        let bytes = crate::geodesic_io::save(&project)
             .expect("project serializes")
             .into_bytes();
         let mut state = GuiState::default();
@@ -895,7 +895,7 @@ mod tests {
                 None,
                 FileOutcome::Opened {
                     name: "first.geodesic.lisp".to_owned(),
-                    bytes: geodesic_io::save(&first_project)
+                    bytes: crate::geodesic_io::save(&first_project)
                         .expect("project serializes")
                         .into_bytes(),
                 },
@@ -908,7 +908,7 @@ mod tests {
                 None,
                 FileOutcome::Opened {
                     name: "second.geodesic.lisp".to_owned(),
-                    bytes: geodesic_io::save(&Project::default())
+                    bytes: crate::geodesic_io::save(&Project::default())
                         .expect("project serializes")
                         .into_bytes(),
                 },

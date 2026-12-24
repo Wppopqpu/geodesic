@@ -2,12 +2,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bevy::color::Alpha;
-use bevy::prelude::{Color, Vec2};
-use geodesic_core::{
+use crate::geodesic_core::{
     GeometricObject, GeometrySnapshot, Label, ProjectivePoint, Renderability, marked_line_span,
 };
-use geodesic_document::{MarkCommand, MarkKey, MarkOrigin, Project, merged_marks};
+use crate::geodesic_document::{MarkCommand, MarkKey, MarkOrigin, Project, merged_marks};
+use bevy::color::Alpha;
+use bevy::prelude::{Color, Vec2};
 
 use crate::path_renderer::PathPainter;
 use crate::state::{GuiState, MarkPending};
@@ -327,7 +327,7 @@ fn hint_track(
     scale: f32,
     color: Color,
 ) {
-    let at = |point: geodesic_core::RealAffinePoint| affine_to_screen(point, origin, scale);
+    let at = |point: crate::geodesic_core::RealAffinePoint| affine_to_screen(point, origin, scale);
     match object {
         GeometricObject::Line(line) => {
             hint_marked_line(painter, *line, points, origin, scale, color);
@@ -362,7 +362,7 @@ fn hint_track(
 /// Hints the marked span of a line, which may extend past the viewport.
 fn hint_marked_line(
     painter: &mut PathPainter,
-    line: geodesic_core::ProjectiveLine,
+    line: crate::geodesic_core::ProjectiveLine,
     points: &[ProjectivePoint],
     origin: Vec2,
     scale: f32,
@@ -383,7 +383,7 @@ fn hint_marked_line(
 /// Hints the visible part of a ray.
 fn hint_ray(
     painter: &mut PathPainter,
-    ray: geodesic_core::AffineRay,
+    ray: crate::geodesic_core::AffineRay,
     half: Vec2,
     origin: Vec2,
     scale: f32,
@@ -403,16 +403,16 @@ fn hint_ray(
 )]
 fn hint_conic(
     painter: &mut PathPainter,
-    conic: geodesic_core::ComplexProjectiveConic,
+    conic: crate::geodesic_core::ComplexProjectiveConic,
     half: Vec2,
     origin: Vec2,
     scale: f32,
     color: Color,
 ) {
-    let geodesic_core::ConicRenderability::Renderable(shape) = conic.renderability() else {
+    let crate::geodesic_core::ConicRenderability::Renderable(shape) = conic.renderability() else {
         return;
     };
-    if let geodesic_core::AffineConic::Circle(circle) = shape {
+    if let crate::geodesic_core::AffineConic::Circle(circle) = shape {
         hint_circle(
             painter,
             affine_to_screen(circle.center, origin, scale),
@@ -474,9 +474,9 @@ fn hint_sector(painter: &mut PathPainter, center: Vec2, start: Vec2, end: Vec2, 
 #[cfg(test)]
 mod tests {
     use super::{IncidenceCandidate, overlay_candidates};
+    use crate::geodesic_core::Label;
+    use crate::geodesic_document::{MarkKey, MarkKind, MarkOrigin};
     use crate::state::MarkPending;
-    use geodesic_core::Label;
-    use geodesic_document::{MarkKey, MarkKind, MarkOrigin};
 
     fn label(value: &str) -> Label {
         Label::parse(value).expect("valid label")

@@ -143,7 +143,7 @@ fn poll_file_outcomes(mut files: ResMut<FileService>, mut state: ResMut<GuiState
 fn setup_camera(mut commands: Commands) {
     for slot in PaneSlot::ALL {
         let mut projection = OrthographicProjection::default_2d();
-        projection.scale = geodesic_presentation::NORMAL_WORLD_PER_PIXEL as f32;
+        projection.scale = crate::geodesic_presentation::NORMAL_WORLD_PER_PIXEL as f32;
         let clear_color = if slot == PaneSlot::Left {
             ClearColorConfig::Default
         } else {

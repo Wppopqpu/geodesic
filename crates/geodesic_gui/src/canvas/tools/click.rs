@@ -1,5 +1,5 @@
+use crate::geodesic_core::{GeoCommand, Label, LocusParameter, ProjectivePoint};
 use bevy::prelude::*;
-use geodesic_core::{GeoCommand, Label, LocusParameter, ProjectivePoint};
 
 use crate::state::{ActiveTool, GuiState};
 
@@ -280,7 +280,7 @@ mod tests {
     fn etc_tool_opens_browser_after_three_canvas_points() {
         let mut state = GuiState::default();
         state.replace_project(
-            geodesic_io::load("(geodesic 8 (point A 0 0) (point B 100 0) (point C 0 100))")
+            crate::geodesic_io::load("(geodesic 8 (point A 0 0) (point B 100 0) (point C 0 100))")
                 .expect("project"),
         );
         state.select_tool(ActiveTool::EtcCenter);

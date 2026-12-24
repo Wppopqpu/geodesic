@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 
-use geodesic_core::{Construction, GeometricObject, GeometrySnapshot, Label};
-use geodesic_document::Project;
+use crate::geodesic_core::{Construction, GeometricObject, GeometrySnapshot, Label};
+use crate::geodesic_document::Project;
 
 use crate::state::ActiveTool;
 

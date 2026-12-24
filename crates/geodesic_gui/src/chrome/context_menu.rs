@@ -1,5 +1,5 @@
+use crate::geodesic_core::Label;
 use bevy_egui::egui;
-use geodesic_core::Label;
 
 use super::glass::{self, GlassSurface};
 use super::touch;
@@ -210,9 +210,9 @@ fn show_delete_entry(ui: &mut egui::Ui, state: &mut GuiState, menu: &CanvasConte
 
 /// Removes the target and its dependents, syncing the draft on success.
 fn delete_object(state: &mut GuiState, target: &Label) {
-    state.message = geodesic_document::apply_command(
+    state.message = crate::geodesic_document::apply_command(
         &mut state.project,
-        geodesic_core::GeoCommand::Remove {
+        crate::geodesic_core::GeoCommand::Remove {
             label: target.clone(),
         },
     )

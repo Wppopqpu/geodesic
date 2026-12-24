@@ -1,8 +1,8 @@
-use bevy::prelude::*;
-use geodesic_core::{
+use crate::geodesic_core::{
     GeoCommand, GeometricObject, GeometrySnapshot, Label, ObjectDefinition, ProjectivePoint,
     RealAffinePoint, Renderability,
 };
+use bevy::prelude::*;
 
 use crate::state::{ActiveTool, GuiState};
 
@@ -125,7 +125,7 @@ pub(super) fn select_canvas_conic(
 
 /// The intersection branch nearest the cursor for a pair of loci.
 pub(super) fn closest_intersection_point(
-    project: &geodesic_document::Project,
+    project: &crate::geodesic_document::Project,
     first: &Label,
     second: &Label,
     world: Vec2,
@@ -142,12 +142,12 @@ pub(super) fn closest_intersection_point(
 
 /// Whether a crossing remains available after the current marks are excluded.
 pub(super) fn is_remaining_candidate(
-    project: &geodesic_document::Project,
+    project: &crate::geodesic_document::Project,
     first: &Label,
     second: &Label,
     point: ProjectivePoint,
 ) -> bool {
-    let excluded = geodesic_document::marked_intersections(project, first, second);
+    let excluded = crate::geodesic_document::marked_intersections(project, first, second);
     excluded.is_empty()
         || project
             .construction
@@ -174,7 +174,7 @@ pub(super) fn create_closest_intersection(
         state.message = format!("selected intersection {existing}");
         return;
     }
-    let excluded = geodesic_document::marked_intersections(&state.project, &first, &second);
+    let excluded = crate::geodesic_document::marked_intersections(&state.project, &first, &second);
     if excluded.is_empty() {
         create_ordinary_at(state, first, second, point);
     } else {
@@ -257,7 +257,7 @@ fn apply_single_intersection(state: &mut GuiState, label: &Label, command: GeoCo
 
 /// Finds an existing intersection object of a pair at a given point.
 pub(super) fn existing_intersection(
-    project: &geodesic_document::Project,
+    project: &crate::geodesic_document::Project,
     first: &Label,
     second: &Label,
     point: ProjectivePoint,
@@ -293,7 +293,7 @@ pub(super) fn existing_intersection(
 }
 
 fn closest_branch(
-    project: &geodesic_document::Project,
+    project: &crate::geodesic_document::Project,
     first: &Label,
     second: &Label,
     world: Vec2,
@@ -321,7 +321,7 @@ fn distance_to_cursor(point: ProjectivePoint, cursor: RealAffinePoint) -> f64 {
 }
 
 pub(super) fn create_all_intersections(state: &mut GuiState, first: Label, second: Label) {
-    let excluded = geodesic_document::marked_intersections(&state.project, &first, &second);
+    let excluded = crate::geodesic_document::marked_intersections(&state.project, &first, &second);
     if excluded.is_empty() {
         create_all_intersections_exact(state, &first, &second);
         return;

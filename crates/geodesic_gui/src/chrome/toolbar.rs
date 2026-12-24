@@ -293,7 +293,7 @@ fn file_menu(
     ui: &mut egui::Ui,
     state: &mut GuiState,
     files: &mut FileService,
-    view: &geodesic_presentation::ViewSpec,
+    view: &crate::geodesic_presentation::ViewSpec,
     math: &crate::math::MathTypesetting,
     platform: UiPlatform,
 ) {
@@ -358,7 +358,7 @@ fn export_svg_entry(
     ui: &mut egui::Ui,
     state: &mut GuiState,
     files: &mut FileService,
-    view: &geodesic_presentation::ViewSpec,
+    view: &crate::geodesic_presentation::ViewSpec,
     math: &crate::math::MathTypesetting,
     platform: UiPlatform,
 ) {
@@ -463,7 +463,7 @@ fn pane_toggle(ui: &mut egui::Ui, platform: UiPlatform, selected: bool, label: &
 fn show_svg_preview(
     ui: &egui::Ui,
     state: &GuiState,
-    view: &geodesic_presentation::ViewSpec,
+    view: &crate::geodesic_presentation::ViewSpec,
     anchor: egui::Rect,
     math: &crate::math::MathTypesetting,
 ) {
@@ -513,7 +513,7 @@ pub(super) fn show_toolbar(
     ui: &mut egui::Ui,
     state: &mut GuiState,
     files: &mut FileService,
-    view: &geodesic_presentation::ViewSpec,
+    view: &crate::geodesic_presentation::ViewSpec,
     math: &crate::math::MathTypesetting,
     platform: UiPlatform,
 ) {
@@ -699,8 +699,8 @@ fn handle_toolbar_wheel(
 #[cfg(test)]
 mod tests {
     use super::{export_preview_visible, tool_hover_text};
+    use crate::geodesic_core::Label;
     use crate::state::{ActiveTool, GuiState, UiPlatform};
-    use geodesic_core::Label;
 
     #[test]
     fn every_tool_has_hover_documentation() {

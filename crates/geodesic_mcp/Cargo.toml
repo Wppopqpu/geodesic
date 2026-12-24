@@ -4,10 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-geodesic_core = { path = "../geodesic_core" }
-geodesic_document = { path = "../geodesic_document" }
-geodesic_io = { path = "../geodesic_io" }
-geodesic_svg = { path = "../geodesic_svg" }
+geodesic_desktop_shared = { path = "../geodesic_desktop_shared" }
 num-complex = "0.4.6"
 serde_json = "1.0.145"
 

@@ -1,4 +1,4 @@
-use geodesic_core::{
+use crate::geodesic_core::{
     Construction, GeoCommand, GeometricObject, LocusParameter, ProjectivePoint,
     TransformDefinition, parallel_through,
 };

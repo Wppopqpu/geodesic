@@ -1,4 +1,4 @@
-use geodesic_core::{GeoCommand, Label};
+use crate::geodesic_core::{GeoCommand, Label};
 
 use crate::state::{ActiveTool, GuiState};
 
@@ -52,7 +52,7 @@ fn parse_remaining_request(state: &GuiState, remainder: &str) -> Result<Remainin
     let index = take_optional_index(&mut rest);
     let explicit = rest.map(parse_label).collect::<Result<Vec<_>, _>>()?;
     let excluded = if explicit.is_empty() {
-        geodesic_document::marked_intersections(&state.project, &first, &second)
+        crate::geodesic_document::marked_intersections(&state.project, &first, &second)
     } else {
         explicit
     };

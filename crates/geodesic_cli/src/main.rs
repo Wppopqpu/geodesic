@@ -2,6 +2,7 @@
 mod operation;
 use clap::{Parser, Subcommand};
 use geodesic_core::GeoCommand;
+use geodesic_desktop_shared::{geodesic_core, geodesic_document, geodesic_io, geodesic_svg};
 use operation::Operation;
 use std::fs;
 use std::process::ExitCode;

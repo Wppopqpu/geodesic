@@ -2,8 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use geodesic_core::Label;
-use geodesic_document::Project;
+use crate::geodesic_core::Label;
+use crate::geodesic_document::Project;
 
 use crate::history::{DocumentSnapshot, History};
 use crate::pane::{DragPreview, Pane, PaneSet, PaneSlot};
@@ -37,14 +37,15 @@ pub(crate) struct Document {
     pub(crate) history: History,
     /// Latest evaluated view with any drag preview applied, shared by the
     /// painter, captions, and panels so each frame evaluates it once.
-    pub(crate) preview_snapshot: Option<geodesic_core::GeometrySnapshot>,
+    pub(crate) preview_snapshot: Option<crate::geodesic_core::GeometrySnapshot>,
     /// Monotonic revision of `preview_snapshot`, so pane paint caches notice a
     /// shared snapshot change even when the pointer is in the other pane.
     pub(crate) preview_revision: u64,
     /// Project revision and drag preview used to produce `preview_snapshot`.
     pub(crate) preview_source: Option<(u64, Option<DragPreview>)>,
     /// Cached formal evaluation for the algebra panel, excluding drag previews.
-    pub(crate) algebra_snapshot: Option<(u64, Result<geodesic_core::GeometrySnapshot, String>)>,
+    pub(crate) algebra_snapshot:
+        Option<(u64, Result<crate::geodesic_core::GeometrySnapshot, String>)>,
     pub(crate) tool_inputs: Vec<Label>,
     /// First object chosen by the marking tool, awaiting its counterpart.
     pub(crate) mark_pending: Option<MarkPending>,
@@ -284,7 +285,7 @@ impl Default for LispDraft {
     fn default() -> Self {
         Self {
             // A default project has no definitions to order, so it always saves.
-            source: geodesic_io::save(&Project::default()).unwrap_or_default(),
+            source: crate::geodesic_io::save(&Project::default()).unwrap_or_default(),
             state: LispDraftState::Clean,
         }
     }
@@ -328,7 +329,7 @@ impl Document {
 
     /// Updates the draft after a canvas, style, or command-bar mutation.
     pub(crate) fn sync_lisp_draft(&mut self) {
-        match geodesic_io::save(&self.project) {
+        match crate::geodesic_io::save(&self.project) {
             Ok(source) => {
                 self.lisp_draft.source = source;
                 self.lisp_draft.state = LispDraftState::Clean;
@@ -383,7 +384,7 @@ impl Document {
     /// Takes the cached formal evaluation, refreshing it when the project changed.
     pub(crate) fn take_algebra_snapshot(
         &mut self,
-    ) -> Result<geodesic_core::GeometrySnapshot, String> {
+    ) -> Result<crate::geodesic_core::GeometrySnapshot, String> {
         match self.algebra_snapshot.take() {
             Some((revision, snapshot)) if revision == self.edit_revision => snapshot,
             _ => self
@@ -490,10 +491,10 @@ impl Document {
     /// Applies a mark edit and records it as its own undo unit.
     pub(crate) fn edit_mark(
         &mut self,
-        command: geodesic_document::MarkCommand,
-    ) -> Result<(), geodesic_document::MarkError> {
+        command: crate::geodesic_document::MarkCommand,
+    ) -> Result<(), crate::geodesic_document::MarkError> {
         let before = DocumentSnapshot::capture(&self.project);
-        geodesic_document::apply_mark_command(&mut self.project, command)?;
+        crate::geodesic_document::apply_mark_command(&mut self.project, command)?;
         self.history
             .record_document(&mut self.project.construction, before, false);
         self.sync_lisp_draft();
@@ -539,9 +540,9 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::{DocumentId, Workspace};
+    use crate::geodesic_core::Label;
     use crate::pane::{PaneSlot, PaneView};
     use bevy::prelude::Vec2;
-    use geodesic_core::Label;
 
     #[test]
     fn algebra_cache_is_reused_only_for_its_document_revision() {
@@ -575,13 +576,13 @@ mod tests {
         let mut workspace = Workspace::default();
         let first = workspace.active_id();
         let opened = workspace.open(
-            geodesic_document::Project::default(),
+            crate::geodesic_document::Project::default(),
             "first.geodesic.lisp".to_owned(),
         );
         assert_eq!(opened, first, "an untouched start tab is reused");
 
         let second = workspace.open(
-            geodesic_document::Project::default(),
+            crate::geodesic_document::Project::default(),
             "second.geodesic.lisp".to_owned(),
         );
         assert_ne!(second, first);

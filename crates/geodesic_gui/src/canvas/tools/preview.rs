@@ -1,8 +1,8 @@
-use bevy::prelude::*;
-use geodesic_core::{
+use crate::geodesic_core::{
     GeometricObject, LocusParameter, ProjectiveLine, ProjectivePoint, RealAffinePoint,
     Renderability, line_through, perpendicular_foot,
 };
+use bevy::prelude::*;
 
 use crate::state::{ActiveTool, CanvasScene};
 
@@ -177,7 +177,7 @@ fn intersection_tool_preview(
     else {
         return Vec::new();
     };
-    let excluded = geodesic_document::marked_intersections(&state.project, first, &second);
+    let excluded = crate::geodesic_document::marked_intersections(&state.project, first, &second);
     let remaining = state
         .project
         .construction

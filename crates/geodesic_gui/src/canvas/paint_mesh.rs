@@ -321,12 +321,12 @@ fn submit_mesh(
 #[cfg(test)]
 mod tests {
     use super::{PaintInputs, can_reuse_mesh};
+    use crate::geodesic_core::Label;
     use crate::path_renderer::CanvasBatch;
     use crate::presentation::canvas_palette;
     use crate::state::{ActiveTool, GuiState, PaneView};
     use bevy::prelude::Vec2;
     use bevy::window::WindowTheme;
-    use geodesic_core::Label;
 
     fn inputs(state: &GuiState, view: PaneView, size: Vec2) -> PaintInputs {
         let pane = state.pane(crate::state::PaneSlot::Left);
@@ -435,9 +435,9 @@ mod tests {
             state
                 .project
                 .construction
-                .apply(geodesic_core::GeoCommand::AddPoint {
+                .apply(crate::geodesic_core::GeoCommand::AddPoint {
                     label: Label::parse(format!("P{index}")).expect("label"),
-                    point: geodesic_core::ProjectivePoint::real_affine(
+                    point: crate::geodesic_core::ProjectivePoint::real_affine(
                         f64::from(index % 20 - 10),
                         f64::from(index / 20 - 12),
                     ),

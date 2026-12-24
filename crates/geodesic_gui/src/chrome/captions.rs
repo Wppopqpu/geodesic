@@ -1,6 +1,6 @@
+use crate::geodesic_core::{GeometricObject, GeometrySnapshot, Label, Renderability};
+use crate::geodesic_presentation::{LabelCandidate, LabelDirection, place_labels};
 use bevy_egui::egui;
-use geodesic_core::{GeometricObject, GeometrySnapshot, Label, Renderability};
-use geodesic_presentation::{LabelCandidate, LabelDirection, place_labels};
 
 use crate::state::{Document, PaneView};
 
@@ -139,7 +139,7 @@ fn caption_entry<'a>(
         bevy::math::Vec2::new(view.half.x, view.half.y),
     )?;
     let anchor = egui::pos2(view.center.x + anchor.x, view.center.y - anchor.y);
-    let size = geodesic_presentation::CAPTION_FONT_SIZE_PT;
+    let size = crate::geodesic_presentation::CAPTION_FONT_SIZE_PT;
     let (ink, typeset) = crate::math::latex_rect(font, caption, size, color).map_or_else(
         || (plain_text_ink(caption, size), false),
         |rect| (rect, true),
@@ -208,7 +208,7 @@ fn paint_caption(
             painter,
             font,
             entry.caption,
-            geodesic_presentation::CAPTION_FONT_SIZE_PT,
+            crate::geodesic_presentation::CAPTION_FONT_SIZE_PT,
             color,
             position,
         )
@@ -219,7 +219,7 @@ fn paint_caption(
         position,
         egui::Align2::LEFT_TOP,
         entry.caption,
-        egui::FontId::proportional(geodesic_presentation::CAPTION_FONT_SIZE_PT as f32),
+        egui::FontId::proportional(crate::geodesic_presentation::CAPTION_FONT_SIZE_PT as f32),
         color,
     );
 }

@@ -1,11 +1,11 @@
 //! Mark-based extent of infinite lines.
 
-use bevy::prelude::Vec2;
-use geodesic_core::{
+use crate::geodesic_core::{
     GeometrySnapshot, Label, ProjectiveLine, RealAffinePoint, Renderability, marked_line_span,
 };
-use geodesic_document::{Project, flandre, merged_marks};
-use geodesic_presentation::{LOGICAL_PIXELS_PER_BP, clip_segment};
+use crate::geodesic_document::{Project, flandre, merged_marks};
+use crate::geodesic_presentation::{LOGICAL_PIXELS_PER_BP, clip_segment};
+use bevy::prelude::Vec2;
 
 use crate::state::SelectionRadius;
 

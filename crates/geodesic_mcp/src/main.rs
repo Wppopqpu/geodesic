@@ -1,6 +1,7 @@
 //! Line-delimited JSON-RPC adapter over the core document command surface.
 #![forbid(unsafe_code)]
 use geodesic_core::GeoCommand;
+use geodesic_desktop_shared::{geodesic_core, geodesic_document, geodesic_io, geodesic_svg};
 use std::io::{self, BufRead};
 fn main() {
     for line in io::stdin().lock().lines().map_while(Result::ok) {

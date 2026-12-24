@@ -2,9 +2,9 @@ use super::{
     LOGICAL_PIXELS_PER_BP, MAX_POINT_RADIUS_PIXELS, MIN_POINT_RADIUS_PIXELS,
     SELECTION_EXTRA_PIXELS, SELECTION_STROKE_EXTRA_PIXELS,
 };
+use crate::geodesic_core::ProjectiveLine;
 use crate::state::SelectionRadius;
 use bevy::prelude::*;
-use geodesic_core::ProjectiveLine;
 
 #[allow(
     clippy::cast_possible_truncation,
@@ -88,11 +88,11 @@ pub(crate) fn line_width_pixels(line_width_bp: f64) -> f32 {
 }
 
 pub(crate) fn point_radius_pixels(
-    project: &geodesic_document::Project,
-    label: &geodesic_core::Label,
+    project: &crate::geodesic_document::Project,
+    label: &crate::geodesic_core::Label,
 ) -> f32 {
     point_radius_pixels_from_diameter(
-        geodesic_document::effective_style(project, label).point_diameter,
+        crate::geodesic_document::effective_style(project, label).point_diameter,
     )
 }
 
@@ -102,7 +102,7 @@ pub(crate) fn line_is_hit(
     camera_scale: f32,
     selection: SelectionRadius,
 ) -> bool {
-    let geodesic_core::Renderability::Renderable(line) = line.renderability() else {
+    let crate::geodesic_core::Renderability::Renderable(line) = line.renderability() else {
         return false;
     };
     (line.a * f64::from(cursor.x) + line.b * f64::from(cursor.y) + line.c).abs()
@@ -114,8 +114,8 @@ pub(crate) fn line_is_hit(
     reason = "Canvas hit testing is performed in Bevy's f32 world coordinates."
 )]
 pub(super) fn bounded_is_hit(
-    start: geodesic_core::RealAffinePoint,
-    end: geodesic_core::RealAffinePoint,
+    start: crate::geodesic_core::RealAffinePoint,
+    end: crate::geodesic_core::RealAffinePoint,
     cursor: Vec2,
     camera_scale: f32,
     selection: SelectionRadius,
@@ -133,7 +133,7 @@ pub(super) fn bounded_is_hit(
     reason = "Canvas hit testing is performed in Bevy's f32 world coordinates."
 )]
 pub(super) fn ray_is_hit(
-    ray: &geodesic_core::AffineRay,
+    ray: &crate::geodesic_core::AffineRay,
     cursor: Vec2,
     camera_scale: f32,
     selection: SelectionRadius,
@@ -151,7 +151,7 @@ pub(super) fn ray_is_hit(
     reason = "Canvas hit testing uses Bevy f32 world coordinates."
 )]
 pub(super) fn circle_is_hit(
-    center: geodesic_core::RealAffinePoint,
+    center: crate::geodesic_core::RealAffinePoint,
     radius: f64,
     cursor: Vec2,
     camera_scale: f32,
@@ -167,9 +167,9 @@ pub(super) fn circle_is_hit(
     reason = "Canvas hit testing uses Bevy f32 world coordinates."
 )]
 pub(super) fn arc_is_hit(
-    center: geodesic_core::RealAffinePoint,
-    start: geodesic_core::RealAffinePoint,
-    end: geodesic_core::RealAffinePoint,
+    center: crate::geodesic_core::RealAffinePoint,
+    start: crate::geodesic_core::RealAffinePoint,
+    end: crate::geodesic_core::RealAffinePoint,
     cursor: Vec2,
     camera_scale: f32,
     selection: SelectionRadius,
@@ -199,7 +199,7 @@ pub(super) fn arc_is_hit(
     reason = "Canvas hit testing uses Bevy f32 world coordinates."
 )]
 pub(super) fn sector_is_hit(
-    sector: &geodesic_core::AffineCircularSector,
+    sector: &crate::geodesic_core::AffineCircularSector,
     cursor: Vec2,
     camera_scale: f32,
     selection: SelectionRadius,

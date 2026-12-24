@@ -8,6 +8,7 @@ use super::input::{advance_drag, delete_selection, pointer_over_egui, start_marq
 use super::paint::{paint_arc, paint_conic, paint_sector};
 use super::selection::{canvas_candidates, marquee_captures, select_canvas_object};
 use super::tools::apply_tool_click;
+use crate::geodesic_core::{GeometricObject, Label, ProjectiveLine, ProjectivePoint};
 use crate::path_renderer::PathPainter;
 use crate::state::{
     ActiveTool, GuiState, PaneView, SelectionRadius, SimilaritySourceChoice, UiPlatform,
@@ -15,7 +16,6 @@ use crate::state::{
 use bevy::prelude::Vec2;
 use bevy::render::mesh::{Indices, Mesh, VertexAttributeValues};
 use bevy_egui::egui;
-use geodesic_core::{GeometricObject, Label, ProjectiveLine, ProjectivePoint};
 
 #[test]
 fn a_press_only_becomes_a_drag_after_movement() {
@@ -37,7 +37,7 @@ fn a_press_only_becomes_a_drag_after_movement() {
 #[test]
 fn drag_preview_and_release_keep_the_tracked_intersection() {
     let mut state = GuiState::default();
-    state.replace_project(geodesic_io::load(
+    state.replace_project(crate::geodesic_io::load(
         "(geodesic 13 (point O 0 0) (point B 1 0) (circle_center_radius c O 2) (line_through l O B) (intersection X l c 1))",
     ).expect("project"));
     let construction = &state.project.construction;
@@ -242,9 +242,9 @@ fn selection_highlight_grows_by_a_fixed_amount() {
 fn marquee_requires_the_whole_object() {
     let point = GeometricObject::Point(ProjectivePoint::real_affine(1.0, 1.0));
     let half = Vec2::splat(100.0);
-    let project = geodesic_document::Project::default();
-    let snapshot = geodesic_core::GeometrySnapshot::default();
-    let label = geodesic_core::Label::parse("P").expect("label");
+    let project = crate::geodesic_document::Project::default();
+    let snapshot = crate::geodesic_core::GeometrySnapshot::default();
+    let label = crate::geodesic_core::Label::parse("P").expect("label");
     assert!(marquee_captures(
         &project,
         &snapshot,
@@ -267,9 +267,9 @@ fn marquee_requires_the_whole_object() {
         1.0,
         half
     ));
-    let segment = GeometricObject::Segment(geodesic_core::AffineSegment {
-        start: geodesic_core::RealAffinePoint { x: 0.0, y: 0.0 },
-        end: geodesic_core::RealAffinePoint { x: 2.0, y: 0.0 },
+    let segment = GeometricObject::Segment(crate::geodesic_core::AffineSegment {
+        start: crate::geodesic_core::RealAffinePoint { x: 0.0, y: 0.0 },
+        end: crate::geodesic_core::RealAffinePoint { x: 2.0, y: 0.0 },
     });
     assert!(!marquee_captures(
         &project,
@@ -288,7 +288,7 @@ fn marquee_requires_the_whole_object() {
 fn deleting_a_multi_selection_is_one_undo_unit() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 1 (point A 0 0) (point B 1 0) (segment s A B))")
+        crate::geodesic_io::load("(geodesic 1 (point A 0 0) (point B 1 0) (segment s A B))")
             .expect("project"),
     );
     let point = Label::parse("A").expect("label");
@@ -305,7 +305,7 @@ fn deleting_a_multi_selection_is_one_undo_unit() {
 fn deleting_a_single_selection_is_undoable() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 1 (point A 0 0) (point B 1 0))").expect("project"),
+        crate::geodesic_io::load("(geodesic 1 (point A 0 0) (point B 1 0))").expect("project"),
     );
     let point = Label::parse("A").expect("label");
     state.select_only(point.clone());
@@ -320,7 +320,7 @@ fn deleting_a_single_selection_is_undoable() {
 fn polygon_tool_closes_on_first_vertex_and_undoes_as_one_action() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 1 (point A 0 0) (point B 10 0) (point C 0 10))")
+        crate::geodesic_io::load("(geodesic 1 (point A 0 0) (point B 10 0) (point C 0 10))")
             .expect("project"),
     );
     state.active_tool = ActiveTool::FilledPolygon;
@@ -365,8 +365,9 @@ fn polygon_tool_closes_on_first_vertex_and_undoes_as_one_action() {
 #[test]
 fn point_on_locus_tool_selects_supporting_locus_on_first_click() {
     let mut state = GuiState::default();
-    state
-        .replace_project(geodesic_io::load("(geodesic 1 (line my_line 0 1 -3))").expect("project"));
+    state.replace_project(
+        crate::geodesic_io::load("(geodesic 1 (line my_line 0 1 -3))").expect("project"),
+    );
     state.active_tool = ActiveTool::PointOnLocus;
     // Clicking the straight locus itself (not a point) must work on the first click.
     apply_tool_click(&mut state, Vec2::new(4.0, 3.0), 0.01, false);
@@ -389,7 +390,7 @@ fn point_on_locus_tool_selects_supporting_locus_on_first_click() {
 fn point_on_locus_tool_accepts_a_circle() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 1 (point O 0 0) (circle_center_radius c O 2))")
+        crate::geodesic_io::load("(geodesic 1 (point O 0 0) (circle_center_radius c O 2))")
             .expect("project"),
     );
     state.active_tool = ActiveTool::PointOnLocus;
@@ -413,7 +414,7 @@ fn point_on_locus_tool_accepts_a_circle() {
 fn regular_polygon_tool_waits_for_side_count_after_two_points() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 1 (point A 0 0) (point B 10 0))").expect("project"),
+        crate::geodesic_io::load("(geodesic 1 (point A 0 0) (point B 10 0))").expect("project"),
     );
     state.active_tool = ActiveTool::RegularPolygon;
     apply_tool_click(&mut state, Vec2::ZERO, 0.01, false);
@@ -433,7 +434,7 @@ fn regular_polygon_tool_waits_for_side_count_after_two_points() {
 fn polygon_drag_previews_and_commits_one_undo_unit() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 1 (point A 0 0) (point B 10 0) (point C 0 10) (filled_polygon P A B C))",
         )
         .expect("project"),
@@ -447,7 +448,7 @@ fn polygon_drag_previews_and_commits_one_undo_unit() {
     assert_eq!(
         preview.object(&Label::parse("A").expect("label")),
         Some(GeometricObject::Point(
-            geodesic_core::ProjectivePoint::real_affine(2.0, 3.0)
+            crate::geodesic_core::ProjectivePoint::real_affine(2.0, 3.0)
         )),
     );
     assert_eq!(
@@ -458,7 +459,7 @@ fn polygon_drag_previews_and_commits_one_undo_unit() {
             .expect("snapshot")
             .object(&Label::parse("A").expect("label")),
         Some(GeometricObject::Point(
-            geodesic_core::ProjectivePoint::real_affine(0.0, 0.0)
+            crate::geodesic_core::ProjectivePoint::real_affine(0.0, 0.0)
         )),
     );
     apply_drag(
@@ -481,7 +482,7 @@ fn polygon_drag_previews_and_commits_one_undo_unit() {
             .expect("snapshot")
             .object(&Label::parse("A").expect("label")),
         Some(GeometricObject::Point(
-            geodesic_core::ProjectivePoint::real_affine(0.0, 0.0)
+            crate::geodesic_core::ProjectivePoint::real_affine(0.0, 0.0)
         )),
     );
 }
@@ -490,7 +491,7 @@ fn polygon_drag_previews_and_commits_one_undo_unit() {
 fn area_tool_selects_filled_region_and_creates_measurement() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 2 (point A 0 0) (point B 10 0) (point C 0 10) (filled_polygon P A B C))",
         )
         .expect("project"),
@@ -578,7 +579,7 @@ fn paint_circular_object(object_name: &str, pattern: &str) -> Mesh {
         r##"(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10) (circle_center_point circle O A) (circular_arc arc O A B) (circular_sector sector O A B) (style {object_name} "#ff0000" 0.15 0.8 circle {pattern}))"##,
     );
     let mut state = GuiState::default();
-    state.replace_project(geodesic_io::load(&source).expect("project"));
+    state.replace_project(crate::geodesic_io::load(&source).expect("project"));
     let label = Label::parse(object_name).expect("label");
     let object = state
         .project
@@ -636,8 +637,9 @@ fn circular_toolbar_tools_create_single_undoable_constructions() {
 
 /// Builds one circular object with `count` clicks and checks its undo unit.
 fn check_circular_tool(tool: ActiveTool, name: &str, count: usize) {
-    let project = geodesic_io::load("(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10))")
-        .expect("project");
+    let project =
+        crate::geodesic_io::load("(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10))")
+            .expect("project");
     let mut state = GuiState::default();
     state.replace_project(project);
     state.active_tool = tool;
@@ -720,7 +722,7 @@ fn assert_single_undo(
 
 #[test]
 fn sector_interior_and_radial_edges_are_selectable() {
-    let project = geodesic_io::load(
+    let project = crate::geodesic_io::load(
         "(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10) (circular_sector sector O A B))",
     )
     .expect("project");
@@ -749,7 +751,7 @@ fn sector_interior_and_radial_edges_are_selectable() {
 
 #[test]
 fn circle_and_arc_selection_respects_stroke_and_sweep() {
-    let project = geodesic_io::load("(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10) (circle_center_point circle O A) (circular_arc arc O A B))").expect("project");
+    let project = crate::geodesic_io::load("(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10) (circle_center_point circle O A) (circular_arc arc O A B))").expect("project");
     let circle = Label::parse("circle").expect("label");
     let arc = Label::parse("arc").expect("label");
     for (cursor, circle_hit, arc_hit) in [
@@ -770,9 +772,9 @@ fn circle_and_arc_selection_respects_stroke_and_sweep() {
 
 #[test]
 fn arc_hit_tolerance_uses_the_arc_radius() {
-    let center = geodesic_core::RealAffinePoint { x: 0.0, y: 0.0 };
-    let start = geodesic_core::RealAffinePoint { x: 10.0, y: 0.0 };
-    let end = geodesic_core::RealAffinePoint { x: 0.0, y: 10.0 };
+    let center = crate::geodesic_core::RealAffinePoint { x: 0.0, y: 0.0 };
+    let start = crate::geodesic_core::RealAffinePoint { x: 10.0, y: 0.0 };
+    let end = crate::geodesic_core::RealAffinePoint { x: 0.0, y: 10.0 };
     let radius = 10.0_f32;
     let angle = std::f32::consts::FRAC_PI_2 + 0.002;
     let near_end = Vec2::new(angle.cos() * radius, angle.sin() * radius);
@@ -825,7 +827,7 @@ fn touch_picking_hits_points_and_lines_outside_the_desktop_tolerance() {
     let touch = UiPlatform { touch: true }.selection_radius();
     let scale = 0.01;
     let point = Vec2::ZERO;
-    let diameter = geodesic_document::flandre::ORDINARY_POINT_DIAMETER_BP;
+    let diameter = crate::geodesic_document::flandre::ORDINARY_POINT_DIAMETER_BP;
     // 20 logical pixels from the marker: outside the 15 px desktop radius.
     let cursor = Vec2::new(20.0 * scale, 0.0);
     assert!(!point_is_hit(point, cursor, diameter, scale, desktop));
@@ -842,7 +844,7 @@ fn touch_picking_hits_points_and_lines_outside_the_desktop_tolerance() {
 #[test]
 fn line_extent_prefers_marks_and_hides_ignored_only_lines() {
     let automatic =
-        geodesic_io::load("(geodesic 5 (point A 0 0) (point B 4 0) (line_through AB A B))")
+        crate::geodesic_io::load("(geodesic 5 (point A 0 0) (point B 4 0) (line_through AB A B))")
             .expect("project");
     let snapshot = automatic.construction.evaluate().expect("snapshot");
     let label = Label::parse("AB").expect("label");
@@ -854,8 +856,9 @@ fn line_extent_prefers_marks_and_hides_ignored_only_lines() {
         super::extent::LineExtent::Span(..)
     ));
 
-    let ignored = geodesic_io::load("(geodesic 5 (point P 2 0) (line l 0 1 0) (mark l P ignored))")
-        .expect("project");
+    let ignored =
+        crate::geodesic_io::load("(geodesic 5 (point P 2 0) (line l 0 1 0) (mark l P ignored))")
+            .expect("project");
     let snapshot = ignored.construction.evaluate().expect("snapshot");
     let label = Label::parse("l").expect("label");
     let Some(GeometricObject::Line(line)) = snapshot.object(&label) else {
@@ -869,7 +872,7 @@ fn line_extent_prefers_marks_and_hides_ignored_only_lines() {
 
 #[test]
 fn marking_candidates_include_automatic_and_numeric_incidences() {
-    let project = geodesic_io::load(
+    let project = crate::geodesic_io::load(
         "(geodesic 5 (point A 0 0) (point B 4 0) (point C 2 0) (line_through AB A B))",
     )
     .expect("project");
@@ -887,18 +890,18 @@ fn marking_candidates_include_automatic_and_numeric_incidences() {
     };
     assert_eq!(
         find("A"),
-        Some(Some(geodesic_document::MarkOrigin::Automatic)),
+        Some(Some(crate::geodesic_document::MarkOrigin::Automatic)),
     );
     assert_eq!(
         find("B"),
-        Some(Some(geodesic_document::MarkOrigin::Automatic)),
+        Some(Some(crate::geodesic_document::MarkOrigin::Automatic)),
     );
     assert_eq!(find("C"), Some(None), "C is incident but not a dependency");
 }
 
 #[test]
 fn mark_candidates_exclude_polygons_in_either_role() {
-    let project = geodesic_io::load(
+    let project = crate::geodesic_io::load(
         "(geodesic 6 (point A 0 0) (point B 4 0) (point C 0 4) (point D 1 1) (point E 9 9) (filled_polygon P A B C) (line_through AB A B) (mark P E ignored) (mark AB P ignored))",
     )
     .expect("project");
@@ -937,7 +940,7 @@ fn mark_candidates_exclude_polygons_in_either_role() {
 fn mark_overlay_does_not_pulse_a_polygon() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 5 (point A 0 0) (point B 4 0) (point C 0 4) (point D 1 1) (filled_polygon P A B C))",
         )
         .expect("project"),
@@ -962,7 +965,7 @@ fn mark_overlay_does_not_pulse_a_polygon() {
 fn clicking_a_polygon_in_mark_mode_selects_nothing() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 5 (point A 0 0) (point B 4 0) (point C 0 4) (filled_polygon P A B C))",
         )
         .expect("project"),
@@ -978,7 +981,7 @@ fn clicking_a_polygon_in_mark_mode_selects_nothing() {
 
 #[test]
 fn hidden_points_leave_extent_and_discovery() {
-    let project = geodesic_io::load(
+    let project = crate::geodesic_io::load(
         "(geodesic 6 (point A 0 0) (point B 4 0) (line_through AB A B) (hide B))",
     )
     .expect("project");
@@ -1018,10 +1021,10 @@ fn svg_preview_fits_the_view_aspect() {
 #[test]
 fn preview_canvas_is_not_cropped_at_large_sizes() {
     use bevy_egui::egui;
-    let view = geodesic_presentation::ViewSpec {
+    let view = crate::geodesic_presentation::ViewSpec {
         half_width: 200.0,
         half_height: 100.0,
-        ..geodesic_presentation::ViewSpec::default()
+        ..crate::geodesic_presentation::ViewSpec::default()
     };
     let canvas = super::preview::preview_canvas(&view);
     assert!((canvas.x - 20_000.0).abs() < 1e-3, "{canvas:?}");
@@ -1041,10 +1044,10 @@ fn preview_canvas_is_not_cropped_at_large_sizes() {
 #[test]
 fn preview_scales_up_small_views() {
     use bevy_egui::egui;
-    let view = geodesic_presentation::ViewSpec {
+    let view = crate::geodesic_presentation::ViewSpec {
         half_width: 0.5,
         half_height: 0.25,
-        ..geodesic_presentation::ViewSpec::default()
+        ..crate::geodesic_presentation::ViewSpec::default()
     };
     let canvas = super::preview::preview_canvas(&view);
     assert!((canvas.x - 50.0).abs() < 1e-4, "{canvas:?}");
@@ -1061,7 +1064,7 @@ fn preview_scales_up_small_views() {
 #[test]
 fn preview_captions_follow_svg_placement() {
     use bevy_egui::egui;
-    let view = geodesic_presentation::ViewSpec::default();
+    let view = crate::geodesic_presentation::ViewSpec::default();
     let rect = egui::Rect::from_center_size(egui::pos2(100.0, 100.0), egui::vec2(200.0, 200.0));
     // The viewport center maps to the thumbnail center.
     assert_eq!(
@@ -1078,17 +1081,17 @@ fn preview_captions_follow_svg_placement() {
     assert_eq!(super::preview::caption_font_size(0.0), 1);
 
     let project =
-        geodesic_io::load(r#"(geodesic 6 (point A 0 0) (caption A "x"))"#).expect("project");
+        crate::geodesic_io::load(r#"(geodesic 6 (point A 0 0) (caption A "x"))"#).expect("project");
     let snapshot = project.construction.evaluate().expect("snapshot");
     assert_eq!(
-        geodesic_svg::caption_placements(&project, &snapshot, &view).len(),
+        crate::geodesic_svg::caption_placements(&project, &snapshot, &view).len(),
         1,
     );
-    let hidden = geodesic_io::load(r#"(geodesic 6 (point A 0 0) (caption A "x") (hide A))"#)
+    let hidden = crate::geodesic_io::load(r#"(geodesic 6 (point A 0 0) (caption A "x") (hide A))"#)
         .expect("project");
     let hidden_snapshot = hidden.construction.evaluate().expect("snapshot");
     assert_eq!(
-        geodesic_svg::caption_placements(&hidden, &hidden_snapshot, &view),
+        crate::geodesic_svg::caption_placements(&hidden, &hidden_snapshot, &view),
         Vec::new(),
     );
 }
@@ -1122,7 +1125,7 @@ fn svg_preview_mirrors_the_canvas_y_axis() {
 )]
 fn hidden_line_segments_are_the_complement_of_the_trimmed_span() {
     let project =
-        geodesic_io::load("(geodesic 6 (point A -1 0) (point B 1 0) (line_through AB A B))")
+        crate::geodesic_io::load("(geodesic 6 (point A -1 0) (point B 1 0) (line_through AB A B))")
             .expect("project");
     let snapshot = project.construction.evaluate().expect("snapshot");
     let label = Label::parse("AB").expect("label");
@@ -1182,7 +1185,7 @@ fn reveal_factor_fades_with_distance() {
 #[test]
 fn trimmed_continuation_stays_hittable_along_the_line() {
     let project =
-        geodesic_io::load("(geodesic 6 (point A -1 0) (point B 1 0) (line_through AB A B))")
+        crate::geodesic_io::load("(geodesic 6 (point A -1 0) (point B 1 0) (line_through AB A B))")
             .expect("project");
     let snapshot = project.construction.evaluate().expect("snapshot");
     let label = Label::parse("AB").expect("label");
@@ -1218,7 +1221,7 @@ fn trimmed_continuation_stays_hittable_along_the_line() {
 fn intersection_tool_uses_a_line_hidden_extension() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 6 (point A -1 0) (point B 1 0) (line_through AB A B) (point C 0 -1) (point D 0 1) (line_through CD C D))",
         )
         .expect("project"),
@@ -1244,7 +1247,7 @@ fn intersection_tool_uses_a_line_hidden_extension() {
 fn intersection_tool_reaches_far_along_an_angle_bisector() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 6 (point A -1 -1) (point V 0 0) (point B 1 -1) (angle_bisector bisector A V B) (point C -1 -3) (point D 1 -3) (line_through CD C D))",
         )
         .expect("project"),
@@ -1266,7 +1269,7 @@ fn intersection_tool_reaches_far_along_an_angle_bisector() {
 fn intersection_tool_creates_every_circle_branch() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 1 (point O 0 0) (circle_center_radius c O 2) (line l 1 0 -1))",
         )
         .expect("project"),
@@ -1279,7 +1282,7 @@ fn intersection_tool_creates_every_circle_branch() {
         let label = Label::parse(name).expect("label");
         match snapshot.object(&label) {
             Some(GeometricObject::Point(point)) => match point.renderability() {
-                geodesic_core::Renderability::Renderable(point) => {
+                crate::geodesic_core::Renderability::Renderable(point) => {
                     assert!((point.x - 1.0).abs() < 1e-9);
                     point.y
                 }
@@ -1298,8 +1301,10 @@ fn intersection_tool_creates_every_circle_branch() {
 fn intersection_tool_on_a_crossing_defines_the_closest_branch() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 1 (point O 0 0) (circle_center_radius c O 2) (line l 1 0 0))")
-            .expect("project"),
+        crate::geodesic_io::load(
+            "(geodesic 1 (point O 0 0) (circle_center_radius c O 2) (line l 1 0 0))",
+        )
+        .expect("project"),
     );
     state.active_tool = ActiveTool::Intersection;
     apply_tool_click(&mut state, Vec2::new(0.0, 2.0), 0.01, false);
@@ -1319,7 +1324,7 @@ fn intersection_tool_on_a_crossing_defines_the_closest_branch() {
     else {
         panic!("expected an intersection point");
     };
-    let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+    let crate::geodesic_core::Renderability::Renderable(point) = point.renderability() else {
         panic!("expected a renderable point");
     };
     assert!(point.x.abs() < 1e-9 && (point.y - 2.0).abs() < 1e-9);
@@ -1327,7 +1332,7 @@ fn intersection_tool_on_a_crossing_defines_the_closest_branch() {
 
 #[test]
 fn unmarked_lines_are_fully_hidden_but_revealable() {
-    let project = geodesic_io::load("(geodesic 6 (line l 0 1 0))").expect("project");
+    let project = crate::geodesic_io::load("(geodesic 6 (line l 0 1 0))").expect("project");
     let snapshot = project.construction.evaluate().expect("snapshot");
     let label = Label::parse("l").expect("label");
     let Some(GeometricObject::Line(line)) = snapshot.object(&label) else {
@@ -1391,7 +1396,7 @@ fn hidden_reveal_keeps_the_tool_baseline_as_a_floor() {
 fn hidden_objects_ghost_only_inside_the_canvas() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 6 (point P -2 0) (point O 0 0) (point A 1 0) (circle_center_point c O A) (hide P) (hide c))",
         )
         .expect("project"),
@@ -1399,7 +1404,7 @@ fn hidden_objects_ghost_only_inside_the_canvas() {
     state.preview_snapshot = state.project.construction.evaluate().ok();
     let palette = crate::presentation::canvas_palette(Some(bevy::window::WindowTheme::Light));
     let label = Label::parse("P").expect("label");
-    let base = geodesic_document::effective_style(&state.project, &label).opacity;
+    let base = crate::geodesic_document::effective_style(&state.project, &label).opacity;
     let hidden = base * f64::from(crate::state::HIDDEN_OBJECT_OPACITY);
     let hidden_tool = base * f64::from(crate::state::HIDDEN_OBJECT_TOOL_OPACITY);
 
@@ -1438,16 +1443,18 @@ fn hidden_objects_ghost_only_inside_the_canvas() {
 fn trimmed_line_reveal_follows_the_pointer_only_for_move() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 6 (point A -2 0) (point B 2 0) (line_through AB A B) (mark AB A) (mark AB B))",
         )
         .expect("project"),
     );
     state.preview_snapshot = state.project.construction.evaluate().ok();
     let palette = crate::presentation::canvas_palette(Some(bevy::window::WindowTheme::Light));
-    let line_opacity =
-        geodesic_document::effective_style(&state.project, &Label::parse("AB").expect("label"))
-            .opacity;
+    let line_opacity = crate::geodesic_document::effective_style(
+        &state.project,
+        &Label::parse("AB").expect("label"),
+    )
+    .opacity;
     let floor = line_opacity * f64::from(super::extent::LINE_REVEAL_MIN_OPACITY);
 
     state.active_tool = ActiveTool::Move;
@@ -1508,7 +1515,7 @@ fn mark_hint_color_jitters_within_a_range() {
 fn intersection_tool_selects_an_existing_crossing_instead_of_duplicating_it() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 6 (point A -1 0) (point B 1 0) (line_through AB A B) (point C 0 -1) (point D 0 1) (line_through CD C D) (intersection X AB CD 1))",
         )
         .expect("project"),
@@ -1533,7 +1540,7 @@ fn intersection_tool_selects_an_existing_crossing_instead_of_duplicating_it() {
 fn intersection_tool_completes_only_the_remaining_branch() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 6 (point O 0 0) (circle_center_radius c O 2) (line l 1 0 0) (intersection x1 l c 1))",
         )
         .expect("project"),
@@ -1551,13 +1558,13 @@ fn intersection_tool_completes_only_the_remaining_branch() {
     let created = Label::parse("intersection_1").expect("label");
     assert!(matches!(
         state.project.construction.definition(&created),
-        Some(geodesic_core::ObjectDefinition::RemainingIntersection { excluded, .. })
+        Some(crate::geodesic_core::ObjectDefinition::RemainingIntersection { excluded, .. })
             if excluded == &vec![Label::parse("x1").expect("label")]
     ));
     let Some(GeometricObject::Point(point)) = snapshot.object(&created) else {
         panic!("expected a new intersection point: {}", state.message);
     };
-    let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+    let crate::geodesic_core::Renderability::Renderable(point) = point.renderability() else {
         panic!("expected a renderable point");
     };
     assert!(point.x.abs() < 1e-9 && (point.y + 2.0).abs() < 1e-9);
@@ -1566,7 +1573,7 @@ fn intersection_tool_completes_only_the_remaining_branch() {
 #[test]
 fn intersection_tool_click_on_two_circles_excludes_automatic_circular_marks() {
     let mut state = GuiState::default();
-    state.replace_project(geodesic_io::load(
+    state.replace_project(crate::geodesic_io::load(
         "(geodesic 13 (point A 0 0) (point B 2 0) (circle_center_radius c A 2) (circle_center_radius d B 2))",
     ).expect("project"));
     state.active_tool = ActiveTool::Intersection;
@@ -1575,7 +1582,7 @@ fn intersection_tool_click_on_two_circles_excludes_automatic_circular_marks() {
     assert!(
         matches!(
             state.project.construction.definition(&label),
-            Some(geodesic_core::ObjectDefinition::RemainingIntersection { excluded, .. })
+            Some(crate::geodesic_core::ObjectDefinition::RemainingIntersection { excluded, .. })
                 if excluded == &vec![Label::parse("builtin::I").expect("label"), Label::parse("builtin::J").expect("label")]
         ),
         "{}",
@@ -1587,7 +1594,7 @@ fn intersection_tool_click_on_two_circles_excludes_automatic_circular_marks() {
 fn two_circle_intersections_keep_builtin_marks_and_a_valid_draft() {
     for select_tracks in [false, true] {
         let mut state = GuiState::default();
-        state.replace_project(geodesic_io::load(
+        state.replace_project(crate::geodesic_io::load(
             "(geodesic 14 (point A 0 0) (point B 2 0) (circle_center_radius c A 2) (circle_center_radius d B 2))",
         ).expect("project"));
         state.active_tool = ActiveTool::Intersection;
@@ -1602,10 +1609,10 @@ fn two_circle_intersections_keep_builtin_marks_and_a_valid_draft() {
             Label::parse("builtin::I").expect("label"),
             Label::parse("builtin::J").expect("label"),
         ];
-        let marks = geodesic_document::automatic_marks(&state.project.construction);
+        let marks = crate::geodesic_document::automatic_marks(&state.project.construction);
         for track in ["c", "d"] {
             for point in &excluded {
-                assert!(marks.contains(&geodesic_document::MarkKey {
+                assert!(marks.contains(&crate::geodesic_document::MarkKey {
                     track: Label::parse(track).expect("label"),
                     point: point.clone(),
                 }));
@@ -1614,7 +1621,7 @@ fn two_circle_intersections_keep_builtin_marks_and_a_valid_draft() {
         assert!(
             matches!(
                 state.project.construction.definition(&created),
-                Some(geodesic_core::ObjectDefinition::RemainingIntersection { excluded: actual, .. })
+                Some(crate::geodesic_core::ObjectDefinition::RemainingIntersection { excluded: actual, .. })
                     if actual == &excluded
             ),
             "select_tracks={select_tracks}: {}",
@@ -1629,7 +1636,7 @@ fn two_circle_intersections_keep_builtin_marks_and_a_valid_draft() {
             state.lisp_draft.state,
         );
         let saved = state.lisp_draft.source.clone();
-        let restored = geodesic_io::load(&saved).expect("reload synced draft");
+        let restored = crate::geodesic_io::load(&saved).expect("reload synced draft");
         assert_eq!(
             restored
                 .construction
@@ -1659,7 +1666,7 @@ fn two_circle_intersections_keep_builtin_marks_and_a_valid_draft() {
     }
 }
 
-fn circle_intersection_side(construction: &geodesic_core::Construction, label: &str) -> f64 {
+fn circle_intersection_side(construction: &crate::geodesic_core::Construction, label: &str) -> f64 {
     let snapshot = construction.evaluate().expect("snapshot");
     let Some(GeometricObject::Point(point)) = snapshot.object(&Label::parse(label).expect("label"))
     else {
@@ -1682,7 +1689,7 @@ fn tool_created_circle_intersections_keep_sides_during_center_drag() {
     let mut state = GuiState::default();
     let angle = 14.0_f64.to_radians();
     state.replace_project(
-        geodesic_io::load(&format!(
+        crate::geodesic_io::load(&format!(
             "(geodesic 14 (point A 0 0) (point B {} {}) \
          (circle_center_radius c A 2) (circle_center_radius d B 2))",
             2.0 * angle.cos(),
@@ -1719,7 +1726,7 @@ fn tool_created_circle_intersections_keep_sides_during_center_drag() {
 #[test]
 fn intersection_tool_click_selects_existing_and_excludes_it_from_the_other() {
     let mut state = GuiState::default();
-    state.replace_project(geodesic_io::load(
+    state.replace_project(crate::geodesic_io::load(
         "(geodesic 13 (point O 0 0) (circle_center_radius c O 2) (line l 1 0 0) (intersection E l c 1))",
     ).expect("project"));
     state.active_tool = ActiveTool::Intersection;
@@ -1737,7 +1744,7 @@ fn intersection_tool_click_selects_existing_and_excludes_it_from_the_other() {
     assert!(
         matches!(
             state.project.construction.definition(&label),
-            Some(geodesic_core::ObjectDefinition::RemainingIntersection { excluded, .. })
+            Some(crate::geodesic_core::ObjectDefinition::RemainingIntersection { excluded, .. })
                 if excluded == &vec![Label::parse("E").expect("label")]
         ),
         "{}",
@@ -1748,13 +1755,13 @@ fn intersection_tool_click_selects_existing_and_excludes_it_from_the_other() {
 #[test]
 fn undefined_old_intersection_is_not_excluded_from_a_new_one() {
     let mut state = GuiState::default();
-    state.replace_project(geodesic_io::load(
+    state.replace_project(crate::geodesic_io::load(
         "(geodesic 14 (point A 0 0) (point B 2 0) (segment s A B) (circle_center_radius c A 1) (intersection E s c 1) (intersection_remaining R s c 1 E))",
     ).expect("project"));
     state
         .project
         .construction
-        .apply(geodesic_core::GeoCommand::MovePoint {
+        .apply(crate::geodesic_core::GeoCommand::MovePoint {
             label: Label::parse("B").expect("label"),
             point: ProjectivePoint::real_affine(-2.0, 0.0),
         })
@@ -1769,7 +1776,7 @@ fn undefined_old_intersection_is_not_excluded_from_a_new_one() {
         );
     }
     assert_eq!(
-        geodesic_document::marked_intersections(
+        crate::geodesic_document::marked_intersections(
             &state.project,
             &Label::parse("s").expect("label"),
             &Label::parse("c").expect("label"),
@@ -1782,7 +1789,7 @@ fn undefined_old_intersection_is_not_excluded_from_a_new_one() {
     assert!(
         matches!(
             state.project.construction.definition(&new_label),
-            Some(geodesic_core::ObjectDefinition::Intersection { .. })
+            Some(crate::geodesic_core::ObjectDefinition::Intersection { .. })
         ),
         "{}",
         state.message,
@@ -1801,7 +1808,7 @@ fn undefined_old_intersection_is_not_excluded_from_a_new_one() {
 #[test]
 fn intersection_tool_does_not_exclude_a_point_marked_on_only_one_track() {
     let mut state = GuiState::default();
-    state.replace_project(geodesic_io::load(
+    state.replace_project(crate::geodesic_io::load(
         "(geodesic 13 (point O 0 0) (point E 0 2) (point F 0 3) (circle_center_radius c O 2) (line_through l E F))",
     ).expect("project"));
     state.active_tool = ActiveTool::Intersection;
@@ -1810,7 +1817,7 @@ fn intersection_tool_does_not_exclude_a_point_marked_on_only_one_track() {
     assert!(
         matches!(
             state.project.construction.definition(&label),
-            Some(geodesic_core::ObjectDefinition::Intersection { .. })
+            Some(crate::geodesic_core::ObjectDefinition::Intersection { .. })
         ),
         "{}",
         state.message,
@@ -1821,18 +1828,18 @@ fn intersection_tool_does_not_exclude_a_point_marked_on_only_one_track() {
 fn intersection_tool_excludes_a_doubly_marked_point_with_an_ignored_mark() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 13 (point O 0 0) (point E -2 0) (circle_center_radius c O 2) (line l 0 1 0))",
         )
         .expect("project"),
     );
     for (track, kind) in [
-        ("l", geodesic_document::MarkKind::Ignored),
-        ("c", geodesic_document::MarkKind::Ordinary),
+        ("l", crate::geodesic_document::MarkKind::Ignored),
+        ("c", crate::geodesic_document::MarkKind::Ordinary),
     ] {
-        geodesic_document::apply_mark_command(
+        crate::geodesic_document::apply_mark_command(
             &mut state.project,
-            geodesic_document::MarkCommand::Add {
+            crate::geodesic_document::MarkCommand::Add {
                 track: Label::parse(track).expect("label"),
                 point: Label::parse("E").expect("label"),
                 kind,
@@ -1846,7 +1853,7 @@ fn intersection_tool_excludes_a_doubly_marked_point_with_an_ignored_mark() {
     assert!(
         matches!(
             state.project.construction.definition(&label),
-            Some(geodesic_core::ObjectDefinition::RemainingIntersection { excluded, .. })
+            Some(crate::geodesic_core::ObjectDefinition::RemainingIntersection { excluded, .. })
                 if excluded == &vec![Label::parse("E").expect("label")]
         ),
         "{}",
@@ -1857,15 +1864,15 @@ fn intersection_tool_excludes_a_doubly_marked_point_with_an_ignored_mark() {
 #[test]
 fn intersection_tool_keeps_a_tangent_root_after_one_doubly_marked_point() {
     let mut state = GuiState::default();
-    state.replace_project(geodesic_io::load(
+    state.replace_project(crate::geodesic_io::load(
         "(geodesic 13 (point O 0 0) (point E 0 2) (point F 1 2) (circle_center_radius c O 2) (line_through l E F))",
     ).expect("project"));
-    geodesic_document::apply_mark_command(
+    crate::geodesic_document::apply_mark_command(
         &mut state.project,
-        geodesic_document::MarkCommand::Add {
+        crate::geodesic_document::MarkCommand::Add {
             track: Label::parse("c").expect("label"),
             point: Label::parse("E").expect("label"),
-            kind: geodesic_document::MarkKind::Ordinary,
+            kind: crate::geodesic_document::MarkKind::Ordinary,
         },
     )
     .expect("mark E on circle");
@@ -1876,7 +1883,7 @@ fn intersection_tool_keeps_a_tangent_root_after_one_doubly_marked_point() {
     assert!(
         matches!(
             state.project.construction.definition(&label),
-            Some(geodesic_core::ObjectDefinition::RemainingIntersection { excluded, .. })
+            Some(crate::geodesic_core::ObjectDefinition::RemainingIntersection { excluded, .. })
                 if excluded == &vec![Label::parse("E").expect("label")]
         ),
         "{}",
@@ -1898,7 +1905,7 @@ fn intersection_tool_keeps_a_tangent_root_after_one_doubly_marked_point() {
 fn alt_click_marks_a_line_as_its_point_at_infinity() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 6 (point A 0 0) (point B 1 0) (line_through l1 A B) (point C 0 1) (point D 1 1) (line_through l2 C D))",
         )
         .expect("project"),
@@ -1914,13 +1921,13 @@ fn alt_click_marks_a_line_as_its_point_at_infinity() {
         state.message,
     );
     super::marking::handle_click(&mut state, Vec2::new(0.5, 1.0), 0.01, false);
-    let key = geodesic_document::MarkKey {
+    let key = crate::geodesic_document::MarkKey {
         track: Label::parse("l2").expect("label"),
         point: Label::parse("l1").expect("label"),
     };
     assert_eq!(
         state.project.marks.get(&key),
-        Some(&geodesic_document::MarkKind::Ordinary),
+        Some(&crate::geodesic_document::MarkKind::Ordinary),
         "{}",
         state.message,
     );
@@ -1930,7 +1937,7 @@ fn alt_click_marks_a_line_as_its_point_at_infinity() {
 fn alt_click_feeds_a_line_as_a_point_to_a_tool() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 6 (point A 0 0) (point B 2 0) (line_through l A B) (point C 0 3))",
         )
         .expect("project"),
@@ -1955,7 +1962,7 @@ fn alt_click_feeds_a_line_as_a_point_to_a_tool() {
 fn midpoint_tool_creates_a_conic_center() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 8 (point O 0 0) (circle_center_radius c O 2))")
+        crate::geodesic_io::load("(geodesic 8 (point O 0 0) (circle_center_radius c O 2))")
             .expect("project"),
     );
     state.active_tool = ActiveTool::Midpoint;
@@ -1972,7 +1979,7 @@ fn midpoint_tool_creates_a_conic_center() {
 fn midpoint_tool_still_creates_a_point_midpoint() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 8 (point A 0 0) (point B 4 0))").expect("project"),
+        crate::geodesic_io::load("(geodesic 8 (point A 0 0) (point B 4 0))").expect("project"),
     );
     state.active_tool = ActiveTool::Midpoint;
     apply_tool_click(&mut state, Vec2::new(0.0, 0.0), 0.01, false);
@@ -1989,7 +1996,7 @@ fn midpoint_tool_still_creates_a_point_midpoint() {
 fn perpendicular_foot_tool_projects_a_point_onto_a_track() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 1 (point O 0 0) (point A 10 0) (point P 5 5) (line_through base O A))",
         )
         .expect("project"),
@@ -2017,7 +2024,7 @@ fn perpendicular_foot_tool_projects_a_point_onto_a_track() {
 fn ellipse_tool_creates_a_conic() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 8 (point F1 -1 0) (point F2 1 0) (point P 0 2))")
+        crate::geodesic_io::load("(geodesic 8 (point F1 -1 0) (point F2 1 0) (point P 0 2))")
             .expect("project"),
     );
     state.active_tool = ActiveTool::Ellipse;
@@ -2036,7 +2043,9 @@ fn ellipse_tool_creates_a_conic() {
     };
     assert!(matches!(
         conic.renderability(),
-        geodesic_core::ConicRenderability::Renderable(geodesic_core::AffineConic::Ellipse(_))
+        crate::geodesic_core::ConicRenderability::Renderable(
+            crate::geodesic_core::AffineConic::Ellipse(_)
+        )
     ));
 }
 
@@ -2044,7 +2053,7 @@ fn ellipse_tool_creates_a_conic() {
 fn parabola_tool_takes_a_focus_and_a_directrix() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 8 (point F 0 1) (point A -1 -1) (point B 1 -1) (line_through d A B))",
         )
         .expect("project"),
@@ -2060,7 +2069,9 @@ fn parabola_tool_takes_a_focus_and_a_directrix() {
     };
     assert!(matches!(
         conic.renderability(),
-        geodesic_core::ConicRenderability::Renderable(geodesic_core::AffineConic::Parabola(_))
+        crate::geodesic_core::ConicRenderability::Renderable(
+            crate::geodesic_core::AffineConic::Parabola(_)
+        )
     ));
 }
 
@@ -2068,7 +2079,7 @@ fn parabola_tool_takes_a_focus_and_a_directrix() {
 fn conic_five_points_tool_creates_a_conic() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 8 (point A 0.9 0) (point B 0.28 0.57) (point C -0.73 0.35) (point D -0.73 -0.35) (point E 0.28 -0.57))",
         )
         .expect("project"),
@@ -2098,7 +2109,7 @@ fn conic_five_points_tool_creates_a_conic() {
 fn point_on_locus_tool_accepts_a_non_circle_conic() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 8 (point F1 -1 0) (point F2 1 0) (point P 0 2) (ellipse E F1 F2 P))",
         )
         .expect("project"),
@@ -2139,13 +2150,14 @@ fn point_tool_creates_a_free_point_on_empty_canvas() {
 #[test]
 fn point_tool_on_a_line_creates_a_constrained_point() {
     let mut state = GuiState::default();
-    state.replace_project(geodesic_io::load("(geodesic 8 (line l 0 1 0))").expect("project"));
+    state
+        .replace_project(crate::geodesic_io::load("(geodesic 8 (line l 0 1 0))").expect("project"));
     state.active_tool = ActiveTool::Point;
     apply_tool_click(&mut state, Vec2::new(3.0, 0.0), 0.01, false);
     let label = Label::parse("point_on_locus_1").expect("label");
     assert!(matches!(
         state.project.construction.definition(&label),
-        Some(geodesic_core::ObjectDefinition::PointOnLocus { .. })
+        Some(crate::geodesic_core::ObjectDefinition::PointOnLocus { .. })
     ));
     let snapshot = state.project.construction.evaluate().expect("snapshot");
     let Some(GeometricObject::Point(point)) = snapshot.object(&label) else {
@@ -2162,7 +2174,7 @@ fn point_tool_on_a_line_creates_a_constrained_point() {
 fn point_tool_at_a_crossing_creates_an_intersection() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 8 (line l1 1 0 0) (line l2 0 1 0))").expect("project"),
+        crate::geodesic_io::load("(geodesic 8 (line l1 1 0 0) (line l2 0 1 0))").expect("project"),
     );
     state.active_tool = ActiveTool::Point;
     apply_tool_click(&mut state, Vec2::ZERO, 0.01, false);
@@ -2182,7 +2194,7 @@ fn point_tool_at_a_crossing_creates_an_intersection() {
 #[test]
 fn point_tool_ignores_an_existing_point() {
     let mut state = GuiState::default();
-    state.replace_project(geodesic_io::load("(geodesic 8 (point A 1 1))").expect("project"));
+    state.replace_project(crate::geodesic_io::load("(geodesic 8 (point A 1 1))").expect("project"));
     state.active_tool = ActiveTool::Point;
     apply_tool_click(&mut state, Vec2::new(1.0, 1.0), 0.01, false);
     assert_eq!(state.project.construction.definitions().count(), 1);
@@ -2198,7 +2210,7 @@ fn point_tool_ignores_an_existing_point() {
 fn point_tool_hover_highlights_only_loci() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 8 (point A 5 5) (line l 0 1 0))").expect("project"),
+        crate::geodesic_io::load("(geodesic 8 (point A 5 5) (line l 0 1 0))").expect("project"),
     );
     state.active_tool = ActiveTool::Point;
     assert_eq!(
@@ -2214,7 +2226,8 @@ fn point_tool_hover_highlights_only_loci() {
 #[test]
 fn alt_makes_a_line_a_point_candidate_only_for_point_parameters() {
     let mut state = GuiState::default();
-    state.replace_project(geodesic_io::load("(geodesic 8 (line l 0 1 0))").expect("project"));
+    state
+        .replace_project(crate::geodesic_io::load("(geodesic 8 (line l 0 1 0))").expect("project"));
     let line = vec![Label::parse("l").expect("label")];
     state.active_tool = ActiveTool::Line;
     assert_eq!(
@@ -2236,8 +2249,10 @@ fn alt_makes_a_line_a_point_candidate_only_for_point_parameters() {
 fn midpoint_tool_hover_switches_from_conic_to_point() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 8 (point O 0 0) (circle_center_radius c O 2) (point P 5 0))")
-            .expect("project"),
+        crate::geodesic_io::load(
+            "(geodesic 8 (point O 0 0) (circle_center_radius c O 2) (point P 5 0))",
+        )
+        .expect("project"),
     );
     state.active_tool = ActiveTool::Midpoint;
     assert_eq!(
@@ -2255,7 +2270,7 @@ fn midpoint_tool_hover_switches_from_conic_to_point() {
 fn point_preview_snaps_to_the_actual_definition() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 8 (line l 0 1 0) (line m 1 0 0))").expect("project"),
+        crate::geodesic_io::load("(geodesic 8 (line l 0 1 0) (line m 1 0 0))").expect("project"),
     );
     state.active_tool = ActiveTool::Point;
     let preview = super::tools::tool_point_preview(&state.scene(), Vec2::new(3.0, 0.0), 0.01);
@@ -2278,7 +2293,7 @@ fn point_preview_snaps_to_the_actual_definition() {
 #[test]
 fn point_preview_is_empty_on_an_existing_point() {
     let mut state = GuiState::default();
-    state.replace_project(geodesic_io::load("(geodesic 8 (point A 1 1))").expect("project"));
+    state.replace_project(crate::geodesic_io::load("(geodesic 8 (point A 1 1))").expect("project"));
     state.active_tool = ActiveTool::Point;
     assert_eq!(
         super::tools::tool_point_preview(&state.scene(), Vec2::new(1.0, 1.0), 0.01),
@@ -2290,7 +2305,7 @@ fn point_preview_is_empty_on_an_existing_point() {
 fn intersection_preview_lists_remaining_branches() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 8 (point O 0 0) (circle_center_radius c O 2) (line l 1 0 0) (intersection x1 l c 1))",
         )
         .expect("project"),
@@ -2305,15 +2320,15 @@ fn intersection_preview_lists_remaining_branches() {
 #[test]
 fn intersection_preview_respects_marks_and_tangent_multiplicity() {
     let mut state = GuiState::default();
-    state.replace_project(geodesic_io::load(
+    state.replace_project(crate::geodesic_io::load(
         "(geodesic 13 (point O 0 0) (point E 0 2) (point F 0 3) (circle_center_radius c O 2) (line_through l E F))",
     ).expect("secant"));
-    geodesic_document::apply_mark_command(
+    crate::geodesic_document::apply_mark_command(
         &mut state.project,
-        geodesic_document::MarkCommand::Add {
+        crate::geodesic_document::MarkCommand::Add {
             track: Label::parse("c").expect("label"),
             point: Label::parse("E").expect("label"),
-            kind: geodesic_document::MarkKind::Ordinary,
+            kind: crate::geodesic_document::MarkKind::Ordinary,
         },
     )
     .expect("mark E on circle");
@@ -2322,15 +2337,15 @@ fn intersection_preview_respects_marks_and_tangent_multiplicity() {
         super::tools::tool_point_preview(&state.scene(), Vec2::new(0.0, 2.0), 0.01),
         Vec::new(),
     );
-    state.replace_project(geodesic_io::load(
+    state.replace_project(crate::geodesic_io::load(
         "(geodesic 13 (point O 0 0) (point E 0 2) (point F 1 2) (circle_center_radius c O 2) (line_through l E F))",
     ).expect("tangent"));
-    geodesic_document::apply_mark_command(
+    crate::geodesic_document::apply_mark_command(
         &mut state.project,
-        geodesic_document::MarkCommand::Add {
+        crate::geodesic_document::MarkCommand::Add {
             track: Label::parse("c").expect("label"),
             point: Label::parse("E").expect("label"),
-            kind: geodesic_document::MarkKind::Ordinary,
+            kind: crate::geodesic_document::MarkKind::Ordinary,
         },
     )
     .expect("mark E on circle");
@@ -2343,7 +2358,7 @@ fn intersection_preview_respects_marks_and_tangent_multiplicity() {
 fn intersection_tool_hover_highlights_both_crossing_objects() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 8 (line l1 1 0 0) (line l2 0 1 0))").expect("project"),
+        crate::geodesic_io::load("(geodesic 8 (line l1 1 0 0) (line l2 0 1 0))").expect("project"),
     );
     for tool in [ActiveTool::Intersection, ActiveTool::Point] {
         state.active_tool = tool;
@@ -2375,7 +2390,7 @@ fn tool_mode_highlights_only_confirmed_inputs_and_hover() {
 fn algebra_click_becomes_a_tool_input() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 8 (point A 0 0) (point B 4 0))").expect("project"),
+        crate::geodesic_io::load("(geodesic 8 (point A 0 0) (point B 4 0))").expect("project"),
     );
     state.active_tool = ActiveTool::Line;
     super::tools::apply_tool_label(&mut state, Label::parse("A").expect("label"), false);
@@ -2394,7 +2409,7 @@ fn algebra_click_becomes_a_tool_input() {
 fn algebra_click_on_a_conic_creates_its_center() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 8 (point O 0 0) (circle_center_radius c O 2))")
+        crate::geodesic_io::load("(geodesic 8 (point O 0 0) (circle_center_radius c O 2))")
             .expect("project"),
     );
     state.active_tool = ActiveTool::Midpoint;
@@ -2411,7 +2426,8 @@ fn algebra_click_on_a_conic_creates_its_center() {
 #[test]
 fn algebra_click_uses_alt_for_point_parameters() {
     let mut state = GuiState::default();
-    state.replace_project(geodesic_io::load("(geodesic 8 (line l 0 1 0))").expect("project"));
+    state
+        .replace_project(crate::geodesic_io::load("(geodesic 8 (line l 0 1 0))").expect("project"));
     state.active_tool = ActiveTool::Line;
     let line = Label::parse("l").expect("label");
     super::tools::apply_tool_label(&mut state, line.clone(), false);
@@ -2424,7 +2440,7 @@ fn algebra_click_uses_alt_for_point_parameters() {
 fn algebra_clicks_feed_the_intersection_tool() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 8 (line l1 1 0 0) (line l2 0 1 0))").expect("project"),
+        crate::geodesic_io::load("(geodesic 8 (line l1 1 0 0) (line l2 0 1 0))").expect("project"),
     );
     state.active_tool = ActiveTool::Intersection;
     super::tools::apply_tool_label(&mut state, Label::parse("l1").expect("label"), false);
@@ -2448,7 +2464,7 @@ fn algebra_clicks_feed_the_intersection_tool() {
     reason = "The probe deliberately uses the canvas's f32 world coordinates."
 )]
 fn conic_locus_parameter_is_refined_between_samples() {
-    let project = geodesic_io::load(
+    let project = crate::geodesic_io::load(
         "(geodesic 8 (point F1 -1 0) (point F2 1 0) (point P 0 2) (ellipse E F1 F2 P))",
     )
     .expect("project");
@@ -2458,20 +2474,21 @@ fn conic_locus_parameter_is_refined_between_samples() {
         panic!("expected a conic");
     };
     for value in [0.3, 2.0, 10.0, -7.0] {
-        let Ok(target) = conic.point_at_locus_parameter(geodesic_core::LocusParameter::real(value))
+        let Ok(target) =
+            conic.point_at_locus_parameter(crate::geodesic_core::LocusParameter::real(value))
         else {
             panic!("target at {value}");
         };
-        let geodesic_core::Renderability::Renderable(target) = target.renderability() else {
+        let crate::geodesic_core::Renderability::Renderable(target) = target.renderability() else {
             continue;
         };
         let world = Vec2::new(target.x as f32, target.y as f32);
         let recovered =
             super::tools::locus_parameter(&project.construction, &label, world).expect("parameter");
         let point = conic
-            .point_at_locus_parameter(geodesic_core::LocusParameter::real(recovered))
+            .point_at_locus_parameter(crate::geodesic_core::LocusParameter::real(recovered))
             .expect("point");
-        let geodesic_core::Renderability::Renderable(point) = point.renderability() else {
+        let crate::geodesic_core::Renderability::Renderable(point) = point.renderability() else {
             panic!("expected a renderable point at {value}");
         };
         let distance = point.distance_to(target);
@@ -2486,7 +2503,7 @@ fn conic_locus_parameter_is_refined_between_samples() {
 fn transform_tools_create_dependent_images() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load(
+        crate::geodesic_io::load(
             "(geodesic 10 (point A -2 0) (point B 2 0) (line_through axis A B) (point P 1 1))",
         )
         .expect("project"),
@@ -2506,7 +2523,7 @@ fn transform_tools_create_dependent_images() {
 fn rotation_tool_follows_the_selected_point_sequence() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 10 (point O 0 0) (point A 1 0) (point B 0 1) (point P 1 1) (point C 0 2) (point D -2 0))")
+        crate::geodesic_io::load("(geodesic 10 (point O 0 0) (point A 1 0) (point B 0 1) (point P 1 1) (point C 0 2) (point D -2 0))")
             .expect("project"),
     );
     state.active_tool = ActiveTool::Rotate;
@@ -2579,7 +2596,7 @@ fn every_tool_step_has_a_specific_hint() {
 fn repeated_tool_inputs_are_accepted() {
     let mut state = GuiState::default();
     state.replace_project(
-        geodesic_io::load("(geodesic 1 (point A 0 0) (point B 2 0))").expect("project"),
+        crate::geodesic_io::load("(geodesic 1 (point A 0 0) (point B 2 0))").expect("project"),
     );
     state.active_tool = ActiveTool::Translate;
     apply_tool_click(&mut state, Vec2::new(0.0, 0.0), 0.01, false);

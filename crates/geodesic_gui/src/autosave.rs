@@ -7,8 +7,8 @@
 //! recovery copy instead. The copy lives in the platform's cache directory and
 //! is read back on the next start by [`load_recovery`].
 
+use crate::geodesic_document::Project;
 use bevy::prelude::{Res, ResMut, Resource};
-use geodesic_document::Project;
 
 use crate::document;
 use crate::file_service::FileService;
@@ -282,8 +282,8 @@ mod tests {
         AutosaveState, AutosaveStep, RecoveryChoice, RecoveryPrompt, apply_recovery_choice,
     };
     use crate::file_service::{FileBackend, FileOutcome, FileRequest, FileService};
+    use crate::geodesic_document::Project;
     use crate::state::GuiState;
-    use geodesic_document::Project;
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
 
