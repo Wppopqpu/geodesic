@@ -72,6 +72,14 @@ once:
 cargo install cargo-dylint dylint-link
 ```
 
+## Performance
+
+The reproducible Linux measurement inputs, stage probes, quiet-window runner,
+and profiler instructions live in
+[`scripts/performance/`](../../scripts/performance/README.md). Run builds,
+tests, benchmarks, and profilers serially; see the recorded investigation for
+the limits of background-load checks and GUI/Android coverage.
+
 ## Android build
 
 The Gradle project lives in `android/`; the Rust entry point is the

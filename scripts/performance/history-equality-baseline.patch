@@ -1,0 +1,16 @@
+--- a/crates/geodesic_core/src/construction/mod.rs
++++ b/crates/geodesic_core/src/construction/mod.rs
+@@ -94,13 +94,6 @@
+         if left.len() != right.len() {
+             return false;
+         }
+-        if left
+-            .iter()
+-            .all(|entry| matches!(entry, HistoryState::Point { .. }))
+-            && left == right
+-        {
+-            return true;
+-        }
+         let mut left_state = ConstructionState {
+             definitions: self.definitions.clone(),
+             branches: self.branches.clone(),
