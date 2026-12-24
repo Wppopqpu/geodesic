@@ -431,6 +431,28 @@ mod tests {
         project
     }
 
+    fn add_mark(project: &mut Project, track: &str, point: &str, kind: MarkKind) {
+        apply_mark_command(
+            project,
+            MarkCommand::Add {
+                track: label(track),
+                point: label(point),
+                kind,
+            },
+        )
+        .expect("mark");
+    }
+
+    fn add_point(project: &mut Project, name: &str, x: f64, y: f64) {
+        project
+            .construction
+            .apply(GeoCommand::AddPoint {
+                label: label(name),
+                point: ProjectivePoint::real_affine(x, y),
+            })
+            .expect("point");
+    }
+
     #[test]
     fn dependencies_produce_automatic_marks_without_document_data() {
         let project = project();
@@ -727,13 +749,7 @@ mod tests {
     fn marked_intersections_require_both_tracks_and_count_one_label_once() {
         let mut project = Project::default();
         for (name, x) in [("O", 0.0), ("A", 2.0), ("B", 4.0), ("X", -2.0)] {
-            project
-                .construction
-                .apply(GeoCommand::AddPoint {
-                    label: label(name),
-                    point: ProjectivePoint::real_affine(x, 0.0),
-                })
-                .expect("point");
+            add_point(&mut project, name, x, 0.0);
         }
         project
             .construction
@@ -751,41 +767,17 @@ mod tests {
                 radius: 2.0,
             })
             .expect("circle");
-        apply_mark_command(
-            &mut project,
-            MarkCommand::Add {
-                track: label("circle"),
-                point: label("X"),
-                kind: MarkKind::Ignored,
-            },
-        )
-        .expect("explicit mark");
+        add_mark(&mut project, "circle", "X", MarkKind::Ignored);
         assert_eq!(
             marked_intersections(&project, &label("line"), &label("circle")),
             Vec::new(),
         );
-        apply_mark_command(
-            &mut project,
-            MarkCommand::Add {
-                track: label("line"),
-                point: label("X"),
-                kind: MarkKind::Ordinary,
-            },
-        )
-        .expect("second mark");
+        add_mark(&mut project, "line", "X", MarkKind::Ordinary);
         assert_eq!(
             marked_intersections(&project, &label("line"), &label("circle")),
             vec![label("X")],
         );
-        apply_mark_command(
-            &mut project,
-            MarkCommand::Add {
-                track: label("circle"),
-                point: label("A"),
-                kind: MarkKind::Ordinary,
-            },
-        )
-        .expect("second mark for automatic line point");
+        add_mark(&mut project, "circle", "A", MarkKind::Ordinary);
         assert_eq!(
             marked_intersections(&project, &label("line"), &label("circle")),
             vec![label("A"), label("X")],
@@ -930,23 +922,9 @@ mod tests {
                 radius: 2.0,
             })
             .expect("circle");
-        project
-            .construction
-            .apply(GeoCommand::AddPoint {
-                label: label("X"),
-                point: ProjectivePoint::real_affine(2.0, 0.0),
-            })
-            .expect("point");
+        add_point(&mut project, "X", 2.0, 0.0);
         for track in ["AB", "circle"] {
-            apply_mark_command(
-                &mut project,
-                MarkCommand::Add {
-                    track: label(track),
-                    point: label("X"),
-                    kind: MarkKind::Ordinary,
-                },
-            )
-            .expect("mark");
+            add_mark(&mut project, track, "X", MarkKind::Ordinary);
         }
         assert_eq!(
             marked_intersections(&project, &label("AB"), &label("circle")),

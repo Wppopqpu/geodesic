@@ -1,5 +1,36 @@
 use super::*;
 
+fn add_circle_pair(construction: &mut Construction) {
+    for (name, center) in [("c", "A"), ("d", "B")] {
+        construction
+            .apply(GeoCommand::AddCircleCenterRadius {
+                label: label(name),
+                center: label(center),
+                radius: 2.0,
+            })
+            .expect("circle");
+    }
+}
+
+fn half_turn_preview(construction: &Construction, point: &str) -> Construction {
+    let mut previous = None;
+    for step in 1..=36 {
+        let angle = f64::from(step) * std::f64::consts::PI / 36.0;
+        previous = Some(
+            construction
+                .preview_construction(
+                    GeoCommand::MovePoint {
+                        label: label(point),
+                        point: ProjectivePoint::real_affine(angle.cos(), angle.sin()),
+                    },
+                    previous.as_ref(),
+                )
+                .expect("preview"),
+        );
+    }
+    previous.expect("preview")
+}
+
 #[test]
 fn million_unit_line_circle_roots_and_exclusions_stay_distinct() {
     let mut construction = Construction::new();
@@ -316,9 +347,13 @@ fn distant_line_and_unit_circle_keep_both_complex_intersection_branches() {
             })
             .expect("intersection");
     }
+    assert_distant_complex_roots(&construction);
+}
+
+fn assert_distant_complex_roots(construction: &Construction) {
     let snapshot = construction.evaluate().expect("snapshot");
-    let first = point_at(&construction, "X");
-    let second = point_at(&construction, "Y");
+    let first = point_at(construction, "X");
+    let second = point_at(construction, "Y");
     let expected = (20_000.0_f64.powi(2) - 1.0).sqrt();
     for point in [first, second] {
         let [x, y, z] = point.coordinates();
@@ -756,15 +791,7 @@ fn ordinary_and_remaining_branches_recover_after_real_complex_round_trip() {
     let mut construction = Construction::new();
     add_point(&mut construction, "A", 0.0, 0.0);
     add_point(&mut construction, "B", 3.9, 0.0);
-    for (name, center) in [("c", "A"), ("d", "B")] {
-        construction
-            .apply(GeoCommand::AddCircleCenterRadius {
-                label: label(name),
-                center: label(center),
-                radius: 2.0,
-            })
-            .expect("circle");
-    }
+    add_circle_pair(&mut construction);
     for (name, first, second, branch) in [("X", "c", "d", 1), ("Y", "d", "c", 2)] {
         construction
             .apply(GeoCommand::AddIntersection {
@@ -814,15 +841,7 @@ fn shared_circle_roots_reselect_when_excluded_point_switches_branches() {
     add_point(&mut construction, "A", 0.0, 0.0);
     add_point(&mut construction, "B", 2.0, 0.0);
     add_point(&mut construction, "E", 1.0, 3.0_f64.sqrt());
-    for (name, center) in [("c", "A"), ("d", "B")] {
-        construction
-            .apply(GeoCommand::AddCircleCenterRadius {
-                label: label(name),
-                center: label(center),
-                radius: 2.0,
-            })
-            .expect("circle");
-    }
+    add_circle_pair(&mut construction);
     construction
         .apply(GeoCommand::AddIntersection {
             label: label("X"),
@@ -909,6 +928,16 @@ fn circle_branch_recovers_after_coincident_circles() {
     assert!(point_at(&construction, "X").is_equivalent_to(before));
 }
 
+fn circle_intersection_side(construction: &Construction, name: &str, degrees: f64) -> f64 {
+    let crate::Renderability::Renderable(point) = point_at(construction, name).renderability()
+    else {
+        panic!("expected a finite real intersection");
+    };
+    let angle = degrees.to_radians();
+    let (x, y) = (2.0 * angle.cos(), 2.0 * angle.sin());
+    x * point.y - y * point.x
+}
+
 #[test]
 fn circle_intersection_branch_stays_on_same_side_while_centers_move() {
     let mut construction = Construction::new();
@@ -936,16 +965,7 @@ fn circle_intersection_branch_stays_on_same_side_while_centers_move() {
             branch: 1,
         })
         .expect("intersection");
-    let side = |construction: &Construction, degrees: f64| {
-        let crate::Renderability::Renderable(point) =
-            point_at(construction, "crossing").renderability()
-        else {
-            panic!("expected a finite real intersection");
-        };
-        let (x, y) = center(degrees);
-        x * point.y - y * point.x
-    };
-    let before = side(&construction, 14.0);
+    let before = circle_intersection_side(&construction, "crossing", 14.0);
     let (x, y) = center(16.0);
     construction
         .apply(GeoCommand::MovePoint {
@@ -953,7 +973,7 @@ fn circle_intersection_branch_stays_on_same_side_while_centers_move() {
             point: ProjectivePoint::real_affine(x, y),
         })
         .expect("move");
-    let after = side(&construction, 16.0);
+    let after = circle_intersection_side(&construction, "crossing", 16.0);
     assert!(
         before * after > 0.0,
         "intersection changed sides: {before} and {after}",
@@ -1018,15 +1038,7 @@ fn far_circle_intersections_remain_distinct_and_excludable() {
     let mut construction = Construction::new();
     add_point(&mut construction, "A", 1e9, 0.0);
     add_point(&mut construction, "B", 1e9 + 2.0, 0.0);
-    for (name, center) in [("c", "A"), ("d", "B")] {
-        construction
-            .apply(GeoCommand::AddCircleCenterRadius {
-                label: label(name),
-                center: label(center),
-                radius: 2.0,
-            })
-            .expect("circle");
-    }
+    add_circle_pair(&mut construction);
     for (name, branch) in [("E", 1), ("F", 2)] {
         construction
             .apply(GeoCommand::AddIntersection {
@@ -1122,15 +1134,7 @@ fn remaining_circle_intersection_follows_a_continuous_known_intersection() {
     let (x, y) = center(14.0);
     add_point(&mut construction, "A", 0.0, 0.0);
     add_point(&mut construction, "B", x, y);
-    for (name, center) in [("c", "A"), ("d", "B")] {
-        construction
-            .apply(GeoCommand::AddCircleCenterRadius {
-                label: label(name),
-                center: label(center),
-                radius: 2.0,
-            })
-            .expect("circle");
-    }
+    add_circle_pair(&mut construction);
     construction
         .apply(GeoCommand::AddIntersection {
             label: label("E"),
@@ -1148,17 +1152,9 @@ fn remaining_circle_intersection_follows_a_continuous_known_intersection() {
             index: 1,
         })
         .expect("remaining intersection");
-    let side = |construction: &Construction, name, degrees| {
-        let crate::Renderability::Renderable(point) = point_at(construction, name).renderability()
-        else {
-            panic!("expected a real intersection");
-        };
-        let (x, y) = center(degrees);
-        x * point.y - y * point.x
-    };
     let (known_before, remaining_before) = (
-        side(&construction, "E", 14.0),
-        side(&construction, "R", 14.0),
+        circle_intersection_side(&construction, "E", 14.0),
+        circle_intersection_side(&construction, "R", 14.0),
     );
     let (x, y) = center(16.0);
     construction
@@ -1168,8 +1164,8 @@ fn remaining_circle_intersection_follows_a_continuous_known_intersection() {
         })
         .expect("move");
     let (known_after, remaining_after) = (
-        side(&construction, "E", 16.0),
-        side(&construction, "R", 16.0),
+        circle_intersection_side(&construction, "E", 16.0),
+        circle_intersection_side(&construction, "R", 16.0),
     );
     assert!(known_before * known_after > 0.0);
     assert!(remaining_before * remaining_after > 0.0);
@@ -1204,22 +1200,7 @@ fn preview_path_commit_and_history_keep_the_same_intersection() {
         })
         .expect("intersection");
     let initial = point_at(&construction, "intersection");
-    let mut previous = None;
-    for step in 1..=36 {
-        let angle = f64::from(step) * std::f64::consts::PI / 36.0;
-        previous = Some(
-            construction
-                .preview_construction(
-                    GeoCommand::MovePoint {
-                        label: label("direction"),
-                        point: ProjectivePoint::real_affine(angle.cos(), angle.sin()),
-                    },
-                    previous.as_ref(),
-                )
-                .expect("preview"),
-        );
-    }
-    let preview = previous.expect("preview");
+    let preview = half_turn_preview(&construction, "direction");
     let preview_point = point_at(&preview, "intersection");
     assert!(
         !preview_point.is_equivalent_to(initial),

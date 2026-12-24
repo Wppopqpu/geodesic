@@ -17,6 +17,50 @@ use bevy::prelude::Vec2;
 use bevy::render::mesh::{Indices, Mesh, VertexAttributeValues};
 use bevy_egui::egui;
 
+fn half_turn_drag_preview(
+    construction: &crate::geodesic_core::Construction,
+    target: &crate::state::DragTarget,
+) -> crate::geodesic_core::Construction {
+    let mut preview = None;
+    for step in 1_u8..=36 {
+        let angle = f32::from(step) * std::f32::consts::PI / 36.0;
+        let world = if step == 36 {
+            Vec2::new(-1.0, 0.0)
+        } else {
+            Vec2::new(angle.cos(), angle.sin())
+        };
+        let frame = drag_preview(construction, target, world).expect("drag preview");
+        preview = Some(
+            construction
+                .preview_construction(frame.command(), preview.as_ref())
+                .expect("preview construction"),
+        );
+    }
+    preview.expect("preview")
+}
+
+fn assert_equivalent_points(actual: GeometricObject, expected: GeometricObject) {
+    let (GeometricObject::Point(actual), GeometricObject::Point(expected)) = (actual, expected)
+    else {
+        panic!("intersection points");
+    };
+    assert!(actual.is_equivalent_to(expected));
+}
+
+fn assert_construction_point(
+    construction: &crate::geodesic_core::Construction,
+    name: &str,
+    point: ProjectivePoint,
+) {
+    assert_eq!(
+        construction
+            .evaluate()
+            .expect("snapshot")
+            .object(&Label::parse(name).expect("label")),
+        Some(GeometricObject::Point(point)),
+    );
+}
+
 #[test]
 fn a_press_only_becomes_a_drag_after_movement() {
     use crate::state::{DragGesture, DragTarget};
@@ -53,22 +97,7 @@ fn drag_preview_and_release_keep_the_tracked_intersection() {
         Vec2::new(1.0, 0.0),
     )
     .expect("drag target");
-    let mut preview = None;
-    for step in 1_u8..=36 {
-        let angle = f32::from(step) * std::f32::consts::PI / 36.0;
-        let world = if step == 36 {
-            Vec2::new(-1.0, 0.0)
-        } else {
-            Vec2::new(angle.cos(), angle.sin())
-        };
-        let frame = drag_preview(construction, &target, world).expect("drag preview");
-        preview = Some(
-            construction
-                .preview_construction(frame.command(), preview.as_ref())
-                .expect("preview construction"),
-        );
-    }
-    let preview = preview.expect("preview");
+    let preview = half_turn_drag_preview(construction, &target);
     let expected = preview
         .evaluate()
         .expect("snapshot")
@@ -89,11 +118,7 @@ fn drag_preview_and_release_keep_the_tracked_intersection() {
         .expect("snapshot")
         .object(&x)
         .expect("intersection");
-    let (GeometricObject::Point(actual), GeometricObject::Point(expected)) = (actual, expected)
-    else {
-        panic!("intersection points");
-    };
-    assert!(actual.is_equivalent_to(expected));
+    assert_equivalent_points(actual, expected);
     state.project.construction.undo().expect("undo");
     let restored = state
         .project
@@ -102,11 +127,7 @@ fn drag_preview_and_release_keep_the_tracked_intersection() {
         .expect("snapshot")
         .object(&x)
         .expect("intersection");
-    let (GeometricObject::Point(restored), GeometricObject::Point(initial)) = (restored, initial)
-    else {
-        panic!("intersection points");
-    };
-    assert!(restored.is_equivalent_to(initial));
+    assert_equivalent_points(restored, initial);
 }
 
 #[test]
@@ -451,16 +472,10 @@ fn polygon_drag_previews_and_commits_one_undo_unit() {
             crate::geodesic_core::ProjectivePoint::real_affine(2.0, 3.0)
         )),
     );
-    assert_eq!(
-        state
-            .project
-            .construction
-            .evaluate()
-            .expect("snapshot")
-            .object(&Label::parse("A").expect("label")),
-        Some(GeometricObject::Point(
-            crate::geodesic_core::ProjectivePoint::real_affine(0.0, 0.0)
-        )),
+    assert_construction_point(
+        &state.project.construction,
+        "A",
+        ProjectivePoint::real_affine(0.0, 0.0),
     );
     apply_drag(
         &mut state.project.construction,
@@ -474,16 +489,10 @@ fn polygon_drag_previews_and_commits_one_undo_unit() {
         preview,
     );
     state.project.construction.undo().expect("undo drag");
-    assert_eq!(
-        state
-            .project
-            .construction
-            .evaluate()
-            .expect("snapshot")
-            .object(&Label::parse("A").expect("label")),
-        Some(GeometricObject::Point(
-            crate::geodesic_core::ProjectivePoint::real_affine(0.0, 0.0)
-        )),
+    assert_construction_point(
+        &state.project.construction,
+        "A",
+        ProjectivePoint::real_affine(0.0, 0.0),
     );
 }
 
@@ -1635,35 +1644,39 @@ fn two_circle_intersections_keep_builtin_marks_and_a_valid_draft() {
             "select_tracks={select_tracks}: {:?}",
             state.lisp_draft.state,
         );
-        let saved = state.lisp_draft.source.clone();
-        let restored = crate::geodesic_io::load(&saved).expect("reload synced draft");
-        assert_eq!(
-            restored
-                .construction
-                .evaluate()
-                .expect("snapshot")
-                .object(&created),
-            state
-                .project
-                .construction
-                .evaluate()
-                .expect("snapshot")
-                .object(&created),
-        );
-        assert!(state.undo_last());
-        assert!(state.project.construction.definition(&created).is_none());
-        assert!(matches!(
-            state.lisp_draft.state,
-            crate::workspace::LispDraftState::Clean
-        ));
-        assert!(state.redo_last());
-        assert!(state.project.construction.definition(&created).is_some());
-        assert!(matches!(
-            state.lisp_draft.state,
-            crate::workspace::LispDraftState::Clean
-        ));
-        assert_eq!(state.lisp_draft.source, saved);
+        assert_draft_round_trip_and_history(&mut state, &created);
     }
+}
+
+fn assert_draft_round_trip_and_history(state: &mut GuiState, created: &Label) {
+    let saved = state.lisp_draft.source.clone();
+    let restored = crate::geodesic_io::load(&saved).expect("reload synced draft");
+    assert_eq!(
+        restored
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(created),
+        state
+            .project
+            .construction
+            .evaluate()
+            .expect("snapshot")
+            .object(created),
+    );
+    assert!(state.undo_last());
+    assert!(state.project.construction.definition(created).is_none());
+    assert!(matches!(
+        state.lisp_draft.state,
+        crate::workspace::LispDraftState::Clean
+    ));
+    assert!(state.redo_last());
+    assert!(state.project.construction.definition(created).is_some());
+    assert!(matches!(
+        state.lisp_draft.state,
+        crate::workspace::LispDraftState::Clean
+    ));
+    assert_eq!(state.lisp_draft.source, saved);
 }
 
 fn circle_intersection_side(construction: &crate::geodesic_core::Construction, label: &str) -> f64 {

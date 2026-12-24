@@ -27,6 +27,37 @@ fn empty_project_form_is_a_validation_error() {
 }
 
 #[test]
+fn point_loading_rejects_duplicates_and_forward_dependencies() {
+    assert!(load("(geodesic 9 (point A 0 0) (point A 1 1))").is_err());
+    assert!(load("(geodesic 9 (line_through L A B) (point A 0 0) (point B 1 0))").is_err());
+}
+
+#[test]
+fn large_point_project_preserves_history_and_round_trips() {
+    use std::fmt::Write as _;
+
+    let mut source = format!("(geodesic {}", crate::SCHEMA_VERSION);
+    for index in 0..1_000 {
+        write!(source, " (point P{index:04} {index} 0)").expect("format point");
+    }
+    source.push(')');
+    let mut project = load(&source).expect("load points");
+    assert_eq!(project.construction.undo_len(), 1_000);
+    let saved = save(&project);
+    let reopened = load(&saved).expect("reload points");
+    assert_eq!(save(&reopened), saved);
+    assert_eq!(reopened.construction.undo_len(), 1_000);
+    project.construction.undo().expect("undo last point");
+    assert!(
+        !project
+            .construction
+            .contains_label(&Label::parse("P0999").expect("label")),
+    );
+    project.construction.redo().expect("redo last point");
+    assert_eq!(save(&project), saved);
+}
+
+#[test]
 fn filled_polygon_round_trips_without_creating_edges() {
     let source = "(geodesic 1 (point A 0 0) (point B 4 0) (point C 0 3) (filled_polygon P A B C))";
     let project = load(source).expect("polygon project");
@@ -1054,23 +1085,7 @@ fn path_dependent_intersection_identity_survives_save_and_reload() {
         .expect("snapshot")
         .object(&label)
         .expect("point");
-    let mut preview = None;
-    for step in 1..=36 {
-        let angle = f64::from(step) * std::f64::consts::PI / 36.0;
-        preview = Some(
-            project
-                .construction
-                .preview_construction(
-                    GeoCommand::MovePoint {
-                        label: Label::parse("B").expect("label"),
-                        point: ProjectivePoint::real_affine(angle.cos(), angle.sin()),
-                    },
-                    preview.as_ref(),
-                )
-                .expect("preview"),
-        );
-    }
-    let preview = preview.expect("preview");
+    let preview = half_turn_preview(&project.construction);
     project
         .construction
         .apply_with_preview(
@@ -1100,6 +1115,27 @@ fn path_dependent_intersection_identity_survives_save_and_reload() {
         panic!("intersection points");
     };
     assert!(actual.is_equivalent_to(expected));
+}
+
+fn half_turn_preview(construction: &geodesic_core::Construction) -> geodesic_core::Construction {
+    use geodesic_core::{GeoCommand, ProjectivePoint};
+
+    let mut preview = None;
+    for step in 1..=36 {
+        let angle = f64::from(step) * std::f64::consts::PI / 36.0;
+        preview = Some(
+            construction
+                .preview_construction(
+                    GeoCommand::MovePoint {
+                        label: Label::parse("B").expect("label"),
+                        point: ProjectivePoint::real_affine(angle.cos(), angle.sin()),
+                    },
+                    preview.as_ref(),
+                )
+                .expect("preview"),
+        );
+    }
+    preview.expect("preview")
 }
 
 #[test]
