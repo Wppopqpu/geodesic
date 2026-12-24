@@ -10,6 +10,9 @@ use geodesic_presentation::ViewSpec;
 
 use crate::render_project_in_view;
 
+/// Maximum number of pixels in a PNG raster (256 MiB for the RGBA pixmap).
+const MAX_PNG_PIXELS: u64 = 64 * 1024 * 1024;
+
 /// Failure to rasterize an SVG export into PNG bytes.
 #[derive(Debug, thiserror::Error)]
 pub enum PngError {
@@ -28,6 +31,14 @@ pub enum PngError {
     /// The scaled document has no pixel area or exceeds the PNG size limits.
     #[error("the scaled SVG size is empty or too large")]
     InvalidSize,
+    /// The raster exceeds the PNG pixel budget.
+    #[error("the {width}x{height} PNG exceeds the {MAX_PNG_PIXELS}-pixel limit")]
+    PixelLimit {
+        /// Requested width in pixels.
+        width: u32,
+        /// Requested height in pixels.
+        height: u32,
+    },
     /// The raster buffer could not be allocated.
     #[error("failed to allocate a {width}x{height} pixmap")]
     Allocation {
@@ -50,8 +61,8 @@ pub enum PngError {
 ///
 /// Returns [`PngError::Parse`] when `svg` is not valid SVG,
 /// [`PngError::InvalidScale`] when `scale` is not finite and positive, and
-/// [`PngError::InvalidSize`] or [`PngError::Allocation`] when the scaled
-/// canvas cannot be rasterized.
+/// [`PngError::InvalidSize`], [`PngError::PixelLimit`], or
+/// [`PngError::Allocation`] when the scaled canvas cannot be rasterized.
 pub fn render_png(svg: &str, scale: f32) -> Result<Vec<u8>, PngError> {
     render_png_with_fonts(svg, scale, &[])
 }
@@ -72,6 +83,7 @@ pub fn render_png_with_fonts(svg: &str, scale: f32, fonts: &[&[u8]]) -> Result<V
     let tree = parse(svg, fonts)?;
     let width = scaled_edge(tree.size().width(), scale)?;
     let height = scaled_edge(tree.size().height(), scale)?;
+    check_pixel_limit(width, height)?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
         .ok_or(PngError::Allocation { width, height })?;
     resvg::render(
@@ -159,4 +171,37 @@ fn scaled_edge(value: f32, scale: f32) -> Result<u32, PngError> {
         return Err(PngError::InvalidSize);
     }
     Ok(pixels as u32)
+}
+
+fn check_pixel_limit(width: u32, height: u32) -> Result<(), PngError> {
+    if u64::from(width) * u64::from(height) > MAX_PNG_PIXELS {
+        return Err(PngError::PixelLimit { width, height });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PngError, check_pixel_limit};
+
+    #[test]
+    fn pixel_limit_includes_boundary_and_rejects_large_products() {
+        assert!(check_pixel_limit(8192, 8192).is_ok());
+        assert!(check_pixel_limit(67_108_864, 1).is_ok());
+        assert!(matches!(
+            check_pixel_limit(67_108_865, 1),
+            Err(PngError::PixelLimit {
+                width: 67_108_865,
+                height: 1
+            })
+        ));
+        assert!(matches!(
+            check_pixel_limit(8193, 8192),
+            Err(PngError::PixelLimit { .. })
+        ));
+        assert!(matches!(
+            check_pixel_limit(u32::MAX, u32::MAX),
+            Err(PngError::PixelLimit { .. })
+        ));
+    }
 }

@@ -113,6 +113,15 @@ carry document bytes plus a display name instead of filesystem paths.
   deterministic paths using the embedded math face; it does not use system
   fonts and cannot export missing glyphs in that face. Optional PNG rendering
   resolves external SVG text only against explicitly supplied font bytes.
+  PNG rasterization rejects images above 67,108,864 pixels before allocating
+  the RGBA buffer (256 MiB at the limit); it does not reduce export scale or
+  alter the SVG. This is not a peak-memory guarantee: encoding, SVG parsing,
+  project data, and other allocations require additional memory, and allocation
+  can fail even at or below the limit.
+  The new public `PngError::PixelLimit { width, height }` variant is a
+  source-incompatible change for downstream exhaustive matches on `PngError`;
+  callers must handle this variant or add a fallback arm. The error reports the
+  requested raster dimensions so callers can explicitly choose a smaller scale.
 
 ## Implementation order
 

@@ -563,6 +563,39 @@ mod png_export {
     }
 
     #[test]
+    fn oversized_png_is_rejected_before_rasterization() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="23905" height="23905"></svg>"#;
+        let error = render_png(svg, 2.0).expect_err("oversized PNG");
+        assert!(
+            matches!(
+                error,
+                PngError::PixelLimit {
+                    width: 47810,
+                    height: 47810
+                }
+            ),
+            "{error:?}",
+        );
+    }
+
+    #[test]
+    fn pixel_limit_checks_both_dimensions_without_overflow() {
+        let svg =
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100000" height="100000"></svg>"#;
+        let error = render_png(svg, 1.0).expect_err("oversized PNG");
+        assert!(
+            matches!(
+                error,
+                PngError::PixelLimit {
+                    width: 100_000,
+                    height: 100_000
+                }
+            ),
+            "{error:?}",
+        );
+    }
+
+    #[test]
     fn supplied_fonts_render_text() {
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><text x="2" y="18" font-size="16">A</text></svg>"#;
         let plain = resvg::tiny_skia::Pixmap::decode_png(&render_png(svg, 1.0).expect("png"))
