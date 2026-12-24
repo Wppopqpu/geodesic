@@ -41,7 +41,6 @@ fn renderability_hint<T: Copy>(
 /// never moves the divider between the editor and the algebra list. The
 /// validation status stays pinned below the scrolling text.
 fn show_lisp_editor(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
-    ui.label("Project data (Lisp)");
     show_lisp_status(ui, state);
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE.inner_margin(egui::Margin::same(8)))
@@ -90,34 +89,6 @@ fn show_lisp_status(ui: &mut egui::Ui, state: &mut GuiState) {
         });
 }
 
-pub(super) fn show_algebra_panel(
-    ui: &mut egui::Ui,
-    state: &mut GuiState,
-    math: &crate::math::MathTypesetting,
-    platform: UiPlatform,
-) {
-    if state.algebra_collapsed {
-        show_algebra_rail(ui, state, platform);
-        return;
-    }
-    let min_width = if platform.touch { 220.0 } else { 160.0 };
-    let frame = super::glass_card_frame(ui).outer_margin(super::card_margin());
-    let panel = super::glass_panel(
-        ui,
-        GlassSurface::Sidebar,
-        frame,
-        egui::Panel::left("algebra")
-            .show_separator_line(false)
-            .default_size(state.algebra_width)
-            .min_size(min_width)
-            .resizable(true),
-        |ui| show_algebra_contents(ui, state, math, platform),
-    );
-    // The response covers the panel's outer card rect, margins included, so
-    // the persisted width stays the width the canvas layout subtracts.
-    super::sync_panel_width(&mut state.algebra_width, panel.response.rect.width());
-}
-
 /// Expanded Algebra panel: the Lisp editor above the object list.
 fn show_algebra_contents(
     ui: &mut egui::Ui,
@@ -125,6 +96,7 @@ fn show_algebra_contents(
     math: &crate::math::MathTypesetting,
     platform: UiPlatform,
 ) {
+    show_algebra_header(ui, state, platform);
     let lisp_height = if platform.touch { 260.0 } else { 240.0 };
     let divider_half_height = if platform.touch {
         TOUCH_TARGET / 2.0
@@ -132,7 +104,7 @@ fn show_algebra_contents(
         0.0
     };
     let available_height = ui.available_height().max(0.0);
-    let lower_min_height = if platform.touch { 72.0 } else { 48.0 };
+    let lower_min_height = if platform.touch { 60.0 } else { 48.0 };
     let max_lisp_height = (available_height - lower_min_height - divider_half_height).max(0.0);
     let min_lisp_height = 90.0_f32.min(max_lisp_height);
     let mut margin = egui::Margin::symmetric(8, 2);
@@ -164,14 +136,58 @@ fn show_algebra_contents(
     }
     ui.horizontal(|ui| {
         ui.heading("Algebra");
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button("◀").on_hover_text("Collapse Algebra").clicked() {
-                state.algebra_collapsed = true;
-            }
-        });
     });
     ui.separator();
     show_algebra_list(ui, state, math, platform);
+}
+
+pub(super) fn show_algebra_panel(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    math: &crate::math::MathTypesetting,
+    platform: UiPlatform,
+) {
+    if state.algebra_collapsed {
+        show_algebra_rail(ui, state, platform);
+        return;
+    }
+    let min_width = if platform.touch { 220.0 } else { 160.0 };
+    let frame = super::glass_card_frame(ui).outer_margin(super::card_margin());
+    let panel = super::glass_panel(
+        ui,
+        GlassSurface::Sidebar,
+        frame,
+        egui::Panel::left("algebra")
+            .show_separator_line(false)
+            .default_size(state.algebra_width)
+            .min_size(min_width)
+            .resizable(true),
+        |ui| show_algebra_contents(ui, state, math, platform),
+    );
+    // The response covers the panel's outer card rect, margins included, so
+    // the persisted width stays the width the canvas layout subtracts.
+    super::sync_panel_width(&mut state.algebra_width, panel.response.rect.width());
+}
+
+fn show_algebra_header(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
+    let button_height = platform.tab_strip_height();
+    let button_width = platform.side_panel_rail_width() - 2.0 * crate::state::SIDE_PANEL_MARGIN;
+    let button_rect = egui::Rect::from_min_size(
+        ui.max_rect().min - egui::vec2(8.0, 6.0),
+        egui::vec2(button_width, button_height),
+    );
+    if ui
+        .put(button_rect, egui::Button::new("◀"))
+        .on_hover_text("Collapse Algebra")
+        .clicked()
+    {
+        state.algebra_collapsed = true;
+    }
+    let title_rect = egui::Rect::from_min_max(
+        egui::pos2(button_rect.right() + 8.0, button_rect.top()),
+        egui::pos2(ui.max_rect().right(), button_rect.bottom()),
+    );
+    ui.put(title_rect, egui::Label::new("Project data (Lisp)"));
 }
 
 /// Scrolling list of every evaluated object and its definition.
@@ -554,6 +570,63 @@ mod tests {
         }
     }
 
+    fn sidebar_toggle_position(platform: UiPlatform) -> egui::Pos2 {
+        let margin = crate::state::SIDE_PANEL_MARGIN;
+        if platform.touch {
+            egui::pos2(margin + 2.0, margin + 2.0)
+        } else {
+            egui::pos2(
+                margin + (platform.side_panel_rail_width() - 2.0 * margin) / 2.0,
+                margin + platform.tab_strip_height() / 2.0,
+            )
+        }
+    }
+
+    #[test]
+    fn sidebar_toggle_uses_the_same_top_position_in_both_states() {
+        for touch in [true, false] {
+            let context = egui::Context::default();
+            let mut state = GuiState::default();
+            let math = MathTypesetting::load();
+            let platform = UiPlatform { touch };
+            let pos = sidebar_toggle_position(platform);
+            let mut run = |events| {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(500.0, 600.0),
+                    )),
+                    events,
+                    ..Default::default()
+                };
+                let mut output = context.run_ui(input, |ui| {
+                    show_algebra_panel(ui, &mut state, &math, platform);
+                });
+                output.textures_delta.clear();
+                state.algebra_collapsed
+            };
+            run(vec![]);
+            run(vec![]);
+            run(vec![
+                egui::Event::PointerMoved(pos),
+                pointer_button(pos, true),
+            ]);
+            assert!(
+                run(vec![pointer_button(pos, false)]),
+                "collapse touch={touch}",
+            );
+            run(vec![]);
+            run(vec![
+                egui::Event::PointerMoved(pos),
+                pointer_button(pos, true),
+            ]);
+            assert!(
+                !run(vec![pointer_button(pos, false)]),
+                "expand touch={touch}",
+            );
+        }
+    }
+
     fn drag_pointer<T>(
         run: &mut impl FnMut(Vec<egui::Event>) -> T,
         start: egui::Pos2,
@@ -644,15 +717,15 @@ mod tests {
         let math = MathTypesetting::load();
         let platform = UiPlatform { touch: true };
         let mut run = |events| {
-            divider_frame(&context, &mut state, &math, platform, 220.0, events)
+            divider_frame(&context, &mut state, &math, platform, 250.0, events)
                 .expect("expanded editor panel")
         };
         let initial = run(vec![]);
         run(vec![]);
         let start = egui::pos2(150.0, initial.bottom());
-        let end = egui::pos2(150.0, 215.0);
+        let end = egui::pos2(150.0, 245.0);
         let resized = drag_pointer(&mut run, start, end, true);
-        assert!(resized.bottom() <= 130.0, "{resized:?}");
+        assert!(resized.bottom() <= 172.0, "{resized:?}");
         let maximum_height = resized.height();
         let start = egui::pos2(150.0, resized.bottom());
         let end = egui::pos2(150.0, 1.0);
@@ -678,6 +751,29 @@ mod tests {
             )
             .is_none(),
             "collapsed panel must not create a divider",
+        );
+    }
+
+    #[test]
+    fn divider_remains_draggable_at_220_points() {
+        let small_context = egui::Context::default();
+        let mut small = GuiState::default();
+        let math = MathTypesetting::load();
+        let platform = UiPlatform { touch: true };
+        let mut small_run = |events| {
+            divider_frame(&small_context, &mut small, &math, platform, 220.0, events)
+                .expect("small editor panel")
+        };
+        let small_editor = small_run(vec![]);
+        small_run(vec![]);
+        let start = egui::pos2(150.0, small_editor.bottom());
+        let maximum = drag_pointer(&mut small_run, start, egui::pos2(150.0, 215.0), true);
+        assert!(maximum.bottom() <= 142.0, "{maximum:?}");
+        let start = egui::pos2(150.0, maximum.bottom());
+        let minimum = drag_pointer(&mut small_run, start, egui::pos2(150.0, 1.0), true);
+        assert!(
+            minimum.height() < maximum.height() - 3.0,
+            "220-point divider did not move: {maximum:?} -> {minimum:?}",
         );
     }
 

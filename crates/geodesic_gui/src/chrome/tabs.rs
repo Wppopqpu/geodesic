@@ -112,22 +112,44 @@ fn tab_strip_contents(
     height: f32,
 ) -> TabRowOutput {
     let active_changed = begin_tab_scroll(state);
+    let available_width = ui.available_width();
+    let show_arrows = platform.touch
+        && available_width > TOUCH_TARGET * 2.0
+        && touch_tabs_overflow(
+            tabs.iter()
+                .map(|tab| {
+                    let title = tab_title(ui, tab.title.clone());
+                    tab_width(&title, tab.dirty, touch::icon_button_size(platform))
+                })
+                .sum(),
+            available_width,
+        );
     // Floating bars draw over the tabs instead of shrinking the strip.
     ui.spacing_mut().scroll.floating = !platform.touch;
     let mut output = TabRowOutput::default();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        show_tab_arrow(ui, state, platform, height, TabArrowSide::Left);
-        let mut scroll = show_tab_scroll(ui, tabs, state, platform, height);
+        let arrow_width = if show_arrows { TOUCH_TARGET } else { 0.0 };
+        let step = TAB_SCROLL_STEP.min((available_width - 2.0 * arrow_width).max(0.0));
+        if show_arrows {
+            show_tab_arrow(ui, state, height, arrow_width, step, TabArrowSide::Left);
+        }
+        let mut scroll = show_tab_scroll(ui, tabs, state, platform, height, arrow_width);
         output = std::mem::take(&mut scroll.inner);
         update_tab_scroll(state, &scroll, output.active_rect, active_changed);
-        show_tab_arrow(ui, state, platform, height, TabArrowSide::Right);
+        if show_arrows {
+            show_tab_arrow(ui, state, height, arrow_width, step, TabArrowSide::Right);
+        }
         if !platform.touch {
             let limit = state.tab_scroll_limit;
             handle_tab_wheel(ui.ctx(), scroll.inner_rect, state, limit);
         }
     });
     output
+}
+
+fn touch_tabs_overflow(content_width: f32, available_width: f32) -> bool {
+    content_width > available_width
 }
 
 /// Records the document whose tab should be revealed, returning whether it
@@ -152,31 +174,46 @@ enum TabArrowSide {
 fn show_tab_arrow(
     ui: &mut egui::Ui,
     state: &mut GuiState,
-    platform: UiPlatform,
     height: f32,
+    width: f32,
+    scroll_step: f32,
     side: TabArrowSide,
 ) {
-    if !platform.touch {
-        return;
-    }
     let (left, right) = tab_scroll_arrows(state.tab_scroll_offset, state.tab_scroll_limit);
     let (enabled, step, label) = match side {
-        TabArrowSide::Left => (left, -TAB_SCROLL_STEP, "◀"),
-        TabArrowSide::Right => (right, TAB_SCROLL_STEP, "▶"),
+        TabArrowSide::Left => (left, -scroll_step, "◀"),
+        TabArrowSide::Right => (right, scroll_step, "▶"),
     };
-    if tab_arrow_button(ui, height, label, enabled) {
+    if tab_arrow_button(ui, height, width, label, enabled) {
         state.tab_scroll_offset =
             shifted_tab_offset(state.tab_scroll_offset, step, state.tab_scroll_limit);
     }
 }
 
 /// One touch scroll arrow, a full target wide and strip tall.
-fn tab_arrow_button(ui: &mut egui::Ui, height: f32, label: &str, enabled: bool) -> bool {
-    ui.add_enabled(
-        enabled,
-        egui::Button::new(label).min_size(egui::vec2(TOUCH_TARGET, height)),
-    )
-    .clicked()
+fn tab_arrow_button(
+    ui: &mut egui::Ui,
+    height: f32,
+    width: f32,
+    label: &str,
+    enabled: bool,
+) -> bool {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
+    let visuals = if enabled {
+        ui.style().interact(&response)
+    } else {
+        &ui.visuals().widgets.inactive
+    };
+    ui.painter()
+        .rect_filled(rect, visuals.corner_radius, visuals.bg_fill);
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        label,
+        egui::TextStyle::Button.resolve(ui.style()),
+        visuals.fg_stroke.color,
+    );
+    enabled && response.clicked()
 }
 
 /// The scrolling tab row, with room reserved for the right touch arrow.
@@ -186,12 +223,15 @@ fn show_tab_scroll(
     state: &GuiState,
     platform: UiPlatform,
     height: f32,
+    arrow_space: f32,
 ) -> egui::scroll_area::ScrollAreaOutput<TabRowOutput> {
     let touch = platform.touch;
-    let arrow_space = if touch { TOUCH_TARGET } else { 0.0 };
     let scroll_width = (ui.available_width() - arrow_space).max(0.0);
-    egui::ScrollArea::horizontal()
-        .id_salt("document_tabs_scroll")
+    let mut area = egui::ScrollArea::horizontal();
+    if touch {
+        area = area.min_scrolled_width(0.0);
+    }
+    area.id_salt("document_tabs_scroll")
         .auto_shrink([false, false])
         .max_width(scroll_width)
         .scroll_bar_visibility(if touch {
@@ -201,7 +241,11 @@ fn show_tab_scroll(
         })
         .scroll_source(egui::scroll_area::ScrollSource {
             scroll_bar: !touch,
-            drag: egui::scroll_area::DragScroll::OnTouch,
+            drag: if touch {
+                egui::scroll_area::DragScroll::Always
+            } else {
+                egui::scroll_area::DragScroll::OnTouch
+            },
             mouse_wheel: false,
         })
         .horizontal_scroll_offset(state.tab_scroll_offset)
@@ -221,13 +265,25 @@ fn update_tab_scroll(
     state.tab_scroll_offset = scroll.state.offset.x.clamp(0.0, limit);
     if active_changed && let Some(rect) = active_rect {
         state.tab_scroll_offset = reveal_tab_offset(
-            rect.left(),
-            rect.right(),
+            tab_content_coordinate(
+                rect.left(),
+                scroll.inner_rect.left(),
+                state.tab_scroll_offset,
+            ),
+            tab_content_coordinate(
+                rect.right(),
+                scroll.inner_rect.left(),
+                state.tab_scroll_offset,
+            ),
             scroll.inner_rect.width(),
             state.tab_scroll_offset,
             limit,
         );
     }
+}
+
+fn tab_content_coordinate(screen_x: f32, viewport_left: f32, offset: f32) -> f32 {
+    screen_x - viewport_left + offset
 }
 
 /// Draws the tabs; returns the tab to activate and the tab to close.
@@ -510,9 +566,12 @@ fn close_button(ui: &mut egui::Ui, label: &str, platform: UiPlatform) -> egui::R
 #[cfg(test)]
 mod tests {
     use super::{
-        reveal_tab_offset, shifted_tab_offset, tab_fill, tab_scroll_arrows, tab_strip_fill,
-        wheel_tab_offset,
+        Tab, reveal_tab_offset, shifted_tab_offset, tab_content_coordinate, tab_fill,
+        tab_scroll_arrows, tab_strip_contents, tab_strip_fill, tab_title, tab_width,
+        touch_tabs_overflow, wheel_tab_offset,
     };
+    use crate::chrome::touch;
+    use crate::state::{GuiState, UiPlatform};
     use bevy_egui::egui;
 
     #[test]
@@ -547,6 +606,364 @@ mod tests {
         assert_eq!(reveal_tab_offset(150.0, 220.0, 300.0, 100.0, 500.0), 100.0);
         // Revealing clamps to the scrollable range.
         assert_eq!(reveal_tab_offset(900.0, 980.0, 300.0, 100.0, 500.0), 500.0);
+    }
+
+    #[test]
+    fn touch_navigation_depends_on_full_unobstructed_width() {
+        assert!(!touch_tabs_overflow(200.0, 200.0));
+        assert!(!touch_tabs_overflow(199.0, 200.0));
+        assert!(touch_tabs_overflow(200.1, 200.0));
+        assert!(touch_tabs_overflow(64.0, 0.0));
+    }
+
+    #[test]
+    fn active_tab_coordinates_account_for_viewport_and_scroll() {
+        assert_eq!(tab_content_coordinate(180.0, 100.0, 50.0), 130.0);
+    }
+
+    fn strip_frame(
+        context: &egui::Context,
+        state: &mut GuiState,
+        titles: &[(&str, bool)],
+        rect: egui::Rect,
+        platform: UiPlatform,
+        events: Vec<egui::Event>,
+    ) -> f32 {
+        let ids: Vec<_> = state
+            .workspace
+            .documents()
+            .map(|document| document.id)
+            .collect();
+        let tabs: Vec<_> = titles
+            .iter()
+            .zip(ids)
+            .map(|(&(title, dirty), id)| Tab {
+                id,
+                title: title.to_owned(),
+                dirty,
+                active: id == state.workspace.active_id(),
+            })
+            .collect();
+        let mut measured = 0.0;
+        let input = egui::RawInput {
+            screen_rect: Some(rect),
+            events,
+            ..Default::default()
+        };
+        let mut frame = context.run_ui(input, |ui| {
+            measured = tabs
+                .iter()
+                .map(|tab| {
+                    tab_width(
+                        &tab_title(ui, tab.title.clone()),
+                        tab.dirty,
+                        touch::icon_button_size(platform),
+                    )
+                })
+                .sum();
+            let output =
+                tab_strip_contents(ui, &tabs, state, platform, platform.tab_strip_height());
+            if let Some(id) = output.activate {
+                state.workspace.activate(id);
+            }
+            if let Some(id) = output.close {
+                state.workspace.close(id);
+            }
+        });
+        frame.textures_delta.clear();
+        measured
+    }
+
+    fn click_events(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    }
+
+    fn touch_drag(run: &mut impl FnMut(Vec<egui::Event>) -> f32) {
+        let start = egui::pos2(135.0, 68.0);
+        let end = egui::pos2(103.0, 68.0);
+        let touch = |pos, phase| egui::Event::Touch {
+            device_id: egui::TouchDeviceId(0),
+            id: egui::TouchId(1),
+            phase,
+            pos,
+            force: None,
+        };
+        let mut press = click_events(start, true);
+        press.insert(0, touch(start, egui::TouchPhase::Start));
+        run(press);
+        run(vec![
+            touch(end, egui::TouchPhase::Move),
+            egui::Event::PointerMoved(end),
+        ]);
+        let mut release = click_events(end, false);
+        release.insert(0, touch(end, egui::TouchPhase::End));
+        run(release);
+    }
+
+    #[test]
+    fn touch_strip_fits_without_arrow_reservation_and_recovers_after_resize() {
+        let context = egui::Context::default();
+        let mut state = GuiState::default();
+        state.workspace.new_untitled();
+        let platform = UiPlatform { touch: true };
+        let titles = [("Alpha", false), ("Beta", true)];
+        let rect =
+            |width| egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(width, 80.0));
+        let measured = strip_frame(&context, &mut state, &titles, rect(500.0), platform, vec![]);
+        strip_frame(
+            &context,
+            &mut state,
+            &titles,
+            rect(measured),
+            platform,
+            vec![],
+        );
+        assert_eq!(
+            state.tab_scroll_limit, 0.0,
+            "exact fit must not reserve arrows",
+        );
+        strip_frame(
+            &context,
+            &mut state,
+            &titles,
+            rect(measured - 1.0),
+            platform,
+            vec![],
+        );
+        assert!(
+            state.tab_scroll_limit > 70.0,
+            "overflow must reserve arrows",
+        );
+        strip_frame(&context, &mut state, &titles, rect(500.0), platform, vec![]);
+        assert_eq!(state.tab_scroll_limit, 0.0);
+        assert_eq!(state.tab_scroll_offset, 0.0);
+    }
+
+    #[test]
+    fn dirty_marker_and_tab_removal_update_touch_overflow() {
+        let context = egui::Context::default();
+        let mut state = GuiState::default();
+        let first = state.workspace.active_id();
+        let second = state.workspace.new_untitled();
+        state.workspace.activate(first);
+        let platform = UiPlatform { touch: true };
+        let clean = [("Alpha", false), ("Beta", false)];
+        let dirty = [("Alpha", false), ("Beta", true)];
+        let rect =
+            |width| egui::Rect::from_min_size(egui::pos2(30.0, 20.0), egui::vec2(width, 80.0));
+        let clean_width = strip_frame(&context, &mut state, &clean, rect(500.0), platform, vec![]);
+        let width = clean_width + 5.0;
+        strip_frame(&context, &mut state, &clean, rect(width), platform, vec![]);
+        assert_eq!(state.tab_scroll_limit, 0.0);
+        strip_frame(&context, &mut state, &dirty, rect(width), platform, vec![]);
+        assert!(state.tab_scroll_limit > 0.0);
+        state.workspace.close(second);
+        strip_frame(
+            &context,
+            &mut state,
+            &clean[..1],
+            rect(width),
+            platform,
+            vec![],
+        );
+        assert_eq!(state.tab_scroll_limit, 0.0);
+        assert_eq!(state.tab_scroll_offset, 0.0);
+    }
+
+    #[test]
+    fn touch_arrow_responds_to_a_real_click() {
+        let context = egui::Context::default();
+        let mut state = GuiState::default();
+        let first = state.workspace.active_id();
+        state.workspace.new_untitled();
+        state.workspace.new_untitled();
+        state.workspace.activate(first);
+        let platform = UiPlatform { touch: true };
+        let titles = [("First", false), ("Second", false), ("Third", true)];
+        let rect = egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(180.0, 80.0));
+        let mut run = |events| strip_frame(&context, &mut state, &titles, rect, platform, events);
+        run(vec![]);
+        run(vec![]);
+        let arrow = egui::pos2(262.0, 68.0);
+        run(click_events(arrow, true));
+        run(click_events(arrow, false));
+        assert!(state.tab_scroll_offset > 0.0, "right arrow must scroll");
+    }
+
+    #[test]
+    fn very_narrow_touch_strip_keeps_tabs_visible_and_draggable() {
+        let context = egui::Context::default();
+        let mut state = GuiState::default();
+        let first = state.workspace.active_id();
+        state.workspace.new_untitled();
+        state.workspace.activate(first);
+        let platform = UiPlatform { touch: true };
+        let titles = [("First", false), ("Second", false)];
+        let rect = egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(40.0, 80.0));
+        let wide = egui::Rect::from_min_size(rect.min, egui::vec2(500.0, 80.0));
+        let first_width = strip_frame(&context, &mut state, &titles[..1], wide, platform, vec![]);
+        let mut run = |events| strip_frame(&context, &mut state, &titles, rect, platform, events);
+        run(vec![]);
+        run(vec![]);
+        touch_drag(&mut run);
+        assert!(
+            state.tab_scroll_offset > 0.0,
+            "touch drag must scroll the visible tab",
+        );
+        let close_x = 100.0 + first_width - 18.0 - state.tab_scroll_offset;
+        assert!((100.0..140.0).contains(&close_x), "close target: {close_x}");
+        let mut run = |events| strip_frame(&context, &mut state, &titles, rect, platform, events);
+        let close = egui::pos2(close_x, 68.0);
+        run(click_events(close, true));
+        run(click_events(close, false));
+        assert!(
+            state.workspace.document(first).is_none(),
+            "visible close target must work",
+        );
+    }
+
+    fn assert_arrow_coverage(
+        context: &egui::Context,
+        state: &mut GuiState,
+        titles: &[(&str, bool)],
+        rect: egui::Rect,
+        targets: [f32; 6],
+    ) {
+        let platform = UiPlatform { touch: true };
+        let mut visited = [false; 6];
+        strip_frame(context, state, titles, rect, platform, vec![]);
+        strip_frame(context, state, titles, rect, platform, vec![]);
+        let arrow = egui::pos2(182.0, 68.0);
+        for _ in 0..40 {
+            let before = state.tab_scroll_offset;
+            for (seen, target) in visited.iter_mut().zip(targets) {
+                *seen |= target >= before && target <= before + 28.0;
+            }
+            if before >= state.tab_scroll_limit - 0.5 {
+                break;
+            }
+            strip_frame(
+                context,
+                state,
+                titles,
+                rect,
+                platform,
+                click_events(arrow, true),
+            );
+            strip_frame(
+                context,
+                state,
+                titles,
+                rect,
+                platform,
+                click_events(arrow, false),
+            );
+            assert!(
+                state.tab_scroll_offset > before,
+                "arrow did not advance: before={before}, after={}, limit={}",
+                state.tab_scroll_offset,
+                state.tab_scroll_limit,
+            );
+            assert!(state.tab_scroll_offset - before <= 28.0 + 0.01);
+        }
+        assert!(
+            visited.into_iter().all(|seen| seen),
+            "all body and close targets must be reachable",
+        );
+    }
+
+    #[test]
+    fn narrow_arrow_steps_cover_every_tab_and_close_target() {
+        let context = egui::Context::default();
+        let mut state = GuiState::default();
+        let first = state.workspace.active_id();
+        state.workspace.new_untitled();
+        state.workspace.new_untitled();
+        state.workspace.activate(first);
+        let platform = UiPlatform { touch: true };
+        let titles = [
+            ("First long tab", false),
+            ("Second long tab", true),
+            ("Third long tab", false),
+        ];
+        let wide = egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(1000.0, 80.0));
+        let one = strip_frame(&context, &mut state, &titles[..1], wide, platform, vec![]);
+        let two = strip_frame(&context, &mut state, &titles[..2], wide, platform, vec![]);
+        let total = strip_frame(&context, &mut state, &titles, wide, platform, vec![]);
+        let targets = [
+            10.0,
+            one - 18.0,
+            one + 10.0,
+            two - 18.0,
+            two + 10.0,
+            total - 18.0,
+        ];
+        let rect = egui::Rect::from_min_size(wide.min, egui::vec2(100.0, 80.0));
+        assert_arrow_coverage(&context, &mut state, &titles, rect, targets);
+    }
+
+    #[test]
+    fn touch_tabs_activate_and_close_with_real_clicks() {
+        let context = egui::Context::default();
+        let mut state = GuiState::default();
+        let first = state.workspace.active_id();
+        let second = state.workspace.new_untitled();
+        state.workspace.activate(first);
+        let platform = UiPlatform { touch: true };
+        let titles = [("First", false), ("Second", true)];
+        let rect = egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(500.0, 80.0));
+        let first_width = strip_frame(&context, &mut state, &titles[..1], rect, platform, vec![]);
+        let mut run = |events| strip_frame(&context, &mut state, &titles, rect, platform, events);
+        run(vec![]);
+        run(vec![]);
+        let second_body = egui::pos2(100.0 + first_width + 10.0, 68.0);
+        run(click_events(second_body, true));
+        run(click_events(second_body, false));
+        assert_eq!(state.workspace.active_id(), second);
+        let mut run = |events| strip_frame(&context, &mut state, &titles, rect, platform, events);
+        let first_close = egui::pos2(100.0 + first_width - 18.0, 68.0);
+        run(click_events(first_close, true));
+        run(click_events(first_close, false));
+        assert!(state.workspace.document(first).is_none());
+        assert!(state.workspace.document(second).is_some());
+    }
+
+    #[test]
+    fn active_tabs_are_revealed_after_scrolling_and_viewport_changes() {
+        let context = egui::Context::default();
+        let mut state = GuiState::default();
+        let first = state.workspace.active_id();
+        state.workspace.new_untitled();
+        let last = state.workspace.new_untitled();
+        state.workspace.activate(first);
+        let platform = UiPlatform { touch: true };
+        let titles = [("First", false), ("Second", true), ("Third", false)];
+        let rect =
+            |width| egui::Rect::from_min_size(egui::pos2(120.0, 50.0), egui::vec2(width, 80.0));
+        let total = strip_frame(&context, &mut state, &titles, rect(180.0), platform, vec![]);
+        assert_eq!(state.tab_scroll_offset, 0.0);
+        state.workspace.activate(last);
+        strip_frame(&context, &mut state, &titles, rect(180.0), platform, vec![]);
+        let expected = total - (180.0 - 72.0);
+        assert!(
+            (state.tab_scroll_offset - expected).abs() < 1.0,
+            "last tab should be fully visible: offset={} expected={expected}",
+            state.tab_scroll_offset,
+        );
+        state.workspace.activate(first);
+        strip_frame(&context, &mut state, &titles, rect(180.0), platform, vec![]);
+        assert_eq!(state.tab_scroll_offset, 0.0);
+        strip_frame(&context, &mut state, &titles, rect(500.0), platform, vec![]);
+        assert_eq!(state.tab_scroll_limit, 0.0);
+        assert_eq!(state.tab_scroll_offset, 0.0);
     }
 
     #[test]
