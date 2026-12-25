@@ -66,7 +66,7 @@ fn show_menu_area(
     let mut close = false;
     let mut area = egui::Area::new("canvas_context_menu".into())
         .fixed_pos(egui::pos2(menu.screen_position.x, menu.screen_position.y))
-        .order(egui::Order::Foreground);
+        .order(glass::FLOATING_ORDER);
     if platform.touch {
         // A long press near an edge must not push the menu off screen or
         // behind the soft keyboard.
@@ -76,10 +76,7 @@ fn show_menu_area(
     let mut menu_rect = egui::Rect::NOTHING;
     glass::area_glass(
         context,
-        egui::LayerId::new(
-            egui::Order::Foreground,
-            egui::Id::new("canvas_context_menu"),
-        ),
+        egui::LayerId::new(glass::FLOATING_ORDER, egui::Id::new("canvas_context_menu")),
         GlassSurface::Menu,
         style.visuals.menu_corner_radius,
         || {

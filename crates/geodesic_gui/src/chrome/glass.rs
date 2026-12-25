@@ -14,6 +14,13 @@ use bevy_egui::egui;
 
 /// egui temporary-data key of this frame's backdrop textures.
 const BACKDROP_KEY: &str = "geodesic_glass_backdrop";
+/// Shared order for interactive floating windows and popup menus.
+///
+/// Keeping these surfaces in one reorderable order lets egui raise whichever
+/// surface was clicked last, while the view controls remain below them.
+pub(super) const FLOATING_ORDER: egui::Order = egui::Order::Foreground;
+/// Order of the canvas view controls, below every interactive floating surface.
+pub(super) const VIEW_CONTROLS_ORDER: egui::Order = egui::Order::Middle;
 
 /// Segments per rounded corner of a glass mesh.
 const CORNER_SEGMENTS: usize = 6;
@@ -265,7 +272,7 @@ pub(super) fn popup_menu(
     if egui::Popup::is_id_open(ui.ctx(), id) {
         area_glass(
             ui.ctx(),
-            egui::LayerId::new(egui::Order::Foreground, id),
+            egui::LayerId::new(FLOATING_ORDER, id),
             surface,
             radius,
             || {
@@ -323,11 +330,12 @@ pub(super) fn window_backdrop<R>(
     let style = context.style_of(context.theme());
     area_glass(
         context,
-        egui::LayerId::new(egui::Order::Middle, id),
+        egui::LayerId::new(FLOATING_ORDER, id),
         GlassSurface::Window,
         style.visuals.window_corner_radius,
         || {
             window
+                .order(FLOATING_ORDER)
                 .show(context, contents)
                 .map(|shown| shown.response.rect)
         },

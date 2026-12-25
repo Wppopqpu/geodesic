@@ -81,15 +81,12 @@ pub(super) fn show_completion_popup(
     let style = ui.ctx().style_of(ui.ctx().theme());
     glass::area_glass(
         ui.ctx(),
-        egui::LayerId::new(
-            egui::Order::Foreground,
-            egui::Id::new("command_completions"),
-        ),
+        egui::LayerId::new(glass::FLOATING_ORDER, egui::Id::new("command_completions")),
         GlassSurface::Popup,
         style.visuals.menu_corner_radius,
         || {
             Some(
-                area.order(egui::Order::Foreground)
+                area.order(glass::FLOATING_ORDER)
                     // Anchor the bottom edge: content taller than expected grows upward
                     // instead of over the input.
                     .pivot(egui::Align2::LEFT_BOTTOM)

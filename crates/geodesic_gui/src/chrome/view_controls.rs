@@ -41,13 +41,13 @@ pub(super) fn show_view_overlay(
     let style = ui.ctx().style_of(ui.ctx().theme());
     glass::area_glass(
         ui.ctx(),
-        egui::LayerId::new(egui::Order::Foreground, id),
+        egui::LayerId::new(glass::VIEW_CONTROLS_ORDER, id),
         GlassSurface::Popup,
         style.visuals.menu_corner_radius,
         || {
             Some(
                 egui::Area::new(id)
-                    .order(egui::Order::Foreground)
+                    .order(glass::VIEW_CONTROLS_ORDER)
                     .pivot(egui::Align2::RIGHT_BOTTOM)
                     .fixed_pos(anchor)
                     .show(ui.ctx(), |ui| {
