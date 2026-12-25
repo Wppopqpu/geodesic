@@ -68,16 +68,47 @@ print_summary() {
     local log="$1"
     local line
     local emitted=0
+    local test_summary
 
     while IFS= read -r line || [[ -n "$line" ]]; do
-        if [[ "$line" =~ [Ww]arning|[Ee]rror ]]; then
+        if [[ "$line" =~ (^|[[:space:]])(warning|error)(:|[[:space:]]) ]]; then
             printf '%s\n' "$line"
             emitted=1
         fi
     done < "$log"
 
+    test_summary="$(
+        awk '
+            /^test result:/ {
+                suites++
+                for (i = 1; i <= NF; i++) {
+                    if ($i == "passed;" || $i == "failed;" || $i == "ignored;" ||
+                        $i == "measured;") {
+                        values[$i] += $(i - 1)
+                    } else if ($i == "filtered") {
+                        values["filtered;"] += $(i - 1)
+                    }
+                }
+            }
+            END {
+                if (suites > 0) {
+                    printf "test suites: %d; %d passed; %d failed; %d ignored; %d measured; %d filtered out\n",
+                        suites, values["passed;"], values["failed;"], values["ignored;"],
+                        values["measured;"], values["filtered;"]
+                }
+            }
+        ' "$log"
+    )"
+    if [[ -n "$test_summary" ]]; then
+        printf '%s\n' "$test_summary"
+        emitted=1
+    fi
+
     while IFS= read -r line || [[ -n "$line" ]]; do
-        if [[ "$line" =~ [Ww]arning|[Ee]rror ]]; then
+        if [[ "$line" =~ (^|[[:space:]])(warning|error)(:|[[:space:]]) ]]; then
+            continue
+        fi
+        if [[ "$line" =~ ^test[[:space:]]+result: ]]; then
             continue
         fi
         if [[ "$line" =~ [Ff]inished|[Tt]est[[:space:]]+result:|[[:digit:]]+[[:space:]]+(passed|failed|ignored|measured|tests?[[:space:]]+completed|filtered[[:space:]]+out)|BUILD[[:space:]]+(SUCCESSFUL|FAILED)|[[:digit:]]+[[:space:]]+actionable[[:space:]]+tasks?: ]]; then
