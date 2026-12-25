@@ -23,8 +23,8 @@ impl FileBackend for ScratchRecovery {
         None
     }
 
-    fn read_recovery(&self) -> Option<Vec<u8>> {
-        std::fs::read(&self.path).ok()
+    fn read_recovery(&self) -> Result<Option<Vec<u8>>, String> {
+        Ok(std::fs::read(&self.path).ok())
     }
 
     fn write_recovery(&self, contents: &[u8]) -> Result<(), String> {
@@ -72,7 +72,7 @@ fn measure_recovery_file_round_trip() {
         .0;
     let scratch = scratch_path();
     let mut state = GuiState::default();
-    state.replace_project(project);
+    state.replace_project(project.clone());
     let write_count = Arc::new(AtomicUsize::new(0));
     let mut writer = recovery_app(scratch.0.clone(), state, Arc::clone(&write_count));
     writer.add_systems(Update, drive_autosave);
@@ -107,9 +107,9 @@ fn measure_recovery_file_round_trip() {
             iteration == 0,
         );
     }
-    let expected = std::fs::read(&scratch.0).expect("recovery file");
     let prompt = reader.world().resource::<RecoveryPrompt>();
     let actual = crate::document::save_project(prompt.project().expect("recovered project"))
         .expect("save recovered project");
+    let expected = crate::document::save_project(&project).expect("original project");
     assert_eq!(actual, expected);
 }

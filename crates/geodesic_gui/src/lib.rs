@@ -36,6 +36,7 @@ mod math;
 mod pane;
 mod path_renderer;
 mod presentation;
+mod recovery_storage;
 mod soft_keyboard;
 mod state;
 mod tool;
@@ -72,8 +73,11 @@ pub(crate) use presentation::{clamp_label_position, hex_color, rgb, submit_comma
 pub(crate) use state::GuiState;
 
 pub use file_service::{ExportFormat, FileBackend, FileKind, FileOutcome, FileRequest, FileTarget};
-pub use lifecycle::{request_autosave, request_back, set_back_leave_handler};
+pub use lifecycle::{
+    request_autosave, request_autosave_and_wait, request_back, set_back_leave_handler,
+};
 pub use presentation::set_system_theme_hint;
+pub use recovery_storage::{RecoveryStore, read_recovery_files, write_recovery_atomically};
 pub use soft_keyboard::{
     CommandKey, push_command_key, push_command_text, set_keyboard_inset, set_soft_keyboard_handler,
     set_text_input_handler,

@@ -588,6 +588,7 @@ impl GuiState {
     }
 
     /// Replaces the active document's project and clears transient canvas state.
+    #[cfg(test)]
     pub(crate) fn replace_project(&mut self, project: Project) {
         self.workspace.active_mut().replace_project(project);
         self.clear_canvas_interaction();
@@ -780,19 +781,16 @@ mod tests {
         state.sync_lisp_draft();
         assert!(state.is_dirty());
 
-        state.begin_save();
-        state.finish_save(true);
+        state.mark_clean();
         assert!(!state.is_dirty());
 
         // An edit made after the save started is not covered by its outcome.
-        state.begin_save();
+        let revision = state.edit_revision;
         state.sync_lisp_draft();
-        state.finish_save(true);
+        state.persisted_revision = revision;
         assert!(state.is_dirty());
 
         // A failed save leaves the document dirty for the next attempt.
-        state.begin_save();
-        state.finish_save(false);
         assert!(state.is_dirty());
 
         state.mark_clean();

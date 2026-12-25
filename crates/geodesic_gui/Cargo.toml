@@ -20,6 +20,9 @@ skrifa = "0.44"
 # LaTeX math typesetting for algebra formulas and canvas captions. A pure-Rust
 # renderer avoids shipping a TeX engine or a webview.
 latex-rust = { version = "3.0.3", features = ["egui"] }
+# Recovery snapshots combine project text with workspace metadata.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 # Native desktop dialogs are required for user-selected project and SVG paths;
 # Bevy and egui intentionally do not provide an OS file-picker abstraction.

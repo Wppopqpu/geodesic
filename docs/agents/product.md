@@ -34,9 +34,15 @@ decision, and update this file when one changes.
 - The active pane drives the chrome: one toolbar, algebra panel, style panel,
   command bar, tool HUD, and dialog set operate on the active pane's document.
   Clicking a pane makes it active.
-- Autosave and the recovery prompt cover only the active document. Other dirty
-  tabs stay intact in memory until the process exits, so a pause protects the
-  active one and keeps the rest rather than dropping them.
+- On touch platforms, lifecycle protection snapshots all open documents and the
+  pane assignments and views. Dirty work is also snapshotted periodically. It
+  does not write the original documents. A recovery prompt offers the newest
+  snapshot on the next start. Undo/redo history and transient pointer and tool
+  interactions do not survive a restart; forced termination and power loss can
+  still predate the last successful snapshot.
+- Save asks for a destination even for an existing document: current desktop
+  names and Android's last URI do not reliably identify an individual tab.
+  Choosing an existing destination is an explicit overwrite decision.
 
 ## Initial geometric capability
 

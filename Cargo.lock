@@ -3357,6 +3357,8 @@ dependencies = [
  "latex-rust",
  "lyon_tessellation",
  "rfd",
+ "serde",
+ "serde_json",
  "skrifa 0.44.0",
 ]
 

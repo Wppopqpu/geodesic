@@ -31,7 +31,7 @@ pub extern "system" fn Java_org_geodesic_app_MainActivity_nativeOnPause(
     _env: jni::EnvUnowned<'_>,
     _class: jni::objects::JClass<'_>,
 ) {
-    geodesic_gui::request_autosave();
+    geodesic_gui::request_autosave_and_wait(std::time::Duration::from_millis(250));
 }
 
 /// Receives the activity stop event.
@@ -44,7 +44,7 @@ pub extern "system" fn Java_org_geodesic_app_MainActivity_nativeOnStop(
     _env: jni::EnvUnowned<'_>,
     _class: jni::objects::JClass<'_>,
 ) {
-    geodesic_gui::request_autosave();
+    geodesic_gui::request_autosave_and_wait(std::time::Duration::from_millis(250));
 }
 
 /// Moves the activity's task to the background, keeping the process alive for

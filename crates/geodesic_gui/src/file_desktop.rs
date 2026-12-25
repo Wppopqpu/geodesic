@@ -17,11 +17,6 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 #[derive(Default)]
 pub(crate) struct DesktopFileBackend {
     outcomes: Mutex<VecDeque<FileOutcome>>,
-    /// Last written path per project display name, reused by a plain Save.
-    ///
-    /// A document's display name is the GUI's identity for it; the platform
-    /// path behind that identity stays in this adapter.
-    saves: Mutex<HashMap<String, PathBuf>>,
     /// Last written path per image format.
     last_exports: Mutex<HashMap<ExportFormat, PathBuf>>,
 }
@@ -29,20 +24,14 @@ pub(crate) struct DesktopFileBackend {
 impl FileBackend for DesktopFileBackend {
     fn start(&self, request: FileRequest) {
         let outcome = match request {
-            FileRequest::Open => self.open(),
+            FileRequest::Open => Self::open(),
             FileRequest::Save {
                 suggested_name,
                 contents,
                 target,
-            } => self.save(&suggested_name, &contents, target),
-            FileRequest::SaveExisting {
-                suggested_name,
-                contents,
-            } => match lock(&self.saves).get(&suggested_name).cloned() {
-                Some(path) => self.write_save(&path, &contents),
-                None => FileOutcome::Cancelled {
-                    kind: FileKind::Save,
-                },
+            } => Self::save(&suggested_name, &contents, target),
+            FileRequest::SaveExisting { .. } => FileOutcome::Cancelled {
+                kind: FileKind::Save,
             },
             FileRequest::Export {
                 format,
@@ -60,7 +49,7 @@ impl FileBackend for DesktopFileBackend {
 }
 
 impl DesktopFileBackend {
-    fn open(&self) -> FileOutcome {
+    fn open() -> FileOutcome {
         let Some(path) = rfd::FileDialog::new()
             .add_filter("Geodesic project", &[PROJECT_EXTENSION])
             .add_filter("GeoGebra archive", &["ggb"])
@@ -72,14 +61,7 @@ impl DesktopFileBackend {
         };
         let name = display_name(&path);
         match fs::read(&path) {
-            Ok(bytes) => {
-                // A .ggb archive is an import source, not a project document
-                // that a later Save may overwrite.
-                if document::is_project_name(&name) {
-                    lock(&self.saves).insert(name.clone(), path);
-                }
-                FileOutcome::Opened { name, bytes }
-            }
+            Ok(bytes) => FileOutcome::Opened { name, bytes },
             Err(error) => FileOutcome::Failed {
                 kind: FileKind::Open,
                 message: format!("could not read {}: {error}", path.display()),
@@ -87,32 +69,36 @@ impl DesktopFileBackend {
         }
     }
 
-    fn save(&self, suggested_name: &str, contents: &[u8], target: FileTarget) -> FileOutcome {
-        let existing = match target {
-            FileTarget::Current => lock(&self.saves).get(suggested_name).cloned(),
-            FileTarget::New => None,
-        };
-        let path = existing.or_else(|| {
+    fn save(suggested_name: &str, contents: &[u8], _target: FileTarget) -> FileOutcome {
+        Self::save_with_picker(contents, || {
             rfd::FileDialog::new()
                 .add_filter("Geodesic project", &[PROJECT_EXTENSION])
                 .set_file_name(suggested_name)
                 .save_file()
-                .map(|path| native_project_path(&path))
-        });
-        let Some(path) = path else {
+        })
+    }
+
+    fn save_with_picker(contents: &[u8], picker: impl FnOnce() -> Option<PathBuf>) -> FileOutcome {
+        let Some(selected) = picker() else {
             return FileOutcome::Cancelled {
                 kind: FileKind::Save,
             };
         };
-        self.write_save(&path, contents)
+        let path = native_project_path(&selected);
+        if path != selected && path.exists() {
+            return FileOutcome::Failed {
+                kind: FileKind::Save,
+                message: format!("choose {} explicitly to overwrite it", path.display()),
+            };
+        }
+        Self::write_save(&path, contents)
     }
 
-    /// Writes project bytes to a known path and remembers it for later saves.
-    fn write_save(&self, path: &Path, contents: &[u8]) -> FileOutcome {
+    /// Writes project bytes to the path selected for this interaction.
+    fn write_save(path: &Path, contents: &[u8]) -> FileOutcome {
         match fs::write(path, contents) {
             Ok(()) => {
                 let name = display_name(path);
-                lock(&self.saves).insert(name.clone(), path.to_owned());
                 FileOutcome::Saved { name }
             }
             Err(error) => FileOutcome::Failed {
@@ -250,6 +236,55 @@ mod tests {
             native_project_path(&PathBuf::from("diagram.txt")),
             PathBuf::from("diagram.geodesic.lisp"),
         );
+    }
+
+    #[test]
+    fn same_named_files_cannot_be_overwritten_without_choosing_them() {
+        let directory =
+            PathBuf::from("/tmp/opencode").join(format!("geodesic-targets-{}", std::process::id()));
+        std::fs::create_dir(&directory).expect("fresh directory");
+        let first = directory.join("first.geodesic.lisp");
+        let second = directory.join("second.geodesic.lisp");
+        std::fs::create_dir(&first).expect("first directory");
+        std::fs::create_dir(&second).expect("second directory");
+        let first = first.join("same.geodesic.lisp");
+        let second = second.join("same.geodesic.lisp");
+        std::fs::write(&first, b"first").expect("first file");
+        std::fs::write(&second, b"second").expect("second file");
+        let backend = DesktopFileBackend::default();
+        backend.start(FileRequest::SaveExisting {
+            suggested_name: "same.geodesic.lisp".to_owned(),
+            contents: b"wrong".to_vec(),
+        });
+        assert!(matches!(
+            backend.poll(),
+            Some(FileOutcome::Cancelled { .. })
+        ));
+        assert_eq!(std::fs::read(&first).expect("first retained"), b"first");
+        assert_eq!(std::fs::read(&second).expect("second retained"), b"second");
+        assert!(matches!(
+            DesktopFileBackend::save_with_picker(b"selected", || Some(second.clone())),
+            FileOutcome::Saved { .. }
+        ));
+        assert_eq!(std::fs::read(&first).expect("first retained"), b"first");
+        assert_eq!(std::fs::read(&second).expect("second updated"), b"selected");
+        assert!(matches!(
+            DesktopFileBackend::save_with_picker(b"wrong", || Some(
+                second.with_file_name("same.txt")
+            )),
+            FileOutcome::Failed { .. }
+        ));
+        assert_eq!(
+            std::fs::read(&second).expect("second retained"),
+            b"selected",
+        );
+        std::fs::remove_file(&first).expect("remove first");
+        std::fs::remove_file(&second).expect("remove second");
+        std::fs::remove_dir(first.parent().expect("first directory"))
+            .expect("remove first directory");
+        std::fs::remove_dir(second.parent().expect("second directory"))
+            .expect("remove second directory");
+        std::fs::remove_dir(directory).expect("remove directory");
     }
 
     #[test]

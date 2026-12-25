@@ -21,8 +21,8 @@ impl FileBackend for MemoryRecovery {
         None
     }
 
-    fn read_recovery(&self) -> Option<Vec<u8>> {
-        Some(self.0.clone())
+    fn read_recovery(&self) -> Result<Option<Vec<u8>>, String> {
+        Ok(Some(self.0.clone()))
     }
 }
 

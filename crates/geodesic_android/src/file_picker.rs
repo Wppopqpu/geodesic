@@ -110,12 +110,24 @@ fn pending_results() -> Arc<Mutex<VecDeque<PendingPickerResult>>> {
 /// Storage Access Framework backend.
 pub(crate) struct AndroidFileBackend {
     pending: Arc<Mutex<VecDeque<PendingPickerResult>>>,
+    recovery: Option<geodesic_gui::RecoveryStore>,
 }
 
 impl AndroidFileBackend {
     pub(crate) fn new() -> Self {
         Self {
             pending: pending_results(),
+            recovery: ANDROID_APP
+                .get()
+                .and_then(AndroidApp::internal_data_path)
+                .and_then(|directory| {
+                    let cache = cache_dir()?;
+                    Some(geodesic_gui::RecoveryStore::new(
+                        directory.join("recovery"),
+                        cache.join(RECOVERY_FILE),
+                        cache.join(LEGACY_RECOVERY_FILE),
+                    ))
+                }),
         }
     }
 }
@@ -195,35 +207,35 @@ impl FileBackend for AndroidFileBackend {
         Some(resolve(pending))
     }
 
-    fn read_recovery(&self) -> Option<Vec<u8>> {
-        fs::read(recovery_path()?).ok()
+    fn read_recovery(&self) -> Result<Option<Vec<u8>>, String> {
+        self.recovery
+            .as_ref()
+            .ok_or("the Android files directory is unavailable")?
+            .read()
     }
 
     fn write_recovery(&self, contents: &[u8]) -> Result<(), String> {
-        let path = recovery_path()
-            .ok_or_else(|| "the Android cache directory is unavailable".to_owned())?;
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
-        }
-        fs::write(&path, contents)
-            .map_err(|error| format!("could not write {}: {error}", path.display()))
+        self.recovery
+            .as_ref()
+            .ok_or("the Android files directory is unavailable")?
+            .write(contents)
     }
 
-    fn discard_recovery(&self) {
-        if let Some(path) = recovery_path() {
-            let _ = fs::remove_file(path);
-        }
+    fn recovery_isolated(&self) -> bool {
+        true
+    }
+
+    fn discard_recovery(&self) -> Result<(), String> {
+        self.recovery
+            .as_ref()
+            .ok_or("the Android files directory is unavailable")?
+            .discard()
     }
 }
 
 /// Name of the recovery copy inside the application cache directory.
-const RECOVERY_FILE: &str = "recovery.geodesic.lisp";
-
-/// Location of the recovery copy, kept beside the staged picker documents.
-fn recovery_path() -> Option<PathBuf> {
-    Some(cache_dir()?.join(RECOVERY_FILE))
-}
+const RECOVERY_FILE: &str = "recovery.workspace.json";
+const LEGACY_RECOVERY_FILE: &str = "recovery.geodesic.lisp";
 
 /// Stages bytes for Java to copy into the picked document.
 ///

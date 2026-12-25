@@ -94,9 +94,23 @@ worker, with the result applied on a later GUI frame.
 - Android implements it in `geodesic_android` with the Storage Access Framework.
   Java owns content URIs, and only operation codes, display names, and cache
   paths cross the JNI bridge. SVG and PNG retain separate last URIs.
-- `geodesic_android` also owns the recovery copy in the application cache
-  directory. `geodesic_gui` decides when to write or discard it; the file itself
-  never crosses JNI.
+- Native project creation requests `application/octet-stream` with the exact
+  `.geodesic.lisp` title so providers do not infer `.txt`. If a provider still
+  returns exactly `requestedName + ".txt"`, Java attempts `renameDocument`,
+  reapplies the URI grant to the returned URI, and verifies its display name
+  before writing. User-edited names that differ from that exact string are
+  preserved. SAF does not expose whether a user intentionally entered the exact
+  `requestedName + ".txt"` string, so that ambiguous case uses the same
+  verifiable repair path and fails explicitly when rename, collision handling,
+  URI permission, or writing cannot be confirmed; it is never reported as a
+  correctly named save.
+- `geodesic_android` owns recovery files in an application-private persistent
+  directory. Each process reserves a separate numbered workspace snapshot, so a
+  damaged or dismissed copy is never overwritten and legacy cache files remain
+  available for migration. Writes use a synced temporary file and atomic rename.
+  Touch platforms take periodic snapshots while the workspace is dirty and make
+  a bounded final lifecycle attempt; process death before that attempt, forced
+  termination, and power loss remain outside the guarantee.
 
 ## Text and fonts
 

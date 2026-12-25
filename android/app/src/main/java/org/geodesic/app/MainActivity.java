@@ -90,19 +90,24 @@ public class MainActivity extends GameActivity {
                             finishPending(STATUS_CANCELLED, null);
                             return;
                         }
-                        takePersistablePermission(uri, data.getFlags());
+                        int grantFlags = data.getFlags();
+                        takePersistablePermission(uri, grantFlags);
                         int operation = pendingOperation;
                         String requestedName = pendingDisplayName;
                         String cachePath = pendingCachePath;
                         clearPending();
                         fileWorker.execute(
-                                () -> completePicker(operation, uri, cachePath, requestedName));
+                                () ->
+                                        completePicker(
+                                                operation,
+                                                uri,
+                                                cachePath,
+                                                requestedName,
+                                                grantFlags));
                     });
 
     // Last document per writable kind, so a plain Save writes back without
     // asking again. The Rust side decides when the last location is reused.
-    private volatile Uri lastSaveUri;
-    private volatile String lastSaveName;
     private volatile Uri lastExportUri;
     private volatile String lastExportName;
     private volatile Uri lastPngUri;
@@ -208,18 +213,10 @@ public class MainActivity extends GameActivity {
                 launchOpen();
                 break;
             case OP_SAVE:
-                if (lastSaveUri != null) {
-                    Uri uri = lastSaveUri;
-                    String name = lastSaveName;
-                    String path = pendingCachePath;
-                    clearPending();
-                    fileWorker.execute(() -> writeBack(OP_SAVE, uri, name, path));
-                } else {
-                    launchCreate(OP_SAVE, displayName, MIME_PROJECT);
-                }
+                launchCreate(OP_SAVE, displayName, ProjectFileNamePolicy.CREATE_MIME_TYPE);
                 break;
             case OP_SAVE_AS:
-                launchCreate(OP_SAVE_AS, displayName, MIME_PROJECT);
+                launchCreate(OP_SAVE_AS, displayName, ProjectFileNamePolicy.CREATE_MIME_TYPE);
                 break;
             case OP_EXPORT:
                 if (lastExportUri != null) {
@@ -250,18 +247,8 @@ public class MainActivity extends GameActivity {
                 launchCreate(OP_EXPORT_PNG_AS, displayName, MIME_PNG);
                 break;
             case OP_SAVE_EXISTING:
-                // Automatic saves never open a picker. Without a remembered
-                // document the request is cancelled and Rust keeps a recovery
-                // copy instead.
-                if (lastSaveUri != null) {
-                    Uri uri = lastSaveUri;
-                    String name = lastSaveName;
-                    String path = pendingCachePath;
-                    clearPending();
-                    fileWorker.execute(() -> writeBack(OP_SAVE_EXISTING, uri, name, path));
-                } else {
-                    finishPending(STATUS_CANCELLED, null);
-                }
+                // No remembered URI is associated with a document identity.
+                finishPending(STATUS_CANCELLED, null);
                 break;
             default:
                 finishPending(STATUS_FAILED, "unknown file operation");
@@ -292,11 +279,11 @@ public class MainActivity extends GameActivity {
      * Runs on the file worker thread after the picker returns a document.
      *
      * {@code requestedName} is the title the create intent asked for.
-     * DocumentsUI may append the MIME type's default extension to it, which is
-     * undone here when the provider accepted exactly that name.
+     * A provider may still append ".txt" despite the opaque create MIME; that is
+     * undone here only when the provider returned exactly requestedName + ".txt".
      */
     private void completePicker(
-            int operation, Uri uri, String cachePath, String requestedName) {
+            int operation, Uri uri, String cachePath, String requestedName, int grantFlags) {
         if (operation == -1) {
             deleteCacheFile(cachePath);
             return;
@@ -312,10 +299,6 @@ public class MainActivity extends GameActivity {
                     }
                     copy(input, output);
                 }
-                if (isProjectName(name)) {
-                    lastSaveUri = uri;
-                    lastSaveName = name;
-                }
                 nativeFilePickerResult(operation, STATUS_OK, name, cache.getAbsolutePath());
             } else {
                 if ((operation == OP_EXPORT_PNG || operation == OP_EXPORT_PNG_AS)
@@ -328,23 +311,26 @@ public class MainActivity extends GameActivity {
                                 && uri.equals(lastExportUri))) {
                     throw new IOException("the selected location is already used by the other export format");
                 }
-                if (hasAppendedTxt(requestedName, name)) {
+                if (ProjectFileNamePolicy.hasProviderAppendedTxt(requestedName, name)) {
                     Uri renamed = renameDocument(uri, requestedName);
-                    if (renamed != null) {
-                        uri = renamed;
-                        name = displayName(uri);
+                    // The provider may return a new URI after a successful rename. Re-apply the
+                    // grant to that URI before opening its output stream.
+                    takePersistablePermission(renamed, grantFlags);
+                    String renamedName = displayName(renamed);
+                    if (ProjectFileNamePolicy.repairDecision(
+                                    requestedName, name, renamedName)
+                            != ProjectFileNamePolicy.RepairDecision.USE_RENAMED_NAME) {
+                        throw new IOException(
+                                "the provider did not preserve the requested project name");
                     }
+                    uri = renamed;
+                    name = renamedName;
                 }
                 writeCacheToUri(uri, cachePath);
-                if (operation == OP_SAVE
-                        || operation == OP_SAVE_AS
-                        || operation == OP_SAVE_EXISTING) {
-                    lastSaveUri = uri;
-                    lastSaveName = name;
-                } else if (operation == OP_EXPORT_PNG || operation == OP_EXPORT_PNG_AS) {
+                if (operation == OP_EXPORT_PNG || operation == OP_EXPORT_PNG_AS) {
                     lastPngUri = uri;
                     lastPngName = name;
-                } else {
+                } else if (operation == OP_EXPORT || operation == OP_EXPORT_AS) {
                     lastExportUri = uri;
                     lastExportName = name;
                 }
@@ -365,11 +351,7 @@ public class MainActivity extends GameActivity {
             writeCacheToUri(uri, cachePath);
             nativeFilePickerResult(operation, STATUS_OK, name, null);
         } catch (Exception error) {
-            // Forget a stale document so the next plain Save asks again.
-            if (operation == OP_SAVE || operation == OP_SAVE_EXISTING) {
-                lastSaveUri = null;
-                lastSaveName = null;
-            } else if (operation == OP_EXPORT) {
+            if (operation == OP_EXPORT) {
                 lastExportUri = null;
                 lastExportName = null;
             } else if (operation == OP_EXPORT_PNG) {
@@ -434,29 +416,24 @@ public class MainActivity extends GameActivity {
     }
 
     /**
-     * Whether the provider appended its default ".txt" extension to the name
-     * the create intent requested. A requested name that already ends in
-     * ".txt" is left alone, and so is a name the user edited in the picker,
-     * because the returned name then differs from requested + ".txt".
+     * Renames a freshly created document.
+     *
+     * <p>A provider that cannot rename is a failed save. Keeping the original ".txt" document and
+     * reporting success would make the native project appear to have been saved under the wrong
+     * format extension.
      */
-    private static boolean hasAppendedTxt(String requestedName, String returnedName) {
-        return requestedName != null
-                && !requestedName.endsWith(".txt")
-                && returnedName != null
-                && returnedName.equals(requestedName + ".txt");
-    }
-
-    /**
-     * Renames a freshly created document. Returns the renamed document, or
-     * null when the provider does not support renaming; the caller then keeps
-     * the original document and the save still succeeds.
-     */
-    private Uri renameDocument(Uri uri, String requestedName) {
+    private Uri renameDocument(Uri uri, String requestedName) throws IOException {
         try {
-            return DocumentsContract.renameDocument(getContentResolver(), uri, requestedName);
-        } catch (Exception ignored) {
-            // Unsupported providers and revoked permissions keep the old name.
-            return null;
+            Uri renamed = DocumentsContract.renameDocument(getContentResolver(), uri, requestedName);
+            if (renamed == null) {
+                throw new IOException("the provider could not rename the project document");
+            }
+            return renamed;
+        } catch (Exception error) {
+            if (error instanceof IOException) {
+                throw (IOException) error;
+            }
+            throw new IOException("could not rename the project document", error);
         }
     }
 
@@ -471,10 +448,6 @@ public class MainActivity extends GameActivity {
             }
             copy(input, output);
         }
-    }
-
-    private static boolean isProjectName(String name) {
-        return name.endsWith(".geodesic.lisp");
     }
 
     private static void deleteCacheFile(String path) {

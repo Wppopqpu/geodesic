@@ -8,7 +8,7 @@
 //! filesystem paths.
 
 use crate::document;
-use crate::state::{Document, DocumentId, GuiState};
+use crate::state::{DocumentId, GuiState};
 use bevy::prelude::Resource;
 use std::collections::VecDeque;
 
@@ -55,10 +55,8 @@ pub enum FileRequest {
         /// Whether the backend may reuse its last location.
         target: FileTarget,
     },
-    /// Write project text only to the backend's last location.
-    ///
-    /// Automatic saves use this so a pause can never open a file picker. The
-    /// backend reports [`FileOutcome::Cancelled`] when it has no location.
+    /// Write without a picker only when a backend can identify the document.
+    /// Current platform backends cancel because no reliable identity is available.
     SaveExisting {
         /// Default file name if a location is ever needed.
         suggested_name: String,
@@ -134,6 +132,7 @@ pub enum FileOutcome {
 pub(crate) struct FileCompletion {
     /// Document the request was made for; `None` for Open.
     pub(crate) document: Option<DocumentId>,
+    pub(crate) revision: Option<u64>,
     pub(crate) outcome: FileOutcome,
 }
 
@@ -153,9 +152,13 @@ pub trait FileBackend: Send + Sync {
     /// Reads the recovery copy an interrupted session left behind.
     ///
     /// Backends without a recovery location return `None`, which is also the
-    /// default. Android keeps the copy in the application cache directory.
-    fn read_recovery(&self) -> Option<Vec<u8>> {
-        None
+    /// default.
+    ///
+    /// # Errors
+    ///
+    /// Returns a user-facing error when the recovery location cannot be read.
+    fn read_recovery(&self) -> Result<Option<Vec<u8>>, String> {
+        Ok(None)
     }
 
     /// Writes or replaces the recovery copy.
@@ -168,8 +171,19 @@ pub trait FileBackend: Send + Sync {
         Err("recovery copies are not supported on this platform".to_owned())
     }
 
+    /// Whether each process writes separately from any copy offered at startup.
+    fn recovery_isolated(&self) -> bool {
+        false
+    }
+
     /// Deletes the recovery copy, if one exists.
-    fn discard_recovery(&self) {}
+    ///
+    /// # Errors
+    ///
+    /// Returns a user-facing error when the recovery copy cannot be discarded.
+    fn discard_recovery(&self) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// A save waiting behind the in-flight interaction.
@@ -177,6 +191,7 @@ pub trait FileBackend: Send + Sync {
 struct QueuedSave {
     document: DocumentId,
     request: FileRequest,
+    revision: Option<u64>,
 }
 
 /// Bevy resource owning the backend and the one in-flight request.
@@ -186,6 +201,7 @@ pub(crate) struct FileService {
     pending: Option<FileKind>,
     /// Document the in-flight request belongs to; `None` for Open.
     pending_document: Option<DocumentId>,
+    pending_revision: Option<u64>,
     /// Saves waiting for the in-flight save, in request order.
     ///
     /// Saves never run concurrently. A newer request for the same document
@@ -200,6 +216,7 @@ impl FileService {
             backend,
             pending: None,
             pending_document: None,
+            pending_revision: None,
             queued_saves: VecDeque::new(),
         }
     }
@@ -233,12 +250,24 @@ impl FileService {
     /// dropped: the newest request for that document replaces its queued one
     /// and starts when the current save completes. A save still cannot jump
     /// ahead of an open or export interaction.
+    #[cfg(test)]
     pub(crate) fn request_save(
         &mut self,
         document: DocumentId,
         suggested_name: String,
         contents: Vec<u8>,
         target: FileTarget,
+    ) -> bool {
+        self.request_save_revision(document, suggested_name, contents, target, None)
+    }
+
+    fn request_save_revision(
+        &mut self,
+        document: DocumentId,
+        suggested_name: String,
+        contents: Vec<u8>,
+        target: FileTarget,
+        revision: Option<u64>,
     ) -> bool {
         self.queue_save(
             document,
@@ -247,11 +276,13 @@ impl FileService {
                 contents,
                 target,
             },
+            revision,
         )
     }
 
     /// Requests a save of one document to its last location only, never a
     /// picker.
+    #[cfg(test)]
     pub(crate) fn request_save_existing(
         &mut self,
         document: DocumentId,
@@ -264,18 +295,31 @@ impl FileService {
                 suggested_name,
                 contents,
             },
+            None,
         )
     }
 
     /// Starts a save, or queues it behind the in-flight save.
-    fn queue_save(&mut self, document: DocumentId, request: FileRequest) -> bool {
+    fn queue_save(
+        &mut self,
+        document: DocumentId,
+        request: FileRequest,
+        revision: Option<u64>,
+    ) -> bool {
         match self.pending {
-            None => self.start(request, Some(document)),
+            None => {
+                let started = self.start(request, Some(document));
+                self.pending_revision = revision;
+                started
+            }
             Some(FileKind::Save) => {
                 self.queued_saves
                     .retain(|queued| queued.document != document);
-                self.queued_saves
-                    .push_back(QueuedSave { document, request });
+                self.queued_saves.push_back(QueuedSave {
+                    document,
+                    request,
+                    revision,
+                });
                 true
             }
             Some(FileKind::Open | FileKind::Export) => false,
@@ -308,6 +352,7 @@ impl FileService {
         self.pending = None;
         Some(FileCompletion {
             document: self.pending_document.take(),
+            revision: self.pending_revision.take(),
             outcome,
         })
     }
@@ -325,11 +370,12 @@ impl FileService {
         };
         self.pending = Some(queued.request.kind());
         self.pending_document = Some(queued.document);
+        self.pending_revision = queued.revision;
         self.backend.start(queued.request);
     }
 
     /// Reads the recovery copy an interrupted session left behind.
-    pub(crate) fn read_recovery(&self) -> Option<Vec<u8>> {
+    pub(crate) fn read_recovery(&self) -> Result<Option<Vec<u8>>, String> {
         self.backend.read_recovery()
     }
 
@@ -338,9 +384,13 @@ impl FileService {
         self.backend.write_recovery(contents)
     }
 
+    pub(crate) fn recovery_isolated(&self) -> bool {
+        self.backend.recovery_isolated()
+    }
+
     /// Deletes the recovery copy, if one exists.
-    pub(crate) fn discard_recovery(&self) {
-        self.backend.discard_recovery();
+    pub(crate) fn discard_recovery(&self) -> Result<(), String> {
+        self.backend.discard_recovery()
     }
 }
 
@@ -385,13 +435,17 @@ pub(crate) fn export_document(
 /// Cancellation leaves the document and its message untouched; failures and
 /// invalid documents report an error without replacing the current project.
 pub(crate) fn apply_outcome(state: &mut GuiState, completion: FileCompletion) {
-    let FileCompletion { document, outcome } = completion;
+    let FileCompletion {
+        document,
+        revision,
+        outcome,
+    } = completion;
     match outcome {
         FileOutcome::Opened { name, bytes } => match document::load_project(&name, &bytes) {
             Ok((project, message)) => state.open_document(project, name, message),
             Err(error) => state.message = format!("error: {error}"),
         },
-        FileOutcome::Saved { name } => apply_saved(state, document, &name),
+        FileOutcome::Saved { name } => apply_saved(state, document, revision, &name),
         FileOutcome::Exported { name } => state.message = format!("exported {name}"),
         FileOutcome::Cancelled { kind } => apply_interrupted_save(state, document, kind, None),
         FileOutcome::Failed { kind, message } => {
@@ -401,19 +455,30 @@ pub(crate) fn apply_outcome(state: &mut GuiState, completion: FileCompletion) {
 }
 
 /// Applies a completed save to the document that requested it.
-fn apply_saved(state: &mut GuiState, document: Option<DocumentId>, name: &str) {
+fn apply_saved(
+    state: &mut GuiState,
+    document: Option<DocumentId>,
+    revision: Option<u64>,
+    name: &str,
+) {
     let Some(id) = document else {
         state.message = format!("saved {name}");
         return;
     };
     if let Some(open) = state.workspace.document_mut(id) {
-        open.finish_save(true);
+        if let Some(revision) = revision {
+            open.persisted_revision = revision;
+        }
         open.document_name = Some(name.to_owned());
     }
     state.message = format!("saved {name}");
     if state.close_after_save == Some(id) {
         state.close_after_save = None;
-        match state.workspace.document(id).map(Document::is_dirty) {
+        match state
+            .workspace
+            .document(id)
+            .map(|document| document.is_dirty() || !document.project_is_editable())
+        {
             Some(false) => {
                 state.workspace.close(id);
             }
@@ -439,9 +504,6 @@ fn apply_interrupted_save(
     let Some(id) = document else {
         return;
     };
-    if let Some(open) = state.workspace.document_mut(id) {
-        open.finish_save(false);
-    }
     if state.close_after_save == Some(id) {
         state.close_after_save = None;
     }
@@ -460,7 +522,11 @@ pub(crate) enum CloseChoice {
 
 /// Asks to close a tab: dirty documents wait for a choice, clean ones close.
 pub(crate) fn request_close(state: &mut GuiState, id: DocumentId) {
-    if state.workspace.document(id).is_some_and(Document::is_dirty) {
+    if state
+        .workspace
+        .document(id)
+        .is_some_and(|document| document.is_dirty() || !document.project_is_editable())
+    {
         state.close_prompt = Some(id);
     } else {
         state.workspace.close(id);
@@ -514,6 +580,10 @@ pub(crate) fn save_document(
     let Some(document) = state.workspace.document(id) else {
         return false;
     };
+    if !document.project_is_editable() {
+        "error: resolve or discard the Lisp draft before saving".clone_into(&mut state.message);
+        return false;
+    }
     let suggested_name = document::project_file_name(document.document_name.as_deref());
     let contents = match document::save_project(&document.project) {
         Ok(contents) => contents,
@@ -522,25 +592,14 @@ pub(crate) fn save_document(
             return false;
         }
     };
-    let target = if choose_path
-        || document.document_name.is_none()
-        || document
-            .document_name
-            .as_deref()
-            .is_some_and(document::is_archive_name)
-    {
-        FileTarget::New
-    } else {
-        FileTarget::Current
-    };
-    if let Some(document) = state.workspace.document_mut(id) {
-        document.begin_save();
-    }
-    if files.request_save(id, suggested_name, contents, target) {
+    // Backends currently identify locations by a global URI or display name,
+    // neither of which identifies this document. Always ask until the backend
+    // can bind a location to DocumentId.
+    let _ = choose_path;
+    let target = FileTarget::New;
+    let revision = document.edit_revision;
+    if files.request_save_revision(id, suggested_name, contents, target, Some(revision)) {
         return true;
-    }
-    if let Some(document) = state.workspace.document_mut(id) {
-        document.abandon_save();
     }
     "a file dialog is already open".clone_into(&mut state.message);
     false

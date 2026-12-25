@@ -22,7 +22,7 @@ pub(super) fn show_recovery_prompt(
 ) {
     // The recovery prompt is a touch affordance; desktop entry points keep
     // their existing chrome.
-    if !platform.touch {
+    if !platform.touch || !prompt.is_open() {
         return;
     }
     let Some(project) = prompt.project() else {
@@ -41,7 +41,11 @@ pub(super) fn show_recovery_prompt(
             ui.set_max_width(420.0);
             ui.heading("Recover unsaved work");
             ui.label("Geodesic found unsaved work from an interrupted session.");
-            ui.weak(format!("{object_count} object(s) can be restored"));
+            ui.weak(format!(
+                "{} document(s); {object_count} object(s) in the active document",
+                prompt.document_count(),
+            ));
+            ui.weak("Undo and redo history cannot be restored.");
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui

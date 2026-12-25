@@ -159,7 +159,11 @@ fn oversized_png_reports_limit_without_starting_picker() {
 
 /// A completion for a request made for one document.
 fn completion(document: Option<DocumentId>, outcome: FileOutcome) -> FileCompletion {
-    FileCompletion { document, outcome }
+    FileCompletion {
+        document,
+        revision: None,
+        outcome,
+    }
 }
 
 /// Two open documents, with the first one active.
@@ -188,7 +192,7 @@ fn assert_save_request(request: &FileRequest, name: &str, project: &Project) {
             contents: crate::geodesic_io::save(project)
                 .expect("project serializes")
                 .into_bytes(),
-            target: FileTarget::Current,
+            target: FileTarget::New,
         },
     );
 }
@@ -208,6 +212,43 @@ fn complete_save(
     apply_outcome(state, outcome);
     files.start_queued_save();
     document
+}
+
+#[test]
+fn queued_save_completion_tracks_the_written_revision_even_when_next_save_fails() {
+    let (mut files, backend) = service();
+    let (mut state, id) = dirty_document();
+    assert!(super::save_document(&mut state, &mut files, id, false));
+    state.sync_lisp_draft();
+    assert!(super::save_document(&mut state, &mut files, id, false));
+    complete_save(&mut state, &mut files, &backend, "first.lisp");
+    assert!(
+        state.is_dirty(),
+        "first save must not persist the queued revision",
+    );
+    backend.complete(FileOutcome::Failed {
+        kind: FileKind::Save,
+        message: "write failed".to_owned(),
+    });
+    apply_outcome(&mut state, files.poll().expect("failed save"));
+    assert!(
+        state.is_dirty(),
+        "failed queued save must leave newer edits dirty",
+    );
+}
+
+#[test]
+fn close_after_save_keeps_a_draft_edited_during_the_picker() {
+    let (mut files, backend) = service();
+    let (mut state, id) = dirty_document();
+    request_close(&mut state, id);
+    apply_close_choice(&mut state, &mut files, id, CloseChoice::Save);
+    state.lisp_draft.source = "(incomplete".to_owned();
+    state.edit_lisp_draft(1.0);
+    complete_save(&mut state, &mut files, &backend, "saved.lisp");
+    let document = state.workspace.document(id).expect("draft remains open");
+    assert_eq!(document.lisp_draft.source, "(incomplete");
+    assert!(!document.project_is_editable());
 }
 
 #[test]
@@ -628,6 +669,48 @@ fn save_all_saves_every_dirty_document_in_tab_order() {
     );
     assert!(!state.workspace.has_dirty());
     assert_eq!(state.workspace.documents().count(), 2);
+}
+
+#[test]
+fn same_named_documents_always_choose_their_own_save_target() {
+    let (mut state, first, second) = two_documents();
+    for id in [first, second] {
+        let document = state.workspace.document_mut(id).expect("document");
+        document.document_name = Some("same.geodesic.lisp".to_owned());
+        document.sync_lisp_draft();
+    }
+    let (mut files, backend) = service();
+    assert_eq!(save_all(&mut state, &mut files), 2);
+    assert_save_request(
+        &backend.requests()[0],
+        "same.geodesic.lisp",
+        &state.workspace.document(first).expect("first").project,
+    );
+    assert_eq!(
+        complete_save(&mut state, &mut files, &backend, "same.geodesic.lisp"),
+        first,
+    );
+    assert_save_request(
+        &backend.requests()[1],
+        "same.geodesic.lisp",
+        &state.workspace.document(second).expect("second").project,
+    );
+}
+
+#[test]
+fn pending_lisp_draft_cannot_be_silently_saved_or_closed() {
+    let mut state = GuiState::default();
+    let id = state.workspace.active_id();
+    state.lisp_draft.source = "(incomplete".to_owned();
+    state.edit_lisp_draft(1.0);
+    let (mut files, backend) = service();
+    assert!(!super::save_document(&mut state, &mut files, id, false));
+    assert_eq!(backend.requests(), Vec::<FileRequest>::new());
+    assert!(state.workspace.has_dirty());
+    assert_eq!(save_all(&mut state, &mut files), 0);
+    request_close(&mut state, id);
+    assert_eq!(state.close_prompt, Some(id));
+    assert_eq!(state.lisp_draft.source, "(incomplete");
 }
 
 #[test]

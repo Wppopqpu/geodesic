@@ -40,7 +40,7 @@ errors.
 | `ETCExtraversion` | An algebraic formula context relative to the original ordered vertices, not a new Euclidean triangle. In the A/B/C mode the corresponding side and angle are negated, the other angles become their supplements, and area is negated; semiperimeter and inradius use the signed values, while circumradius is unchanged. Trilinears convert using the signed sides. |
 | `PerpendicularFoot` | The orthogonal projection of a point onto the supporting line of a line, segment, or ray; on a bounded track the foot may lie outside it. |
 | `AffineConic` | The supported real affine locus of a projective conic: a circle, ellipse, hyperbola, or parabola, with parametric sampling used by renderers. |
-| `RecoveryCopy` | A project document written automatically to the platform cache directory when a session could not persist its latest edits; the next start offers to restore it. |
+| `RecoveryCopy` | A workspace snapshot written to an application-private persistent session file; dirty work is periodically and at lifecycle boundaries offered on the next start. Legacy copies contain one project, and undo/redo history is not part of a copy. |
 
 Avoid overloaded terms such as "entity", "node", or "element" when one of
 the domain terms above is more precise.

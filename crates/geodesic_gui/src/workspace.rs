@@ -55,8 +55,6 @@ pub(crate) struct Document {
     pub(crate) edit_revision: u64,
     /// Revision last written to a document or adopted when one opened.
     pub(crate) persisted_revision: u64,
-    /// Revision captured by the save currently in flight.
-    pub(crate) saving_revision: Option<u64>,
 }
 
 impl Document {
@@ -79,7 +77,6 @@ impl Document {
             regular_polygon_input: None,
             edit_revision: 0,
             persisted_revision: 0,
-            saving_revision: None,
         }
     }
 
@@ -254,14 +251,16 @@ impl Workspace {
     pub(crate) fn dirty_ids(&self) -> Vec<DocumentId> {
         self.documents
             .iter()
-            .filter(|document| document.is_dirty())
+            .filter(|document| document.is_dirty() || !document.project_is_editable())
             .map(|document| document.id)
             .collect()
     }
 
     /// Whether any open document has unsaved changes.
     pub(crate) fn has_dirty(&self) -> bool {
-        self.documents.iter().any(Document::is_dirty)
+        self.documents
+            .iter()
+            .any(|document| document.is_dirty() || !document.project_is_editable())
     }
 }
 
@@ -344,34 +343,9 @@ impl Document {
         self.edit_revision = self.edit_revision.wrapping_add(1);
     }
 
-    /// Records the revision the next save request writes.
-    pub(crate) fn begin_save(&mut self) {
-        self.saving_revision = Some(self.edit_revision);
-    }
-
-    /// Applies a completed save.
-    ///
-    /// Success persists the captured revision; a failure leaves the document
-    /// dirty so the next automatic save retries it.
-    pub(crate) fn finish_save(&mut self, written: bool) {
-        if written {
-            if let Some(revision) = self.saving_revision.take() {
-                self.persisted_revision = revision;
-            }
-        } else {
-            self.saving_revision = None;
-        }
-    }
-
-    /// Drops a save request which never reached the backend.
-    pub(crate) fn abandon_save(&mut self) {
-        self.saving_revision = None;
-    }
-
     /// Treats the current document as persisted, for example after opening it.
     pub(crate) fn mark_clean(&mut self) {
         self.persisted_revision = self.edit_revision;
-        self.saving_revision = None;
     }
 
     /// Whether the formal project has changes which were not written yet.

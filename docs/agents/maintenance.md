@@ -136,11 +136,16 @@ Notes:
   context menu or dialog, then protect the document and move the task to the
   background.
 - `MainActivity` reports pause and stop before the native event loop suspends.
-  The final Bevy update saves a dirty active project to its document, or leaves
-  a recovery copy at `cache/recovery.geodesic.lisp` for an untitled active
-  project. The next start offers to restore or discard that copy. Only the
-  active tab is autosaved or restored in phase A; other dirty tabs stay in
-  memory and are not written to the recovery copy.
+  The Bevy update writes dirty workspace snapshots periodically and on lifecycle
+  requests to numbered files below the private `files/recovery/` directory,
+  without writing any original document. Legacy
+  `cache/recovery.workspace.json` and `cache/recovery.geodesic.lisp` remain
+  separate migration sources. Every write is synced and atomically renamed;
+  unreadable and dismissed copies remain on disk, while a discard marker
+  prevents them from reappearing. Recovery does not persist undo/redo history or
+  platform file identities; explicit saves ask for a destination. A bounded
+  lifecycle wait is best effort: process death before a GUI update, force-stop,
+  and power loss can still lose edits. Device behavior remains unverified.
 
 ## Running on the tablet
 

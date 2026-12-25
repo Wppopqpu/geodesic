@@ -6,8 +6,9 @@
 //! protects the document and asks the platform to leave, and a pause or stop
 //! protects the document. Nothing in this module depends on Android.
 
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Condvar, Mutex, OnceLock};
+use std::time::Duration;
 
 use bevy::prelude::{Res, ResMut};
 
@@ -23,6 +24,9 @@ static BACK_REQUESTS: AtomicU32 = AtomicU32::new(0);
 
 /// Pending pause or stop events, coalesced by a counter.
 static AUTOSAVE_REQUESTS: AtomicU32 = AtomicU32::new(0);
+static AUTOSAVE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+static AUTOSAVE_COMPLETED: Mutex<u64> = Mutex::new(0);
+static AUTOSAVE_WAKE: Condvar = Condvar::new();
 
 /// Records one back-key press from the host activity.
 ///
@@ -36,7 +40,28 @@ pub fn request_back() {
 /// `MainActivity` calls this through the `geodesic_android` JNI bridge before
 /// the event loop suspends, so the final update can protect the document.
 pub fn request_autosave() {
+    AUTOSAVE_SEQUENCE.fetch_add(1, Ordering::AcqRel);
     AUTOSAVE_REQUESTS.fetch_add(1, Ordering::Release);
+}
+
+/// Requests a final snapshot and waits at most `timeout` for the GUI to attempt it.
+///
+/// A timeout or a failed write does not imply the latest edits were saved.
+pub fn request_autosave_and_wait(timeout: Duration) {
+    let sequence = AUTOSAVE_SEQUENCE.fetch_add(1, Ordering::AcqRel) + 1;
+    AUTOSAVE_REQUESTS.fetch_add(1, Ordering::Release);
+    let completed = AUTOSAVE_COMPLETED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _ = AUTOSAVE_WAKE.wait_timeout_while(completed, timeout, |completed| *completed < sequence);
+}
+
+pub(crate) fn complete_autosave(sequence: u64) {
+    let mut completed = AUTOSAVE_COMPLETED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    *completed = (*completed).max(sequence);
+    AUTOSAVE_WAKE.notify_all();
 }
 
 /// Registers how the adapter leaves the activity, for example by moving the
@@ -202,8 +227,9 @@ pub(crate) fn handle_platform_requests(
         return;
     }
     if take_autosave_request() {
+        let sequence = AUTOSAVE_SEQUENCE.load(Ordering::Acquire);
         state.reconcile_lisp_draft(f64::INFINITY);
-        autosave.trigger();
+        autosave.trigger_lifecycle(sequence);
     }
     if take_back_request() {
         let action = decide_back(back_surfaces(&state, recovery.is_open()));
