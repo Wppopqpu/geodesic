@@ -40,7 +40,14 @@ impl MathTypesetting {
 #[derive(Clone)]
 struct TypesetFormula {
     shapes: Vec<egui::Shape>,
-    rect: egui::Rect,
+    metrics: LatexMetrics,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct LatexMetrics {
+    pub(crate) rect: egui::Rect,
+    /// Distance from the layout origin to the actual ink top, in points.
+    pub(crate) ink_top: f32,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -58,18 +65,18 @@ struct MetricKey {
 
 enum CachedRect {
     Miss,
-    Hit(Option<egui::Rect>),
+    Hit(Option<LatexMetrics>),
 }
 
 #[derive(Default)]
 struct FormulaMetrics {
-    entries: HashMap<MetricKey, Option<egui::Rect>>,
+    entries: HashMap<MetricKey, Option<LatexMetrics>>,
     insertion_order: VecDeque<MetricKey>,
     full_misses: u8,
 }
 
 impl FormulaMetrics {
-    fn insert(&mut self, key: MetricKey, rect: Option<egui::Rect>) {
+    fn insert(&mut self, key: MetricKey, metrics: Option<LatexMetrics>) {
         if key.latex.len() > MAX_METRIC_SOURCE_BYTES || self.entries.contains_key(&key) {
             return;
         }
@@ -86,7 +93,7 @@ impl FormulaMetrics {
             }
         }
         self.insertion_order.push_back(key.clone());
-        self.entries.insert(key, rect);
+        self.entries.insert(key, metrics);
     }
 }
 
@@ -124,7 +131,7 @@ fn remember_rect(latex: String, font_size_pt: i64, formula: Option<&TypesetFormu
         .get_or_init(|| Mutex::new(FormulaMetrics::default()))
         .lock()
     {
-        cache.insert(key, formula.map(|value| value.rect));
+        cache.insert(key, formula.map(|value| value.metrics));
     }
 }
 
@@ -171,9 +178,23 @@ fn typeset(
     // The egui backend sizes glyphs in device pixels (`em * pixels_per_point`),
     // but egui painters work in points. Ask for a ratio of one so the shapes
     // keep their logical size on every display.
-    let value = latex_rust::latex_to_shapes(latex, font, &options, egui::Pos2::ZERO, 1.0)
-        .ok()
-        .map(|(shapes, rect)| TypesetFormula { shapes, rect });
+    let ast = latex_rust::parse(latex).ok();
+    let value = ast.and_then(|ast| {
+        let tree = latex_rust::layout_with_em_size_pt(
+            &ast,
+            font,
+            latex_rust::MathStyle::Text,
+            &options.font_size_pt,
+        )
+        .ok()?;
+        let (shapes, rect) =
+            latex_rust::shapes(&tree, font, &options, egui::Pos2::ZERO, 1.0).ok()?;
+        let ink_top = svg_ink_top(&tree, font, font_size_pt).unwrap_or_default();
+        Some(TypesetFormula {
+            shapes,
+            metrics: LatexMetrics { rect, ink_top },
+        })
+    });
     remember_rect(latex.to_owned(), font_size_pt, value.as_ref());
     FORMULA_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
@@ -210,31 +231,51 @@ pub(crate) fn latex_size(
     font_size_pt: i64,
     color: egui::Color32,
 ) -> Option<egui::Vec2> {
-    latex_rect(font, latex, font_size_pt, color).map(|rect| rect.size())
+    latex_metrics(font, latex, font_size_pt, color).map(|metrics| metrics.rect.size())
 }
 
-/// Lays out `latex` and returns its ink rectangle in egui points.
-pub(crate) fn latex_rect(
+/// Lays out `latex` and returns its layout rectangle and dynamic ink top.
+pub(crate) fn latex_metrics(
     font: &latex_rust::MathFont,
     latex: &str,
     font_size_pt: i64,
     color: egui::Color32,
-) -> Option<egui::Rect> {
+) -> Option<LatexMetrics> {
     if let CachedRect::Hit(rect) = cached_rect(latex.to_owned(), font_size_pt) {
         return rect;
     }
-    typeset(font, latex, font_size_pt, color).map(|formula| formula.rect)
+    typeset(font, latex, font_size_pt, color).map(|formula| formula.metrics)
 }
 
 fn paint_formula(painter: &egui::Painter, formula: TypesetFormula, position: egui::Pos2) {
-    // Align the layout origin, not the ink bounds, so the canvas and the SVG
-    // exporter place the same formula at the same coordinates.
+    // Callers pass the layout origin. Caption placement adjusts that origin by
+    // the formula's dynamic ink top before reaching this function.
     let offset = position.to_vec2();
     let mut shapes = formula.shapes;
     for shape in &mut shapes {
         shape.translate(offset);
     }
     painter.extend(shapes);
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "LaTeX dimensions are converted to egui's f32 point coordinates."
+)]
+fn svg_ink_top(
+    tree: &latex_rust::MathBox,
+    font: &latex_rust::MathFont,
+    font_size_pt: i64,
+) -> Option<f32> {
+    let options = latex_rust::SvgOptions {
+        font_size_pt: latex_rust::Dim::from_i64(font_size_pt),
+        color: latex_rust::Color::rgb(0, 0, 0),
+        display: false,
+    };
+    let image = latex_rust::render_svg_with_metrics(tree, font, &options).ok()?;
+    let em = options.font_size_pt.to_dec_string().parse::<f64>().ok()?;
+    let height = tree.height.to_dec_string().parse::<f64>().ok()?;
+    Some((height * em - image.baseline_pt.to_dec_string().parse::<f64>().ok()?) as f32)
 }
 
 /// Paints one LaTeX formula and allocates its layout size.
@@ -258,10 +299,10 @@ pub(crate) fn paint_latex(
         return ui.add(egui::Label::new(egui::RichText::new(latex).monospace()).sense(sense));
     };
     if let CachedRect::Hit(cached) = cached_rect(latex.to_owned(), font_size_pt) {
-        let Some(rect) = cached else {
+        let Some(metrics) = cached else {
             return ui.add(egui::Label::new(egui::RichText::new(latex).monospace()).sense(sense));
         };
-        let (allocated, response) = ui.allocate_exact_size(rect.size(), sense);
+        let (allocated, response) = ui.allocate_exact_size(metrics.rect.size(), sense);
         if ui.is_rect_visible(allocated)
             && let Some(formula) = typeset(font, latex, font_size_pt, color)
         {
@@ -279,7 +320,7 @@ pub(crate) fn paint_latex(
     let Some(formula) = typeset(font, latex, font_size_pt, color) else {
         return ui.add(egui::Label::new(egui::RichText::new(latex).monospace()).sense(sense));
     };
-    let (allocated, response) = ui.allocate_exact_size(formula.rect.size(), sense);
+    let (allocated, response) = ui.allocate_exact_size(formula.metrics.rect.size(), sense);
     if !ui.is_rect_visible(allocated) {
         return response;
     }
@@ -761,9 +802,9 @@ fn complex(re: f64, im: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        FORMULA_CACHE, FormulaMetrics, MAX_FORMULA_METRICS, MAX_METRIC_SOURCE_BYTES,
+        FORMULA_CACHE, FormulaMetrics, LatexMetrics, MAX_FORMULA_METRICS, MAX_METRIC_SOURCE_BYTES,
         METRIC_ADMISSION_INTERVAL, MathTypesetting, MetricKey, TYPESET_MISSES, algebra_latex,
-        label_latex, latex_rect, typeset,
+        label_latex, latex_metrics, typeset,
     };
     use crate::geodesic_core::{
         Label, LineAngleBisectorBranch, LocusParameter, ObjectDefinition, ProjectivePoint,
@@ -795,7 +836,10 @@ mod tests {
                     latex: format!("x_{index}"),
                     font_size_pt: 11,
                 },
-                Some(egui::Rect::ZERO),
+                Some(LatexMetrics {
+                    rect: egui::Rect::ZERO,
+                    ink_top: 0.0,
+                }),
             );
         }
         assert_eq!(metrics.entries.len(), MAX_FORMULA_METRICS);
@@ -809,7 +853,10 @@ mod tests {
                     latex: format!("new_{index}"),
                     font_size_pt: 11,
                 },
-                Some(egui::Rect::ZERO),
+                Some(LatexMetrics {
+                    rect: egui::Rect::ZERO,
+                    ink_top: 0.0,
+                }),
             );
         }
         assert!(!metrics.entries.contains_key(&MetricKey {
@@ -832,9 +879,21 @@ mod tests {
         let white = typeset(&font, "x_{12345}", 11, egui::Color32::WHITE).expect("white");
         let red = typeset(&font, "x_{12345}", 11, egui::Color32::RED).expect("red");
         let larger = typeset(&font, "x_{12345}", 13, egui::Color32::WHITE).expect("larger");
-        assert_eq!(white.rect, red.rect);
+        assert_eq!(white.metrics.rect, red.metrics.rect);
         assert_ne!(format!("{:?}", white.shapes), format!("{:?}", red.shapes));
-        assert_ne!(white.rect, larger.rect);
+        assert_ne!(white.metrics.rect, larger.metrics.rect);
+    }
+
+    #[test]
+    fn caption_ink_top_uses_formula_geometry() {
+        let font = MathTypesetting::load().font.expect("embedded math font");
+        for latex in ["x^2", r"\frac{1}{2}"] {
+            let metrics =
+                latex_metrics(&font, latex, 16, egui::Color32::BLACK).expect("formula metrics");
+            assert!(metrics.rect.width() > 0.0, "{latex}");
+            assert!(metrics.rect.height() > 0.0, "{latex}");
+            assert!(metrics.ink_top.is_finite(), "{latex}");
+        }
     }
 
     #[test]
@@ -842,14 +901,18 @@ mod tests {
         const LATEX: &str = r"x_{87291}";
         let first = std::thread::spawn(|| {
             let font = MathTypesetting::load().font.expect("embedded math font");
-            latex_rect(&font, LATEX, 11, egui::Color32::WHITE).expect("layout")
+            latex_metrics(&font, LATEX, 11, egui::Color32::WHITE)
+                .expect("layout")
+                .rect
         })
         .join()
         .expect("first thread");
         let second = std::thread::spawn(|| {
             let font = MathTypesetting::load().font.expect("embedded math font");
             TYPESET_MISSES.with(|count| count.set(0));
-            let rect = latex_rect(&font, LATEX, 11, egui::Color32::RED).expect("cached layout");
+            let rect = latex_metrics(&font, LATEX, 11, egui::Color32::RED)
+                .expect("cached layout")
+                .rect;
             assert_eq!(TYPESET_MISSES.with(std::cell::Cell::get), 0);
             rect
         })

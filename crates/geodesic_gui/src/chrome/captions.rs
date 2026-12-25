@@ -9,6 +9,7 @@ struct Entry<'a> {
     caption: &'a str,
     anchor: egui::Pos2,
     ink: egui::Rect,
+    ink_top: f32,
     typeset: bool,
 }
 
@@ -140,14 +141,16 @@ fn caption_entry<'a>(
     )?;
     let anchor = egui::pos2(view.center.x + anchor.x, view.center.y - anchor.y);
     let size = crate::geodesic_presentation::CAPTION_FONT_SIZE_PT;
-    let (ink, typeset) = crate::math::latex_rect(font, caption, size, color).map_or_else(
-        || (plain_text_ink(caption, size), false),
-        |rect| (rect, true),
-    );
+    let (ink, ink_top, typeset) = crate::math::latex_metrics(font, caption, size, color)
+        .map_or_else(
+            || (plain_text_ink(caption, size), 0.0, false),
+            |metrics| (metrics.rect, metrics.ink_top, true),
+        );
     Some(Entry {
         caption,
         anchor,
         ink,
+        ink_top,
         typeset,
     })
 }
@@ -202,7 +205,7 @@ fn paint_caption(
     let ink_size = (f64::from(entry.ink.width()), f64::from(entry.ink.height()));
     let (x, y) = direction.corner(ink_size, 4.0);
     let corner = egui::pos2(entry.anchor.x + x as f32, entry.anchor.y + y as f32);
-    let position = corner - entry.ink.min.to_vec2();
+    let position = caption_layout_origin(corner, entry.ink, entry.ink_top);
     if entry.typeset
         && crate::math::paint_latex_at(
             painter,
@@ -222,6 +225,12 @@ fn paint_caption(
         egui::FontId::proportional(crate::geodesic_presentation::CAPTION_FONT_SIZE_PT as f32),
         color,
     );
+}
+
+/// Converts the desired ink corner into the layout origin expected by the
+/// LaTeX painter.
+fn caption_layout_origin(corner: egui::Pos2, ink: egui::Rect, ink_top: f32) -> egui::Pos2 {
+    corner - ink.min.to_vec2() - egui::vec2(0.0, ink_top)
 }
 
 /// Painter restricted to one pane's rectangle.
