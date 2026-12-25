@@ -15,8 +15,9 @@ pub use ggb::{ImportError, import_ggb};
 
 /// Current native document schema version.
 ///
-/// Version 16 stores canonical tangent definitions; version 15 stores shared intersection views; version 14 stores intersection
-/// branch anchors; version 13 adds ETC
+/// Version 17 stores common-tangent branch state; version 16 stores canonical
+/// tangent definitions; version 15 stores shared intersection views; version 14
+/// stores intersection branch anchors; version 13 adds ETC
 /// extraversions; version 12 adds diameter circles and
 /// perpendicular feet; version 11 adds persisted canvas display settings;
 /// version 8 adds general conic
@@ -25,4 +26,4 @@ pub use ggb::{ImportError, import_ggb};
 /// point-trajectory marks; version 4 adds LaTeX captions; version 3 stores
 /// point diameters and line widths independently in PostScript points;
 /// versions 1 and 2 used one shared size value.
-pub const SCHEMA_VERSION: u32 = 16;
+pub const SCHEMA_VERSION: u32 = 17;

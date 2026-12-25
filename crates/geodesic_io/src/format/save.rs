@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use geodesic_core::{Construction, Label, LocusParameter, ObjectDefinition};
+use geodesic_core::{
+    Construction, Label, LocusParameter, ObjectDefinition, TangentRenderability, TangentSide,
+};
 use geodesic_document::{Project, ProjectError};
 
 use crate::SCHEMA_VERSION;
@@ -21,6 +23,7 @@ pub fn save(project: &Project) -> Result<String, ProjectError> {
     write_definitions(&mut output, project)?;
     write_intersection_states(&mut output, project);
     write_intersection_views(&mut output, project);
+    write_common_tangent_states(&mut output, project);
     write_scripts(&mut output, project);
     write_styles(&mut output, project);
     write_annotations(&mut output, project);
@@ -67,6 +70,56 @@ fn write_intersection_states(output: &mut String, project: &Project) {
         }
         output.push(')');
     }
+}
+
+fn write_common_tangent_states(output: &mut String, project: &Project) {
+    for (first, second, anchors, groups) in project.construction.common_tangent_branch_states() {
+        let _ = write!(output, " (common_tangent_state {first} {second}");
+        for (anchor, group) in anchors.iter().zip(groups) {
+            output.push_str(" (slot");
+            if let Some(point) = anchor {
+                write_anchor(output, *point);
+            } else {
+                output.push_str(" none");
+            }
+            if let Some(group) = group {
+                let renderability = match group.renderability {
+                    TangentRenderability::Renderable => "renderable",
+                    TangentRenderability::NotRenderable => "not_renderable",
+                };
+                let side = match group.side {
+                    TangentSide::Outer => "outer",
+                    TangentSide::Inner => "inner",
+                    TangentSide::Unclassified => "unclassified",
+                };
+                let _ = write!(output, " {renderability} {side}");
+            } else {
+                output.push_str(" none none");
+            }
+            output.push(')');
+        }
+        output.push(')');
+    }
+}
+
+fn write_anchor(output: &mut String, point: geodesic_core::ProjectivePoint) {
+    let [x, y, z] = point
+        .normalized_coordinates()
+        .unwrap_or_else(|| point.coordinates());
+    let canonical = |value: f64| {
+        let value = (value * 1e15).round() / 1e15;
+        if value == 0.0 { 0.0 } else { value }
+    };
+    let _ = write!(
+        output,
+        " (point {} {} {} {} {} {})",
+        canonical(x.re),
+        canonical(x.im),
+        canonical(y.re),
+        canonical(y.im),
+        canonical(z.re),
+        canonical(z.im),
+    );
 }
 
 /// Writes every definition at most once, in dependency order.

@@ -1,4 +1,7 @@
-use geodesic_core::{GeoCommand, Label, LocusParameter, ProjectiveLine, ProjectivePoint};
+use geodesic_core::{
+    GeoCommand, Label, LocusParameter, ProjectiveLine, ProjectivePoint, TangentGroup,
+    TangentRenderability, TangentSide,
+};
 use geodesic_document::{
     Project, ProjectError, validate_marks, validate_style_references, validate_visibility,
 };
@@ -33,6 +36,7 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
         .set_legacy_intersection_order(version <= 13);
     let mut intersection_states = Vec::new();
     let mut intersection_views = Vec::new();
+    let mut common_tangent_states = Vec::new();
     for form in &root[2..] {
         let form = list(form, "project form")?;
         let head = form.first().and_then(lexpr::Value::as_symbol);
@@ -50,6 +54,13 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
                 ));
             }
             intersection_views.push(form);
+        } else if head == Some("common_tangent_state") {
+            if version < 17 {
+                return Err(ProjectError::Invalid(
+                    "common tangent state requires version 17".into(),
+                ));
+            }
+            common_tangent_states.push(form);
         } else if matches!(
             head,
             Some("tangent" | "tangent_from_point" | "common_tangent" | "mark_tangency")
@@ -65,13 +76,89 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
     project.construction.set_legacy_intersection_order(false);
     let restored = restore_intersection_states(&mut project, intersection_states, version)?;
     restore_intersection_views(&mut project, intersection_views, &restored, version)?;
-    if !restored.is_empty() {
+    let restored_common =
+        restore_common_tangent_states(&mut project, common_tangent_states, version)?;
+    if !restored.is_empty() || !restored_common.is_empty() || version < 17 {
         project.construction.initialize_intersection_branches();
     }
     validate_style_references(&project)?;
     validate_marks(&project)?;
     validate_visibility(&project)?;
     Ok(project)
+}
+
+fn restore_common_tangent_states(
+    project: &mut Project,
+    forms: Vec<Vec<lexpr::Value>>,
+    version: i64,
+) -> Result<std::collections::BTreeSet<(Label, Label)>, ProjectError> {
+    let mut seen = std::collections::BTreeSet::new();
+    for form in forms {
+        if form.len() != 7 {
+            return Err(ProjectError::Invalid(
+                "common tangent state requires exactly four slots".into(),
+            ));
+        }
+        let first = parse_label(&form, 1)?;
+        let second = parse_label(&form, 2)?;
+        let pair = (first.clone(), second.clone());
+        if version < 17 || first > second || !seen.insert(pair) {
+            return Err(ProjectError::Invalid(
+                "invalid common tangent state pair".into(),
+            ));
+        }
+        let mut anchors = Vec::with_capacity(4);
+        let mut groups = Vec::with_capacity(4);
+        for value in &form[3..] {
+            let slot = list(value, "common tangent slot")?;
+            if slot.len() != 4 || slot.first().and_then(lexpr::Value::as_symbol) != Some("slot") {
+                return Err(ProjectError::Invalid("invalid common tangent slot".into()));
+            }
+            anchors.push(parse_intersection_anchor(&slot[1])?);
+            groups.push(parse_tangent_group(&slot[2], &slot[3])?);
+        }
+        project
+            .construction
+            .restore_common_tangent_branches(&first, &second, anchors, groups)?;
+    }
+    Ok(seen)
+}
+
+fn parse_tangent_group(
+    renderability: &lexpr::Value,
+    side: &lexpr::Value,
+) -> Result<Option<TangentGroup>, ProjectError> {
+    let renderability = symbol(renderability)?;
+    let side = symbol(side)?;
+    if renderability == "none" || side == "none" {
+        if renderability == "none" && side == "none" {
+            return Ok(None);
+        }
+        return Err(ProjectError::Invalid(
+            "common tangent slot group is incomplete".into(),
+        ));
+    }
+    let renderability = match renderability {
+        "renderable" => TangentRenderability::Renderable,
+        "not_renderable" => TangentRenderability::NotRenderable,
+        _ => {
+            return Err(ProjectError::Invalid(
+                "invalid common tangent renderability".into(),
+            ));
+        }
+    };
+    let side = match side {
+        "outer" => TangentSide::Outer,
+        "inner" => TangentSide::Inner,
+        "unclassified" => TangentSide::Unclassified,
+        _ => {
+            return Err(ProjectError::Invalid("invalid common tangent side".into()));
+        }
+    };
+    Ok(Some(TangentGroup {
+        renderability,
+        side,
+    }))
 }
 
 fn restore_intersection_states(

@@ -281,10 +281,15 @@ impl Construction {
                     if (a == first && b == second) || (a == second && b == first),
             )
         });
+        let anchors_valid = anchors
+            .iter()
+            .zip(&groups)
+            .all(|(anchor, group)| anchor.is_some() == group.is_some());
         if !valid_pair
             || first > second
             || anchors.len() != 4
             || groups.len() != anchors.len()
+            || !anchors_valid
             || anchors
                 .iter()
                 .flatten()
@@ -294,6 +299,15 @@ impl Construction {
                 reason: "invalid pair, canonical order, slot count, or anchor".into(),
             });
         }
+        let anchors = anchors
+            .into_iter()
+            .map(|point| {
+                point.and_then(|point| {
+                    let [x, y, z] = point.normalized_coordinates()?;
+                    ProjectivePoint::new(x, y, z).ok()
+                })
+            })
+            .collect();
         let state = BranchState {
             anchors,
             slot_groups: groups,

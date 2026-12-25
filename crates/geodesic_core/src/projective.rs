@@ -171,7 +171,12 @@ impl ProjectivePoint {
     }
 
     /// Returns phase-normalized homogeneous coordinates when they are finite.
-    pub(crate) fn normalized_coordinates(self) -> Option<[ComplexCoordinate; 3]> {
+    /// Returns phase-normalized homogeneous coordinates when they are finite.
+    ///
+    /// The largest homogeneous component fixes both scale and phase, making
+    /// equivalent projective values deterministic at persistence boundaries.
+    #[must_use]
+    pub fn normalized_coordinates(self) -> Option<[ComplexCoordinate; 3]> {
         normalized(self.coordinates).ok()
     }
 

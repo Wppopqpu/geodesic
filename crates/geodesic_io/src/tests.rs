@@ -410,6 +410,208 @@ fn common_tangent_forms_validate_schema_and_indices() {
     );
 }
 
+fn common_tangent_source(version: u32, second_x: f64) -> String {
+    format!(
+        "(geodesic {version} \
+          (point O1 0 0) (point O2 {second_x} 0) \
+          (point A1 1 0) (point A2 {second_radius} 0) \
+          (circle_center_point first O1 A1) \
+          (circle_center_point second O2 A2) \
+          (common_tangent common_1 first second 1) \
+          (common_tangent common_2 first second 2) \
+          (common_tangent common_3 first second 3) \
+          (common_tangent common_4 first second 4))",
+        second_radius = second_x + 1.0,
+    )
+}
+
+fn common_tangent_lines(
+    project: &geodesic_document::Project,
+) -> Vec<geodesic_core::ProjectiveLine> {
+    let snapshot = project.construction.evaluate().expect("evaluation");
+    (1..=4)
+        .map(|index| {
+            let label = Label::parse(&format!("common_{index}")).expect("label");
+            let Some(geodesic_core::GeometricObject::Line(line)) = snapshot.object(&label) else {
+                panic!("common tangent {index}");
+            };
+            line
+        })
+        .collect()
+}
+
+fn equivalent_lines(
+    first: geodesic_core::ProjectiveLine,
+    second: geodesic_core::ProjectiveLine,
+) -> bool {
+    let [a, b, c] = first.coefficients();
+    let [x, y, z] = second.coefficients();
+    geodesic_core::ProjectivePoint::new(a, b, c)
+        .expect("line point")
+        .is_equivalent_to(geodesic_core::ProjectivePoint::new(x, y, z).expect("line point"))
+}
+
+#[test]
+fn common_tangent_branch_state_round_trips_without_swapping_slots() {
+    let project = load(&common_tangent_source(crate::SCHEMA_VERSION, 4.0)).expect("project");
+    let before = common_tangent_lines(&project);
+    let saved = save(&project);
+    assert!(
+        saved.contains("(common_tangent_state first second"),
+        "{saved}"
+    );
+    assert_eq!(saved.matches("(slot ").count(), 4, "{saved}");
+    let restored = load(&saved).expect("reload");
+    let after = common_tangent_lines(&restored);
+    assert!(
+        before
+            .into_iter()
+            .zip(after)
+            .all(|(first, second)| equivalent_lines(first, second)),
+        "common tangent slots changed after reload",
+    );
+    assert_eq!(save(&restored), saved);
+}
+
+#[test]
+fn repeated_common_tangent_slots_round_trip_with_multiplicity() {
+    let project = load(&common_tangent_source(crate::SCHEMA_VERSION, 2.0)).expect("project");
+    let saved = save(&project);
+    assert_eq!(saved.matches("(slot ").count(), 4, "{saved}");
+    let restored = load(&saved).expect("reload");
+    assert_eq!(save(&restored), saved);
+    let lines = common_tangent_lines(&restored);
+    assert!(
+        lines
+            .windows(2)
+            .any(|pair| equivalent_lines(pair[0], pair[1]))
+    );
+}
+
+#[test]
+fn swapped_common_tangent_input_has_canonical_state_pair() {
+    let source = common_tangent_source(crate::SCHEMA_VERSION, 4.0).replace(
+        "(common_tangent common_1 first second 1)",
+        "(common_tangent common_1 second first 1)",
+    );
+    let project = load(&source).expect("project");
+    let saved = save(&project);
+    assert!(
+        saved.contains("(common_tangent_state first second"),
+        "{saved}"
+    );
+    assert!(
+        !saved.contains("(common_tangent_state second first"),
+        "{saved}"
+    );
+    assert_eq!(save(&load(&saved).expect("reload")), saved);
+}
+
+#[test]
+fn common_tangent_state_normalizes_projective_anchors_before_save() {
+    let mut project = load(&common_tangent_source(crate::SCHEMA_VERSION, 4.0)).expect("project");
+    let Some((first, second, anchors, groups)) =
+        project.construction.common_tangent_branch_states().next()
+    else {
+        panic!("common tangent state");
+    };
+    let first = first.clone();
+    let second = second.clone();
+    let anchors = anchors
+        .iter()
+        .map(|anchor| {
+            anchor.map(|point| {
+                let [x, y, z] = point.coordinates();
+                geodesic_core::ProjectivePoint::new(x * 7.0, y * 7.0, z * 7.0)
+                    .expect("scaled anchor")
+            })
+        })
+        .collect();
+    let groups = groups.to_vec();
+    project
+        .construction
+        .restore_common_tangent_branches(&first, &second, anchors, groups)
+        .expect("restore scaled state");
+    let saved = save(&project);
+    let reopened = load(&saved).expect("reload");
+    assert_eq!(save(&reopened), saved);
+    assert!(saved.contains("(point 0 0 1 0 -1 0)"), "{saved}");
+    assert!(!saved.contains("(point 0 0 7 0 -7 0)"), "{saved}");
+}
+
+#[test]
+fn common_tangent_state_survives_preview_undo_and_redo_save() {
+    use geodesic_core::{GeoCommand, ProjectivePoint};
+
+    let mut project = load(&common_tangent_source(crate::SCHEMA_VERSION, 4.0)).expect("project");
+    let move_command = GeoCommand::MovePoint {
+        label: Label::parse("O2").expect("label"),
+        point: ProjectivePoint::real_affine(4.1, 0.0),
+    };
+    let preview = project
+        .construction
+        .preview_construction(move_command.clone(), None)
+        .expect("preview");
+    project
+        .construction
+        .apply_with_preview(move_command, &preview)
+        .expect("commit preview");
+    let committed = save(&project);
+    assert!(
+        committed.contains("(common_tangent_state first second"),
+        "{committed}"
+    );
+    load(&committed).expect("reload committed");
+
+    project.construction.undo().expect("undo");
+    let undone = save(&project);
+    assert!(
+        undone.contains("(common_tangent_state first second"),
+        "{undone}"
+    );
+    load(&undone).expect("reload undone");
+
+    project.construction.redo().expect("redo");
+    let redone = save(&project);
+    assert!(
+        redone.contains("(common_tangent_state first second"),
+        "{redone}"
+    );
+    assert_eq!(save(&load(&redone).expect("reload redone")), redone);
+}
+
+#[test]
+fn malformed_common_tangent_states_are_rejected() {
+    let definitions = common_tangent_source(crate::SCHEMA_VERSION, 4.0);
+    let definitions = definitions
+        .split("(common_tangent common_1")
+        .next()
+        .expect("definitions");
+    for state in [
+        "(common_tangent_state first second (slot none none none) (slot none none none) (slot none none none))",
+        "(common_tangent_state first second (slot (point 0 0 0 0 0 0) renderable outer) (slot none none none) (slot none none none) (slot none none none))",
+        "(common_tangent_state first second (slot none renderable outer) (slot none none none) (slot none none none) (slot none none none))",
+        "(common_tangent_state first second (slot none none none) (slot none none none) (slot none none none) (slot none invalid outer))",
+        "(common_tangent_state second first (slot none none none) (slot none none none) (slot none none none) (slot none none none))",
+        "(common_tangent_state first missing (slot none none none) (slot none none none) (slot none none none) (slot none none none))",
+    ] {
+        let source = format!("{definitions}{state})");
+        assert!(load(&source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn schema_16_common_tangents_migrate_with_initialized_branch_state() {
+    let project = load(&common_tangent_source(16, 4.0)).expect("legacy project");
+    let saved = save(&project);
+    assert!(saved.starts_with("(geodesic 17"), "{saved}");
+    assert!(
+        saved.contains("(common_tangent_state first second"),
+        "{saved}"
+    );
+    assert_eq!(save(&load(&saved).expect("reload")), saved);
+}
+
 #[test]
 fn round_trips_diameter_circles_and_perpendicular_feet() {
     let source = "(geodesic 12 (point A 0 0) (point B 4 0) (point P 1 3) (line_through AB A B) (circle_diameter c A B) (perpendicular_foot F P AB))";
