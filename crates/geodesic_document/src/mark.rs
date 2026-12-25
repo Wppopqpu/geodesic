@@ -1067,7 +1067,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_manual_marks_do_not_make_a_point_a_current_intersection() {
+    fn stale_manual_marks_rebind_the_remaining_intersection() {
         let mut project = project();
         project
             .construction
@@ -1104,7 +1104,7 @@ mod tests {
             .expect("move point off both loci");
         assert_eq!(
             marked_intersections(&project, &label("AB"), &label("circle")),
-            Vec::new(),
+            vec![label("R")],
         );
         assert!(
             project
@@ -1112,7 +1112,7 @@ mod tests {
                 .evaluate()
                 .expect("snapshot")
                 .object(&label("R"))
-                .is_none(),
+                .is_some(),
         );
     }
 
