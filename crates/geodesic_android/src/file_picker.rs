@@ -184,17 +184,30 @@ impl FileBackend for AndroidFileBackend {
                 suggested_name,
                 contents,
                 target,
-            } => stage_document(
-                match (format, target) {
-                    (ExportFormat::Svg, FileTarget::Current) => FileOperation::Export,
-                    (ExportFormat::Svg, FileTarget::New) => FileOperation::ExportAs,
-                    (ExportFormat::Png, FileTarget::Current) => FileOperation::ExportPng,
-                    (ExportFormat::Png, FileTarget::New) => FileOperation::ExportPngAs,
-                },
-                suggested_name,
-                &contents,
-            )
-            .map(|(operation, name, cache)| (operation, name, cache, None)),
+            } => match target {
+                FileTarget::Bound(FileLocation::Uri(location)) => {
+                    let operation = match format {
+                        ExportFormat::Svg => FileOperation::Export,
+                        ExportFormat::Png => FileOperation::ExportPng,
+                    };
+                    stage_document(operation, suggested_name, &contents)
+                        .map(|(operation, name, cache)| (operation, name, cache, Some(location)))
+                }
+                FileTarget::Bound(FileLocation::Path(_)) => {
+                    Err("a desktop path cannot be written by the Android backend".to_owned())
+                }
+                FileTarget::Current | FileTarget::New => {
+                    let operation = match (format, target) {
+                        (ExportFormat::Svg, FileTarget::Current) => FileOperation::Export,
+                        (ExportFormat::Svg, FileTarget::New) => FileOperation::ExportAs,
+                        (ExportFormat::Png, FileTarget::Current) => FileOperation::ExportPng,
+                        (ExportFormat::Png, FileTarget::New) => FileOperation::ExportPngAs,
+                        (_, FileTarget::Bound(_)) => unreachable!("bound target handled above"),
+                    };
+                    stage_document(operation, suggested_name, &contents)
+                        .map(|(operation, name, cache)| (operation, name, cache, None))
+                }
+            },
         };
         let (operation, display_name, cache_path, location) = match prepared {
             Ok(prepared) => prepared,
