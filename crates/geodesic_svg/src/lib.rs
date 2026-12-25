@@ -480,13 +480,19 @@ fn write_axis_labels(svg: &mut String, view: &ViewSpec) {
         bottom: view.half_height * 2.0 / view.world_per_pixel,
     };
     let color = parse_hex(&chrome.text_color);
+    let (left, _, _, top) = view.bounds();
     for label in axis_labels(view, area) {
+        // `axis_labels` returns logical pixels for the GUI overlay. SVG
+        // positions are world units with a y-down viewBox, so convert from
+        // the viewport's pixel origin before applying the text scale.
+        let x = left + label.x * view.world_per_pixel;
+        let y = -top + label.y * view.world_per_pixel;
         caption::write_math_at(
             svg,
             None,
             &label.text,
-            label.x,
-            label.y,
+            x,
+            y,
             11,
             color,
             &font,

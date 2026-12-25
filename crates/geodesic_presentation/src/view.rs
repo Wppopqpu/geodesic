@@ -293,7 +293,9 @@ impl AxisGeometry<'_> {
     }
 
     fn extend_x_labels(&self, labels: &mut Vec<AxisLabel>) {
-        let x_axis_y = self.window_height / 2.0 + self.view.center_y as f32 / self.scale;
+        let x_axis_y = self.area.top as f32
+            + self.window_height / 2.0
+            + self.view.center_y as f32 / self.scale;
         let label_y = if f64::from(x_axis_y) < self.area.top {
             self.area.top + 2.0
         } else if f64::from(x_axis_y) > self.area.bottom {
@@ -306,8 +308,9 @@ impl AxisGeometry<'_> {
             if value.abs() < self.grid * 0.5 {
                 continue;
             }
-            let screen_x =
-                self.window_width / 2.0 + (value - self.view.center_x as f32) / self.scale;
+            let screen_x = self.area.left as f32
+                + self.window_width / 2.0
+                + (value - self.view.center_x as f32) / self.scale;
             let visible = (self.area.left + AXIS_LABEL_MARGIN
                 ..=self.area.right - AXIS_LABEL_MARGIN)
                 .contains(&f64::from(screen_x));
@@ -323,7 +326,8 @@ impl AxisGeometry<'_> {
     }
 
     fn extend_y_labels(&self, labels: &mut Vec<AxisLabel>) {
-        let y_axis_x = self.window_width / 2.0 - self.view.center_x as f32 / self.scale;
+        let y_axis_x = self.area.left as f32 + self.window_width / 2.0
+            - self.view.center_x as f32 / self.scale;
         let label_x = if f64::from(y_axis_x) < self.area.left {
             self.area.left + 2.0
         } else if f64::from(y_axis_x) > self.area.right {
@@ -336,8 +340,8 @@ impl AxisGeometry<'_> {
             if value.abs() < self.grid * 0.5 {
                 continue;
             }
-            let screen_y =
-                self.window_height / 2.0 - (value - self.view.center_y as f32) / self.scale;
+            let screen_y = self.area.top as f32 + self.window_height / 2.0
+                - (value - self.view.center_y as f32) / self.scale;
             let visible = (self.area.top + AXIS_LABEL_MARGIN
                 ..=self.area.bottom - AXIS_LABEL_MARGIN)
                 .contains(&f64::from(screen_y));
@@ -349,6 +353,155 @@ impl AxisGeometry<'_> {
                 x: label_x,
                 y: f64::from(screen_y - 8.0),
             });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LabelArea, ViewSpec, axis_labels};
+
+    const OFFSET_AREA: LabelArea = LabelArea {
+        left: 224.0,
+        right: 1224.0,
+        top: 94.0,
+        bottom: 1094.0,
+    };
+
+    fn view(center_x: f64, center_y: f64) -> ViewSpec {
+        ViewSpec {
+            center_x,
+            center_y,
+            half_width: 10.0,
+            half_height: 10.0,
+            world_per_pixel: 0.02,
+            ..ViewSpec::default()
+        }
+    }
+
+    fn view_for_area(area: LabelArea, center_x: f64, center_y: f64, scale: f64) -> ViewSpec {
+        ViewSpec {
+            center_x,
+            center_y,
+            half_width: (area.right - area.left) * scale / 2.0,
+            half_height: (area.bottom - area.top) * scale / 2.0,
+            world_per_pixel: scale,
+            ..ViewSpec::default()
+        }
+    }
+
+    fn assert_label_origins_inside_area(area: LabelArea, labels: &[super::AxisLabel]) {
+        assert_ne!(labels.len(), 0);
+        for label in labels {
+            assert!(
+                (area.left..=area.right).contains(&label.x),
+                "{} x={} outside [{}, {}]",
+                label.text,
+                label.x,
+                area.left,
+                area.right,
+            );
+            assert!(
+                (area.top..=area.bottom).contains(&label.y),
+                "{} y={} outside [{}, {}]",
+                label.text,
+                label.y,
+                area.top,
+                area.bottom,
+            );
+        }
+    }
+
+    #[test]
+    fn axis_labels_use_the_absolute_label_area_origin() {
+        let labels = axis_labels(&view(1.0, -2.0), OFFSET_AREA);
+        assert_label_origins_inside_area(OFFSET_AREA, &labels);
+
+        let expected_x_axis_label_y = OFFSET_AREA.top + 400.0 + 3.0;
+        assert!(
+            labels
+                .iter()
+                .any(|label| (label.y - expected_x_axis_label_y).abs() < f64::EPSILON),
+            "x-axis labels did not follow the pane origin: {labels:?}",
+        );
+
+        let expected_y_axis_label_x = OFFSET_AREA.left + 450.0 + 3.0;
+        assert!(
+            labels
+                .iter()
+                .any(|label| (label.x - expected_y_axis_label_x).abs() < f64::EPSILON),
+            "y-axis labels did not follow the pane origin: {labels:?}",
+        );
+    }
+
+    #[test]
+    fn x_axis_labels_follow_the_edge_when_axis_is_outside() {
+        for (center_y, expected_y) in [
+            (-20.0, OFFSET_AREA.top + 2.0),
+            (20.0, OFFSET_AREA.bottom - 16.0),
+        ] {
+            let labels = axis_labels(&view(0.0, center_y), OFFSET_AREA);
+            assert_label_origins_inside_area(OFFSET_AREA, &labels);
+            assert!(
+                labels
+                    .first()
+                    .is_some_and(|label| (label.y - expected_y).abs() < f64::EPSILON),
+                "x-axis edge placement for center_y={center_y}: {labels:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn y_axis_labels_follow_the_edge_when_axis_is_outside() {
+        for (center_x, expected_x) in [
+            (20.0, OFFSET_AREA.left + 2.0),
+            (-20.0, OFFSET_AREA.right - 50.0),
+        ] {
+            let labels = axis_labels(&view(center_x, 0.0), OFFSET_AREA);
+            assert_label_origins_inside_area(OFFSET_AREA, &labels);
+            assert!(
+                labels
+                    .last()
+                    .is_some_and(|label| (label.x - expected_x).abs() < f64::EPSILON),
+                "y-axis edge placement for center_x={center_x}: {labels:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn axis_labels_keep_each_pane_origin_at_multiple_scales() {
+        let panes = [
+            OFFSET_AREA,
+            LabelArea {
+                left: 724.0,
+                right: 1224.0,
+                ..OFFSET_AREA
+            },
+        ];
+        for (scale, center_x, center_y) in [(0.01, 1.25, -0.75), (0.1, -3.0, 4.0)] {
+            for area in panes {
+                let view = view_for_area(area, center_x, center_y, scale);
+                let labels = axis_labels(&view, area);
+                assert_label_origins_inside_area(area, &labels);
+
+                let expected_x_axis_y =
+                    area.top + (area.bottom - area.top) / 2.0 + center_y / scale + 3.0;
+                assert!(
+                    labels
+                        .iter()
+                        .any(|label| (label.y - expected_x_axis_y).abs() < 1e-9),
+                    "x-axis labels lost pane origin at scale={scale}, area={area:?}: {labels:?}",
+                );
+
+                let expected_y_axis_x =
+                    area.left + (area.right - area.left) / 2.0 - center_x / scale + 3.0;
+                assert!(
+                    labels
+                        .iter()
+                        .any(|label| (label.x - expected_y_axis_x).abs() < 1e-9),
+                    "y-axis labels lost pane origin at scale={scale}, area={area:?}: {labels:?}",
+                );
+            }
         }
     }
 }

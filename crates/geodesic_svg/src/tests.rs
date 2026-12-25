@@ -192,6 +192,45 @@ fn chrome_is_only_drawn_when_requested() {
 }
 
 #[test]
+fn axis_labels_convert_shared_pixel_positions_to_svg_world_positions() {
+    let view = ViewSpec {
+        center_x: 1.0,
+        center_y: -2.0,
+        half_width: 10.0,
+        half_height: 10.0,
+        world_per_pixel: 0.02,
+        chrome: Some(geodesic_presentation::CanvasChrome {
+            background: "#ffffff".to_owned(),
+            grid: "#dddddd".to_owned(),
+            axes: "#333333".to_owned(),
+            text_color: "#111111".to_owned(),
+            show_grid: false,
+            show_axes: true,
+        }),
+    };
+    let area = geodesic_presentation::LabelArea {
+        left: 0.0,
+        right: view.half_width * 2.0 / view.world_per_pixel,
+        top: 0.0,
+        bottom: view.half_height * 2.0 / view.world_per_pixel,
+    };
+    let labels = geodesic_presentation::axis_labels(&view, area);
+    let label = labels.first().expect("x-axis label");
+    let (left, _, _, top) = view.bounds();
+    let expected_x = left + label.x * view.world_per_pixel;
+    let expected_y = -top + label.y * view.world_per_pixel;
+    let mut svg = String::new();
+    super::write_axis_labels(&mut svg, &view);
+    assert!(
+        svg.contains(&format!(
+            "translate({expected_x} {expected_y}) scale({})",
+            view.world_per_pixel
+        )),
+        "axis label stayed in pixels instead of SVG world units: {svg}",
+    );
+}
+
+#[test]
 fn hidden_grid_and_axes_are_not_drawn() {
     let project = geodesic_document::Project::default();
     let chrome = |show_grid, show_axes| geodesic_presentation::CanvasChrome {
