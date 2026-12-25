@@ -100,6 +100,43 @@ fn image_exports_route_same_view_at_double_scale_and_handle_cancellation() {
     assert_eq!(state.message, "error: permission denied");
 }
 
+#[test]
+fn cancelled_save_as_can_be_started_again_and_failed_save_keeps_document_dirty() {
+    let (mut files, backend) = service();
+    let (mut state, document) = dirty_document();
+
+    assert!(super::save_document(&mut state, &mut files, document, true));
+    backend.complete(FileOutcome::Cancelled {
+        kind: FileKind::Save,
+    });
+    apply_outcome(&mut state, files.poll().expect("cancelled save"));
+    assert!(!files.is_busy());
+    assert!(
+        state
+            .workspace
+            .document(document)
+            .expect("document")
+            .is_dirty(),
+    );
+
+    assert!(super::save_document(&mut state, &mut files, document, true));
+    backend.complete(FileOutcome::Failed {
+        kind: FileKind::Save,
+        message: "provider write failed".to_owned(),
+    });
+    apply_outcome(&mut state, files.poll().expect("failed save"));
+    assert!(!files.is_busy());
+    assert!(
+        state
+            .workspace
+            .document(document)
+            .expect("document")
+            .is_dirty(),
+    );
+    assert_eq!(backend.requests().len(), 2);
+    assert_eq!(state.message, "error: provider write failed");
+}
+
 fn assert_png_request(request: &FileRequest, svg: &str) {
     match request {
         FileRequest::Export {

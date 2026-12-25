@@ -6,6 +6,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+/// Prevent a corrupt recovery file from allocating unbounded memory at startup.
+const MAX_RECOVERY_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Per-session recovery files retain older and unreadable copies independently.
 pub struct RecoveryStore {
@@ -102,7 +104,7 @@ impl RecoveryStore {
             .selected
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(path.clone());
-        std::fs::read(&path)
+        read_recovery_path(&path)
             .map(Some)
             .map_err(|error| format!("could not read {}: {error}", path.display()))
     }
@@ -188,7 +190,7 @@ fn reserve_generation(directory: &Path, mut number: u64) -> Result<PathBuf, Stri
 /// Returns an error for any read failure other than a missing file.
 pub fn read_recovery_files(current: &Path, legacy: &Path) -> Result<Option<Vec<u8>>, String> {
     fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
-        match std::fs::read(path) {
+        match read_recovery_path(path) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(format!("could not read {}: {error}", path.display())),
@@ -198,6 +200,17 @@ pub fn read_recovery_files(current: &Path, legacy: &Path) -> Result<Option<Vec<u
         Some(bytes) => Ok(Some(bytes)),
         None => read(legacy),
     }
+}
+
+fn read_recovery_path(path: &Path) -> std::io::Result<Vec<u8>> {
+    let size = std::fs::metadata(path)?.len();
+    if size > MAX_RECOVERY_BYTES {
+        return Err(std::io::Error::other(format!(
+            "recovery copy exceeds the {} MiB limit",
+            MAX_RECOVERY_BYTES / (1024 * 1024),
+        )));
+    }
+    std::fs::read(path)
 }
 
 /// Writes a complete recovery snapshot before atomically replacing the old one.
@@ -310,6 +323,27 @@ mod tests {
         write_recovery_atomically(&path, b"next").expect("replacement");
         assert_eq!(std::fs::read(&path).expect("new snapshot"), b"next");
         std::fs::remove_file(path).expect("remove snapshot");
+        std::fs::remove_dir(directory).expect("remove directory");
+    }
+
+    #[test]
+    fn oversized_recovery_copy_is_rejected_before_reading() {
+        let directory = std::path::PathBuf::from("/tmp/opencode").join(format!(
+            "geodesic-recovery-limit-{}-{}",
+            std::process::id(),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed),
+        ));
+        std::fs::create_dir(&directory).expect("create directory");
+        let current = directory.join("current");
+        let legacy = directory.join("legacy");
+        let file = std::fs::File::create(&current).expect("create current");
+        file.set_len(MAX_RECOVERY_BYTES + 1)
+            .expect("make oversized file");
+
+        let error = read_recovery_files(&current, &legacy).expect_err("reject oversized copy");
+        assert!(error.contains("64 MiB limit"), "{error}");
+
+        std::fs::remove_file(current).expect("remove current");
         std::fs::remove_dir(directory).expect("remove directory");
     }
 }

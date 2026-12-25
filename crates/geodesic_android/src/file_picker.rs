@@ -24,7 +24,7 @@ use jni::{
     errors::ThrowRuntimeExAndDefault,
     jni_sig, jni_str,
     objects::{JObject, JString, Reference as _},
-    sys::{jint, jobject},
+    sys::{jint, jlong, jobject},
 };
 
 /// File interaction codes shared with `MainActivity`.
@@ -88,6 +88,7 @@ const STATUS_FAILED: jint = 2;
 
 /// One raw picker result from Java.
 struct PendingPickerResult {
+    request_id: u64,
     operation: jint,
     status: jint,
     /// Document name on success; an error message on failure.
@@ -100,6 +101,7 @@ static PENDING_RESULTS: OnceLock<Arc<Mutex<VecDeque<PendingPickerResult>>>> = On
 
 /// Distinguishes staged cache files within the process.
 static NEXT_CACHE_FILE: AtomicU64 = AtomicU64::new(0);
+static NEXT_REQUEST_ID: AtomicU64 = AtomicU64::new(1);
 
 fn pending_results() -> Arc<Mutex<VecDeque<PendingPickerResult>>> {
     PENDING_RESULTS
@@ -110,6 +112,7 @@ fn pending_results() -> Arc<Mutex<VecDeque<PendingPickerResult>>> {
 /// Storage Access Framework backend.
 pub(crate) struct AndroidFileBackend {
     pending: Arc<Mutex<VecDeque<PendingPickerResult>>>,
+    expected_request: Mutex<Option<u64>>,
     recovery: Option<geodesic_gui::RecoveryStore>,
 }
 
@@ -117,6 +120,7 @@ impl AndroidFileBackend {
     pub(crate) fn new() -> Self {
         Self {
             pending: pending_results(),
+            expected_request: Mutex::new(None),
             recovery: ANDROID_APP
                 .get()
                 .and_then(AndroidApp::internal_data_path)
@@ -135,10 +139,13 @@ impl AndroidFileBackend {
 impl FileBackend for AndroidFileBackend {
     fn start(&self, request: FileRequest) {
         let kind = request.kind();
+        let request_id = NEXT_REQUEST_ID.fetch_add(1, Ordering::Relaxed);
+        *lock(&self.expected_request) = Some(request_id);
         let Some(app) = ANDROID_APP.get() else {
             fail(
                 &self.pending,
                 kind,
+                request_id,
                 "the Android activity is not available".to_owned(),
             );
             return;
@@ -181,7 +188,7 @@ impl FileBackend for AndroidFileBackend {
         let (operation, display_name, cache_path) = match prepared {
             Ok(prepared) => prepared,
             Err(message) => {
-                fail(&self.pending, kind, message);
+                fail(&self.pending, kind, request_id, message);
                 return;
             }
         };
@@ -191,20 +198,30 @@ impl FileBackend for AndroidFileBackend {
             if let Err(message) = start_picker_on_java_thread(
                 &picker_app,
                 operation,
+                request_id,
                 &display_name,
                 cache_path.as_deref(),
             ) {
                 if let Some(path) = &cache_path {
                     let _ = fs::remove_file(path);
                 }
-                fail(&pending, operation.kind(), message);
+                fail(&pending, operation.kind(), request_id, message);
             }
         }));
     }
 
     fn poll(&self) -> Option<FileOutcome> {
-        let pending = lock(&self.pending).pop_front()?;
-        Some(resolve(pending))
+        loop {
+            let pending = lock(&self.pending).pop_front()?;
+            let expected = *lock(&self.expected_request);
+            if expected == Some(pending.request_id) {
+                *lock(&self.expected_request) = None;
+                return Some(resolve(pending));
+            }
+            if let Some(path) = pending.cache_path {
+                let _ = fs::remove_file(path);
+            }
+        }
     }
 
     fn read_recovery(&self) -> Result<Option<Vec<u8>>, String> {
@@ -284,6 +301,7 @@ fn cache_dir() -> Option<PathBuf> {
 fn start_picker_on_java_thread(
     app: &AndroidApp,
     operation: FileOperation,
+    request_id: u64,
     display_name: &str,
     cache_path: Option<&str>,
 ) -> Result<(), String> {
@@ -306,8 +324,12 @@ fn start_picker_on_java_thread(
         env.call_method(
             &activity,
             jni_str!("startFilePicker"),
-            jni_sig!((operation: jint, displayName: JString, cachePath: JString) -> void),
+            jni_sig!(
+                (requestId: jlong, operation: jint, displayName: JString, cachePath: JString)
+                    -> void
+            ),
             &[
+                JValue::Long(request_id as i64),
                 JValue::Int(operation.code()),
                 JValue::Object(&display_name),
                 cache_argument,
@@ -373,8 +395,14 @@ fn resolve(pending: PendingPickerResult) -> FileOutcome {
     }
 }
 
-fn fail(pending: &Mutex<VecDeque<PendingPickerResult>>, kind: FileKind, message: String) {
+fn fail(
+    pending: &Mutex<VecDeque<PendingPickerResult>>,
+    kind: FileKind,
+    request_id: u64,
+    message: String,
+) {
     lock(pending).push_back(PendingPickerResult {
+        request_id,
         operation: match kind {
             FileKind::Open => FileOperation::Open,
             FileKind::Save => FileOperation::Save,
@@ -400,11 +428,15 @@ fn fail(pending: &Mutex<VecDeque<PendingPickerResult>>, kind: FileKind, message:
 pub extern "system" fn Java_org_geodesic_app_MainActivity_nativeFilePickerResult<'caller>(
     mut unowned_env: jni::EnvUnowned<'caller>,
     _class: jni::objects::JClass<'caller>,
+    request_id: jlong,
     operation: jint,
     status: jint,
     display_name: JString<'caller>,
     cache_path: JString<'caller>,
 ) {
+    let Some(request_id) = u64::try_from(request_id).ok() else {
+        return;
+    };
     let converted = unowned_env.with_env(
         |env| -> jni::errors::Result<Option<(String, Option<String>)>> {
             let display_name = if display_name.is_null() {
@@ -423,6 +455,7 @@ pub extern "system" fn Java_org_geodesic_app_MainActivity_nativeFilePickerResult
     if let Some((display_name, cache_path)) = converted.resolve::<ThrowRuntimeExAndDefault>() {
         let pending = pending_results();
         lock(&pending).push_back(PendingPickerResult {
+            request_id,
             operation,
             status,
             display_name,

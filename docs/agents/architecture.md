@@ -94,6 +94,11 @@ worker, with the result applied on a later GUI frame.
 - Android implements it in `geodesic_android` with the Storage Access Framework.
   Java owns content URIs, and only operation codes, display names, and cache
   paths cross the JNI bridge. SVG and PNG retain separate last URIs.
+- Each Android file request carries a process-unique request ID through Java
+  callbacks. The Rust backend accepts only the currently expected ID; duplicate
+  or late callbacks are discarded and any staged cache file they carry is
+  removed. Activity recreation saves and restores the pending request identity,
+  while file-worker rejection reports a failed operation instead of panicking.
 - Native project creation requests `application/octet-stream` with the exact
   `.geodesic.lisp` title so providers do not infer `.txt`. If a provider still
   returns exactly `requestedName + ".txt"`, Java attempts `renameDocument`,
@@ -108,6 +113,8 @@ worker, with the result applied on a later GUI frame.
   directory. Each process reserves a separate numbered workspace snapshot, so a
   damaged or dismissed copy is never overwritten and legacy cache files remain
   available for migration. Writes use a synced temporary file and atomic rename.
+  Recovery reads reject copies over 64 MiB before allocating their contents and
+  retain the rejected state for explicit user recovery handling.
   Touch platforms take periodic snapshots while the workspace is dirty and make
   a bounded final lifecycle attempt; process death before that attempt, forced
   termination, and power loss remain outside the guarantee.

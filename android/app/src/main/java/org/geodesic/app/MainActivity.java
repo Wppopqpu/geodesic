@@ -31,6 +31,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 public class MainActivity extends GameActivity {
     static {
@@ -60,6 +61,7 @@ public class MainActivity extends GameActivity {
     private static final String MIME_BINARY = "application/octet-stream";
 
     private static final String STATE_OPERATION = "geodesic.file.operation";
+    private static final String STATE_REQUEST_ID = "geodesic.file.requestId";
     private static final String STATE_DISPLAY_NAME = "geodesic.file.displayName";
     private static final String STATE_CACHE_PATH = "geodesic.file.cachePath";
 
@@ -72,9 +74,7 @@ public class MainActivity extends GameActivity {
     private static final int COMMAND_KEY_ARROW_LEFT = 4;
     private static final int COMMAND_KEY_ARROW_RIGHT = 5;
 
-    private int pendingOperation = -1;
-    private String pendingDisplayName;
-    private String pendingCachePath;
+    private final PendingFilePicker pending = new PendingFilePicker();
 
     // Command text already forwarded to Rust from GameActivity's editor.
     private String forwardedText = "";
@@ -90,20 +90,33 @@ public class MainActivity extends GameActivity {
                             finishPending(STATUS_CANCELLED, null);
                             return;
                         }
+                        PendingFilePicker.Request request = pending.take();
+                        if (request == null) {
+                            // A provider may deliver a duplicate result after the request was
+                            // already consumed. It must not become a new native completion.
+                            return;
+                        }
                         int grantFlags = data.getFlags();
                         takePersistablePermission(uri, grantFlags);
-                        int operation = pendingOperation;
-                        String requestedName = pendingDisplayName;
-                        String cachePath = pendingCachePath;
-                        clearPending();
-                        fileWorker.execute(
-                                () ->
-                                        completePicker(
-                                                operation,
-                                                uri,
-                                                cachePath,
-                                                requestedName,
-                                                grantFlags));
+                        try {
+                            fileWorker.execute(
+                                    () ->
+                                            completePicker(
+                                                    request.requestId,
+                                                    request.operation,
+                                                    uri,
+                                                    request.cachePath,
+                                                    request.displayName,
+                                                    grantFlags));
+                        } catch (RejectedExecutionException error) {
+                            deleteCacheFile(request.cachePath);
+                            nativeFilePickerResult(
+                                    request.requestId,
+                                    request.operation,
+                                    STATUS_FAILED,
+                                    "the activity is no longer accepting file work",
+                                    null);
+                        }
                     });
 
     // Last document per writable kind, so a plain Save writes back without
@@ -122,7 +135,7 @@ public class MainActivity extends GameActivity {
     private static native void nativeCommandKey(int key);
 
     private static native void nativeFilePickerResult(
-            int operation, int status, String displayName, String cachePath);
+            long requestId, int operation, int status, String displayName, String cachePath);
 
     private static native void nativeBackPressed();
 
@@ -134,9 +147,13 @@ public class MainActivity extends GameActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         if (savedInstanceState != null) {
-            pendingOperation = savedInstanceState.getInt(STATE_OPERATION, -1);
-            pendingDisplayName = savedInstanceState.getString(STATE_DISPLAY_NAME);
-            pendingCachePath = savedInstanceState.getString(STATE_CACHE_PATH);
+            int operation = savedInstanceState.getInt(STATE_OPERATION, -1);
+            long requestId = savedInstanceState.getLong(STATE_REQUEST_ID, PendingFilePicker.NONE);
+            pending.begin(
+                    requestId,
+                    operation,
+                    savedInstanceState.getString(STATE_DISPLAY_NAME),
+                    savedInstanceState.getString(STATE_CACHE_PATH));
         }
         syncDarkMode();
         installKeyboardInsetListener();
@@ -180,9 +197,16 @@ public class MainActivity extends GameActivity {
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
-        outState.putInt(STATE_OPERATION, pendingOperation);
-        outState.putString(STATE_DISPLAY_NAME, pendingDisplayName);
-        outState.putString(STATE_CACHE_PATH, pendingCachePath);
+        PendingFilePicker.Request request = pending.peek();
+        if (request != null) {
+            outState.putInt(STATE_OPERATION, request.operation);
+            outState.putLong(STATE_REQUEST_ID, request.requestId);
+            outState.putString(STATE_DISPLAY_NAME, request.displayName);
+            outState.putString(STATE_CACHE_PATH, request.cachePath);
+        } else {
+            outState.putInt(STATE_OPERATION, -1);
+            outState.putLong(STATE_REQUEST_ID, PendingFilePicker.NONE);
+        }
     }
 
     @Override
@@ -195,19 +219,16 @@ public class MainActivity extends GameActivity {
      * Starts a Storage Access Framework interaction. Called from Rust over JNI
      * on the Java main thread.
      */
-    public void startFilePicker(int operation, String displayName, String cachePath) {
-        runOnUiThread(() -> beginPicker(operation, displayName, cachePath));
+    public void startFilePicker(long requestId, int operation, String displayName, String cachePath) {
+        runOnUiThread(() -> beginPicker(requestId, operation, displayName, cachePath));
     }
 
-    private void beginPicker(int operation, String displayName, String cachePath) {
-        if (pendingOperation != -1) {
+    private void beginPicker(long requestId, int operation, String displayName, String cachePath) {
+        if (!pending.begin(requestId, operation, displayName, cachePath)) {
             nativeFilePickerResult(
-                    operation, STATUS_FAILED, "a file picker is already open", null);
+                    requestId, operation, STATUS_FAILED, "a file picker is already open", null);
             return;
         }
-        pendingOperation = operation;
-        pendingDisplayName = displayName;
-        pendingCachePath = cachePath;
         switch (operation) {
             case OP_OPEN:
                 launchOpen();
@@ -222,9 +243,8 @@ public class MainActivity extends GameActivity {
                 if (lastExportUri != null) {
                     Uri uri = lastExportUri;
                     String name = lastExportName;
-                    String path = pendingCachePath;
-                    clearPending();
-                    fileWorker.execute(() -> writeBack(OP_EXPORT, uri, name, path));
+                    PendingFilePicker.Request request = pending.take();
+                    submitWriteBack(request, OP_EXPORT, uri, name);
                 } else {
                     launchCreate(OP_EXPORT, displayName, MIME_SVG);
                 }
@@ -236,9 +256,8 @@ public class MainActivity extends GameActivity {
                 if (lastPngUri != null) {
                     Uri uri = lastPngUri;
                     String name = lastPngName;
-                    String path = pendingCachePath;
-                    clearPending();
-                    fileWorker.execute(() -> writeBack(OP_EXPORT_PNG, uri, name, path));
+                    PendingFilePicker.Request request = pending.take();
+                    submitWriteBack(request, OP_EXPORT_PNG, uri, name);
                 } else {
                     launchCreate(OP_EXPORT_PNG, displayName, MIME_PNG);
                 }
@@ -267,7 +286,6 @@ public class MainActivity extends GameActivity {
     }
 
     private void launchCreate(int operation, String displayName, String mimeType) {
-        pendingOperation = operation;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType(mimeType);
@@ -283,7 +301,12 @@ public class MainActivity extends GameActivity {
      * undone here only when the provider returned exactly requestedName + ".txt".
      */
     private void completePicker(
-            int operation, Uri uri, String cachePath, String requestedName, int grantFlags) {
+            long requestId,
+            int operation,
+            Uri uri,
+            String cachePath,
+            String requestedName,
+            int grantFlags) {
         if (operation == -1) {
             deleteCacheFile(cachePath);
             return;
@@ -299,7 +322,7 @@ public class MainActivity extends GameActivity {
                     }
                     copy(input, output);
                 }
-                nativeFilePickerResult(operation, STATUS_OK, name, cache.getAbsolutePath());
+                nativeFilePickerResult(requestId, operation, STATUS_OK, name, cache.getAbsolutePath());
             } else {
                 if ((operation == OP_EXPORT_PNG || operation == OP_EXPORT_PNG_AS)
                         && !name.toLowerCase(java.util.Locale.ROOT).endsWith(".png")) {
@@ -334,10 +357,10 @@ public class MainActivity extends GameActivity {
                     lastExportUri = uri;
                     lastExportName = name;
                 }
-                nativeFilePickerResult(operation, STATUS_OK, name, null);
+                nativeFilePickerResult(requestId, operation, STATUS_OK, name, null);
             }
         } catch (Exception error) {
-            nativeFilePickerResult(operation, STATUS_FAILED, error.getMessage(), null);
+            nativeFilePickerResult(requestId, operation, STATUS_FAILED, error.getMessage(), null);
         } finally {
             if (operation != OP_OPEN) {
                 deleteCacheFile(cachePath);
@@ -346,10 +369,10 @@ public class MainActivity extends GameActivity {
     }
 
     /** Writes a staged document back to a location the user already chose. */
-    private void writeBack(int operation, Uri uri, String name, String cachePath) {
+    private void writeBack(long requestId, int operation, Uri uri, String name, String cachePath) {
         try {
             writeCacheToUri(uri, cachePath);
-            nativeFilePickerResult(operation, STATUS_OK, name, null);
+            nativeFilePickerResult(requestId, operation, STATUS_OK, name, null);
         } catch (Exception error) {
             if (operation == OP_EXPORT) {
                 lastExportUri = null;
@@ -358,26 +381,40 @@ public class MainActivity extends GameActivity {
                 lastPngUri = null;
                 lastPngName = null;
             }
-            nativeFilePickerResult(operation, STATUS_FAILED, error.getMessage(), null);
+            nativeFilePickerResult(requestId, operation, STATUS_FAILED, error.getMessage(), null);
         } finally {
             deleteCacheFile(cachePath);
         }
     }
 
-    private void finishPending(int status, String message) {
-        int operation = pendingOperation;
-        String cachePath = pendingCachePath;
-        clearPending();
-        if (operation != -1) {
-            nativeFilePickerResult(operation, status, message, null);
+    private void submitWriteBack(PendingFilePicker.Request request, int operation, Uri uri, String name) {
+        try {
+            fileWorker.execute(
+                    () -> writeBack(request.requestId, operation, uri, name, request.cachePath));
+        } catch (RejectedExecutionException error) {
+            deleteCacheFile(request.cachePath);
+            if (operation == OP_EXPORT) {
+                lastExportUri = null;
+                lastExportName = null;
+            } else {
+                lastPngUri = null;
+                lastPngName = null;
+            }
+            nativeFilePickerResult(
+                    request.requestId,
+                    operation,
+                    STATUS_FAILED,
+                    "the activity is no longer accepting file work",
+                    null);
         }
-        deleteCacheFile(cachePath);
     }
 
-    private void clearPending() {
-        pendingOperation = -1;
-        pendingDisplayName = null;
-        pendingCachePath = null;
+    private void finishPending(int status, String message) {
+        PendingFilePicker.Request request = pending.take();
+        if (request != null) {
+            nativeFilePickerResult(request.requestId, request.operation, status, message, null);
+            deleteCacheFile(request.cachePath);
+        }
     }
 
     private void takePersistablePermission(Uri uri, int flags) {
