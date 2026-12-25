@@ -1,0 +1,6 @@
+{"mode": "batch", "count": 5000, "elapsed_ns": 50336829, "undo_len": 1, "iteration": 0, "warmup": true}
+{"mode": "batch", "count": 5000, "elapsed_ns": 52301449, "undo_len": 1, "iteration": 1, "warmup": false}
+{"mode": "batch", "count": 5000, "elapsed_ns": 50189352, "undo_len": 1, "iteration": 2, "warmup": false}
+{"mode": "batch", "count": 5000, "elapsed_ns": 51968180, "undo_len": 1, "iteration": 3, "warmup": false}
+{"mode": "batch", "count": 5000, "elapsed_ns": 52364042, "undo_len": 1, "iteration": 4, "warmup": false}
+{"mode": "batch", "count": 5000, "elapsed_ns": 52075210, "undo_len": 1, "iteration": 5, "warmup": false}

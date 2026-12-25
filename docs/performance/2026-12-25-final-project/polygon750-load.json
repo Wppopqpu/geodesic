@@ -1,0 +1,15 @@
+{
+  "command": [
+    "target/release/examples/perf_stages",
+    "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp",
+    "load",
+    "10"
+  ],
+  "precheck_idle_fraction": 0.9744392279603548,
+  "elapsed_seconds": 0.9083063860016409,
+  "child_cpu_seconds": 0.8810049999999999,
+  "child_max_rss_kib": 186100,
+  "other_busy_seconds_estimate": 0.07899500000000004,
+  "post_conflicts": [],
+  "returncode": 0
+}

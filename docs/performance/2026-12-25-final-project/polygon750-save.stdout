@@ -1,0 +1,11 @@
+{"stage":"save","iteration":0,"warmup":true,"elapsed_ns":1136881}
+{"stage":"save","iteration":1,"warmup":false,"elapsed_ns":541062}
+{"stage":"save","iteration":2,"warmup":false,"elapsed_ns":475936}
+{"stage":"save","iteration":3,"warmup":false,"elapsed_ns":484225}
+{"stage":"save","iteration":4,"warmup":false,"elapsed_ns":453947}
+{"stage":"save","iteration":5,"warmup":false,"elapsed_ns":459282}
+{"stage":"save","iteration":6,"warmup":false,"elapsed_ns":440548}
+{"stage":"save","iteration":7,"warmup":false,"elapsed_ns":463558}
+{"stage":"save","iteration":8,"warmup":false,"elapsed_ns":446753}
+{"stage":"save","iteration":9,"warmup":false,"elapsed_ns":443118}
+{"stage":"save","iteration":10,"warmup":false,"elapsed_ns":440272}

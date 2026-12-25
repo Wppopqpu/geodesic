@@ -1,0 +1,15 @@
+{
+  "command": [
+    "target/release/examples/perf_stages",
+    "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp",
+    "evaluate",
+    "30"
+  ],
+  "precheck_idle_fraction": 0.9895506792058516,
+  "elapsed_seconds": 0.20009908800420817,
+  "child_cpu_seconds": 0.199367,
+  "child_max_rss_kib": 17296,
+  "other_busy_seconds_estimate": 0.0006330000000000224,
+  "post_conflicts": [],
+  "returncode": 0
+}

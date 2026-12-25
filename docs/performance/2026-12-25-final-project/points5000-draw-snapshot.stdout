@@ -1,0 +1,11 @@
+{"stage":"draw-snapshot","iteration":0,"warmup":true,"elapsed_ns":2291278}
+{"stage":"draw-snapshot","iteration":1,"warmup":false,"elapsed_ns":2172326}
+{"stage":"draw-snapshot","iteration":2,"warmup":false,"elapsed_ns":2143971}
+{"stage":"draw-snapshot","iteration":3,"warmup":false,"elapsed_ns":2125635}
+{"stage":"draw-snapshot","iteration":4,"warmup":false,"elapsed_ns":2253063}
+{"stage":"draw-snapshot","iteration":5,"warmup":false,"elapsed_ns":2131397}
+{"stage":"draw-snapshot","iteration":6,"warmup":false,"elapsed_ns":2189718}
+{"stage":"draw-snapshot","iteration":7,"warmup":false,"elapsed_ns":2162392}
+{"stage":"draw-snapshot","iteration":8,"warmup":false,"elapsed_ns":2147318}
+{"stage":"draw-snapshot","iteration":9,"warmup":false,"elapsed_ns":2145987}
+{"stage":"draw-snapshot","iteration":10,"warmup":false,"elapsed_ns":2109436}

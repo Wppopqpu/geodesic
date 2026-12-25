@@ -1,0 +1,6 @@
+{"mode": "individual", "count": 5000, "elapsed_ns": 53199320, "undo_len": 5000, "iteration": 0, "warmup": true}
+{"mode": "individual", "count": 5000, "elapsed_ns": 56073483, "undo_len": 5000, "iteration": 1, "warmup": false}
+{"mode": "individual", "count": 5000, "elapsed_ns": 55926337, "undo_len": 5000, "iteration": 2, "warmup": false}
+{"mode": "individual", "count": 5000, "elapsed_ns": 56030721, "undo_len": 5000, "iteration": 3, "warmup": false}
+{"mode": "individual", "count": 5000, "elapsed_ns": 53329605, "undo_len": 5000, "iteration": 4, "warmup": false}
+{"mode": "individual", "count": 5000, "elapsed_ns": 56336056, "undo_len": 5000, "iteration": 5, "warmup": false}

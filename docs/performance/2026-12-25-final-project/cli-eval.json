@@ -1,0 +1,19 @@
+{
+  "command": [
+    "python",
+    "scripts/performance/repeat.py",
+    "--count",
+    "5",
+    "--",
+    "target/release/geodesic_cli",
+    "eval",
+    "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp"
+  ],
+  "precheck_idle_fraction": 0.9906005221932115,
+  "elapsed_seconds": 0.4909614289936144,
+  "child_cpu_seconds": 0.466869,
+  "child_max_rss_kib": 17080,
+  "other_busy_seconds_estimate": 0.023131000000000013,
+  "post_conflicts": [],
+  "returncode": 0
+}

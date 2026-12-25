@@ -1,0 +1,143 @@
+
+===== START polygon750-load =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/polygon750-load -- target/release/examples/perf_stages /tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp load 10
+precheck idle=96.714% conflicts=[]
+precheck idle=97.444% conflicts=[]
+{"command": ["target/release/examples/perf_stages", "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp", "load", "10"], "precheck_idle_fraction": 0.9744392279603548, "elapsed_seconds": 0.9083063860016409, "child_cpu_seconds": 0.8810049999999999, "child_max_rss_kib": 186100, "other_busy_seconds_estimate": 0.07899500000000004, "post_conflicts": [], "returncode": 0}
+===== EXIT polygon750-load 0 =====
+
+===== START polygon750-evaluate =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/polygon750-evaluate -- target/release/examples/perf_stages /tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp evaluate 30
+precheck idle=96.816% conflicts=[]
+precheck idle=99.112% conflicts=[]
+{"command": ["target/release/examples/perf_stages", "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp", "evaluate", "30"], "precheck_idle_fraction": 0.9911227154046998, "elapsed_seconds": 0.09521264699287713, "child_cpu_seconds": 0.094659, "child_max_rss_kib": 96000, "other_busy_seconds_estimate": 0.005341000000000012, "post_conflicts": [], "returncode": 0}
+===== EXIT polygon750-evaluate 0 =====
+
+===== START polygon750-save =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/polygon750-save -- target/release/examples/perf_stages /tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp save 10
+precheck idle=99.061% conflicts=[]
+{"command": ["target/release/examples/perf_stages", "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp", "save", "10"], "precheck_idle_fraction": 0.9906054279749478, "elapsed_seconds": 0.08409884400316514, "child_cpu_seconds": 0.08317, "child_max_rss_kib": 95912, "other_busy_seconds_estimate": 0, "post_conflicts": [], "returncode": 0}
+===== EXIT polygon750-save 0 =====
+
+===== START polygon750-apply =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/polygon750-apply -- target/release/examples/perf_stages /tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp apply 10
+precheck idle=99.059% conflicts=[]
+{"command": ["target/release/examples/perf_stages", "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp", "apply", "10"], "precheck_idle_fraction": 0.9905906952430737, "elapsed_seconds": 0.07883565500378609, "child_cpu_seconds": 0.078151, "child_max_rss_kib": 96064, "other_busy_seconds_estimate": 0.0018490000000000034, "post_conflicts": [], "returncode": 0}
+===== EXIT polygon750-apply 0 =====
+
+===== START polygon750-draw-snapshot =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/polygon750-draw-snapshot -- target/release/examples/perf_stages /tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp draw-snapshot 10
+precheck idle=98.957% conflicts=[]
+{"command": ["target/release/examples/perf_stages", "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp", "draw-snapshot", "10"], "precheck_idle_fraction": 0.9895724713242962, "elapsed_seconds": 0.08596210299583618, "child_cpu_seconds": 0.08539, "child_max_rss_kib": 96100, "other_busy_seconds_estimate": 0.004610000000000003, "post_conflicts": [], "returncode": 0}
+===== EXIT polygon750-draw-snapshot 0 =====
+
+===== START polygon750-export-svg =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/polygon750-export-svg -- target/release/examples/perf_stages /tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp export-svg 10
+precheck idle=98.537% conflicts=[]
+{"command": ["target/release/examples/perf_stages", "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp", "export-svg", "10"], "precheck_idle_fraction": 0.9853709508881923, "elapsed_seconds": 0.09573561800061725, "child_cpu_seconds": 0.095083, "child_max_rss_kib": 95928, "other_busy_seconds_estimate": 0.004917000000000005, "post_conflicts": [], "returncode": 0}
+===== EXIT polygon750-export-svg 0 =====
+
+===== START polygon750-raster-png =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/polygon750-raster-png -- target/release/examples/perf_stages /tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp raster-png 10
+precheck idle=98.487% conflicts=[]
+{"command": ["target/release/examples/perf_stages", "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp", "raster-png", "10"], "precheck_idle_fraction": 0.9848721961398018, "elapsed_seconds": 0.2081848380039446, "child_cpu_seconds": 0.19356500000000001, "child_max_rss_kib": 100312, "other_busy_seconds_estimate": 0.006434999999999996, "post_conflicts": [], "returncode": 0}
+===== EXIT polygon750-raster-png 0 =====
+
+===== START points5000-load =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/points5000-load -- target/release/examples/perf_stages /tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp load 10
+precheck idle=99.113% conflicts=[]
+{"command": ["target/release/examples/perf_stages", "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp", "load", "10"], "precheck_idle_fraction": 0.99113197704747, "elapsed_seconds": 0.7609808760025771, "child_cpu_seconds": 0.7562530000000001, "child_max_rss_kib": 17256, "other_busy_seconds_estimate": 0.023746999999999963, "post_conflicts": [], "returncode": 0}
+===== EXIT points5000-load 0 =====
+
+===== START points5000-evaluate =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/points5000-evaluate -- target/release/examples/perf_stages /tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp evaluate 30
+precheck idle=98.955% conflicts=[]
+{"command": ["target/release/examples/perf_stages", "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp", "evaluate", "30"], "precheck_idle_fraction": 0.9895506792058516, "elapsed_seconds": 0.20009908800420817, "child_cpu_seconds": 0.199367, "child_max_rss_kib": 17296, "other_busy_seconds_estimate": 0.0006330000000000224, "post_conflicts": [], "returncode": 0}
+===== EXIT points5000-evaluate 0 =====
+
+===== START points5000-save =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/points5000-save -- target/release/examples/perf_stages /tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp save 10
+precheck idle=98.539% conflicts=[]
+{"command": ["target/release/examples/perf_stages", "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp", "save", "10"], "precheck_idle_fraction": 0.9853938445487741, "elapsed_seconds": 0.10823798600176815, "child_cpu_seconds": 0.107665, "child_max_rss_kib": 17192, "other_busy_seconds_estimate": 0.0023350000000000037, "post_conflicts": [], "returncode": 0}
+===== EXIT points5000-save 0 =====
+
+===== START points5000-apply =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/points5000-apply -- target/release/examples/perf_stages /tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp apply 10
+precheck idle=98.800% conflicts=[]
+{"command": ["target/release/examples/perf_stages", "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp", "apply", "10"], "precheck_idle_fraction": 0.9880020865936359, "elapsed_seconds": 0.07852794000064023, "child_cpu_seconds": 0.077669, "child_max_rss_kib": 17148, "other_busy_seconds_estimate": 0.0023309999999999997, "post_conflicts": [], "returncode": 0}
+===== EXIT points5000-apply 0 =====
+
+===== START points5000-draw-snapshot =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/points5000-draw-snapshot -- target/release/examples/perf_stages /tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp draw-snapshot 10
+precheck idle=99.008% conflicts=[]
+{"command": ["target/release/examples/perf_stages", "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp", "draw-snapshot", "10"], "precheck_idle_fraction": 0.9900783289817232, "elapsed_seconds": 0.10148512100568041, "child_cpu_seconds": 0.10088699999999999, "child_max_rss_kib": 17264, "other_busy_seconds_estimate": 0, "post_conflicts": [], "returncode": 0}
+===== EXIT points5000-draw-snapshot 0 =====
+
+===== START points5000-export-svg =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/points5000-export-svg -- target/release/examples/perf_stages /tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp export-svg 10
+precheck idle=98.850% conflicts=[]
+{"command": ["target/release/examples/perf_stages", "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp", "export-svg", "10"], "precheck_idle_fraction": 0.9884997386304234, "elapsed_seconds": 0.1643435129954014, "child_cpu_seconds": 0.163045, "child_max_rss_kib": 17260, "other_busy_seconds_estimate": 0.006955000000000017, "post_conflicts": [], "returncode": 0}
+===== EXIT points5000-export-svg 0 =====
+
+===== START points5000-raster-png =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/points5000-raster-png -- target/release/examples/perf_stages /tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp raster-png 10
+precheck idle=99.113% conflicts=[]
+{"command": ["target/release/examples/perf_stages", "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp", "raster-png", "10"], "precheck_idle_fraction": 0.9911273486430062, "elapsed_seconds": 0.3202941070048837, "child_cpu_seconds": 0.31598499999999996, "child_max_rss_kib": 19072, "other_busy_seconds_estimate": 0.09401500000000002, "post_conflicts": [], "returncode": 0}
+===== EXIT points5000-raster-png 0 =====
+
+===== START cli-eval =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/cli-eval -- python scripts/performance/repeat.py --count 5 -- target/release/geodesic_cli eval /tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp
+precheck idle=99.060% conflicts=[]
+{"command": ["python", "scripts/performance/repeat.py", "--count", "5", "--", "target/release/geodesic_cli", "eval", "/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp"], "precheck_idle_fraction": 0.9906005221932115, "elapsed_seconds": 0.4909614289936144, "child_cpu_seconds": 0.466869, "child_max_rss_kib": 17080, "other_busy_seconds_estimate": 0.023131000000000013, "post_conflicts": [], "returncode": 0}
+===== EXIT cli-eval 0 =====
+
+===== START history-individual =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/history-individual -- python scripts/performance/repeat.py --count 5 --json-output -- target/release/examples/perf_history_probe 5000 individual
+precheck idle=99.060% conflicts=[]
+{"command": ["python", "scripts/performance/repeat.py", "--count", "5", "--json-output", "--", "target/release/examples/perf_history_probe", "5000", "individual"], "precheck_idle_fraction": 0.9906005221932115, "elapsed_seconds": 0.40627729499829, "child_cpu_seconds": 0.39915100000000003, "child_max_rss_kib": 17256, "other_busy_seconds_estimate": 0.010848999999999942, "post_conflicts": [], "returncode": 0}
+===== EXIT history-individual 0 =====
+
+===== START history-batch =====
+command: python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/history-batch -- python scripts/performance/repeat.py --count 5 --json-output -- target/release/examples/perf_history_probe 5000 batch
+precheck idle=98.905% conflicts=[]
+{"command": ["python", "scripts/performance/repeat.py", "--count", "5", "--json-output", "--", "target/release/examples/perf_history_probe", "5000", "batch"], "precheck_idle_fraction": 0.9890453834115805, "elapsed_seconds": 0.37749296899710316, "child_cpu_seconds": 0.375945, "child_max_rss_kib": 17120, "other_busy_seconds_estimate": 0.004055000000000031, "post_conflicts": [], "returncode": 0}
+===== EXIT history-batch 0 =====
+
+===== START recovery-points5000 =====
+command: env GEODESIC_PERF_PROJECT=/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp GEODESIC_PERF_RECOVERY=/tmp/opencode/geodesic-perf-final-2026-12-25/recovery-points5000.lisp python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/recovery-points5000 -- /home/branch/projects/geodesic/target/release/deps/geodesic_gui-6980f6f9d80aa3bd --ignored --exact recovery_performance_tests::measure_recovery_file_round_trip --nocapture
+precheck idle=99.111% conflicts=[]
+{"command": ["/home/branch/projects/geodesic/target/release/deps/geodesic_gui-6980f6f9d80aa3bd", "--ignored", "--exact", "recovery_performance_tests::measure_recovery_file_round_trip", "--nocapture"], "precheck_idle_fraction": 0.9911134343962362, "elapsed_seconds": 0.8668277540127747, "child_cpu_seconds": 0.846023, "child_max_rss_kib": 78368, "other_busy_seconds_estimate": 0.30397699999999994, "post_conflicts": [], "returncode": 0}
+===== EXIT recovery-points5000 0 =====
+
+===== START recovery-polygon750 =====
+command: env GEODESIC_PERF_PROJECT=/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp GEODESIC_PERF_RECOVERY=/tmp/opencode/geodesic-perf-final-2026-12-25/recovery-polygon750.lisp python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/recovery-polygon750 -- /home/branch/projects/geodesic/target/release/deps/geodesic_gui-6980f6f9d80aa3bd --ignored --exact recovery_performance_tests::measure_recovery_file_round_trip --nocapture
+precheck idle=98.331% conflicts=[]
+{"command": ["/home/branch/projects/geodesic/target/release/deps/geodesic_gui-6980f6f9d80aa3bd", "--ignored", "--exact", "recovery_performance_tests::measure_recovery_file_round_trip", "--nocapture"], "precheck_idle_fraction": 0.9833072509128847, "elapsed_seconds": 0.9079078130016569, "child_cpu_seconds": 0.902648, "child_max_rss_kib": 430976, "other_busy_seconds_estimate": 0.027352000000000043, "post_conflicts": [], "returncode": 0}
+===== EXIT recovery-polygon750 0 =====
+
+===== START gui-points5000-1-pane =====
+command: env GEODESIC_PERF_PROJECT=/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp GEODESIC_PERF_PANES=1 GEODESIC_PERF_WARMUP=3 GEODESIC_PERF_FRAMES=40 GEODESIC_PERF_TRACE_CACHE=1 python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/gui-points5000-1-pane -- /home/branch/projects/geodesic/target/release/deps/geodesic_gui-6980f6f9d80aa3bd --ignored --exact performance_tests::measure_recovered_project_frames --nocapture
+precheck idle=99.060% conflicts=[]
+{"command": ["/home/branch/projects/geodesic/target/release/deps/geodesic_gui-6980f6f9d80aa3bd", "--ignored", "--exact", "performance_tests::measure_recovered_project_frames", "--nocapture"], "precheck_idle_fraction": 0.9905956112852664, "elapsed_seconds": 9.848863002000144, "child_cpu_seconds": 8.883534, "child_max_rss_kib": 510428, "other_busy_seconds_estimate": 0.4464660000000009, "post_conflicts": [], "returncode": 0}
+===== EXIT gui-points5000-1-pane 0 =====
+
+===== START gui-points5000-2-pane =====
+command: env GEODESIC_PERF_PROJECT=/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/points5000.geodesic.lisp GEODESIC_PERF_PANES=2 GEODESIC_PERF_WARMUP=3 GEODESIC_PERF_FRAMES=40 GEODESIC_PERF_TRACE_CACHE=1 python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/gui-points5000-2-pane -- /home/branch/projects/geodesic/target/release/deps/geodesic_gui-6980f6f9d80aa3bd --ignored --exact performance_tests::measure_recovered_project_frames --nocapture
+precheck idle=98.694% conflicts=[]
+{"command": ["/home/branch/projects/geodesic/target/release/deps/geodesic_gui-6980f6f9d80aa3bd", "--ignored", "--exact", "performance_tests::measure_recovered_project_frames", "--nocapture"], "precheck_idle_fraction": 0.9869383490073145, "elapsed_seconds": 7.353849945007823, "child_cpu_seconds": 7.632347, "child_max_rss_kib": 474280, "other_busy_seconds_estimate": 0.43765300000000007, "post_conflicts": [], "returncode": 0}
+===== EXIT gui-points5000-2-pane 0 =====
+
+===== START gui-polygon750-1-pane =====
+command: env GEODESIC_PERF_PROJECT=/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp GEODESIC_PERF_PANES=1 GEODESIC_PERF_WARMUP=30 GEODESIC_PERF_FRAMES=120 python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/gui-polygon750-1-pane -- /home/branch/projects/geodesic/target/release/deps/geodesic_gui-6980f6f9d80aa3bd --ignored --exact performance_tests::measure_recovered_project_frames --nocapture
+precheck idle=98.903% conflicts=[]
+{"command": ["/home/branch/projects/geodesic/target/release/deps/geodesic_gui-6980f6f9d80aa3bd", "--ignored", "--exact", "performance_tests::measure_recovered_project_frames", "--nocapture"], "precheck_idle_fraction": 0.9890339425587468, "elapsed_seconds": 4.411092100999667, "child_cpu_seconds": 3.895951, "child_max_rss_kib": 503588, "other_busy_seconds_estimate": 0.4440489999999997, "post_conflicts": [], "returncode": 0}
+===== EXIT gui-polygon750-1-pane 0 =====
+
+===== START gui-polygon750-2-pane =====
+command: env GEODESIC_PERF_PROJECT=/tmp/opencode/geodesic-perf-final-2026-12-25/inputs/polygon750.geodesic.lisp GEODESIC_PERF_PANES=2 GEODESIC_PERF_WARMUP=30 GEODESIC_PERF_FRAMES=120 python scripts/performance/measure.py --wait-seconds 600 --output /tmp/opencode/geodesic-perf-final-2026-12-25/gui-polygon750-2-pane -- /home/branch/projects/geodesic/target/release/deps/geodesic_gui-6980f6f9d80aa3bd --ignored --exact performance_tests::measure_recovered_project_frames --nocapture
+precheck idle=98.905% conflicts=[]
+{"command": ["/home/branch/projects/geodesic/target/release/deps/geodesic_gui-6980f6f9d80aa3bd", "--ignored", "--exact", "performance_tests::measure_recovered_project_frames", "--nocapture"], "precheck_idle_fraction": 0.9890510948905109, "elapsed_seconds": 4.459262693999335, "child_cpu_seconds": 3.601776, "child_max_rss_kib": 506892, "other_busy_seconds_estimate": 0.4582239999999995, "post_conflicts": [], "returncode": 0}
+===== EXIT gui-polygon750-2-pane 0 =====
+
+===== BATCH EXIT 0 =====
+finished=2026-12-25T22:18:01+08:00

@@ -1,0 +1,6 @@
+{"elapsed_ns": 92212223, "iteration": 0, "warmup": true}
+{"elapsed_ns": 70180048, "iteration": 1, "warmup": false}
+{"elapsed_ns": 67145958, "iteration": 2, "warmup": false}
+{"elapsed_ns": 67120591, "iteration": 3, "warmup": false}
+{"elapsed_ns": 70285941, "iteration": 4, "warmup": false}
+{"elapsed_ns": 69791267, "iteration": 5, "warmup": false}

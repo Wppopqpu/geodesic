@@ -1,0 +1,104 @@
+started=2026-12-25T22:06:47+08:00
+RUSTC_WRAPPER=
+CARGO_NET_OFFLINE=
+   Compiling crc32fast v1.5.2
+   Compiling bytemuck_derive v1.12.1
+   Compiling synstructure v0.14.0
+   Compiling arrayvec v0.7.8
+   Compiling flate2 v1.1.10
+   Compiling hashbrown v0.17.1
+   Compiling libc v0.2.191
+   Compiling zopfli v0.8.4
+   Compiling indexmap v2.14.2
+   Compiling zerofrom-derive v0.1.8
+   Compiling bytemuck v1.25.2
+   Compiling yoke-derive v0.8.4
+   Compiling font-types v0.12.7
+   Compiling thiserror-impl v2.0.21
+   Compiling once_cell v1.21.4
+   Compiling foldhash v0.2.0
+   Compiling zerofrom v0.1.8
+   Compiling bitflags v2.13.2
+   Compiling zip v2.6.1
+   Compiling yoke v0.8.3
+   Compiling read-fonts v0.47.0
+   Compiling thiserror v2.0.21
+   Compiling polycool v0.4.0
+   Compiling tiny-skia-path v0.12.0
+   Compiling geodesic_etc v0.1.0 (/home/branch/projects/geodesic/crates/geodesic_etc)
+   Compiling memmap2 v0.9.11
+   Compiling kurbo v0.13.1
+   Compiling slotmap v1.1.1
+   Compiling font-types v0.10.1
+   Compiling fontdb v0.24.0
+   Compiling svgtypes v0.16.2
+   Compiling png v0.18.1
+   Compiling read-fonts v0.36.0
+   Compiling geodesic_core v0.1.0 (/home/branch/projects/geodesic/crates/geodesic_core)
+   Compiling geodesic_document v0.1.0 (/home/branch/projects/geodesic/crates/geodesic_document)
+   Compiling harfrust v0.16.2
+   Compiling skrifa v0.50.0
+   Compiling skrifa v0.39.0
+   Compiling usvg v0.51.0
+   Compiling tiny-skia v0.12.0
+   Compiling rgb v0.8.53
+   Compiling lexpr-macros v0.2.2
+   Compiling lexpr v0.2.7
+   Compiling resvg v0.51.0
+   Compiling latex-rust v3.0.3
+   Compiling geodesic_presentation v0.1.0 (/home/branch/projects/geodesic/crates/geodesic_presentation)
+   Compiling geodesic_io v0.1.0 (/home/branch/projects/geodesic/crates/geodesic_io)
+   Compiling geodesic_svg v0.1.0 (/home/branch/projects/geodesic/crates/geodesic_svg)
+   Compiling geodesic_desktop_shared v0.1.0 (/home/branch/projects/geodesic/crates/geodesic_desktop_shared)
+   Compiling geodesic_cli v0.1.0 (/home/branch/projects/geodesic/crates/geodesic_cli)
+    Finished `release` profile [optimized] target(s) in 1m 17s
+build_exit=0
+    Blocking waiting for file lock on build directory
+   Compiling png v0.18.1
+   Compiling zip v2.6.1
+   Compiling serde_json v1.0.154
+   Compiling read-fonts v0.47.0
+   Compiling image v0.25.10
+   Compiling geodesic_etc v0.1.0 (/home/branch/projects/geodesic/crates/geodesic_etc)
+   Compiling tiny-skia-path v0.12.0
+   Compiling fontdb v0.24.0
+   Compiling bevy_image v0.20.0
+   Compiling svgtypes v0.16.2
+   Compiling harfrust v0.16.2
+   Compiling bevy_window v0.20.0
+   Compiling bevy_camera v0.20.0
+   Compiling bevy_text v0.20.0
+   Compiling bevy_extract v0.20.0
+   Compiling bevy_render v0.20.0
+   Compiling bevy_picking v0.20.0
+   Compiling bevy_light v0.20.0
+   Compiling bevy_sprite v0.20.0
+   Compiling bevy_core_pipeline v0.20.0
+   Compiling bevy_input_focus v0.20.0
+   Compiling bevy_sprite_render v0.20.0
+   Compiling skrifa v0.50.0
+   Compiling geodesic_core v0.1.0 (/home/branch/projects/geodesic/crates/geodesic_core)
+   Compiling usvg v0.51.0
+   Compiling bevy_gizmos v0.20.0
+   Compiling bevy_winit v0.20.0
+   Compiling geodesic_document v0.1.0 (/home/branch/projects/geodesic/crates/geodesic_document)
+   Compiling tiny-skia v0.12.0
+   Compiling rgb v0.8.53
+   Compiling resvg v0.51.0
+   Compiling bevy_ui v0.20.0
+   Compiling bevy_gizmos_render v0.20.0
+   Compiling bevy_post_process v0.20.0
+   Compiling bevy_world_serialization v0.20.0
+   Compiling geodesic_svg v0.1.0 (/home/branch/projects/geodesic/crates/geodesic_svg)
+   Compiling geodesic_io v0.1.0 (/home/branch/projects/geodesic/crates/geodesic_io)
+   Compiling bevy_internal v0.20.0
+   Compiling bevy_ui_render v0.20.0
+   Compiling arboard v3.7.0
+   Compiling bevy_egui v0.43.1
+   Compiling bevy v0.20.0
+   Compiling geodesic_desktop_shared v0.1.0 (/home/branch/projects/geodesic/crates/geodesic_desktop_shared)
+   Compiling geodesic_gui v0.1.0 (/home/branch/projects/geodesic/crates/geodesic_gui)
+    Finished `release` profile [optimized] target(s) in 6m 00s
+  Executable unittests src/lib.rs (target/release/deps/geodesic_gui-6980f6f9d80aa3bd)
+test_exit=0
+finished=2026-12-25T22:14:05+08:00

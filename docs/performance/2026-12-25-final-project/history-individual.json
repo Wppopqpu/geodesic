@@ -1,0 +1,20 @@
+{
+  "command": [
+    "python",
+    "scripts/performance/repeat.py",
+    "--count",
+    "5",
+    "--json-output",
+    "--",
+    "target/release/examples/perf_history_probe",
+    "5000",
+    "individual"
+  ],
+  "precheck_idle_fraction": 0.9906005221932115,
+  "elapsed_seconds": 0.40627729499829,
+  "child_cpu_seconds": 0.39915100000000003,
+  "child_max_rss_kib": 17256,
+  "other_busy_seconds_estimate": 0.010848999999999942,
+  "post_conflicts": [],
+  "returncode": 0
+}

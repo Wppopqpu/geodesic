@@ -1,0 +1,16 @@
+
+running 1 test
+{"iteration":0,"warmup":true,"write_ns":1692601,"read_parse_ns":86778425}
+{"iteration":1,"warmup":false,"write_ns":994961,"read_parse_ns":106945059}
+{"iteration":2,"warmup":false,"write_ns":797617,"read_parse_ns":47174641}
+{"iteration":3,"warmup":false,"write_ns":853476,"read_parse_ns":47390528}
+{"iteration":4,"warmup":false,"write_ns":896901,"read_parse_ns":47164541}
+{"iteration":5,"warmup":false,"write_ns":885419,"read_parse_ns":47233291}
+{"iteration":6,"warmup":false,"write_ns":932389,"read_parse_ns":47237446}
+{"iteration":7,"warmup":false,"write_ns":923935,"read_parse_ns":47787199}
+{"iteration":8,"warmup":false,"write_ns":919931,"read_parse_ns":47545112}
+{"iteration":9,"warmup":false,"write_ns":847291,"read_parse_ns":47614097}
+{"iteration":10,"warmup":false,"write_ns":985245,"read_parse_ns":47483641}
+test recovery_performance_tests::measure_recovery_file_round_trip ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 408 filtered out; finished in 0.89s

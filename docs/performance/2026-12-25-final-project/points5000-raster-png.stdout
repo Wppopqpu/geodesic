@@ -1,0 +1,11 @@
+{"stage":"raster-png","iteration":0,"warmup":true,"elapsed_ns":23357434}
+{"stage":"raster-png","iteration":1,"warmup":false,"elapsed_ns":21638663}
+{"stage":"raster-png","iteration":2,"warmup":false,"elapsed_ns":23976526}
+{"stage":"raster-png","iteration":3,"warmup":false,"elapsed_ns":21784132}
+{"stage":"raster-png","iteration":4,"warmup":false,"elapsed_ns":21800185}
+{"stage":"raster-png","iteration":5,"warmup":false,"elapsed_ns":21238375}
+{"stage":"raster-png","iteration":6,"warmup":false,"elapsed_ns":21748678}
+{"stage":"raster-png","iteration":7,"warmup":false,"elapsed_ns":21097368}
+{"stage":"raster-png","iteration":8,"warmup":false,"elapsed_ns":21668945}
+{"stage":"raster-png","iteration":9,"warmup":false,"elapsed_ns":21339487}
+{"stage":"raster-png","iteration":10,"warmup":false,"elapsed_ns":21322816}

@@ -1,0 +1,16 @@
+{
+  "command": [
+    "/home/branch/projects/geodesic/target/release/deps/geodesic_gui-6980f6f9d80aa3bd",
+    "--ignored",
+    "--exact",
+    "performance_tests::measure_recovered_project_frames",
+    "--nocapture"
+  ],
+  "precheck_idle_fraction": 0.9869383490073145,
+  "elapsed_seconds": 7.353849945007823,
+  "child_cpu_seconds": 7.632347,
+  "child_max_rss_kib": 474280,
+  "other_busy_seconds_estimate": 0.43765300000000007,
+  "post_conflicts": [],
+  "returncode": 0
+}
