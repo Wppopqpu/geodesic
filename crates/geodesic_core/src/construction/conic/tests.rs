@@ -339,6 +339,236 @@ fn tangent_candidates_support_complex_and_infinite_points() {
     }));
 }
 
+fn tangent_angle(conic: &ComplexProjectiveConic, line: crate::ProjectiveLine) -> Option<f64> {
+    let center = crate::real_affine_point(conic.center().ok()?).ok()?;
+    let contact = crate::real_affine_point(conic.tangent_point(line).ok()?).ok()?;
+    Some(
+        (contact.y - center.y)
+            .atan2(contact.x - center.x)
+            .rem_euclid(std::f64::consts::TAU),
+    )
+}
+
+fn same_side_of_line(
+    line: crate::ProjectiveLine,
+    first: RealAffinePoint,
+    second: RealAffinePoint,
+) -> Option<bool> {
+    let crate::Renderability::Renderable(line) = line.renderability() else {
+        return None;
+    };
+    let first_value = line.a * first.x + line.b * first.y + line.c;
+    let second_value = line.a * second.x + line.b * second.y + line.c;
+    Some(first_value.is_sign_positive() == second_value.is_sign_positive())
+}
+
+#[test]
+fn canonical_common_tangents_put_outer_circle_tangents_first() {
+    let first = circle((0.0, 0.0), 1.0);
+    let second = circle((4.0, 0.0), 1.0);
+    let candidates = first
+        .canonical_common_tangent_lines(&second)
+        .expect("common tangents");
+    assert_eq!(candidates.len(), 4);
+
+    let sides: Vec<_> = candidates
+        .iter()
+        .map(|(line, _)| {
+            same_side_of_line(
+                *line,
+                RealAffinePoint { x: 0.0, y: 0.0 },
+                RealAffinePoint { x: 4.0, y: 0.0 },
+            )
+            .expect("real common tangent")
+        })
+        .collect();
+    assert_eq!(sides, [true, true, false, false]);
+
+    let outer_angles = candidates[..2]
+        .iter()
+        .map(|(line, _)| tangent_angle(&first, *line).expect("outer contact"))
+        .collect::<Vec<_>>();
+    assert!(outer_angles[0] < outer_angles[1]);
+}
+
+#[test]
+fn canonical_circle_tangent_order_survives_small_center_and_radius_changes() {
+    let original_first = circle((0.0, 0.0), 1.0);
+    let original_second = circle((4.0, 0.0), 1.0);
+    let changed_first = circle((0.001, -0.002), 1.001);
+    let changed_second = circle((4.002, 0.003), 0.999);
+    let original = original_first
+        .canonical_common_tangent_lines(&original_second)
+        .expect("original tangents");
+    let changed = changed_first
+        .canonical_common_tangent_lines(&changed_second)
+        .expect("changed tangents");
+    assert_eq!(original.len(), changed.len());
+
+    let original_angles: Vec<_> = original
+        .iter()
+        .map(|(line, _)| tangent_angle(&original_first, *line).expect("original contact"))
+        .collect();
+    let changed_angles: Vec<_> = changed
+        .iter()
+        .map(|(line, _)| tangent_angle(&changed_first, *line).expect("changed contact"))
+        .collect();
+    assert!(
+        original_angles[..2]
+            .windows(2)
+            .all(|pair| pair[0] <= pair[1]),
+    );
+    assert!(
+        original_angles[2..]
+            .windows(2)
+            .all(|pair| pair[0] <= pair[1]),
+    );
+    assert!(
+        changed_angles[..2]
+            .windows(2)
+            .all(|pair| pair[0] <= pair[1]),
+    );
+    assert!(
+        changed_angles[2..]
+            .windows(2)
+            .all(|pair| pair[0] <= pair[1]),
+    );
+    assert!(
+        original_angles
+            .iter()
+            .zip(changed_angles)
+            .all(|(left, right)| (left - right).abs() < 0.01),
+    );
+}
+
+#[test]
+fn canonical_point_tangent_order_handles_real_complex_and_infinite_points() {
+    let circle = circle((0.0, 0.0), 2.0);
+    let real = circle
+        .canonical_tangent_lines_from_point(point(4.0, 0.0))
+        .expect("real point tangents");
+    let real_angles: Vec<_> = real
+        .iter()
+        .map(|(line, _)| tangent_angle(&circle, *line).expect("real contact"))
+        .collect();
+    assert!(real_angles.windows(2).all(|pair| pair[0] <= pair[1]));
+
+    let complex_point = ProjectivePoint::new(
+        ComplexCoordinate::new(0.5, 1.5),
+        ComplexCoordinate::new(-0.25, 0.75),
+        1.0.into(),
+    )
+    .expect("complex point");
+    let complex = circle
+        .canonical_tangent_lines_from_point(complex_point)
+        .expect("complex point tangents");
+    assert_eq!(complex.len(), 2);
+    assert!(
+        complex
+            .iter()
+            .all(|(line, _)| !matches!(line.renderability(), crate::Renderability::Renderable(_))),
+    );
+    let repeat = circle
+        .canonical_tangent_lines_from_point(complex_point)
+        .expect("repeat complex point tangents");
+    assert!(
+        complex
+            .iter()
+            .zip(repeat)
+            .all(|((left, _), (right, _))| { equivalent_lines(*left, right) }),
+    );
+
+    let infinity = ProjectivePoint::new(1.0.into(), 0.0.into(), 0.0.into()).expect("infinity");
+    let infinite_candidates = circle
+        .canonical_tangent_lines_from_point(infinity)
+        .expect("infinite point tangents");
+    assert_eq!(infinite_candidates.len(), 2);
+    assert!(
+        infinite_candidates
+            .iter()
+            .all(|(line, _)| line.is_incident_with(infinity)),
+    );
+}
+
+#[test]
+fn canonical_common_tangents_fall_back_for_a_parabola() {
+    let directrix =
+        crate::ProjectiveLine::new(0.0.into(), 1.0.into(), 1.0.into()).expect("directrix");
+    let parabola = ComplexProjectiveConic::parabola_focus_directrix(point(0.0, 1.0), directrix)
+        .expect("parabola");
+    assert!(matches!(
+        parabola.center().expect("parabola center").renderability(),
+        crate::Renderability::AtInfinity
+    ));
+
+    let circle = circle((4.0, 0.0), 1.0);
+    let candidates = parabola
+        .canonical_common_tangent_lines(&circle)
+        .expect("parabola common tangents");
+    let repeat = parabola
+        .canonical_common_tangent_lines(&circle)
+        .expect("repeat parabola common tangents");
+    assert_eq!(candidates.len(), repeat.len());
+    assert!(
+        candidates
+            .iter()
+            .zip(repeat)
+            .all(|((left, _), (right, _))| equivalent_lines(*left, right)),
+    );
+}
+
+#[test]
+fn canonical_common_tangents_report_repeated_and_degenerate_inputs() {
+    let circle = circle((0.0, 0.0), 1.0);
+    assert_eq!(
+        circle.canonical_common_tangent_lines(&circle),
+        Err(crate::ProjectiveError::NonUniqueIntersection),
+    );
+
+    let degenerate = conic([1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(
+        degenerate.canonical_common_tangent_lines(&circle),
+        Err(crate::ProjectiveError::DegenerateConic),
+    );
+}
+
+#[test]
+fn canonical_point_tangent_order_supports_general_central_conics() {
+    let ellipse = ComplexProjectiveConic::ellipse_foci_point(
+        point(-2.0, 0.0),
+        point(2.0, 0.0),
+        point(0.0, 3.0),
+    )
+    .expect("ellipse");
+    let hyperbola = ComplexProjectiveConic::hyperbola_foci_point(
+        point(-5.0, 0.0),
+        point(5.0, 0.0),
+        point(3.0, 0.0),
+    )
+    .expect("hyperbola");
+
+    for (conic, source) in [(ellipse, point(0.0, 4.0)), (hyperbola, point(6.0, 0.0))] {
+        let candidates = conic
+            .canonical_tangent_lines_from_point(source)
+            .expect("central conic tangents");
+        assert_eq!(candidates.len(), 2);
+        assert!(
+            candidates
+                .iter()
+                .all(|(line, _)| line.is_incident_with(source)),
+        );
+        let repeat = conic
+            .canonical_tangent_lines_from_point(source)
+            .expect("repeat central conic tangents");
+        assert!(
+            candidates
+                .iter()
+                .zip(repeat)
+                .all(|((left, _), (right, _))| equivalent_lines(*left, right)),
+        );
+    }
+}
+
 #[test]
 fn dual_operations_reject_a_singular_conic() {
     let degenerate = conic([1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);

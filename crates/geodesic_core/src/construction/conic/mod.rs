@@ -10,6 +10,7 @@ mod affine;
 mod classification;
 mod construction;
 mod dual;
+mod tangent_order;
 
 #[cfg(test)]
 mod tests;

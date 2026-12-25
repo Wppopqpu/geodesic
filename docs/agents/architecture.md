@@ -55,7 +55,13 @@ Rules:
   entries. Polar lines are `Q*p`, poles are `adj(Q)*l`, and tangent
   candidates come from intersecting the dual conic with the dual line of a
   point. Singular conics return `ProjectiveError::DegenerateConic`; candidate
-  ordering is not part of the dual API contract.
+  ordering is not part of the dual API contract. The explicit
+  `canonical_tangent_lines_from_point` and `canonical_common_tangent_lines`
+  APIs add stateless product ordering on top: real lines first, same-side
+  common tangents before opposite-side tangents when both primal centers are
+  finite and real, then contact-angle order with normalized dual-point order as
+  a tie-breaker. A missing or infinite center uses dual-point order directly;
+  persistent branch identity remains a construction-state concern.
 - Keep platform-specific code at adapter edges. `geodesic_gui` keeps
   `#![forbid(unsafe_code)]`; Android entry points, JNI and other unsafe
   integration belong in `geodesic_android`.
