@@ -23,6 +23,13 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
+    // AGP 8.4 cannot 16 KiB-align uncompressed JNI entries. Compressing them
+    // avoids large ZIP padding while retaining 16 KiB-aligned ELF segments.
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

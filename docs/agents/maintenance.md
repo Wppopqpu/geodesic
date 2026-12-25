@@ -123,7 +123,8 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n org.geodesic.app/.MainActivity
 ```
 
-`scripts/android.sh` wraps these as `build`, `install`, `run`, and `log`.
+`scripts/android.sh` wraps these as `build`, `verify`, `install`, `run`, and
+`log`.
 
 Notes:
 
@@ -131,6 +132,20 @@ Notes:
   symbols.
 - Strip the cdylib with the NDK `llvm-strip` before packaging. Gradle cannot
   strip this ABI and the unstripped library is about 150 MB.
+- `android/app/build.gradle` uses `packagingOptions.jniLibs.useLegacyPackaging`
+  because the project currently uses AGP 8.4.0 with Gradle 8.6. This compresses
+  native libraries instead of leaving large alignment gaps between uncompressed
+  ZIP entries. The official 16 KiB page-size guidance requires AGP 8.5.1 or
+  newer for automatic 16 KiB ZIP alignment of uncompressed libraries; AGP 8.5
+  requires Gradle 8.7. The current wrapper/cache and network setup do not make
+  that upgrade a smaller, reproducible change. The compressed-library fallback
+  avoids the APK padding and remains compatible with 16 KiB devices, while
+  requiring extraction to installed storage and potentially adding startup
+  overhead.
+- The native ELF is linked with `0x4000` `PT_LOAD` alignment by NDK r30. Run
+  `scripts/android.sh verify` after a build to print native ZIP entries and
+  verify the APK with `zipalign -c -P 16 -v 4` and `apksigner verify --verbose`.
+  The current debug APK contains only `arm64-v8a` and is debug-signed.
 - `android-game-activity` is enabled only for the Android target in
   `geodesic_android`. Every `bevy` dependency in the workspace must use
   `default-features = false`, because Cargo unifies features across the graph;
@@ -179,6 +194,14 @@ adb exec-out screencap -p > /tmp/opencode/shot.png
 The app id is `org.geodesic.app` and the activity is
 `org.geodesic.app/.MainActivity`. The current APK uses the debug signing key;
 release signing is not configured yet.
+
+The compressed-JNI packaging build produced a debug APK of 45,527,150 bytes
+from the 174,083,570-byte baseline. The native entries are deflated:
+`libgeodesic_android.so` is 37,005,934 compressed bytes (96,986,368 bytes
+uncompressed), and `libc++_shared.so` is 2,733,832 compressed bytes
+(9,485,032 bytes uncompressed). This removes the baseline's roughly 61 MB of
+ZIP padding and reduces the APK by 128,556,420 bytes. It does not measure
+installed extraction storage or startup time.
 
 ## Environment quirks
 
