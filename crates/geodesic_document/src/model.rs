@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use geodesic_core::{Construction, Label, ObjectDefinition};
 
-use crate::{MarkKey, MarkKind};
+use crate::{MarkKind, MarkRelation};
 
 /// Canvas display settings persisted with the project.
 ///
@@ -35,7 +35,7 @@ pub struct Project {
     ///
     /// Incidence marks implied by construction dependencies are recomputed at
     /// runtime and are never stored here.
-    pub marks: BTreeMap<MarkKey, MarkKind>,
+    pub marks: BTreeMap<MarkRelation, MarkKind>,
     /// Objects hidden on the canvas and in exports.
     ///
     /// Visibility is a document property: hidden objects keep their
@@ -314,8 +314,13 @@ pub fn prune_removed_object_data(project: &mut Project) {
     project
         .hidden
         .retain(|label| construction.contains_label(label));
-    project.marks.retain(|key, _| {
-        construction.contains_label(&key.track) && construction.contains_label(&key.point)
+    project.marks.retain(|relation, _| match relation {
+        MarkRelation::Incidence(key) => {
+            construction.contains_label(&key.track) && construction.contains_label(&key.point)
+        }
+        MarkRelation::Tangency { tangent, conic } => {
+            construction.contains_label(tangent) && construction.contains_label(conic)
+        }
     });
 }
 
@@ -324,7 +329,7 @@ mod tests {
     use geodesic_core::{GeoCommand, Label, ProjectivePoint};
 
     use super::{CanvasSettings, Project, prune_removed_object_data};
-    use crate::{MarkKey, MarkKind, StyleBinding};
+    use crate::{MarkKind, MarkRelation, StyleBinding};
 
     fn label(name: &str) -> Label {
         Label::parse(name).expect("label")
@@ -363,10 +368,7 @@ mod tests {
         project.hidden.insert(label("C"));
         for (track, point) in [("AB", "C"), ("AB", "A")] {
             project.marks.insert(
-                MarkKey {
-                    track: label(track),
-                    point: label(point),
-                },
+                MarkRelation::incidence(label(track), label(point)),
                 MarkKind::Ordinary,
             );
         }

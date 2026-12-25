@@ -128,8 +128,15 @@ and broad Classic 6 tool parity are explicitly later milestones.
   repeated roots now occupy multiple slots immediately. Remaining intersections
   use the new initial ordering, validity, and multiplicity rules immediately,
   so an old document can display a different result on load. Subsequent edits
-  follow the shared slot identities instead of sorting them again. Loading
-  alone does not write a file or mark it dirty.
+ follow the shared slot identities instead of sorting them again. Loading
+ alone does not write a file or mark it dirty.
+- Version 16 also accepts `(mark_tangency tangent conic [trivial|ignored])`
+  alongside the existing `(mark track point [trivial|ignored])` form. Tangency
+  marks use the same mark map, are keyed by the tangent line and conic, and
+  derive their contact through the conic pole. Automatic tangency relations are
+  regenerated only for a verified real, determinate tangent and are never
+  treated as ordinary two-track intersection exclusions. Versions 1--15 reject
+  the tangency form while continuing to load ordinary incidence marks.
 - Version 15 writes `(intersection_state first second slot ...)` for each
   canonical unordered pair, followed by
   `(intersection_views first second (forward ...) (reverse ...) (remaining ...))`.

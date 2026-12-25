@@ -669,16 +669,34 @@ fn rendered_line(
     };
     let mut has_mark = false;
     let mut marked_points = Vec::new();
-    for (key, origin) in merged_marks(project) {
-        if &key.track != label || !project.is_visible(&key.point) {
-            continue;
-        }
-        has_mark = true;
-        if !origin.participates_in_extent() {
-            continue;
-        }
-        if let Some(GeometricObject::Point(point)) = snapshot.object(&key.point) {
-            marked_points.push(point);
+    for (relation, origin) in merged_marks(project) {
+        match relation {
+            geodesic_document::MarkRelation::Incidence(key) => {
+                if &key.track != label || !project.is_visible(&key.point) {
+                    continue;
+                }
+                has_mark = true;
+                if origin.participates_in_extent()
+                    && let Some(GeometricObject::Point(point)) = snapshot.object(&key.point)
+                {
+                    marked_points.push(point);
+                }
+            }
+            geodesic_document::MarkRelation::Tangency { tangent, conic } => {
+                if &tangent != label || !project.is_visible(&conic) {
+                    continue;
+                }
+                has_mark = true;
+                if !origin.participates_in_extent() {
+                    continue;
+                }
+                if let (Some(GeometricObject::Line(line)), Some(GeometricObject::Conic(conic))) =
+                    (snapshot.object(&tangent), snapshot.object(&conic))
+                    && let Ok(point) = conic.tangent_point(line)
+                {
+                    marked_points.push(point);
+                }
+            }
         }
     }
     if !has_mark {

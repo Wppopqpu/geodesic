@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::geodesic_core::{
     GeometricObject, GeometrySnapshot, Label, ProjectivePoint, Renderability, marked_line_span,
 };
-use crate::geodesic_document::{MarkCommand, MarkKey, MarkOrigin, Project, merged_marks};
+use crate::geodesic_document::{
+    MarkCommand, MarkKey, MarkOrigin, MarkRelation, Project, merged_marks,
+};
 use bevy::color::Alpha;
 use bevy::prelude::{Color, Vec2};
 
@@ -46,15 +48,22 @@ pub(crate) fn incidence_candidates(
 ) -> Vec<IncidenceCandidate> {
     let mut candidates: BTreeMap<MarkKey, Option<MarkOrigin>> = merged_marks(project)
         .into_iter()
-        .filter(|(key, _)| {
-            !is_polygon(snapshot, &key.track)
+        .filter_map(|(relation, origin)| {
+            let MarkRelation::Incidence(key) = relation else {
+                return None;
+            };
+            if !is_polygon(snapshot, &key.track)
                 && !is_polygon(snapshot, &key.point)
                 && project.is_visible(&key.track)
                 && project.is_visible(&key.point)
                 && snapshot.object(&key.track).is_some()
                 && snapshot.object(&key.point).is_some()
+            {
+                Some((key, Some(origin)))
+            } else {
+                None
+            }
         })
-        .map(|(key, origin)| (key, Some(origin)))
         .collect();
     for (track_label, track) in snapshot.iter() {
         if !project.is_visible(track_label) || is_polygon(snapshot, track_label) {

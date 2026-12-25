@@ -1,7 +1,8 @@
 //! Mark-based extent of infinite lines.
 
 use crate::geodesic_core::{
-    GeometrySnapshot, Label, ProjectiveLine, RealAffinePoint, Renderability, marked_line_span,
+    GeometricObject, GeometrySnapshot, Label, ProjectiveLine, RealAffinePoint, Renderability,
+    marked_line_span,
 };
 use crate::geodesic_document::{Project, flandre, merged_marks};
 use crate::geodesic_presentation::{LOGICAL_PIXELS_PER_BP, clip_segment};
@@ -62,19 +63,38 @@ pub(crate) fn line_extent(
 ) -> LineExtent {
     let mut has_mark = false;
     let mut marked_points = Vec::new();
-    for (key, origin) in merged_marks(project) {
-        if &key.track != label || !project.is_visible(&key.point) {
-            continue;
-        }
-        has_mark = true;
-        if !origin.participates_in_extent() {
-            continue;
-        }
-        if let Some(point) = snapshot
-            .object(&key.point)
-            .and_then(|object| object.point_value())
-        {
-            marked_points.push(point);
+    for (relation, origin) in merged_marks(project) {
+        match relation {
+            crate::geodesic_document::MarkRelation::Incidence(key) => {
+                if &key.track != label || !project.is_visible(&key.point) {
+                    continue;
+                }
+                has_mark = true;
+                if !origin.participates_in_extent() {
+                    continue;
+                }
+                if let Some(point) = snapshot
+                    .object(&key.point)
+                    .and_then(|object| object.point_value())
+                {
+                    marked_points.push(point);
+                }
+            }
+            crate::geodesic_document::MarkRelation::Tangency { tangent, conic } => {
+                if &tangent != label || !project.is_visible(&conic) {
+                    continue;
+                }
+                has_mark = true;
+                if !origin.participates_in_extent() {
+                    continue;
+                }
+                if let (Some(GeometricObject::Line(tangent)), Some(GeometricObject::Conic(conic))) =
+                    (snapshot.object(&tangent), snapshot.object(&conic))
+                    && let Ok(point) = conic.tangent_point(tangent)
+                {
+                    marked_points.push(point);
+                }
+            }
         }
     }
     if !has_mark {

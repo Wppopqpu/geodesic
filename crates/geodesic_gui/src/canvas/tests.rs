@@ -937,10 +937,11 @@ fn mark_candidates_exclude_polygons_in_either_role() {
         "polygon candidates: {candidates:?}",
     );
     assert!(
-        project
-            .marks
-            .keys()
-            .any(|key| key.track == polygon || key.point == polygon),
+        project.marks.keys().any(|relation| {
+            relation
+                .incidence_key()
+                .is_some_and(|key| key.track == polygon || key.point == polygon)
+        }),
         "the document keeps its explicit polygon marks",
     );
 }
@@ -1621,10 +1622,12 @@ fn two_circle_intersections_keep_builtin_marks_and_a_valid_draft() {
         let marks = crate::geodesic_document::automatic_marks(&state.project.construction);
         for track in ["c", "d"] {
             for point in &excluded {
-                assert!(marks.contains(&crate::geodesic_document::MarkKey {
-                    track: Label::parse(track).expect("label"),
-                    point: point.clone(),
-                }));
+                assert!(
+                    marks.contains(&crate::geodesic_document::MarkRelation::incidence(
+                        Label::parse(track).expect("label"),
+                        point.clone(),
+                    ),)
+                );
             }
         }
         assert!(
@@ -1934,10 +1937,10 @@ fn alt_click_marks_a_line_as_its_point_at_infinity() {
         state.message,
     );
     super::marking::handle_click(&mut state, Vec2::new(0.5, 1.0), 0.01, false);
-    let key = crate::geodesic_document::MarkKey {
-        track: Label::parse("l2").expect("label"),
-        point: Label::parse("l1").expect("label"),
-    };
+    let key = crate::geodesic_document::MarkRelation::incidence(
+        Label::parse("l2").expect("label"),
+        Label::parse("l1").expect("label"),
+    );
     assert_eq!(
         state.project.marks.get(&key),
         Some(&crate::geodesic_document::MarkKind::Ordinary),

@@ -1731,6 +1731,47 @@ fn round_trips_explicit_marks_without_persisting_automatic_ones() {
 }
 
 #[test]
+fn tangency_marks_round_trip_with_tangent_definitions() {
+    let source = "(geodesic 16 (point O 0 0) (point P 2 0) (circle_center_radius circle O 1) (tangent tangent P circle 1) (mark_tangency tangent circle ignored))";
+    let project = load(source).expect("tangency project");
+    let relation = geodesic_document::MarkRelation::tangency(
+        Label::parse("tangent").expect("label"),
+        Label::parse("circle").expect("label"),
+    );
+    assert_eq!(
+        project.marks.get(&relation),
+        Some(&geodesic_document::MarkKind::Ignored),
+    );
+    assert!(
+        geodesic_document::automatic_tangency_marks(&project.construction).contains(&relation),
+        "the tangent definition must regenerate its automatic relation",
+    );
+    let saved = save(&project);
+    assert!(
+        saved.contains("(mark_tangency tangent circle ignored)"),
+        "{saved}"
+    );
+    assert_eq!(save(&load(&saved).expect("reload tangency")), saved);
+}
+
+#[test]
+fn tangency_mark_forms_are_schema_16_only_and_reject_duplicates() {
+    assert!(
+        load("(geodesic 15 (point O 0 0) (point P 2 0) (circle_center_radius circle O 1) (tangent tangent P circle 1) (mark_tangency tangent circle))")
+            .is_err(),
+        "older schema versions must not silently accept tangency relations",
+    );
+    let error = load(
+        "(geodesic 16 (point A 0 0) (line l 0 1 0) (line c 1 0 0) (mark_tangency l c) (mark_tangency l c ignored))",
+    )
+    .expect_err("duplicate tangency mark");
+    assert!(
+        error.to_string().contains("duplicate tangency mark"),
+        "{error}"
+    );
+}
+
+#[test]
 fn rejects_marks_for_unknown_objects() {
     let error = load("(geodesic 5 (point A 0 0) (mark missing A))")
         .expect_err("dangling mark must be rejected");
@@ -1851,10 +1892,10 @@ fn round_trips_remaining_intersections_with_explicit_exclusions() {
 #[test]
 fn round_trips_marks_on_builtin_labels() {
     let mut project = geodesic_document::Project::default();
-    let key = geodesic_document::MarkKey {
-        track: Label::parse(geodesic_core::LINE_AT_INFINITY).expect("label"),
-        point: Label::parse(geodesic_core::CIRCULAR_POINT_I).expect("label"),
-    };
+    let key = geodesic_document::MarkRelation::incidence(
+        Label::parse(geodesic_core::LINE_AT_INFINITY).expect("label"),
+        Label::parse(geodesic_core::CIRCULAR_POINT_I).expect("label"),
+    );
     project
         .marks
         .insert(key.clone(), geodesic_document::MarkKind::Ordinary);

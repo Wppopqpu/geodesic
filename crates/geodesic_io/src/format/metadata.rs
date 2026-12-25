@@ -2,7 +2,7 @@ use std::fmt::Write;
 
 use geodesic_core::Label;
 use geodesic_document::{
-    CanvasSettings, MarkKey, MarkKind, Project, ProjectError, Script, StyleBinding,
+    CanvasSettings, MarkKind, MarkRelation, Project, ProjectError, Script, StyleBinding,
 };
 
 use super::style::{parse_style, parse_style_category, style_category_name, write_style_binding};
@@ -41,17 +41,33 @@ pub(super) fn write_annotations(output: &mut String, project: &Project) {
         let _ = write!(output, r#" (caption {label} "{}")"#, escape(caption));
     }
     let exists = |label: &Label| project.construction.contains_label(label);
-    for (key, kind) in &project.marks {
-        if !exists(&key.track) || !exists(&key.point) {
-            continue;
+    for (relation, kind) in &project.marks {
+        match relation {
+            MarkRelation::Incidence(key) => {
+                if !exists(&key.track) || !exists(&key.point) {
+                    continue;
+                }
+                let _ = write!(
+                    output,
+                    " (mark {} {}{})",
+                    key.track,
+                    key.point,
+                    mark_kind(*kind),
+                );
+            }
+            MarkRelation::Tangency { tangent, conic } => {
+                if !exists(tangent) || !exists(conic) {
+                    continue;
+                }
+                let _ = write!(
+                    output,
+                    " (mark_tangency {} {}{})",
+                    tangent,
+                    conic,
+                    mark_kind(*kind),
+                );
+            }
         }
-        let _ = write!(
-            output,
-            " (mark {} {}{})",
-            key.track,
-            key.point,
-            mark_kind(*kind),
-        );
     }
     for label in &project.hidden {
         if !exists(label) {
@@ -96,6 +112,7 @@ pub(super) fn load_project_form(
         "style_category" => load_style_category(project, form),
         "caption" => load_caption(project, form),
         "mark" => load_mark(project, form),
+        "mark_tangency" => load_tangency_mark(project, form),
         "hide" => load_hidden(project, form),
         "canvas" => load_canvas(project, form),
         other => Err(unknown_form(other)),
@@ -178,12 +195,25 @@ fn load_mark(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
     } else {
         MarkKind::Ordinary
     };
-    let key = MarkKey {
-        track: parse_label(form, 1)?,
-        point: parse_label(form, 2)?,
-    };
-    if project.marks.insert(key, kind).is_some() {
+    let relation = MarkRelation::incidence(parse_label(form, 1)?, parse_label(form, 2)?);
+    if project.marks.insert(relation, kind).is_some() {
         return Err(ProjectError::Invalid("duplicate mark".into()));
+    }
+    Ok(())
+}
+
+fn load_tangency_mark(project: &mut Project, form: &[lexpr::Value]) -> Result<(), ProjectError> {
+    if !matches!(form.len(), 3..=4) {
+        return Err(unknown_form("mark_tangency"));
+    }
+    let kind = if form.len() == 4 {
+        parse_mark_kind(symbol(&form[3])?)?
+    } else {
+        MarkKind::Ordinary
+    };
+    let relation = MarkRelation::tangency(parse_label(form, 1)?, parse_label(form, 2)?);
+    if project.marks.insert(relation, kind).is_some() {
+        return Err(ProjectError::Invalid("duplicate tangency mark".into()));
     }
     Ok(())
 }

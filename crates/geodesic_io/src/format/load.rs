@@ -52,7 +52,7 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
             intersection_views.push(form);
         } else if matches!(
             head,
-            Some("tangent" | "tangent_from_point" | "common_tangent")
+            Some("tangent" | "tangent_from_point" | "common_tangent" | "mark_tangency")
         ) && version < 16
         {
             return Err(ProjectError::Invalid(

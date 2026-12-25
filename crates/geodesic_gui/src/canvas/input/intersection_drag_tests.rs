@@ -170,10 +170,10 @@ fn assert_intersection_marks(state: &GuiState, context: &str) {
     let marks = crate::geodesic_document::automatic_marks(&state.project.construction);
     for track in ["circle_1", "circle_three_points_1", "line_2", "line_3"] {
         assert!(
-            marks.contains(&crate::geodesic_document::MarkKey {
-                track: Label::parse(track).expect("track"),
-                point: Label::parse("intersection_1").expect("point"),
-            }),
+            marks.contains(&crate::geodesic_document::MarkRelation::incidence(
+                Label::parse(track).expect("track"),
+                Label::parse("intersection_1").expect("point"),
+            )),
             "{context}: missing mark on {track}",
         );
     }

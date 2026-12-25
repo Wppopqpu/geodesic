@@ -156,10 +156,10 @@ fn add_line_marks(state: &mut GuiState, scale: f32) {
         ("phase_real", "line_mark_bottom"),
     ] {
         state.project.marks.insert(
-            crate::geodesic_document::MarkKey {
-                track: Label::parse(track).expect("track"),
-                point: Label::parse(point).expect("point"),
-            },
+            crate::geodesic_document::MarkRelation::incidence(
+                Label::parse(track).expect("track"),
+                Label::parse(point).expect("point"),
+            ),
             crate::geodesic_document::MarkKind::Ordinary,
         );
     }

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geodesic_core::{Construction, Label};
-use crate::geodesic_document::{MarkKey, MarkKind, Project, StyleBinding, StyleCategory};
+use crate::geodesic_document::{MarkKind, MarkRelation, Project, StyleBinding, StyleCategory};
 
 /// Project document maps captured for one undo unit.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -12,7 +12,7 @@ pub(crate) struct DocumentSnapshot {
     style_presets: BTreeMap<Label, StyleBinding>,
     category_presets: BTreeMap<StyleCategory, Label>,
     captions: BTreeMap<Label, String>,
-    marks: BTreeMap<MarkKey, MarkKind>,
+    marks: BTreeMap<MarkRelation, MarkKind>,
     hidden: BTreeSet<Label>,
 }
 
