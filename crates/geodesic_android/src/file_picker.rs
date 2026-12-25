@@ -18,7 +18,9 @@ use std::{
 };
 
 use bevy::android::{ANDROID_APP, android_activity::AndroidApp};
-use geodesic_gui::{ExportFormat, FileBackend, FileKind, FileOutcome, FileRequest, FileTarget};
+use geodesic_gui::{
+    ExportFormat, FileBackend, FileKind, FileLocation, FileOutcome, FileRequest, FileTarget,
+};
 use jni::{
     JValue, JavaVM,
     errors::ThrowRuntimeExAndDefault,
@@ -93,6 +95,8 @@ struct PendingPickerResult {
     status: jint,
     /// Document name on success; an error message on failure.
     display_name: String,
+    /// Opaque SAF URI on success.
+    location: Option<String>,
     /// Cache file holding an opened document, or a staged document to write.
     cache_path: Option<String>,
 }
@@ -152,23 +156,29 @@ impl FileBackend for AndroidFileBackend {
         };
         let app = app.clone();
         let prepared = match request {
-            FileRequest::Open => Ok((FileOperation::Open, String::new(), None)),
+            FileRequest::Open => Ok((FileOperation::Open, String::new(), None, None)),
             FileRequest::Save {
                 suggested_name,
                 contents,
                 target,
-            } => stage_document(
-                match target {
-                    FileTarget::Current => FileOperation::Save,
-                    FileTarget::New => FileOperation::SaveAs,
-                },
-                suggested_name,
-                &contents,
-            ),
+            } => match target {
+                FileTarget::Bound(FileLocation::Uri(location)) => {
+                    stage_document(FileOperation::Save, suggested_name, &contents)
+                        .map(|(operation, name, cache)| (operation, name, cache, Some(location)))
+                }
+                FileTarget::Bound(FileLocation::Path(_)) => {
+                    Err("a desktop path cannot be written by the Android backend".to_owned())
+                }
+                FileTarget::Current | FileTarget::New => {
+                    stage_document(FileOperation::SaveAs, suggested_name, &contents)
+                        .map(|(operation, name, cache)| (operation, name, cache, None))
+                }
+            },
             FileRequest::SaveExisting {
                 suggested_name,
                 contents,
-            } => stage_document(FileOperation::SaveExisting, suggested_name, &contents),
+            } => stage_document(FileOperation::SaveExisting, suggested_name, &contents)
+                .map(|(operation, name, cache)| (operation, name, cache, None)),
             FileRequest::Export {
                 format,
                 suggested_name,
@@ -183,9 +193,10 @@ impl FileBackend for AndroidFileBackend {
                 },
                 suggested_name,
                 &contents,
-            ),
+            )
+            .map(|(operation, name, cache)| (operation, name, cache, None)),
         };
-        let (operation, display_name, cache_path) = match prepared {
+        let (operation, display_name, cache_path, location) = match prepared {
             Ok(prepared) => prepared,
             Err(message) => {
                 fail(&self.pending, kind, request_id, message);
@@ -200,6 +211,7 @@ impl FileBackend for AndroidFileBackend {
                 operation,
                 request_id,
                 &display_name,
+                location.as_deref(),
                 cache_path.as_deref(),
             ) {
                 if let Some(path) = &cache_path {
@@ -303,6 +315,7 @@ fn start_picker_on_java_thread(
     operation: FileOperation,
     request_id: u64,
     display_name: &str,
+    location: Option<&str>,
     cache_path: Option<&str>,
 ) -> Result<(), String> {
     // SAFETY: `app` owns the JVM pointer for the process lifetime, and this
@@ -317,7 +330,13 @@ fn start_picker_on_java_thread(
         let cache_path = cache_path
             .map(|path| JString::from_str(env, path))
             .transpose()?;
+        let location = location
+            .map(|location| JString::from_str(env, location))
+            .transpose()?;
         let null = JObject::null();
+        let location_argument = location
+            .as_ref()
+            .map_or(JValue::Object(&null), |location| JValue::Object(location));
         let cache_argument = cache_path
             .as_ref()
             .map_or(JValue::Object(&null), |path| JValue::Object(path));
@@ -325,13 +344,19 @@ fn start_picker_on_java_thread(
             &activity,
             jni_str!("startFilePicker"),
             jni_sig!(
-                (requestId: jlong, operation: jint, displayName: JString, cachePath: JString)
-                    -> void
+                (
+                    requestId: jlong,
+                    operation: jint,
+                    displayName: JString,
+                    location: JString,
+                    cachePath: JString
+                ) -> void
             ),
             &[
                 JValue::Long(request_id as i64),
                 JValue::Int(operation.code()),
                 JValue::Object(&display_name),
+                location_argument,
                 cache_argument,
             ],
         )?;
@@ -358,12 +383,20 @@ fn resolve(pending: PendingPickerResult) -> FileOutcome {
                         message: "the picker returned no document".to_owned(),
                     };
                 };
+                let Some(location) = pending.location else {
+                    let _ = fs::remove_file(&path);
+                    return FileOutcome::Failed {
+                        kind,
+                        message: "the picker returned no document location".to_owned(),
+                    };
+                };
                 let bytes = fs::read(&path);
                 let _ = fs::remove_file(&path);
                 match bytes {
                     Ok(bytes) => FileOutcome::Opened {
                         name: pending.display_name,
                         bytes,
+                        location: FileLocation::Uri(location),
                     },
                     Err(error) => FileOutcome::Failed {
                         kind,
@@ -372,8 +405,15 @@ fn resolve(pending: PendingPickerResult) -> FileOutcome {
                 }
             }
             FileOperation::Save | FileOperation::SaveAs | FileOperation::SaveExisting => {
+                let Some(location) = pending.location else {
+                    return FileOutcome::Failed {
+                        kind,
+                        message: "the picker returned no saved document location".to_owned(),
+                    };
+                };
                 FileOutcome::Saved {
                     name: pending.display_name,
+                    location: FileLocation::Uri(location),
                 }
             }
             FileOperation::Export
@@ -411,6 +451,7 @@ fn fail(
         .code(),
         status: STATUS_FAILED,
         display_name: message,
+        location: None,
         cache_path: None,
     });
 }
@@ -432,13 +473,14 @@ pub extern "system" fn Java_org_geodesic_app_MainActivity_nativeFilePickerResult
     operation: jint,
     status: jint,
     display_name: JString<'caller>,
+    location: JString<'caller>,
     cache_path: JString<'caller>,
 ) {
     let Some(request_id) = u64::try_from(request_id).ok() else {
         return;
     };
     let converted = unowned_env.with_env(
-        |env| -> jni::errors::Result<Option<(String, Option<String>)>> {
+        |env| -> jni::errors::Result<Option<(String, Option<String>, Option<String>)>> {
             let display_name = if display_name.is_null() {
                 String::new()
             } else {
@@ -449,16 +491,24 @@ pub extern "system" fn Java_org_geodesic_app_MainActivity_nativeFilePickerResult
             } else {
                 Some(cache_path.try_to_string(env)?)
             };
-            Ok(Some((display_name, cache_path)))
+            let location = if location.is_null() {
+                None
+            } else {
+                Some(location.try_to_string(env)?)
+            };
+            Ok(Some((display_name, location, cache_path)))
         },
     );
-    if let Some((display_name, cache_path)) = converted.resolve::<ThrowRuntimeExAndDefault>() {
+    if let Some((display_name, location, cache_path)) =
+        converted.resolve::<ThrowRuntimeExAndDefault>()
+    {
         let pending = pending_results();
         lock(&pending).push_back(PendingPickerResult {
             request_id,
             operation,
             status,
             display_name,
+            location,
             cache_path,
         });
     }
@@ -466,4 +516,48 @@ pub extern "system" fn Java_org_geodesic_app_MainActivity_nativeFilePickerResult
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FileOperation, PendingPickerResult, STATUS_OK, resolve};
+    use geodesic_gui::{FileLocation, FileOutcome};
+
+    #[test]
+    fn saved_uri_is_returned_as_an_opaque_location() {
+        let outcome = resolve(PendingPickerResult {
+            request_id: 1,
+            operation: FileOperation::Save.code(),
+            status: STATUS_OK,
+            display_name: "diagram.geodesic.lisp".to_owned(),
+            location: Some("content://provider/tree/opaque".to_owned()),
+            cache_path: None,
+        });
+        assert_eq!(
+            outcome,
+            FileOutcome::Saved {
+                name: "diagram.geodesic.lisp".to_owned(),
+                location: FileLocation::Uri("content://provider/tree/opaque".to_owned()),
+            }
+        );
+    }
+
+    #[test]
+    fn successful_save_without_a_uri_is_not_reported_as_saved() {
+        let outcome = resolve(PendingPickerResult {
+            request_id: 2,
+            operation: FileOperation::Save.code(),
+            status: STATUS_OK,
+            display_name: "diagram.geodesic.lisp".to_owned(),
+            location: None,
+            cache_path: None,
+        });
+        assert_eq!(
+            outcome,
+            FileOutcome::Failed {
+                kind: geodesic_gui::FileKind::Save,
+                message: "the picker returned no saved document location".to_owned(),
+            }
+        );
+    }
 }

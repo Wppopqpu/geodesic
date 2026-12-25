@@ -98,17 +98,24 @@ Rules:
 ## File access
 
 The GUI requests file interactions through the `FileBackend` boundary in
-`geodesic_gui`; outcomes carry document bytes plus a display name instead of
-filesystem paths. Export rendering happens on the GUI thread before the file
-request starts. Desktop's synchronous `rfd` picker blocks that thread until it
-returns; Android launches SAF on the Java main thread and writes on its file
-worker, with the result applied on a later GUI frame.
+`geodesic_gui`; outcomes carry document bytes, a display name, and an opaque
+`FileLocation` (a desktop `PathBuf` or Android SAF URI). Each `Document` owns
+its bound location by `DocumentId`, so ordinary Save writes that exact
+location; Save As and location-less documents use a picker. A failed or
+cancelled operation never replaces the bound location. Export rendering
+happens on the GUI thread before the file request starts. Desktop's
+synchronous `rfd` picker blocks that thread until it returns; Android launches
+SAF on the Java main thread and writes on its file worker, with the result
+applied on a later GUI frame.
 
 - Desktop implements the backend with `rfd`. The last SVG and PNG paths are
   tracked independently; a failed write does not replace the remembered path.
 - Android implements it in `geodesic_android` with the Storage Access Framework.
-  Java owns content URIs, and only operation codes, display names, and cache
-  paths cross the JNI bridge. SVG and PNG retain separate last URIs.
+  Java owns content URIs, and only operation codes, display names, opaque
+  location strings, and cache paths cross the JNI bridge. Ordinary project
+  Save receives the URI from its `Document` and calls `openOutputStream` on
+  that URI; it never creates a same-named replacement. SVG and PNG retain
+  separate last URIs.
 - Each Android file request carries a process-unique request ID through Java
   callbacks. The Rust backend accepts only the currently expected ID; duplicate
   or late callbacks are discarded and any staged cache file they carry is

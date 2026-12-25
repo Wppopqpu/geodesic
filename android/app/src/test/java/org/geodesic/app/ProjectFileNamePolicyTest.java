@@ -63,4 +63,23 @@ public class ProjectFileNamePolicyTest {
                         "diagram.geodesic.lisp.txt",
                         "diagram.geodesic.lisp (1)"));
     }
+
+    @Test
+    public void detectsProviderDuplicateNamesWithoutGuessingAnOriginalUri() {
+        assertTrue(
+                ProjectFileNamePolicy.hasProviderAppendedDuplicate(
+                        "diagram.geodesic.lisp", "diagram (1).geodesic.lisp"));
+        assertTrue(
+                ProjectFileNamePolicy.hasProviderAppendedDuplicate(
+                        "diagram.lisp", "diagram (12).lisp"));
+        assertTrue(
+                ProjectFileNamePolicy.hasProviderAppendedDuplicate(
+                        "diagram.geodesic.lisp", "diagram.geodesic.lisp (1)"));
+        assertFalse(
+                ProjectFileNamePolicy.hasProviderAppendedDuplicate(
+                        "diagram.geodesic.lisp", "other.geodesic.lisp"));
+        assertFalse(
+                ProjectFileNamePolicy.hasProviderAppendedDuplicate(
+                        "diagram.geodesic.lisp", "diagram (x).geodesic.lisp"));
+    }
 }

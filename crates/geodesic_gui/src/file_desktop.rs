@@ -2,7 +2,7 @@
 
 use crate::document::{self, PROJECT_EXTENSION};
 use crate::file_service::{
-    ExportFormat, FileBackend, FileKind, FileOutcome, FileRequest, FileTarget,
+    ExportFormat, FileBackend, FileKind, FileLocation, FileOutcome, FileRequest, FileTarget,
 };
 use std::collections::{HashMap, VecDeque};
 use std::fs;
@@ -61,7 +61,11 @@ impl DesktopFileBackend {
         };
         let name = display_name(&path);
         match fs::read(&path) {
-            Ok(bytes) => FileOutcome::Opened { name, bytes },
+            Ok(bytes) => FileOutcome::Opened {
+                name,
+                bytes,
+                location: FileLocation::Path(path),
+            },
             Err(error) => FileOutcome::Failed {
                 kind: FileKind::Open,
                 message: format!("could not read {}: {error}", path.display()),
@@ -69,13 +73,20 @@ impl DesktopFileBackend {
         }
     }
 
-    fn save(suggested_name: &str, contents: &[u8], _target: FileTarget) -> FileOutcome {
-        Self::save_with_picker(contents, || {
-            rfd::FileDialog::new()
-                .add_filter("Geodesic project", &[PROJECT_EXTENSION])
-                .set_file_name(suggested_name)
-                .save_file()
-        })
+    fn save(suggested_name: &str, contents: &[u8], target: FileTarget) -> FileOutcome {
+        match target {
+            FileTarget::Bound(FileLocation::Path(path)) => Self::write_save(&path, contents),
+            FileTarget::Bound(FileLocation::Uri(_)) => FileOutcome::Failed {
+                kind: FileKind::Save,
+                message: "an Android URI cannot be written by the desktop backend".to_owned(),
+            },
+            FileTarget::Current | FileTarget::New => Self::save_with_picker(contents, || {
+                rfd::FileDialog::new()
+                    .add_filter("Geodesic project", &[PROJECT_EXTENSION])
+                    .set_file_name(suggested_name)
+                    .save_file()
+            }),
+        }
     }
 
     fn save_with_picker(contents: &[u8], picker: impl FnOnce() -> Option<PathBuf>) -> FileOutcome {
@@ -99,7 +110,10 @@ impl DesktopFileBackend {
         match fs::write(path, contents) {
             Ok(()) => {
                 let name = display_name(path);
-                FileOutcome::Saved { name }
+                FileOutcome::Saved {
+                    name,
+                    location: FileLocation::Path(path.to_owned()),
+                }
             }
             Err(error) => FileOutcome::Failed {
                 kind: FileKind::Save,
@@ -136,7 +150,7 @@ impl DesktopFileBackend {
     ) -> FileOutcome {
         let existing = match target {
             FileTarget::Current => lock(&self.last_exports).get(&format).cloned(),
-            FileTarget::New => None,
+            FileTarget::New | FileTarget::Bound(_) => None,
         };
         let path = existing.or_else(picker);
         let Some(path) = path else {
@@ -215,7 +229,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::{DesktopFileBackend, native_project_path};
-    use crate::{ExportFormat, FileBackend, FileKind, FileOutcome, FileRequest, FileTarget};
+    use crate::{
+        ExportFormat, FileBackend, FileKind, FileLocation, FileOutcome, FileRequest, FileTarget,
+    };
     use std::path::PathBuf;
 
     #[test]
@@ -285,6 +301,25 @@ mod tests {
         std::fs::remove_dir(second.parent().expect("second directory"))
             .expect("remove second directory");
         std::fs::remove_dir(directory).expect("remove directory");
+    }
+
+    #[test]
+    fn bound_project_path_is_written_directly_without_normalizing_or_picking() {
+        let directory =
+            PathBuf::from("/tmp/opencode").join(format!("geodesic-bound-{}", std::process::id()));
+        std::fs::create_dir(&directory).expect("fresh directory");
+        let path = directory.join("bound.custom");
+        assert!(matches!(
+            DesktopFileBackend::save(
+                "ignored.geodesic.lisp",
+                b"bound",
+                FileTarget::Bound(FileLocation::Path(path.clone())),
+            ),
+            FileOutcome::Saved { .. }
+        ));
+        assert_eq!(std::fs::read(&path).expect("bound file"), b"bound");
+        std::fs::remove_file(path).expect("remove bound file");
+        std::fs::remove_dir(directory).expect("remove bound directory");
     }
 
     #[test]

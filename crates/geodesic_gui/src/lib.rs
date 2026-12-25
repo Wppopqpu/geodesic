@@ -72,7 +72,9 @@ pub(crate) use presentation::{clamp_label_position, hex_color, rgb, submit_comma
 #[cfg(test)]
 pub(crate) use state::GuiState;
 
-pub use file_service::{ExportFormat, FileBackend, FileKind, FileOutcome, FileRequest, FileTarget};
+pub use file_service::{
+    ExportFormat, FileBackend, FileKind, FileLocation, FileOutcome, FileRequest, FileTarget,
+};
 pub use lifecycle::{
     request_autosave, request_autosave_and_wait, request_back, set_back_leave_handler,
 };

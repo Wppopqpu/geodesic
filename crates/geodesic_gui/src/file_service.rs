@@ -11,6 +11,7 @@ use crate::document;
 use crate::state::{DocumentId, GuiState};
 use bevy::prelude::Resource;
 use std::collections::VecDeque;
+use std::path::PathBuf;
 
 /// The kind of file interaction behind a request or outcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,12 +34,26 @@ pub enum ExportFormat {
 }
 
 /// Where a save or export writes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileTarget {
     /// Reuse the backend's last location for this kind when it has one.
     Current,
     /// Always ask the user for a location.
     New,
+    /// Write to this document location without opening a picker.
+    Bound(FileLocation),
+}
+
+/// Opaque location owned by a platform file provider.
+///
+/// Desktop locations are paths; Android locations are SAF URI strings. The
+/// GUI never parses or derives one location from another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileLocation {
+    /// Native desktop path.
+    Path(PathBuf),
+    /// Android Storage Access Framework URI.
+    Uri(String),
 }
 
 /// One platform-independent file interaction.
@@ -90,8 +105,8 @@ impl FileRequest {
 
 /// A completed file interaction.
 ///
-/// Open carries the document bytes and its display name; save and export carry
-/// the display name the platform resolved for the written document.
+/// Open carries the document bytes, display name, and opaque location; save and
+/// export carry the display name the platform resolved for the written document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileOutcome {
     /// A document was read successfully.
@@ -100,11 +115,15 @@ pub enum FileOutcome {
         name: String,
         /// Raw document bytes.
         bytes: Vec<u8>,
+        /// Opaque platform location of the opened document.
+        location: FileLocation,
     },
     /// A project document was written.
     Saved {
         /// Display name reported by the platform.
         name: String,
+        /// Opaque platform location that was written.
+        location: FileLocation,
     },
     /// An image was written.
     Exported {
@@ -441,11 +460,17 @@ pub(crate) fn apply_outcome(state: &mut GuiState, completion: FileCompletion) {
         outcome,
     } = completion;
     match outcome {
-        FileOutcome::Opened { name, bytes } => match document::load_project(&name, &bytes) {
-            Ok((project, message)) => state.open_document(project, name, message),
+        FileOutcome::Opened {
+            name,
+            bytes,
+            location,
+        } => match document::load_project(&name, &bytes) {
+            Ok((project, message)) => state.open_document(project, name, location, message),
             Err(error) => state.message = format!("error: {error}"),
         },
-        FileOutcome::Saved { name } => apply_saved(state, document, revision, &name),
+        FileOutcome::Saved { name, location } => {
+            apply_saved(state, document, revision, &name, location)
+        }
         FileOutcome::Exported { name } => state.message = format!("exported {name}"),
         FileOutcome::Cancelled { kind } => apply_interrupted_save(state, document, kind, None),
         FileOutcome::Failed { kind, message } => {
@@ -460,6 +485,7 @@ fn apply_saved(
     document: Option<DocumentId>,
     revision: Option<u64>,
     name: &str,
+    location: FileLocation,
 ) {
     let Some(id) = document else {
         state.message = format!("saved {name}");
@@ -470,6 +496,7 @@ fn apply_saved(
             open.persisted_revision = revision;
         }
         open.document_name = Some(name.to_owned());
+        open.file_location = Some(location);
     }
     state.message = format!("saved {name}");
     if state.close_after_save == Some(id) {
@@ -592,11 +619,14 @@ pub(crate) fn save_document(
             return false;
         }
     };
-    // Backends currently identify locations by a global URI or display name,
-    // neither of which identifies this document. Always ask until the backend
-    // can bind a location to DocumentId.
-    let _ = choose_path;
-    let target = FileTarget::New;
+    let target = if choose_path {
+        FileTarget::New
+    } else {
+        document
+            .file_location
+            .clone()
+            .map_or(FileTarget::New, FileTarget::Bound)
+    };
     let revision = document.edit_revision;
     if files.request_save_revision(id, suggested_name, contents, target, Some(revision)) {
         return true;

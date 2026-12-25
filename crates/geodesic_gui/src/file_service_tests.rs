@@ -1,6 +1,6 @@
 use super::{
-    CloseChoice, FileBackend, FileCompletion, FileKind, FileOutcome, FileRequest, FileService,
-    FileTarget, apply_close_choice, apply_outcome, lock, request_close, save_all,
+    CloseChoice, FileBackend, FileCompletion, FileKind, FileLocation, FileOutcome, FileRequest,
+    FileService, FileTarget, apply_close_choice, apply_outcome, lock, request_close, save_all,
 };
 use crate::geodesic_document::Project;
 use crate::state::{DocumentId, GuiState};
@@ -39,6 +39,10 @@ fn changed_project() -> Project {
     let mut project = Project::default();
     project.canvas.grid = !project.canvas.grid;
     project
+}
+
+fn test_location(name: &str) -> FileLocation {
+    FileLocation::Path(name.into())
 }
 
 fn service() -> (FileService, FakeFileBackend) {
@@ -243,6 +247,7 @@ fn complete_save(
 ) -> DocumentId {
     backend.complete(FileOutcome::Saved {
         name: name.to_owned(),
+        location: test_location(name),
     });
     let outcome = files.poll().expect("save outcome");
     let document = outcome.document.expect("save has a document");
@@ -347,13 +352,15 @@ fn saves_serialise_behind_the_in_flight_save() {
 
     backend.complete(FileOutcome::Saved {
         name: "first.geodesic.lisp".to_owned(),
+        location: test_location("first.geodesic.lisp"),
     });
     assert_eq!(
         service.poll(),
         Some(completion(
             Some(document),
             FileOutcome::Saved {
-                name: "first.geodesic.lisp".to_owned()
+                name: "first.geodesic.lisp".to_owned(),
+                location: test_location("first.geodesic.lisp")
             }
         )),
     );
@@ -386,6 +393,7 @@ fn existing_only_saves_serialise_with_ordinary_saves() {
     assert!(queued);
     backend.complete(FileOutcome::Saved {
         name: "first.geodesic.lisp".to_owned(),
+        location: test_location("first.geodesic.lisp"),
     });
     assert!(service.poll().is_some());
     service.start_queued_save();
@@ -422,6 +430,7 @@ fn the_newest_queued_save_replaces_the_older_one_for_its_document() {
     ));
     backend.complete(FileOutcome::Saved {
         name: "first.geodesic.lisp".to_owned(),
+        location: test_location("first.geodesic.lisp"),
     });
     assert!(service.poll().is_some());
     service.start_queued_save();
@@ -456,6 +465,7 @@ fn queued_saves_for_different_documents_are_all_kept() {
 
     backend.complete(FileOutcome::Saved {
         name: "first.geodesic.lisp".to_owned(),
+        location: test_location("first.geodesic.lisp"),
     });
     assert_eq!(service.poll().expect("first outcome").document, Some(first));
     service.start_queued_save();
@@ -490,6 +500,127 @@ fn save_requests_carry_contents_and_target() {
 }
 
 #[test]
+fn ordinary_save_reuses_the_document_bound_location() {
+    let (mut files, backend) = service();
+    let (mut state, id) = dirty_document();
+    let location = test_location("/tmp/opencode/diagram.geodesic.lisp");
+    state
+        .workspace
+        .document_mut(id)
+        .expect("document")
+        .file_location = Some(location.clone());
+
+    assert!(super::save_document(&mut state, &mut files, id, false));
+    assert!(matches!(
+        backend.requests().as_slice(),
+        [FileRequest::Save {
+            target: FileTarget::Bound(requested),
+            ..
+        }] if requested == &location
+    ));
+
+    backend.complete(FileOutcome::Saved {
+        name: "diagram.geodesic.lisp".to_owned(),
+        location: location.clone(),
+    });
+    apply_outcome(&mut state, files.poll().expect("save outcome"));
+    assert_eq!(
+        state
+            .workspace
+            .document(id)
+            .expect("document")
+            .file_location,
+        Some(location),
+    );
+    assert!(!state.workspace.document(id).expect("document").is_dirty());
+}
+
+#[test]
+fn save_as_forces_new_picker_even_when_a_document_has_a_location() {
+    let (mut files, backend) = service();
+    let (mut state, id) = dirty_document();
+    state
+        .workspace
+        .document_mut(id)
+        .expect("document")
+        .file_location = Some(test_location("/tmp/opencode/original.geodesic.lisp"));
+
+    assert!(super::save_document(&mut state, &mut files, id, true));
+    assert!(matches!(
+        backend.requests().as_slice(),
+        [FileRequest::Save {
+            target: FileTarget::New,
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn failed_save_keeps_the_previous_document_location() {
+    let (mut files, backend) = service();
+    let (mut state, id) = dirty_document();
+    let old = test_location("/tmp/opencode/original.geodesic.lisp");
+    state
+        .workspace
+        .document_mut(id)
+        .expect("document")
+        .file_location = Some(old.clone());
+
+    assert!(super::save_document(&mut state, &mut files, id, false));
+    backend.complete(FileOutcome::Failed {
+        kind: FileKind::Save,
+        message: "permission denied".to_owned(),
+    });
+    apply_outcome(&mut state, files.poll().expect("failed save"));
+    assert_eq!(
+        state
+            .workspace
+            .document(id)
+            .expect("document")
+            .file_location,
+        Some(old)
+    );
+}
+
+#[test]
+fn same_named_documents_keep_distinct_bound_locations() {
+    let (mut state, first, second) = two_documents();
+    let first_location = test_location("/tmp/opencode/first/same.geodesic.lisp");
+    let second_location = test_location("/tmp/opencode/second/same.geodesic.lisp");
+    for (id, location) in [
+        (first, first_location.clone()),
+        (second, second_location.clone()),
+    ] {
+        let document = state.workspace.document_mut(id).expect("document");
+        document.document_name = Some("same.geodesic.lisp".to_owned());
+        document.file_location = Some(location);
+        document.sync_lisp_draft();
+    }
+    let (mut files, backend) = service();
+    assert_eq!(save_all(&mut state, &mut files), 2);
+    assert!(matches!(
+        &backend.requests()[0],
+        FileRequest::Save {
+            target: FileTarget::Bound(location),
+            ..
+        } if location == &first_location
+    ));
+    backend.complete(FileOutcome::Saved {
+        name: "same.geodesic.lisp".to_owned(),
+        location: first_location.clone(),
+    });
+    apply_outcome(&mut state, files.poll().expect("first save"));
+    files.start_queued_save();
+    assert!(matches!(
+        &backend.requests()[1],
+        FileRequest::Save {
+            target: FileTarget::Bound(location),
+            ..
+        } if location == &second_location
+    ));
+}
+
+#[test]
 fn opening_a_valid_document_reuses_the_start_tab() {
     let project = changed_project();
     let bytes = crate::geodesic_io::save(&project)
@@ -504,6 +635,7 @@ fn opening_a_valid_document_reuses_the_start_tab() {
             FileOutcome::Opened {
                 name: "diagram.geodesic.lisp".to_owned(),
                 bytes,
+                location: test_location("diagram.geodesic.lisp"),
             },
         ),
     );
@@ -512,6 +644,10 @@ fn opening_a_valid_document_reuses_the_start_tab() {
     assert_eq!(
         state.document_name.as_deref(),
         Some("diagram.geodesic.lisp"),
+    );
+    assert_eq!(
+        state.workspace.active().file_location,
+        Some(test_location("diagram.geodesic.lisp")),
     );
     assert!(state.message.contains("opened diagram.geodesic.lisp"));
 }
@@ -526,6 +662,7 @@ fn opening_a_legacy_intersection_project_does_not_mark_it_dirty() {
                 FileOutcome::Opened {
                     name: "legacy.geodesic.lisp".to_owned(),
                     bytes: b"(geodesic 13 (point O 0 0) (circle_center_radius c O 2) (line l 0 1 0) (intersection X l c 1))".to_vec(),
+                    location: test_location("legacy.geodesic.lisp"),
                 },
             ),
         );
@@ -546,6 +683,7 @@ fn opening_two_documents_keeps_two_tabs() {
                 bytes: crate::geodesic_io::save(&first_project)
                     .expect("project serializes")
                     .into_bytes(),
+                location: test_location("first.geodesic.lisp"),
             },
         ),
     );
@@ -559,6 +697,7 @@ fn opening_two_documents_keeps_two_tabs() {
                 bytes: crate::geodesic_io::save(&Project::default())
                     .expect("project serializes")
                     .into_bytes(),
+                location: test_location("second.geodesic.lisp"),
             },
         ),
     );
@@ -584,6 +723,7 @@ fn invalid_document_bytes_keep_the_project_and_report_an_error() {
             FileOutcome::Opened {
                 name: "broken.geodesic.lisp".to_owned(),
                 bytes: vec![0xff, 0xfe],
+                location: test_location("broken.geodesic.lisp"),
             },
         ),
     );
@@ -642,6 +782,7 @@ fn save_and_export_outcomes_update_the_document_identity() {
             Some(document),
             FileOutcome::Saved {
                 name: "diagram.geodesic.lisp".to_owned(),
+                location: test_location("diagram.geodesic.lisp"),
             },
         ),
     );
@@ -788,6 +929,7 @@ fn closing_a_dirty_document_can_save_first() {
 
     backend.complete(FileOutcome::Saved {
         name: "untitled.geodesic.lisp".to_owned(),
+        location: test_location("untitled.geodesic.lisp"),
     });
     let outcome = files.poll().expect("save outcome");
     assert_eq!(outcome.document, Some(id));

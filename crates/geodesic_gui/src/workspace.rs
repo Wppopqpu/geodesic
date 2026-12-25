@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use crate::geodesic_core::Label;
 use crate::geodesic_document::Project;
 
+use crate::file_service::FileLocation;
 use crate::history::{DocumentSnapshot, History};
 use crate::pane::{DragPreview, Pane, PaneSet, PaneSlot};
 
@@ -26,6 +27,8 @@ pub(crate) struct Document {
     /// Display name of the persisted project, if it has been opened or saved.
     /// Platform backends own the real path or content URI behind it.
     pub(crate) document_name: Option<String>,
+    /// Opaque platform location used by ordinary Save.
+    pub(crate) file_location: Option<FileLocation>,
     /// Editable document text, separate from the validated formal project.
     pub(crate) lisp_draft: LispDraft,
     pub(crate) selected: Option<Label>,
@@ -63,6 +66,7 @@ impl Document {
             id,
             project: Project::default(),
             document_name: None,
+            file_location: None,
             lisp_draft: LispDraft::default(),
             selected: None,
             extra_selected: BTreeSet::new(),
@@ -94,9 +98,10 @@ impl Document {
     }
 
     /// Takes over an opened project and its display name.
-    fn adopt(&mut self, project: Project, name: String) {
+    fn adopt(&mut self, project: Project, name: String, location: FileLocation) {
         self.replace_project(project);
         self.document_name = Some(name);
+        self.file_location = Some(location);
         self.mark_clean();
     }
 }
@@ -210,13 +215,18 @@ impl Workspace {
     }
 
     /// Opens a project: reuses a pristine tab, otherwise adds one.
-    pub(crate) fn open(&mut self, project: Project, name: String) -> DocumentId {
+    pub(crate) fn open(
+        &mut self,
+        project: Project,
+        name: String,
+        location: FileLocation,
+    ) -> DocumentId {
         if self.active().is_pristine() {
-            self.active_mut().adopt(project, name);
+            self.active_mut().adopt(project, name, location);
             self.active_id()
         } else {
             let id = self.push_untitled();
-            self.active_mut().adopt(project, name);
+            self.active_mut().adopt(project, name, location);
             id
         }
     }
@@ -514,6 +524,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::{DocumentId, Workspace};
+    use crate::file_service::FileLocation;
     use crate::geodesic_core::Label;
     use crate::pane::{PaneSlot, PaneView};
     use bevy::prelude::Vec2;
@@ -552,12 +563,14 @@ mod tests {
         let opened = workspace.open(
             crate::geodesic_document::Project::default(),
             "first.geodesic.lisp".to_owned(),
+            FileLocation::Path("first.geodesic.lisp".into()),
         );
         assert_eq!(opened, first, "an untouched start tab is reused");
 
         let second = workspace.open(
             crate::geodesic_document::Project::default(),
             "second.geodesic.lisp".to_owned(),
+            FileLocation::Path("second.geodesic.lisp".into()),
         );
         assert_ne!(second, first);
         assert_eq!(workspace.documents().count(), 2);

@@ -63,6 +63,7 @@ public class MainActivity extends GameActivity {
     private static final String STATE_OPERATION = "geodesic.file.operation";
     private static final String STATE_REQUEST_ID = "geodesic.file.requestId";
     private static final String STATE_DISPLAY_NAME = "geodesic.file.displayName";
+    private static final String STATE_LOCATION = "geodesic.file.location";
     private static final String STATE_CACHE_PATH = "geodesic.file.cachePath";
 
     // Keep in sync with `CommandKey` in
@@ -115,6 +116,7 @@ public class MainActivity extends GameActivity {
                                     request.operation,
                                     STATUS_FAILED,
                                     "the activity is no longer accepting file work",
+                                    null,
                                     null);
                         }
                     });
@@ -135,7 +137,12 @@ public class MainActivity extends GameActivity {
     private static native void nativeCommandKey(int key);
 
     private static native void nativeFilePickerResult(
-            long requestId, int operation, int status, String displayName, String cachePath);
+            long requestId,
+            int operation,
+            int status,
+            String displayName,
+            String location,
+            String cachePath);
 
     private static native void nativeBackPressed();
 
@@ -153,6 +160,7 @@ public class MainActivity extends GameActivity {
                     requestId,
                     operation,
                     savedInstanceState.getString(STATE_DISPLAY_NAME),
+                    savedInstanceState.getString(STATE_LOCATION),
                     savedInstanceState.getString(STATE_CACHE_PATH));
         }
         syncDarkMode();
@@ -202,6 +210,7 @@ public class MainActivity extends GameActivity {
             outState.putInt(STATE_OPERATION, request.operation);
             outState.putLong(STATE_REQUEST_ID, request.requestId);
             outState.putString(STATE_DISPLAY_NAME, request.displayName);
+            outState.putString(STATE_LOCATION, request.location);
             outState.putString(STATE_CACHE_PATH, request.cachePath);
         } else {
             outState.putInt(STATE_OPERATION, -1);
@@ -219,14 +228,16 @@ public class MainActivity extends GameActivity {
      * Starts a Storage Access Framework interaction. Called from Rust over JNI
      * on the Java main thread.
      */
-    public void startFilePicker(long requestId, int operation, String displayName, String cachePath) {
-        runOnUiThread(() -> beginPicker(requestId, operation, displayName, cachePath));
+    public void startFilePicker(
+            long requestId, int operation, String displayName, String location, String cachePath) {
+        runOnUiThread(() -> beginPicker(requestId, operation, displayName, location, cachePath));
     }
 
-    private void beginPicker(long requestId, int operation, String displayName, String cachePath) {
-        if (!pending.begin(requestId, operation, displayName, cachePath)) {
+    private void beginPicker(
+            long requestId, int operation, String displayName, String location, String cachePath) {
+        if (!pending.begin(requestId, operation, displayName, location, cachePath)) {
             nativeFilePickerResult(
-                    requestId, operation, STATUS_FAILED, "a file picker is already open", null);
+                    requestId, operation, STATUS_FAILED, "a file picker is already open", null, null);
             return;
         }
         switch (operation) {
@@ -234,7 +245,12 @@ public class MainActivity extends GameActivity {
                 launchOpen();
                 break;
             case OP_SAVE:
-                launchCreate(OP_SAVE, displayName, ProjectFileNamePolicy.CREATE_MIME_TYPE);
+                if (location == null) {
+                    finishPending(STATUS_FAILED, "ordinary Save has no bound SAF location");
+                } else {
+                    PendingFilePicker.Request request = pending.take();
+                    submitWriteBack(request, OP_SAVE, Uri.parse(location), displayName);
+                }
                 break;
             case OP_SAVE_AS:
                 launchCreate(OP_SAVE_AS, displayName, ProjectFileNamePolicy.CREATE_MIME_TYPE);
@@ -322,7 +338,13 @@ public class MainActivity extends GameActivity {
                     }
                     copy(input, output);
                 }
-                nativeFilePickerResult(requestId, operation, STATUS_OK, name, cache.getAbsolutePath());
+                nativeFilePickerResult(
+                        requestId,
+                        operation,
+                        STATUS_OK,
+                        name,
+                        uri.toString(),
+                        cache.getAbsolutePath());
             } else {
                 if ((operation == OP_EXPORT_PNG || operation == OP_EXPORT_PNG_AS)
                         && !name.toLowerCase(java.util.Locale.ROOT).endsWith(".png")) {
@@ -334,12 +356,25 @@ public class MainActivity extends GameActivity {
                                 && uri.equals(lastExportUri))) {
                     throw new IOException("the selected location is already used by the other export format");
                 }
+                if (operation == OP_SAVE_AS
+                        && ProjectFileNamePolicy.hasProviderAppendedDuplicate(requestedName, name)) {
+                    deleteCreatedDocument(uri);
+                    throw new IOException(
+                            "the provider created a duplicate project name; the requested file was not overwritten");
+                }
                 if (ProjectFileNamePolicy.hasProviderAppendedTxt(requestedName, name)) {
                     Uri renamed = renameDocument(uri, requestedName);
                     // The provider may return a new URI after a successful rename. Re-apply the
                     // grant to that URI before opening its output stream.
                     takePersistablePermission(renamed, grantFlags);
                     String renamedName = displayName(renamed);
+                    if (operation == OP_SAVE_AS
+                            && ProjectFileNamePolicy.hasProviderAppendedDuplicate(
+                                    requestedName, renamedName)) {
+                        deleteCreatedDocument(renamed);
+                        throw new IOException(
+                                "the provider created a duplicate project name; the requested file was not overwritten");
+                    }
                     if (ProjectFileNamePolicy.repairDecision(
                                     requestedName, name, renamedName)
                             != ProjectFileNamePolicy.RepairDecision.USE_RENAMED_NAME) {
@@ -357,10 +392,11 @@ public class MainActivity extends GameActivity {
                     lastExportUri = uri;
                     lastExportName = name;
                 }
-                nativeFilePickerResult(requestId, operation, STATUS_OK, name, null);
+                nativeFilePickerResult(requestId, operation, STATUS_OK, name, uri.toString(), null);
             }
         } catch (Exception error) {
-            nativeFilePickerResult(requestId, operation, STATUS_FAILED, error.getMessage(), null);
+            nativeFilePickerResult(
+                    requestId, operation, STATUS_FAILED, error.getMessage(), null, null);
         } finally {
             if (operation != OP_OPEN) {
                 deleteCacheFile(cachePath);
@@ -372,7 +408,7 @@ public class MainActivity extends GameActivity {
     private void writeBack(long requestId, int operation, Uri uri, String name, String cachePath) {
         try {
             writeCacheToUri(uri, cachePath);
-            nativeFilePickerResult(requestId, operation, STATUS_OK, name, null);
+            nativeFilePickerResult(requestId, operation, STATUS_OK, name, uri.toString(), null);
         } catch (Exception error) {
             if (operation == OP_EXPORT) {
                 lastExportUri = null;
@@ -381,7 +417,8 @@ public class MainActivity extends GameActivity {
                 lastPngUri = null;
                 lastPngName = null;
             }
-            nativeFilePickerResult(requestId, operation, STATUS_FAILED, error.getMessage(), null);
+            nativeFilePickerResult(
+                    requestId, operation, STATUS_FAILED, error.getMessage(), null, null);
         } finally {
             deleteCacheFile(cachePath);
         }
@@ -405,6 +442,7 @@ public class MainActivity extends GameActivity {
                     operation,
                     STATUS_FAILED,
                     "the activity is no longer accepting file work",
+                    null,
                     null);
         }
     }
@@ -412,7 +450,8 @@ public class MainActivity extends GameActivity {
     private void finishPending(int status, String message) {
         PendingFilePicker.Request request = pending.take();
         if (request != null) {
-            nativeFilePickerResult(request.requestId, request.operation, status, message, null);
+            nativeFilePickerResult(
+                    request.requestId, request.operation, status, message, null, null);
             deleteCacheFile(request.cachePath);
         }
     }
@@ -471,6 +510,22 @@ public class MainActivity extends GameActivity {
                 throw (IOException) error;
             }
             throw new IOException("could not rename the project document", error);
+        }
+    }
+
+    private void deleteCreatedDocument(Uri uri) throws IOException {
+        try {
+            if (!DocumentsContract.deleteDocument(getContentResolver(), uri)) {
+                throw new IOException(
+                        "could not delete the duplicate project document; the original was not overwritten");
+            }
+        } catch (Exception error) {
+            if (error instanceof IOException) {
+                throw (IOException) error;
+            }
+            throw new IOException(
+                    "could not delete the duplicate project document; the original was not overwritten",
+                    error);
         }
     }
 

@@ -40,9 +40,11 @@ decision, and update this file when one changes.
   snapshot on the next start. Undo/redo history and transient pointer and tool
   interactions do not survive a restart; forced termination and power loss can
   still predate the last successful snapshot.
-- Save asks for a destination even for an existing document: current desktop
-  names and Android's last URI do not reliably identify an individual tab.
-  Choosing an existing destination is an explicit overwrite decision.
+- Save writes directly to the location bound to that `DocumentId` when the
+  document was opened or successfully saved. Save As always asks for a new
+  destination. A new document, or a recovered document whose recovery copy has
+  no original location, asks for a destination on ordinary Save; cancellation
+  or failure never replaces the previous bound location.
 
 ## Initial geometric capability
 

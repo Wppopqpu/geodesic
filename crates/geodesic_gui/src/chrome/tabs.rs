@@ -70,7 +70,7 @@ pub(super) fn show_tab_strip(ui: &mut egui::Ui, state: &mut GuiState, platform: 
         .documents()
         .map(|document| Tab {
             id: document.id,
-            title: document.title().to_owned(),
+            title: tab_document_title(document.title()).to_owned(),
             dirty: document.is_dirty(),
             active: document.id == active,
         })
@@ -364,6 +364,11 @@ fn tab_title(ui: &egui::Ui, title: String) -> Arc<egui::Galley> {
         .layout_no_wrap(title, font, ui.visuals().text_color())
 }
 
+/// Removes only the native compound project suffix from a tab label.
+fn tab_document_title(name: &str) -> &str {
+    name.strip_suffix(".geodesic.lisp").unwrap_or(name)
+}
+
 /// Width that fits the title, dirty dot, close button, and padding.
 fn tab_width(title: &egui::Galley, dirty: bool, close_size: f32) -> f32 {
     let dirty_width = if dirty {
@@ -508,6 +513,22 @@ fn handle_tab_wheel(context: &egui::Context, strip: egui::Rect, state: &mut GuiS
     }
     state.tab_scroll_offset = wheel_tab_offset(state.tab_scroll_offset, delta, limit);
     context.input_mut(|input| input.smooth_scroll_delta = egui::Vec2::ZERO);
+}
+
+#[cfg(test)]
+mod tab_title_tests {
+    use super::tab_document_title;
+
+    #[test]
+    fn tab_title_removes_only_the_compound_project_suffix() {
+        assert_eq!(tab_document_title("diagram.geodesic.lisp"), "diagram");
+        assert_eq!(
+            tab_document_title("diagram.geodesic.lisp.txt"),
+            "diagram.geodesic.lisp.txt"
+        );
+        assert_eq!(tab_document_title("diagram.lisp"), "diagram.lisp");
+        assert_eq!(tab_document_title("geodesic.lisp"), "geodesic.lisp");
+    }
 }
 
 /// Offers Save, Discard or Cancel for a dirty tab that is being closed.

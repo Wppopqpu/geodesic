@@ -604,8 +604,14 @@ impl GuiState {
     }
 
     /// Opens a project into the workspace and shows its tab.
-    pub(crate) fn open_document(&mut self, project: Project, name: String, message: String) {
-        self.workspace.open(project, name);
+    pub(crate) fn open_document(
+        &mut self,
+        project: Project,
+        name: String,
+        location: crate::file_service::FileLocation,
+        message: String,
+    ) {
+        self.workspace.open(project, name, location);
         self.clear_canvas_interaction();
         self.message = message;
     }
