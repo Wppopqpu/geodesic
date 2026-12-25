@@ -261,6 +261,11 @@ pub(crate) struct GuiState {
     pub(crate) command: String,
     /// Export requested by the command bar for the current frame.
     pub(crate) export_request: Option<(crate::ExportFormat, crate::FileTarget)>,
+    /// Touch export preview latched by the button where the press started.
+    ///
+    /// A finger can leave the entry while it is still held, especially when
+    /// the menu scrolls. The originating format stays selected until release.
+    pub(crate) export_preview: Option<crate::ExportFormat>,
     pub(crate) command_bar_visible: bool,
     pub(crate) command_bar_focus_requested: bool,
     /// Caret position to restore after a touch control edits the command.
@@ -318,6 +323,7 @@ impl Default for GuiState {
             workspace: Workspace::default(),
             command: String::new(),
             export_request: None,
+            export_preview: None,
             command_bar_visible: false,
             command_bar_focus_requested: false,
             command_cursor_request: None,

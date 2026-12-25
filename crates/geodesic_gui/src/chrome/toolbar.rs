@@ -296,6 +296,7 @@ fn file_menu(
     math: &crate::math::MathTypesetting,
     platform: UiPlatform,
 ) {
+    clear_export_preview_on_release(ui, state, platform);
     glass::menu_button(ui, "File", |ui| {
         touch::scrollable_menu(ui, platform, |ui| {
             let idle = !files.is_busy();
@@ -320,10 +321,33 @@ fn file_menu(
                 ui.close();
             }
             ui.separator();
-            export_svg_entry(ui, state, files, view, math, platform);
-            export_png_entry(ui, state, files, view);
+            export_entry_for_format(
+                ui,
+                state,
+                files,
+                view,
+                math,
+                platform,
+                crate::ExportFormat::Svg,
+            );
+            export_entry_for_format(
+                ui,
+                state,
+                files,
+                view,
+                math,
+                platform,
+                crate::ExportFormat::Png,
+            );
         });
     });
+}
+
+/// Clears a touch preview even when the popup closes before its entries render.
+fn clear_export_preview_on_release(ui: &egui::Ui, state: &mut GuiState, platform: UiPlatform) {
+    if !platform.touch || !ui.input(|input| input.pointer.any_down()) {
+        state.export_preview = None;
+    }
 }
 
 /// Opens a fresh untitled document.
@@ -353,72 +377,79 @@ fn save_entry(ui: &mut egui::Ui, state: &GuiState, idle: bool, choose_path: bool
     .clicked()
 }
 
-/// Export entry with the SVG viewport preview shown while it is hovered.
-fn export_svg_entry(
+/// One export entry with a shared SVG-geometry thumbnail preview.
+///
+/// PNG deliberately uses the same preview painter as SVG. The preview is a
+/// view of the export geometry, not a second PNG encoding, so the menu stays
+/// responsive while still showing the exact framing used by both exports.
+fn export_entry_for_format(
     ui: &mut egui::Ui,
     state: &mut GuiState,
     files: &mut FileService,
     view: &crate::geodesic_presentation::ViewSpec,
     math: &crate::math::MathTypesetting,
     platform: UiPlatform,
-) {
-    let export = ui.add_enabled(
-        !files.is_busy() && state.project_is_editable(),
-        egui::Button::new("Export SVG…"),
-    );
-    if export.clicked() {
-        export_document(
-            state,
-            files,
-            view,
-            crate::ExportFormat::Svg,
-            FileTarget::New,
-        );
-        ui.close();
-    }
-    if export_preview_visible(
-        platform,
-        export.hovered(),
-        export.is_pointer_button_down_on(),
-    ) {
-        show_svg_preview(ui, state, view, export.rect, math);
-    }
-}
-
-fn export_png_entry(
-    ui: &mut egui::Ui,
-    state: &mut GuiState,
-    files: &mut FileService,
-    view: &crate::geodesic_presentation::ViewSpec,
+    format: crate::ExportFormat,
 ) -> egui::Response {
-    let response = ui.add_enabled(
-        !files.is_busy() && state.project_is_editable(),
-        egui::Button::new("Export PNG…"),
-    );
-    if response.clicked() {
-        export_document(
-            state,
-            files,
-            view,
-            crate::ExportFormat::Png,
-            FileTarget::New,
-        );
+    let enabled = !files.is_busy() && state.project_is_editable();
+    let export = ui.add_enabled(enabled, egui::Button::new(export_label(format)));
+    if export.clicked() {
+        export_document(state, files, view, format, FileTarget::New);
         ui.close();
     }
-    response
+    let visible = if platform.touch {
+        touch_export_preview_visible(ui, state, format, &export, enabled)
+    } else {
+        export_preview_visible(platform, enabled && export.hovered())
+    };
+    if visible {
+        show_export_preview(ui, state, view, export.rect, math, platform, format);
+    }
+    export
 }
 
-/// Whether the SVG export preview should be shown.
-///
-/// A desktop pointer hovers, so the preview follows [`egui::Response::hovered`].
-/// Touch has no hover: the preview follows the press that started on the entry
-/// and stays visible while it is held, even when the finger drifts off it.
-fn export_preview_visible(platform: UiPlatform, hovered: bool, pointer_down: bool) -> bool {
-    if platform.touch {
-        pointer_down
-    } else {
-        hovered
+fn export_label(format: crate::ExportFormat) -> &'static str {
+    match format {
+        crate::ExportFormat::Svg => "Export SVG…",
+        crate::ExportFormat::Png => "Export PNG…",
     }
+}
+
+/// Whether a desktop export preview should be shown.
+///
+/// Touch is intentionally excluded from this helper. A simulated touch pointer
+/// can report hover, but that is not evidence of a real held finger.
+fn export_preview_visible(platform: UiPlatform, hovered: bool) -> bool {
+    if platform.touch { false } else { hovered }
+}
+
+/// Latches a touch preview at the entry where the finger pressed.
+///
+/// `Response::is_pointer_button_down_on` remains true for a drag that leaves
+/// the widget in egui, but menu scrolling and popup boundaries can still cause
+/// the entry to be rebuilt without that flag. The GUI state therefore remembers
+/// the originating format until the global pointer is released.
+fn touch_export_preview_visible(
+    ui: &egui::Ui,
+    state: &mut GuiState,
+    format: crate::ExportFormat,
+    response: &egui::Response,
+    enabled: bool,
+) -> bool {
+    if !enabled {
+        if state.export_preview == Some(format) {
+            state.export_preview = None;
+        }
+        return false;
+    }
+    if state.export_preview.is_none() && response.is_pointer_button_down_on() {
+        state.export_preview = Some(format);
+    }
+    if !ui.input(|input| input.pointer.any_down()) {
+        state.export_preview = None;
+        return false;
+    }
+    state.export_preview == Some(format)
 }
 
 /// Undo and redo, kept in the menu row above the tools.
@@ -477,15 +508,37 @@ fn pane_toggle(ui: &mut egui::Ui, platform: UiPlatform, selected: bool, label: &
     .clicked()
 }
 
-/// Shows the SVG viewport next to a hovered export entry.
-fn show_svg_preview(
+/// Shows the shared export viewport next to an export entry.
+fn show_export_preview(
     ui: &egui::Ui,
     state: &GuiState,
     view: &crate::geodesic_presentation::ViewSpec,
     anchor: egui::Rect,
     math: &crate::math::MathTypesetting,
+    platform: UiPlatform,
+    format: crate::ExportFormat,
 ) {
     let style = ui.ctx().style_of(ui.ctx().theme());
+    let available = touch::available_rect(ui.ctx(), platform);
+    // Keep the card in the visible viewport, including above the touch IME.
+    // The area is non-interactive so it never steals the held menu gesture.
+    let card_size = egui::vec2(252.0, 270.0);
+    let right = anchor.right() + 8.0;
+    let left = anchor.left() - card_size.x - 8.0;
+    let x = if right + card_size.x <= available.right() {
+        right
+    } else {
+        left.max(available.left())
+    }
+    .min((available.right() - card_size.x).max(available.left()));
+    let y = anchor.top().clamp(
+        available.top(),
+        (available.bottom() - card_size.y).max(available.top()),
+    );
+    let title = match format {
+        crate::ExportFormat::Svg => "SVG viewport",
+        crate::ExportFormat::Png => "PNG viewport",
+    };
     glass::area_glass(
         ui.ctx(),
         egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("svg_export_preview")),
@@ -495,10 +548,12 @@ fn show_svg_preview(
             Some(
                 egui::Area::new("svg_export_preview".into())
                     .order(egui::Order::Tooltip)
-                    .fixed_pos(anchor.right_top() + egui::vec2(8.0, 0.0))
+                    .fixed_pos(egui::pos2(x, y))
+                    .interactable(false)
+                    .constrain_to(available)
                     .show(ui.ctx(), |ui| {
                         super::glass_popup_frame(ui).show(ui, |ui| {
-                            ui.label("SVG viewport");
+                            ui.label(title);
                             crate::canvas::paint_svg_preview(
                                 ui,
                                 state,
@@ -735,10 +790,12 @@ mod tests {
         }
     }
 
-    fn png_entry_frame(
+    fn export_entry_frame(
         context: &egui::Context,
         state: &mut GuiState,
         files: &mut FileService,
+        platform: UiPlatform,
+        format: crate::ExportFormat,
         events: Vec<egui::Event>,
     ) -> egui::Rect {
         let input = egui::RawInput {
@@ -751,16 +808,45 @@ mod tests {
         };
         let mut rect = egui::Rect::NOTHING;
         let mut output = context.run_ui(input, |ui| {
-            rect = super::export_png_entry(
+            rect = super::export_entry_for_format(
                 ui,
                 state,
                 files,
                 &crate::geodesic_presentation::ViewSpec::default(),
+                &crate::math::MathTypesetting { font: None },
+                platform,
+                format,
             )
             .rect;
         });
         output.textures_delta.clear();
         rect
+    }
+
+    fn touch_export_frame(
+        context: &egui::Context,
+        state: &mut GuiState,
+        files: &mut FileService,
+        format: crate::ExportFormat,
+        events: Vec<egui::Event>,
+    ) -> egui::Rect {
+        export_entry_frame(
+            context,
+            state,
+            files,
+            UiPlatform { touch: true },
+            format,
+            events,
+        )
+    }
+
+    fn pointer_button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
     }
 
     #[test]
@@ -772,7 +858,16 @@ mod tests {
             let mut files = FileService::new(Box::new(Capture(Arc::clone(&requests))));
             let mut state = GuiState::default();
             crate::chrome::touch::apply_touch_style(&context, platform);
-            let mut frame = |events| png_entry_frame(&context, &mut state, &mut files, events);
+            let mut frame = |events| {
+                export_entry_frame(
+                    &context,
+                    &mut state,
+                    &mut files,
+                    platform,
+                    crate::ExportFormat::Png,
+                    events,
+                )
+            };
             let rect = frame(vec![]);
             if touch {
                 assert!(rect.height() >= crate::state::TOUCH_TARGET);
@@ -825,20 +920,173 @@ mod tests {
     #[test]
     fn export_preview_follows_hover_on_desktop() {
         let desktop = UiPlatform { touch: false };
-        assert!(export_preview_visible(desktop, true, false));
-        assert!(!export_preview_visible(desktop, false, false));
-        // Pressing without hovering does not summon the preview on desktop.
-        assert!(!export_preview_visible(desktop, false, true));
+        assert!(export_preview_visible(desktop, true));
+        assert!(!export_preview_visible(desktop, false));
     }
 
     #[test]
     fn export_preview_follows_the_press_on_touch() {
         let touch = UiPlatform { touch: true };
-        // A finger has no hover, so the held press is what keeps it visible.
-        assert!(export_preview_visible(touch, false, true));
-        // Releasing the finger ends the preview even if hover lingers.
-        assert!(!export_preview_visible(touch, false, false));
-        assert!(!export_preview_visible(touch, true, false));
+        // A touch hover is never enough to summon the preview.
+        assert!(!export_preview_visible(touch, true));
+        assert!(!export_preview_visible(touch, false));
+    }
+
+    #[test]
+    fn touch_preview_latches_across_menu_motion_and_releases() {
+        let context = egui::Context::default();
+        let platform = UiPlatform { touch: true };
+        crate::chrome::touch::apply_touch_style(&context, platform);
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let mut files = FileService::new(Box::new(Capture(Arc::clone(&requests))));
+        let mut state = GuiState::default();
+        let svg_rect = touch_export_frame(
+            &context,
+            &mut state,
+            &mut files,
+            crate::ExportFormat::Svg,
+            vec![],
+        );
+        let start = svg_rect.center();
+        touch_export_frame(
+            &context,
+            &mut state,
+            &mut files,
+            crate::ExportFormat::Svg,
+            vec![
+                egui::Event::PointerMoved(start),
+                pointer_button(start, true),
+            ],
+        );
+        assert_eq!(state.export_preview, Some(crate::ExportFormat::Svg));
+        // The finger has moved over the other entry while the original press
+        // remains held; the originating SVG preview must stay selected.
+        let moved = start + egui::vec2(200.0, 0.0);
+        touch_export_frame(
+            &context,
+            &mut state,
+            &mut files,
+            crate::ExportFormat::Svg,
+            vec![egui::Event::PointerMoved(moved)],
+        );
+        assert_eq!(state.export_preview, Some(crate::ExportFormat::Svg));
+        touch_export_frame(
+            &context,
+            &mut state,
+            &mut files,
+            crate::ExportFormat::Svg,
+            vec![pointer_button(moved, false)],
+        );
+        assert_eq!(state.export_preview, None);
+        assert!(requests.lock().expect("requests").is_empty());
+    }
+
+    #[test]
+    fn both_export_formats_latch_a_touch_preview_without_hover() {
+        for format in [crate::ExportFormat::Svg, crate::ExportFormat::Png] {
+            let context = egui::Context::default();
+            let platform = UiPlatform { touch: true };
+            crate::chrome::touch::apply_touch_style(&context, platform);
+            let mut files = FileService::new(Box::new(Capture(Arc::new(Mutex::new(Vec::new())))));
+            let mut state = GuiState::default();
+            let rect =
+                export_entry_frame(&context, &mut state, &mut files, platform, format, vec![]);
+            let pos = rect.center();
+            export_entry_frame(
+                &context,
+                &mut state,
+                &mut files,
+                platform,
+                format,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+            assert_eq!(state.export_preview, Some(format), "{format:?}");
+            export_entry_frame(
+                &context,
+                &mut state,
+                &mut files,
+                platform,
+                format,
+                vec![egui::Event::PointerButton {
+                    pos: pos + egui::vec2(200.0, 0.0),
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+            assert_eq!(state.export_preview, None, "{format:?}");
+        }
+    }
+
+    #[test]
+    fn desktop_hover_lays_out_svg_geometry_preview_for_both_formats() {
+        for format in [crate::ExportFormat::Svg, crate::ExportFormat::Png] {
+            let context = egui::Context::default();
+            let platform = UiPlatform { touch: false };
+            let mut files = FileService::new(Box::new(Capture(Arc::new(Mutex::new(Vec::new())))));
+            let mut state = GuiState::default();
+            let rect =
+                export_entry_frame(&context, &mut state, &mut files, platform, format, vec![]);
+            export_entry_frame(
+                &context,
+                &mut state,
+                &mut files,
+                platform,
+                format,
+                vec![egui::Event::PointerMoved(rect.center())],
+            );
+            let preview =
+                context.memory(|memory| memory.area_rect(egui::Id::new("svg_export_preview")));
+            assert!(
+                preview.is_some_and(|rect| rect.width() > 200.0 && rect.height() > 200.0),
+                "{format:?} preview was not laid out",
+            );
+        }
+    }
+
+    #[test]
+    fn disabled_or_invalid_export_never_latches_a_preview() {
+        let context = egui::Context::default();
+        let platform = UiPlatform { touch: true };
+        crate::chrome::touch::apply_touch_style(&context, platform);
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let mut files = FileService::new(Box::new(Capture(Arc::clone(&requests))));
+        assert!(files.request_open());
+        let mut state = GuiState::default();
+        let rect = export_entry_frame(
+            &context,
+            &mut state,
+            &mut files,
+            platform,
+            crate::ExportFormat::Png,
+            vec![],
+        );
+        export_entry_frame(
+            &context,
+            &mut state,
+            &mut files,
+            platform,
+            crate::ExportFormat::Png,
+            vec![
+                egui::Event::PointerMoved(rect.center()),
+                egui::Event::PointerButton {
+                    pos: rect.center(),
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert_eq!(state.export_preview, None);
+        assert_eq!(requests.lock().expect("requests").len(), 1);
     }
 
     #[test]
