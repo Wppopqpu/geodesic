@@ -15,9 +15,12 @@
 - Test command-bar parsing, label ambiguity/conflicts, history, and completion.
 - Test script command ordering, partial commit on failure, loop limits, and undo
   behavior.
-- Run `cargo fmt --check`, `cargo clippy --workspace --all-targets`, `cargo test
-  --workspace`, `cargo dylint --all -- --all-targets`, and relevant
-  integration/golden tests before claiming a phase is complete.
+- Run `scripts/quality-gate.sh` once at the end of each delegated task before
+  claiming a phase is complete. It serially runs Rust formatting, workspace
+  Clippy, workspace tests, Dylint, Android Java debug unit tests, and the
+  arm64/API 26 Android Rust check. Use the individual commands only for
+  targeted iteration or to diagnose a failed gate, not as a second copy of the
+  complete gate. Add relevant integration and golden tests as required.
 - Delegate work with targeted checks while iterating (`cargo check -p <crate>`,
   `cargo test -p <crate>`, formatting of touched files) and the full gate suite
   once at the end of each delegated task, never repeatedly on every iteration.
