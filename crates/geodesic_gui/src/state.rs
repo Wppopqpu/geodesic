@@ -305,6 +305,8 @@ pub(crate) struct GuiState {
     /// Kind recorded by the marking tool.
     pub(crate) mark_kind: MarkKind,
     pub(crate) regular_polygon_sides: u32,
+    /// Editable decimal buffer for the regular-polygon side count.
+    pub(crate) regular_polygon_sides_text: String,
     /// How the rotation tools derive their transform from clicked points.
     pub(crate) similarity_source: SimilaritySourceChoice,
     /// Deferred zoom or reset requested by the toolbar.
@@ -349,6 +351,7 @@ impl Default for GuiState {
             modifier_latch: ModifierLatch::default(),
             mark_kind: MarkKind::default(),
             regular_polygon_sides: 0,
+            regular_polygon_sides_text: String::new(),
             similarity_source: SimilaritySourceChoice::default(),
             view_request: None,
             gesture_pane: None,

@@ -3,6 +3,9 @@ use bevy_egui::egui;
 use super::{glass, touch};
 use crate::state::{AboutDialog, ActiveTool, GuiState, UiPlatform};
 
+const REGULAR_POLYGON_MIN_SIDES: u32 = 3;
+const REGULAR_POLYGON_MAX_SIDES: u32 = 10_000;
+
 pub(super) fn show_attribution_window(
     context: &egui::Context,
     about_dialog: &mut Option<AboutDialog>,
@@ -58,18 +61,76 @@ pub(super) fn show_regular_polygon_dialog(
         window = window.constrain_to(touch::available_rect(context, platform));
     }
     glass::window_backdrop(context, id, window, |ui| {
-        ui.add(egui::Slider::new(&mut state.regular_polygon_sides, 3..=10_000).text("Vertices"));
-        ui.horizontal(|ui| {
-            submit = ui.button("Create").clicked();
-            cancel = ui.button("Cancel").clicked();
-        });
+        (submit, cancel) = regular_polygon_dialog_controls(ui, state, platform);
     });
     if submit && state.project_is_editable() {
-        create_regular_polygon(state, &first, &second);
-        state.regular_polygon_input = None;
+        if let Some(sides) = parse_regular_polygon_sides(&state.regular_polygon_sides_text) {
+            state.regular_polygon_sides = sides;
+            create_regular_polygon(state, &first, &second);
+            state.regular_polygon_input = None;
+        } else {
+            state.message = format!(
+                "error: number of vertices must be between {REGULAR_POLYGON_MIN_SIDES} and \
+                 {REGULAR_POLYGON_MAX_SIDES}",
+            );
+        }
     } else if cancel {
         state.regular_polygon_input = None;
     }
+}
+
+fn regular_polygon_dialog_controls(
+    ui: &mut egui::Ui,
+    state: &mut GuiState,
+    platform: UiPlatform,
+) -> (bool, bool) {
+    let slider = ui.add(regular_polygon_slider(&mut state.regular_polygon_sides));
+    if slider.changed() {
+        state
+            .regular_polygon_sides
+            .to_string()
+            .clone_into(&mut state.regular_polygon_sides_text);
+    }
+    let text_edit = ui.add(
+        egui::TextEdit::singleline(&mut state.regular_polygon_sides_text)
+            .id_salt("regular_polygon_sides")
+            .desired_width(120.0),
+    );
+    if text_edit.changed()
+        && let Some(sides) = parse_regular_polygon_sides(&state.regular_polygon_sides_text)
+    {
+        state.regular_polygon_sides = sides;
+    }
+    crate::soft_keyboard::focused_text_input(
+        platform,
+        &text_edit,
+        &state.regular_polygon_sides_text,
+    );
+    let mut submit = false;
+    let mut cancel = false;
+    ui.horizontal(|ui| {
+        submit = ui.button("Create").clicked();
+        cancel = ui.button("Cancel").clicked();
+    });
+    (submit, cancel)
+}
+
+/// Uses logarithmic positioning so low vertex counts get useful drag precision
+/// without removing access to large regular polygons.
+fn regular_polygon_slider(sides: &mut u32) -> egui::Slider<'_> {
+    egui::Slider::new(sides, REGULAR_POLYGON_MIN_SIDES..=REGULAR_POLYGON_MAX_SIDES)
+        .logarithmic(true)
+        .step_by(1.0)
+        .text("Vertices")
+}
+
+/// Parses the dialog's decimal side count without accepting out-of-range values.
+fn parse_regular_polygon_sides(input: &str) -> Option<u32> {
+    input
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|sides| (REGULAR_POLYGON_MIN_SIDES..=REGULAR_POLYGON_MAX_SIDES).contains(sides))
 }
 
 /// Builds the requested polygon and reports the outcome in the message bar.
@@ -100,5 +161,97 @@ fn create_regular_polygon(
             state.sync_lisp_draft();
         }
         Err(error) => state.message = format!("error: {error}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_regular_polygon_sides, regular_polygon_slider};
+    use bevy_egui::egui;
+
+    #[test]
+    fn regular_polygon_side_count_parser_enforces_decimal_range() {
+        assert_eq!(parse_regular_polygon_sides("3"), Some(3));
+        assert_eq!(parse_regular_polygon_sides("750"), Some(750));
+        assert_eq!(parse_regular_polygon_sides(" 10000 "), Some(10_000));
+        assert_eq!(parse_regular_polygon_sides("2"), None);
+        assert_eq!(parse_regular_polygon_sides("10001"), None);
+        assert_eq!(parse_regular_polygon_sides("4.0"), None);
+        assert_eq!(parse_regular_polygon_sides(""), None);
+    }
+
+    fn run_slider_frame(
+        context: &egui::Context,
+        sides: &mut u32,
+        events: Vec<egui::Event>,
+    ) -> Option<egui::Rect> {
+        let mut rect = None;
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(400.0, 100.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                rect = Some(ui.add(regular_polygon_slider(sides)).rect);
+            },
+        );
+        output.textures_delta.clear();
+        rect
+    }
+
+    #[test]
+    fn logarithmic_slider_keeps_low_values_fine_grained() {
+        let context = egui::Context::default();
+        let mut sides = 3;
+        let rect = run_slider_frame(&context, &mut sides, Vec::new()).expect("slider rect");
+        let start = egui::pos2(rect.left() + 1.0, rect.center().y);
+        let end = egui::pos2(rect.left() + 24.0, rect.center().y);
+
+        run_slider_frame(
+            &context,
+            &mut sides,
+            vec![
+                egui::Event::PointerMoved(start),
+                egui::Event::PointerButton {
+                    pos: start,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        run_slider_frame(&context, &mut sides, vec![egui::Event::PointerMoved(end)]);
+
+        assert!(sides >= 3);
+        assert!(
+            sides < 100,
+            "a short low-end drag should not jump by hundreds: {sides}",
+        );
+    }
+
+    #[test]
+    fn logarithmic_slider_range_keeps_boundaries_and_large_values() {
+        for sides in [3, 750, 10_000] {
+            let context = egui::Context::default();
+            let mut selected = sides;
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(400.0, 100.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.add(regular_polygon_slider(&mut selected));
+                },
+            );
+            output.textures_delta.clear();
+            assert_eq!(selected, sides);
+        }
     }
 }

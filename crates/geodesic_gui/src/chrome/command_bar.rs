@@ -95,6 +95,15 @@ pub(super) fn show_command_bar(
     }
 }
 
+/// Starts the per-frame accounting for bottom-docked chrome.
+///
+/// The command bar and message bar each contribute their own current-frame
+/// height after this reset. Keeping the baseline here prevents a message from
+/// being added to the previous frame's total.
+pub(super) fn reset_bottom_ui_height(state: &mut GuiState) {
+    state.bottom_ui_height = 0.0;
+}
+
 /// Outer inset of a docked bar card from the window edge.
 fn bar_margin() -> egui::Margin {
     egui::Margin::same(super::card_margin().left)
@@ -517,10 +526,7 @@ pub(super) fn show_message_bar(ui: &mut egui::Ui, state: &mut GuiState) {
         &egui::TextStyle::Body,
     ) + MESSAGE_BAR_VERTICAL_PADDING;
     let panel_height = bar_panel_height(message_height);
-    let next_height = state.bottom_ui_height + panel_height;
-    if (state.bottom_ui_height - next_height).abs() > f32::EPSILON {
-        state.bottom_ui_height = next_height;
-    }
+    state.bottom_ui_height += panel_height;
     super::glass_panel(
         ui,
         GlassSurface::Bar,
@@ -545,7 +551,8 @@ mod tests {
         SIGNATURE_ROW_HEIGHT, TOUCH_CONTROL_GAP, TOUCH_CONTROL_HEIGHT, TOUCH_LAUNCHER_HEIGHT,
         TOUCH_LAUNCHER_PANEL_HEIGHT, TouchCommandAction, accept_completion,
         apply_touch_command_action, command_panel_height, handle_command_bar_shortcuts,
-        launcher_panel_height, open_command_bar, show_command_bar,
+        launcher_panel_height, open_command_bar, reset_bottom_ui_height, show_command_bar,
+        show_message_bar,
     };
     use crate::command::{CompletionItem, CompletionKind, CompletionState};
     use crate::state::{COMMAND_BAR_HEIGHT, GuiState, UiPlatform};
@@ -590,13 +597,14 @@ mod tests {
         }
     }
 
-    /// Runs one full chrome pass: shortcuts first, then the command bar.
+    /// Runs one full bottom-chrome pass: reset, command bar, then message bar.
     fn run_command_frame(
         context: &egui::Context,
         state: &mut GuiState,
         math: &crate::math::MathTypesetting,
         events: Vec<egui::Event>,
     ) {
+        reset_bottom_ui_height(state);
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -608,6 +616,27 @@ mod tests {
         let mut output = context.run_ui(input, |ui| {
             let tab = handle_command_bar_shortcuts(ui.ctx(), state);
             show_command_bar(ui, state, tab, math, DESKTOP);
+            show_message_bar(ui, state);
+        });
+        output.textures_delta.clear();
+    }
+
+    fn run_touch_frame(
+        context: &egui::Context,
+        state: &mut GuiState,
+        math: &crate::math::MathTypesetting,
+    ) {
+        reset_bottom_ui_height(state);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1200.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| {
+            show_command_bar(ui, state, false, math, TOUCH);
+            show_message_bar(ui, state);
         });
         output.textures_delta.clear();
     }
@@ -722,6 +751,65 @@ mod tests {
         );
         assert!((command_panel_height(TOUCH, 300.0) - (touch + 300.0)).abs() < f32::EPSILON);
         assert!((command_panel_height(TOUCH, -5.0) - touch).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn bottom_chrome_height_is_recomputed_instead_of_accumulated() {
+        let context = egui::Context::default();
+        let math = crate::math::MathTypesetting::load();
+        let mut state = GuiState::default();
+
+        run_command_frame(&context, &mut state, &math, Vec::new());
+        let no_message = state.bottom_ui_height;
+
+        state.message = "created regular polygon polygon_1 with 4 vertex points".to_owned();
+        run_command_frame(&context, &mut state, &math, Vec::new());
+        let message = state.bottom_ui_height;
+        let window = bevy::window::Window::default();
+        let message_pane = crate::canvas::pane_rects(&window, &state, DESKTOP)[0];
+        run_command_frame(&context, &mut state, &math, Vec::new());
+        assert_eq!(state.bottom_ui_height, message, "message height is stable");
+        assert_eq!(
+            crate::canvas::pane_rects(&window, &state, DESKTOP)[0],
+            message_pane,
+            "message pane rect is stable",
+        );
+        assert!(message > no_message);
+
+        state.command_bar_visible = true;
+        run_command_frame(&context, &mut state, &math, Vec::new());
+        let command_and_message = state.bottom_ui_height;
+        let command_and_message_pane = crate::canvas::pane_rects(&window, &state, DESKTOP)[0];
+        run_command_frame(&context, &mut state, &math, Vec::new());
+        assert_eq!(
+            state.bottom_ui_height, command_and_message,
+            "command plus message height is stable",
+        );
+        assert_eq!(
+            crate::canvas::pane_rects(&window, &state, DESKTOP)[0],
+            command_and_message_pane,
+            "command plus message pane rect is stable",
+        );
+        assert!(command_and_message > message);
+    }
+
+    #[test]
+    fn keyboard_inset_does_not_accumulate_across_touch_frames() {
+        crate::set_keyboard_inset(240.0);
+        let context = egui::Context::default();
+        let math = crate::math::MathTypesetting::load();
+        let mut state = GuiState {
+            command_bar_visible: true,
+            message: "keyboard inset".to_owned(),
+            ..GuiState::default()
+        };
+
+        run_touch_frame(&context, &mut state, &math);
+        let height = state.bottom_ui_height;
+        run_touch_frame(&context, &mut state, &math);
+
+        assert_eq!(state.bottom_ui_height, height);
+        crate::set_keyboard_inset(0.0);
     }
 
     #[test]
