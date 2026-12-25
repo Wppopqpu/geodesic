@@ -43,9 +43,9 @@ fn parse_command(
     source: &str,
     construction: &Construction,
 ) -> Result<GeoCommand, ScriptError> {
-    let Some(name) = fields.first() else {
-        return Err(ScriptError::Invalid(source.to_owned()));
-    };
+    let name = fields
+        .first()
+        .ok_or_else(|| ScriptError::Invalid(source.to_owned()))?;
     match *name {
         "geo::translated_polygon"
         | "geo::translate_filled_polygon"
@@ -90,8 +90,15 @@ fn parse_command(
         | "geo::angle_bisector"
         | "geo::line_angle_bisectors" => parse_bisector_command(fields, source),
         "geo::triangle_center" => parse_triangle_center_command(fields, source),
-        "geo::etc_center" => parse_etc_center_command(fields, source),
-        "geo::etc_center_extraversion" => parse_etc_center_extraversion(fields, source),
+        "geo::etc_center" | "geo::etc_center_extraversion" => parse_etc_command(fields, source),
+        _ => Err(ScriptError::Invalid(source.to_owned())),
+    }
+}
+
+fn parse_etc_command(fields: &[&str], source: &str) -> Result<GeoCommand, ScriptError> {
+    match fields.first().copied() {
+        Some("geo::etc_center") => parse_etc_center_command(fields, source),
+        Some("geo::etc_center_extraversion") => parse_etc_center_extraversion(fields, source),
         _ => Err(ScriptError::Invalid(source.to_owned())),
     }
 }
@@ -343,6 +350,16 @@ fn parse_line_command(fields: &[&str], source: &str) -> Result<GeoCommand, Scrip
                 .map_err(|_| ScriptError::Invalid(source.to_owned()))?,
         }),
         [
+            "geo::tangent" | "geo::tangent_from_point" | "geo::common_tangent",
+            ..,
+        ] => parse_tangent_line(fields, source),
+        _ => parse_other_line_command(fields, source),
+    }
+}
+
+fn parse_tangent_line(fields: &[&str], source: &str) -> Result<GeoCommand, ScriptError> {
+    match fields {
+        [
             "geo::tangent" | "geo::tangent_from_point",
             object,
             point,
@@ -381,6 +398,12 @@ fn parse_line_command(fields: &[&str], source: &str) -> Result<GeoCommand, Scrip
                 .parse()
                 .map_err(|_| ScriptError::Invalid(source.to_owned()))?,
         }),
+        _ => Err(ScriptError::Invalid(source.to_owned())),
+    }
+}
+
+fn parse_other_line_command(fields: &[&str], source: &str) -> Result<GeoCommand, ScriptError> {
+    match fields {
         ["geo::pole" | "geo::pole_from_line", object, line, conic] => {
             Ok(GeoCommand::AddPoleFromLine {
                 label: script_label(object)?,
@@ -798,10 +821,45 @@ fn steel_point_form(fields: &[&str]) -> Result<String, ScriptError> {
 }
 
 fn steel_relation_form(fields: &[&str]) -> Result<String, ScriptError> {
+    if let Some(form) = steel_basic_relation_form(fields) {
+        return Ok(form);
+    }
+    match fields {
+        ["geo::intersection", object, first, second, branch] => {
+            let branch: u32 = branch
+                .parse()
+                .map_err(|_| ScriptError::Invalid(fields.join(" ")))?;
+            Ok(format!(
+                r#"(geo::intersection "{object}" "{first}" "{second}" {branch})"#,
+            ))
+        }
+        [
+            "geo::tangent" | "geo::tangent_from_point" | "geo::common_tangent",
+            ..,
+        ] => steel_tangent_form(fields),
+        ["geo::circle_center_radius", object, center, radius] => {
+            let radius = parse_number(radius, "number")?;
+            Ok(format!(
+                r#"(geo::circle_center_radius "{object}" "{center}" {radius:?})"#,
+            ))
+        }
+        [
+            name @ ("geo::circle_three_points" | "geo::circular_arc" | "geo::circular_sector"),
+            object,
+            first,
+            second,
+            third,
+        ] => Ok(format!(
+            r#"({name} "{object}" "{first}" "{second}" "{third}")"#,
+        )),
+        _ => Err(ScriptError::Invalid(fields.join(" "))),
+    }
+}
+
+fn steel_basic_relation_form(fields: &[&str]) -> Option<String> {
     match fields {
         [
             name @ ("geo::line_through"
-            | "geo::intersection"
             | "geo::parallel_through"
             | "geo::perpendicular_through"
             | "geo::perpendicular_foot"
@@ -821,15 +879,13 @@ fn steel_relation_form(fields: &[&str]) -> Result<String, ScriptError> {
             object,
             first,
             second,
-        ] => Ok(format!(r#"({name} "{object}" "{first}" "{second}")"#)),
-        ["geo::intersection", object, first, second, branch] => {
-            let branch: u32 = branch
-                .parse()
-                .map_err(|_| ScriptError::Invalid(fields.join(" ")))?;
-            Ok(format!(
-                r#"(geo::intersection "{object}" "{first}" "{second}" {branch})"#,
-            ))
-        }
+        ] => Some(format!(r#"({name} "{object}" "{first}" "{second}")"#)),
+        _ => None,
+    }
+}
+
+fn steel_tangent_form(fields: &[&str]) -> Result<String, ScriptError> {
+    match fields {
         [
             "geo::tangent" | "geo::tangent_from_point",
             object,
@@ -863,21 +919,6 @@ fn steel_relation_form(fields: &[&str]) -> Result<String, ScriptError> {
                 r#"(geo::common_tangent "{object}" "{first}" "{second}" {index})"#,
             ))
         }
-        ["geo::circle_center_radius", object, center, radius] => {
-            let radius = parse_number(radius, "number")?;
-            Ok(format!(
-                r#"(geo::circle_center_radius "{object}" "{center}" {radius:?})"#,
-            ))
-        }
-        [
-            name @ ("geo::circle_three_points" | "geo::circular_arc" | "geo::circular_sector"),
-            object,
-            first,
-            second,
-            third,
-        ] => Ok(format!(
-            r#"({name} "{object}" "{first}" "{second}" "{third}")"#,
-        )),
         _ => Err(ScriptError::Invalid(fields.join(" "))),
     }
 }

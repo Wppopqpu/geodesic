@@ -12,6 +12,12 @@ use super::metadata::load_project_form;
 use super::transform::parse_transform;
 use super::values::{integer, list, number, parse_label, symbol, unknown_form};
 
+type SavedStateForms = (
+    Vec<Vec<lexpr::Value>>,
+    Vec<Vec<lexpr::Value>>,
+    Vec<Vec<lexpr::Value>>,
+);
+
 /// Parses data only; it never evaluates project scripts.
 ///
 /// # Errors
@@ -34,49 +40,8 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
     project
         .construction
         .set_legacy_intersection_order(version <= 13);
-    let mut intersection_states = Vec::new();
-    let mut intersection_views = Vec::new();
-    let mut common_tangent_states = Vec::new();
-    for form in &root[2..] {
-        let form = list(form, "project form")?;
-        let head = form.first().and_then(lexpr::Value::as_symbol);
-        if head == Some("intersection_state") {
-            if version < 14 {
-                return Err(ProjectError::Invalid(
-                    "intersection state requires version 14".into(),
-                ));
-            }
-            intersection_states.push(form);
-        } else if head == Some("intersection_views") {
-            if version < 15 {
-                return Err(ProjectError::Invalid(
-                    "intersection views require version 15".into(),
-                ));
-            }
-            intersection_views.push(form);
-        } else if head == Some("common_tangent_state") {
-            if version < 17 {
-                return Err(ProjectError::Invalid(
-                    "common tangent state requires version 17".into(),
-                ));
-            }
-            common_tangent_states.push(form);
-        } else if matches!(
-            head,
-            Some("tangent" | "tangent_from_point" | "common_tangent" | "mark_tangency")
-        ) && version < 16
-        {
-            return Err(ProjectError::Invalid(
-                "tangent forms require schema version 16".into(),
-            ));
-        } else if matches!(head, Some("pole" | "polar" | "tangent_point")) && version < 18 {
-            return Err(ProjectError::Invalid(
-                "pole, polar, and tangent point forms require schema version 18".into(),
-            ));
-        } else {
-            load_form(&mut project, &form)?;
-        }
-    }
+    let (intersection_states, intersection_views, common_tangent_states) =
+        load_construction_forms(&mut project, &root[2..], version)?;
     project.construction.set_legacy_intersection_order(false);
     let restored = restore_intersection_states(&mut project, intersection_states, version)?;
     restore_intersection_views(&mut project, intersection_views, &restored, version)?;
@@ -89,6 +54,87 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
     validate_marks(&project)?;
     validate_visibility(&project)?;
     Ok(project)
+}
+
+fn load_construction_forms(
+    project: &mut Project,
+    forms: &[lexpr::Value],
+    version: i64,
+) -> Result<SavedStateForms, ProjectError> {
+    let mut intersection_states = Vec::new();
+    let mut intersection_views = Vec::new();
+    let mut common_tangent_states = Vec::new();
+    for form in forms {
+        let form = list(form, "project form")?;
+        let head = form.first().and_then(lexpr::Value::as_symbol);
+        if let Some((minimum, message)) = state_form_version(head) {
+            if version < minimum {
+                return Err(ProjectError::Invalid(message.into()));
+            }
+            match state_form_kind(head) {
+                Some(StateFormKind::IntersectionState) => intersection_states.push(form),
+                Some(StateFormKind::IntersectionViews) => intersection_views.push(form),
+                Some(StateFormKind::CommonTangentState) => common_tangent_states.push(form),
+                None => {}
+            }
+            continue;
+        }
+        check_form_version(head, version)?;
+        load_form(project, &form)?;
+    }
+    Ok((
+        intersection_states,
+        intersection_views,
+        common_tangent_states,
+    ))
+}
+
+#[derive(Clone, Copy)]
+enum StateFormKind {
+    IntersectionState,
+    IntersectionViews,
+    CommonTangentState,
+}
+
+fn state_form_kind(head: Option<&str>) -> Option<StateFormKind> {
+    match head {
+        Some("intersection_state") => Some(StateFormKind::IntersectionState),
+        Some("intersection_views") => Some(StateFormKind::IntersectionViews),
+        Some("common_tangent_state") => Some(StateFormKind::CommonTangentState),
+        _ => None,
+    }
+}
+
+fn state_form_version(head: Option<&str>) -> Option<(i64, &'static str)> {
+    match state_form_kind(head) {
+        Some(StateFormKind::IntersectionState) => {
+            Some((14, "intersection state requires version 14"))
+        }
+        Some(StateFormKind::IntersectionViews) => {
+            Some((15, "intersection views require version 15"))
+        }
+        Some(StateFormKind::CommonTangentState) => {
+            Some((17, "common tangent state requires version 17"))
+        }
+        None => None,
+    }
+}
+
+fn check_form_version(head: Option<&str>, version: i64) -> Result<(), ProjectError> {
+    let (minimum, message) = match head {
+        Some("tangent" | "tangent_from_point" | "common_tangent" | "mark_tangency") => {
+            (16, "tangent forms require schema version 16")
+        }
+        Some("pole" | "polar" | "tangent_point") => (
+            18,
+            "pole, polar, and tangent point forms require schema version 18",
+        ),
+        _ => return Ok(()),
+    };
+    if version < minimum {
+        return Err(ProjectError::Invalid(message.into()));
+    }
+    Ok(())
 }
 
 fn restore_common_tangent_states(
@@ -680,7 +726,7 @@ fn load_tangent(
 ) -> Result<(), ProjectError> {
     if form.len() != 5 {
         return Err(ProjectError::Invalid(format!(
-            "{name} requires exactly four arguments"
+            "{name} requires exactly four arguments",
         )));
     }
     let index = u32::try_from(integer(&form[4])?)
@@ -710,7 +756,7 @@ fn load_duality(
 ) -> Result<(), ProjectError> {
     if form.len() != 4 {
         return Err(ProjectError::Invalid(format!(
-            "{name} requires exactly three arguments"
+            "{name} requires exactly three arguments",
         )));
     }
     let command = match name {

@@ -135,8 +135,8 @@ fn conic_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
             tangent: line,
             conic,
         } => vec![line, conic],
-        ObjectDefinition::PolarFromPoint { point, conic } => vec![point, conic],
-        ObjectDefinition::TangentFromPoint { point, conic, .. } => vec![point, conic],
+        ObjectDefinition::PolarFromPoint { point, conic }
+        | ObjectDefinition::TangentFromPoint { point, conic, .. } => vec![point, conic],
         _ => unreachable!("definition_dependencies routes only conics here"),
     }
 }

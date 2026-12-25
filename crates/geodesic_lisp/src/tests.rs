@@ -226,7 +226,7 @@ fn dispatches_point_and_common_tangent_primitives_with_indices() {
             &mut construction,
             ScriptLimits::default(),
         )
-        .is_err()
+        .is_err(),
     );
 }
 

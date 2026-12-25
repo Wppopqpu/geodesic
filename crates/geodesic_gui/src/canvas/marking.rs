@@ -46,31 +46,13 @@ pub(crate) fn incidence_candidates(
     project: &Project,
     snapshot: &GeometrySnapshot,
 ) -> Vec<IncidenceCandidate> {
-    let mut candidates: BTreeMap<MarkKey, Option<MarkOrigin>> = merged_marks(project)
-        .into_iter()
-        .filter_map(|(relation, origin)| {
-            let MarkRelation::Incidence(key) = relation else {
-                return None;
-            };
-            if !is_polygon(snapshot, &key.track)
-                && !is_polygon(snapshot, &key.point)
-                && project.is_visible(&key.track)
-                && project.is_visible(&key.point)
-                && snapshot.object(&key.track).is_some()
-                && snapshot.object(&key.point).is_some()
-            {
-                Some((key, Some(origin)))
-            } else {
-                None
-            }
-        })
-        .collect();
+    let mut candidates = explicit_incidence_candidates(project, snapshot);
     for (track_label, track) in snapshot.iter() {
-        if !project.is_visible(track_label) || is_polygon(snapshot, track_label) {
+        if !usable_mark_label(project, snapshot, track_label) {
             continue;
         }
         for (point_label, point) in snapshot.iter() {
-            if !project.is_visible(point_label) || is_polygon(snapshot, point_label) {
+            if !usable_mark_label(project, snapshot, point_label) {
                 continue;
             }
             let GeometricObject::Point(point) = point else {
@@ -79,17 +61,43 @@ pub(crate) fn incidence_candidates(
             if !track.is_incident_with(*point) {
                 continue;
             }
-            let key = MarkKey {
-                track: track_label.clone(),
-                point: point_label.clone(),
-            };
-            candidates.entry(key).or_insert(None);
+            candidates
+                .entry(MarkKey {
+                    track: track_label.clone(),
+                    point: point_label.clone(),
+                })
+                .or_insert(None);
         }
     }
     candidates
         .into_iter()
         .map(|(key, origin)| IncidenceCandidate { key, origin })
         .collect()
+}
+
+fn explicit_incidence_candidates(
+    project: &Project,
+    snapshot: &GeometrySnapshot,
+) -> BTreeMap<MarkKey, Option<MarkOrigin>> {
+    merged_marks(project)
+        .into_iter()
+        .filter_map(|(relation, origin)| {
+            let MarkRelation::Incidence(key) = relation else {
+                return None;
+            };
+            if usable_mark_label(project, snapshot, &key.track)
+                && usable_mark_label(project, snapshot, &key.point)
+            {
+                Some((key, Some(origin)))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn usable_mark_label(project: &Project, snapshot: &GeometrySnapshot, label: &Label) -> bool {
+    !is_polygon(snapshot, label) && project.is_visible(label) && snapshot.object(label).is_some()
 }
 
 /// Handles a left click while the marking tool is active.

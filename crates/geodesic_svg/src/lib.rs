@@ -670,33 +670,19 @@ fn rendered_line(
     let mut has_mark = false;
     let mut marked_points = Vec::new();
     for (relation, origin) in merged_marks(project) {
-        match relation {
+        let Some(contribution) = (match relation {
             geodesic_document::MarkRelation::Incidence(key) => {
-                if &key.track != label || !project.is_visible(&key.point) {
-                    continue;
-                }
-                has_mark = true;
-                if origin.participates_in_extent()
-                    && let Some(GeometricObject::Point(point)) = snapshot.object(&key.point)
-                {
-                    marked_points.push(point);
-                }
+                line_incidence_point(snapshot, project, label, &key, origin)
             }
             geodesic_document::MarkRelation::Tangency { tangent, conic } => {
-                if &tangent != label || !project.is_visible(&conic) {
-                    continue;
-                }
-                has_mark = true;
-                if !origin.participates_in_extent() {
-                    continue;
-                }
-                if let (Some(GeometricObject::Line(line)), Some(GeometricObject::Conic(conic))) =
-                    (snapshot.object(&tangent), snapshot.object(&conic))
-                    && let Ok(point) = conic.tangent_point(line)
-                {
-                    marked_points.push(point);
-                }
+                line_tangency_point(snapshot, project, label, &tangent, &conic, origin)
             }
+        }) else {
+            continue;
+        };
+        has_mark = true;
+        if let Some(point) = contribution.point {
+            marked_points.push(point);
         }
     }
     if !has_mark {
@@ -707,6 +693,55 @@ fn rendered_line(
     let extension = view.points_to_world(3.0 * flandre::ORDINARY_POINT_DIAMETER_BP);
     let (start, end) = marked_line_span(line, marked_points, extension)?;
     geodesic_presentation::clip_segment((start.x, start.y), (end.x, end.y), view.bounds())
+}
+
+struct LineMarkContribution {
+    point: Option<geodesic_core::ProjectivePoint>,
+}
+
+fn line_incidence_point(
+    snapshot: &GeometrySnapshot,
+    project: &Project,
+    label: &geodesic_core::Label,
+    key: &geodesic_document::MarkKey,
+    origin: geodesic_document::MarkOrigin,
+) -> Option<LineMarkContribution> {
+    if &key.track != label || !project.is_visible(&key.point) {
+        return None;
+    }
+    let point = origin
+        .participates_in_extent()
+        .then(|| snapshot.object(&key.point))
+        .flatten()
+        .and_then(|object| match object {
+            GeometricObject::Point(point) => Some(point),
+            _ => None,
+        });
+    Some(LineMarkContribution { point })
+}
+
+fn line_tangency_point(
+    snapshot: &GeometrySnapshot,
+    project: &Project,
+    label: &geodesic_core::Label,
+    tangent: &geodesic_core::Label,
+    conic: &geodesic_core::Label,
+    origin: geodesic_document::MarkOrigin,
+) -> Option<LineMarkContribution> {
+    if tangent != label || !project.is_visible(conic) {
+        return None;
+    }
+    let point = if origin.participates_in_extent() {
+        match (snapshot.object(tangent), snapshot.object(conic)) {
+            (Some(GeometricObject::Line(line)), Some(GeometricObject::Conic(conic))) => {
+                conic.tangent_point(line).ok()
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+    Some(LineMarkContribution { point })
 }
 
 fn parse_hex(hex: &str) -> latex_rust::Color {

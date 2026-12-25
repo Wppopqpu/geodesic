@@ -146,17 +146,15 @@ impl BranchState {
         } else {
             let mut best = None;
             let scale = matching_scale(solutions, &self.anchors);
-            find_grouped_assignment(
+            let mut search = GroupedAssignment {
                 solutions,
                 groups,
-                &self.anchors,
-                &self.slot_groups,
-                0,
-                &mut Vec::new(),
-                AssignmentCost::default(),
+                anchors: &self.anchors,
+                slot_groups: &self.slot_groups,
                 scale,
-                &mut best,
-            );
+                best: &mut best,
+            };
+            find_grouped_assignment(&mut search, 0, &mut Vec::new(), AssignmentCost::default());
             if let Some((_, indices)) = best {
                 for ((point, group), index) in solutions.iter().zip(groups).zip(indices) {
                     assigned[index] = Some(*point);
@@ -383,48 +381,48 @@ fn find_assignment(
     }
 }
 
+struct GroupedAssignment<'a> {
+    solutions: &'a [ProjectivePoint],
+    groups: &'a [TangentGroup],
+    anchors: &'a [Option<ProjectivePoint>],
+    slot_groups: &'a [Option<TangentGroup>],
+    scale: f64,
+    best: &'a mut Option<(AssignmentCost, Vec<usize>)>,
+}
+
 fn find_grouped_assignment(
-    solutions: &[ProjectivePoint],
-    groups: &[TangentGroup],
-    anchors: &[Option<ProjectivePoint>],
-    slot_groups: &[Option<TangentGroup>],
+    search: &mut GroupedAssignment<'_>,
     index: usize,
     used: &mut Vec<usize>,
     cost: AssignmentCost,
-    scale: f64,
-    best: &mut Option<(AssignmentCost, Vec<usize>)>,
 ) {
-    if index == solutions.len() {
-        if best
+    if index == search.solutions.len() {
+        if search
+            .best
             .as_ref()
             .is_none_or(|(previous, _)| cost.better_than(*previous))
         {
-            *best = Some((cost, used.clone()));
+            *search.best = Some((cost, used.clone()));
         }
         return;
     }
-    for (slot, (anchor, slot_group)) in anchors.iter().zip(slot_groups).enumerate() {
+    for slot in 0..search.anchors.len() {
         if used.contains(&slot) {
             continue;
         }
-        let anchor = (*slot_group == Some(groups[index]))
-            .then_some(*anchor)
+        let anchor = (search.slot_groups[slot] == Some(search.groups[index]))
+            .then_some(search.anchors[slot])
             .flatten();
-        let added = matching_cost(anchor, solutions[index], scale);
+        let added = matching_cost(anchor, search.solutions[index], search.scale);
         used.push(slot);
         find_grouped_assignment(
-            solutions,
-            groups,
-            anchors,
-            slot_groups,
+            search,
             index + 1,
             used,
             AssignmentCost {
                 unanchored: cost.unanchored + added.unanchored,
                 distance: cost.distance + added.distance,
             },
-            scale,
-            best,
         );
         used.pop();
     }

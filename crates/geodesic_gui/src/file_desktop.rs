@@ -38,7 +38,7 @@ impl FileBackend for DesktopFileBackend {
                 suggested_name,
                 contents,
                 target,
-            } => self.export(format, &suggested_name, &contents, target),
+            } => self.export(format, &suggested_name, &contents, &target),
         };
         lock(&self.outcomes).push_back(outcome);
     }
@@ -127,7 +127,7 @@ impl DesktopFileBackend {
         format: ExportFormat,
         suggested_name: &str,
         contents: &[u8],
-        target: FileTarget,
+        target: &FileTarget,
     ) -> FileOutcome {
         self.export_with_picker(format, contents, target, || {
             let (label, extension) = match format {
@@ -145,7 +145,7 @@ impl DesktopFileBackend {
         &self,
         format: ExportFormat,
         contents: &[u8],
-        target: FileTarget,
+        target: &FileTarget,
         picker: impl FnOnce() -> Option<PathBuf>,
     ) -> FileOutcome {
         let existing = match target {
@@ -378,14 +378,14 @@ mod tests {
         png: &std::path::Path,
     ) -> PathBuf {
         assert!(matches!(
-            backend.export_with_picker(ExportFormat::Png, b"cancelled", FileTarget::New, || None),
+            backend.export_with_picker(ExportFormat::Png, b"cancelled", &FileTarget::New, || None),
             FileOutcome::Cancelled {
                 kind: FileKind::Export
             }
         ));
         let png_as = directory.join("other.png");
         assert!(matches!(
-            backend.export_with_picker(ExportFormat::Png, b"as", FileTarget::New, || Some(
+            backend.export_with_picker(ExportFormat::Png, b"as", &FileTarget::New, || Some(
                 png_as.clone()
             )),
             FileOutcome::Exported { .. }
@@ -394,7 +394,7 @@ mod tests {
             backend.export_with_picker(
                 ExportFormat::Png,
                 b"reuse",
-                FileTarget::Current,
+                &FileTarget::Current,
                 || panic!("must reuse PNG")
             ),
             FileOutcome::Exported { .. }

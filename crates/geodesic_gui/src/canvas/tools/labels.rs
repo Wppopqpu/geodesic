@@ -47,7 +47,7 @@ fn apply_tangent_label(state: &mut GuiState, snapshot: &GeometrySnapshot, label:
                 "point"
             } else {
                 "conic"
-            }
+            },
         );
         return;
     }
@@ -63,7 +63,7 @@ fn apply_tangent_label(state: &mut GuiState, snapshot: &GeometrySnapshot, label:
     }
     let point = state.tool_inputs.remove(0);
     let conic = state.tool_inputs.remove(0);
-    create_all_tangents(state, point, conic);
+    create_all_tangents(state, &point, &conic);
 }
 
 /// The intersection tool fed from the algebra panel.

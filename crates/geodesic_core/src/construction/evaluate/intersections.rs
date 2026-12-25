@@ -185,6 +185,24 @@ impl Construction {
                 ))
             })
             .collect();
+        self.remove_excluded_branches(label, excluded, &mut remaining, no_candidates, context)?;
+        if no_candidates {
+            return Err(projective_error(
+                label,
+                ProjectiveError::UnreliableConicIntersection,
+            ));
+        }
+        Ok(remaining)
+    }
+
+    fn remove_excluded_branches(
+        &self,
+        label: &Label,
+        excluded: &[Label],
+        remaining: &mut Vec<(u32, ProjectivePoint)>,
+        no_candidates: bool,
+        context: &mut EvaluationContext,
+    ) -> Result<(), EvaluationError> {
         for dependency in excluded {
             let point = self.point_dependency(label, dependency, context)?;
             let Some(index) = remaining
@@ -208,13 +226,7 @@ impl Construction {
             };
             remaining.remove(index);
         }
-        if no_candidates {
-            return Err(projective_error(
-                label,
-                ProjectiveError::UnreliableConicIntersection,
-            ));
-        }
-        Ok(remaining)
+        Ok(())
     }
 
     /// Returns the currently present intersection slots of two loci.

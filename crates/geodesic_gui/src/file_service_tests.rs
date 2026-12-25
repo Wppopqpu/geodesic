@@ -578,7 +578,7 @@ fn failed_save_keeps_the_previous_document_location() {
             .document(id)
             .expect("document")
             .file_location,
-        Some(old)
+        Some(old),
     );
 }
 
@@ -607,7 +607,7 @@ fn same_named_documents_keep_distinct_bound_locations() {
     ));
     backend.complete(FileOutcome::Saved {
         name: "same.geodesic.lisp".to_owned(),
-        location: first_location.clone(),
+        location: first_location,
     });
     apply_outcome(&mut state, files.poll().expect("first save"));
     files.start_queued_save();

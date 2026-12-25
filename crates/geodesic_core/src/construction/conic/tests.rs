@@ -444,7 +444,7 @@ fn common_tangent_metadata_preserves_tangent_contact_multiplicity() {
     assert!(
         candidates
             .iter()
-            .any(|candidate| candidate.multiplicity > 1)
+            .any(|candidate| candidate.multiplicity > 1),
     );
 }
 

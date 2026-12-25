@@ -93,6 +93,10 @@ impl ComplexProjectiveConic {
     ///
     /// Point tangents do not have an outer/inner common-tangent classification,
     /// so their side is always [`TangentSide::Unclassified`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::tangent_lines_from_point`].
     pub fn tangent_candidates_from_point(
         &self,
         point: ProjectivePoint,
@@ -146,6 +150,12 @@ impl ComplexProjectiveConic {
     }
 
     /// Returns common tangent candidates with explicit classification metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProjectiveError::DegenerateConic`] when either primal conic
+    /// cannot be dualized, or an intersection error when the dual conics do not
+    /// define a finite candidate set.
     pub fn common_tangent_candidates(
         &self,
         other: &Self,
@@ -326,12 +336,10 @@ impl Ord for ContactGeometryKey {
                 crate::projective::compare_points(left_first, right_first)
                     .then_with(|| crate::projective::compare_points(left_second, right_second))
             }
-            (Self::Angles(_, _), Self::Pair(_, _)) => Ordering::Less,
-            (Self::Pair(_, _), Self::Angles(_, _)) => Ordering::Greater,
-            (Self::Angles(_, _), Self::Unavailable) => Ordering::Less,
-            (Self::Unavailable, Self::Angles(_, _)) => Ordering::Greater,
-            (Self::Pair(_, _), Self::Unavailable) => Ordering::Less,
-            (Self::Unavailable, Self::Pair(_, _)) => Ordering::Greater,
+            (Self::Angles(_, _), Self::Pair(_, _) | Self::Unavailable)
+            | (Self::Pair(_, _), Self::Unavailable) => Ordering::Less,
+            (Self::Pair(_, _) | Self::Unavailable, Self::Angles(_, _))
+            | (Self::Unavailable, Self::Pair(_, _)) => Ordering::Greater,
             (Self::Unavailable, Self::Unavailable) => Ordering::Equal,
         }
     }

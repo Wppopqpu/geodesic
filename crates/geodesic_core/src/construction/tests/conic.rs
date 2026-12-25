@@ -337,6 +337,10 @@ fn pole_polar_and_tangent_point_definitions_are_projectively_inverse() {
         })
         .expect("tangent point");
     let snapshot = construction.evaluate().expect("evaluation");
+    assert_projective_inverse(&snapshot);
+}
+
+fn assert_projective_inverse(snapshot: &crate::GeometrySnapshot) {
     let Some(GeometricObject::Line(tangent)) = snapshot.object(&label("tangent")) else {
         panic!("tangent line");
     };
@@ -585,7 +589,7 @@ fn common_tangent_objects_expand_a_repeated_root_to_four_slots() {
     assert!(
         lines
             .windows(2)
-            .any(|pair| equivalent_lines(pair[0], pair[1]))
+            .any(|pair| equivalent_lines(pair[0], pair[1])),
     );
 }
 

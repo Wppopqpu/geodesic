@@ -443,6 +443,20 @@ fn dispatch_conic_loci(
             },
             "center",
         ),
+        "pole" | "polar" | "tangent_point" | "tangent" | "common_tangent" => {
+            dispatch_conic_relation(construction, command, fields)?
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(result?))
+}
+
+fn dispatch_conic_relation(
+    construction: &mut Construction,
+    command: &str,
+    fields: &[&str],
+) -> Result<Result<String, String>, String> {
+    let result = match command {
         "pole" if fields.len() == 4 => apply_relation(
             construction,
             GeoCommand::AddPoleFromLine {
@@ -470,37 +484,45 @@ fn dispatch_conic_loci(
             },
             "tangent point",
         ),
-        "tangent" if matches!(fields.len(), 4 | 5) => apply_relation(
-            construction,
-            GeoCommand::AddTangentFromPoint {
-                label: parse_label(fields[1])?,
-                point: parse_label(fields[2])?,
-                conic: parse_label(fields[3])?,
-                index: fields.get(4).map_or(Ok(1), |index| {
-                    index
-                        .parse()
-                        .map_err(|_| "invalid tangent index".to_owned())
-                })?,
-            },
-            "tangent",
-        ),
-        "common_tangent" if matches!(fields.len(), 4 | 5) => apply_relation(
-            construction,
-            GeoCommand::AddCommonTangent {
-                label: parse_label(fields[1])?,
-                first: parse_label(fields[2])?,
-                second: parse_label(fields[3])?,
-                index: fields.get(4).map_or(Ok(1), |index| {
-                    index
-                        .parse()
-                        .map_err(|_| "invalid tangent index".to_owned())
-                })?,
-            },
-            "common tangent",
-        ),
-        _ => return Ok(None),
+        "tangent" | "common_tangent" if matches!(fields.len(), 4 | 5) => {
+            dispatch_tangent_relation(construction, command, fields)?
+        }
+        _ => return Ok(Err("invalid conic command arguments".to_owned())),
     };
-    Ok(Some(result?))
+    Ok(result)
+}
+
+fn dispatch_tangent_relation(
+    construction: &mut Construction,
+    command: &str,
+    fields: &[&str],
+) -> Result<Result<String, String>, String> {
+    let index = fields.get(4).map_or(Ok(1), |index| {
+        index
+            .parse()
+            .map_err(|_| "invalid tangent index".to_owned())
+    })?;
+    let command_name = if command == "tangent" {
+        "tangent"
+    } else {
+        "common tangent"
+    };
+    let geo_command = if command == "tangent" {
+        GeoCommand::AddTangentFromPoint {
+            label: parse_label(fields[1])?,
+            point: parse_label(fields[2])?,
+            conic: parse_label(fields[3])?,
+            index,
+        }
+    } else {
+        GeoCommand::AddCommonTangent {
+            label: parse_label(fields[1])?,
+            first: parse_label(fields[2])?,
+            second: parse_label(fields[3])?,
+            index,
+        }
+    };
+    Ok(apply_relation(construction, geo_command, command_name))
 }
 
 /// Circular arcs, sectors, and points derived from point triples.

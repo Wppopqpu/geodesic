@@ -5,14 +5,17 @@
 //! [`ObjectDefinition`]s each time they are needed and always shadow an
 //! explicit mark for the same track and point.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
-use geodesic_core::{
-    CIRCULAR_POINT_I, CIRCULAR_POINT_J, Construction, GeometricObject, LINE_AT_INFINITY, Label,
-    ObjectDefinition, Renderability,
-};
+use geodesic_core::{GeometricObject, Label};
 
-use crate::{Project, ProjectError};
+mod automatic;
+mod queries;
+
+pub use automatic::{automatic_marks, automatic_tangency_marks, merged_marks};
+pub use queries::{mark_rows, validate_marks};
+
+use crate::Project;
 
 /// How a mark participates in line extent and audits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -159,239 +162,6 @@ pub enum MarkError {
     Missing(MarkRelation),
 }
 
-/// Returns every point-trajectory incidence guaranteed by a construction
-/// definition.
-///
-/// These are syntactic guarantees, not numeric checks: a definition may
-/// reference a point that currently fails to evaluate.
-#[must_use]
-pub fn automatic_marks(construction: &Construction) -> BTreeSet<MarkRelation> {
-    let mut marks = BTreeSet::new();
-    let circular_i = builtin_label(CIRCULAR_POINT_I);
-    let circular_j = builtin_label(CIRCULAR_POINT_J);
-    let infinity_line = builtin_label(LINE_AT_INFINITY);
-    push(&mut marks, &infinity_line, &circular_i);
-    push(&mut marks, &infinity_line, &circular_j);
-    for (label, definition) in construction.definitions() {
-        collect_definition_marks(label, definition, &mut marks);
-        if is_circle(definition) {
-            push(&mut marks, label, &circular_i);
-            push(&mut marks, label, &circular_j);
-        }
-    }
-    // Polygons never participate in the Mark tool, so they contribute no
-    // automatic marks even when another definition would imply one.
-    marks.retain(|key| {
-        key.incidence_key().is_none_or(|key| {
-            construction
-                .definition(&key.track)
-                .is_none_or(|definition| !is_polygon(definition))
-        })
-    });
-    marks.extend(automatic_tangency_marks(construction));
-    marks
-}
-
-/// Returns automatic tangency relations that are currently geometrically
-/// verified and renderable in the real affine chart.
-#[must_use]
-pub fn automatic_tangency_marks(construction: &Construction) -> BTreeSet<MarkRelation> {
-    let Ok(snapshot) = construction.evaluate() else {
-        return BTreeSet::new();
-    };
-    let mut marks = BTreeSet::new();
-    for (label, definition) in construction.definitions() {
-        let pairs = match definition {
-            ObjectDefinition::TangentFromPoint { conic, .. } => {
-                vec![(label, conic)]
-            }
-            ObjectDefinition::CommonTangent { first, second, .. } => {
-                vec![(label, first), (label, second)]
-            }
-            _ => continue,
-        };
-        for (tangent, conic) in pairs {
-            if verified_tangency(&snapshot, tangent, conic) {
-                marks.insert(MarkRelation::tangency(tangent.clone(), conic.clone()));
-            }
-        }
-    }
-    marks
-}
-
-fn verified_tangency(
-    snapshot: &geodesic_core::GeometrySnapshot,
-    tangent: &Label,
-    conic: &Label,
-) -> bool {
-    let (Some(GeometricObject::Line(line)), Some(GeometricObject::Conic(conic))) =
-        (snapshot.object(tangent), snapshot.object(conic))
-    else {
-        return false;
-    };
-    let Renderability::Renderable(_) = line.renderability() else {
-        return false;
-    };
-    let geodesic_core::ConicRenderability::Renderable(_) = conic.renderability() else {
-        return false;
-    };
-    let Ok(contact) = conic.tangent_point(line) else {
-        return false;
-    };
-    matches!(contact.renderability(), Renderability::Renderable(_))
-}
-
-#[allow(
-    clippy::expect_used,
-    reason = "built-in labels are fixed valid ASCII identifiers"
-)]
-fn builtin_label(value: &str) -> Label {
-    Label::parse(value).expect("built-in labels are valid ASCII identifiers")
-}
-
-fn is_circle(definition: &ObjectDefinition) -> bool {
-    matches!(
-        definition,
-        ObjectDefinition::CircleCenterPoint { .. }
-            | ObjectDefinition::CircleDiameter { .. }
-            | ObjectDefinition::CircleCenterRadius { .. }
-            | ObjectDefinition::CircleThreePoints { .. },
-    )
-}
-
-/// Whether a definition evaluates to a filled polygon.
-fn is_polygon(definition: &ObjectDefinition) -> bool {
-    matches!(
-        definition,
-        ObjectDefinition::FilledPolygon { .. }
-            | ObjectDefinition::TranslatedPolygon { .. }
-            | ObjectDefinition::RegularPolygon { .. },
-    )
-}
-
-fn push(marks: &mut BTreeSet<MarkRelation>, track: &Label, point: &Label) {
-    marks.insert(MarkRelation::incidence(track.clone(), point.clone()));
-}
-
-fn push_points<'a>(
-    marks: &mut BTreeSet<MarkRelation>,
-    track: &Label,
-    points: impl IntoIterator<Item = &'a Label>,
-) {
-    for point in points {
-        push(marks, track, point);
-    }
-}
-
-fn push_tracks<const N: usize>(
-    marks: &mut BTreeSet<MarkRelation>,
-    tracks: [&Label; N],
-    point: &Label,
-) {
-    for track in tracks {
-        push(marks, track, point);
-    }
-}
-
-fn collect_definition_marks(
-    label: &Label,
-    definition: &ObjectDefinition,
-    marks: &mut BTreeSet<MarkRelation>,
-) {
-    use ObjectDefinition as Def;
-
-    match definition {
-        Def::LineThrough { first, second } => {
-            push_points(marks, label, [first, second]);
-        }
-        Def::Intersection { first, second, .. }
-        | Def::RemainingIntersection { first, second, .. } => {
-            push_tracks(marks, [first, second], label);
-        }
-        Def::ParallelThrough { point, .. }
-        | Def::PerpendicularThrough { point, .. }
-        | Def::EllipseFociPoint { point, .. }
-        | Def::HyperbolaFociPoint { point, .. } => push(marks, label, point),
-        Def::Segment { start, end }
-        | Def::Vector { start, end }
-        | Def::CircularArc { start, end, .. }
-        | Def::Semicircle { start, end } => push_points(marks, label, [start, end]),
-        Def::Ray { origin, through } => push_points(marks, label, [origin, through]),
-        Def::CircleCenterPoint { center, point } => push_points(marks, label, [center, point]),
-        Def::CircleDiameter { first, second } => push_points(marks, label, [first, second]),
-        Def::CircleCenterRadius { center, .. } => push(marks, label, center),
-        Def::CircleThreePoints {
-            first,
-            second,
-            third,
-        } => push_points(marks, label, [first, second, third]),
-        Def::ConicFivePoints {
-            first,
-            second,
-            third,
-            fourth,
-            fifth,
-        } => push_points(marks, label, [first, second, third, fourth, fifth]),
-        Def::CircularSector { center, start, end } => {
-            push_points(marks, label, [center, start, end]);
-        }
-        Def::AngleBisector { vertex, .. } => push(marks, label, vertex),
-        Def::PointOnLocus { locus, .. } => push(marks, locus, label),
-        Def::PerpendicularFoot { line, .. } => push(marks, line, label),
-        Def::TangentPoint { conic, .. } => push(marks, conic, label),
-        // Definitions without incidence marks; new variants default to none.
-        _ => {}
-    }
-}
-
-/// Merges automatic marks with explicit marks; automatic marks shadow
-/// explicit ones for the same pair.
-#[must_use]
-pub fn merged_marks(project: &Project) -> BTreeMap<MarkRelation, MarkOrigin> {
-    let mut merged: BTreeMap<MarkRelation, MarkOrigin> = automatic_marks(&project.construction)
-        .into_iter()
-        .map(|key| (key, MarkOrigin::Automatic))
-        .collect();
-    for (relation, kind) in &project.marks {
-        if !relation_labels_exist(project, relation) {
-            continue;
-        }
-        merged
-            .entry(relation.clone())
-            .or_insert(MarkOrigin::Explicit(*kind));
-    }
-    merged
-}
-
-fn label_exists(project: &Project, label: &Label) -> bool {
-    project.construction.contains_label(label)
-}
-
-fn relation_labels_exist(project: &Project, relation: &MarkRelation) -> bool {
-    match relation {
-        MarkRelation::Incidence(key) => {
-            label_exists(project, &key.track) && label_exists(project, &key.point)
-        }
-        MarkRelation::Tangency { tangent, conic } => {
-            label_exists(project, tangent) && label_exists(project, conic)
-        }
-    }
-}
-
-/// Merged mark rows for one trajectory or one point, in key order.
-#[must_use]
-pub fn mark_rows(project: &Project, object: &Label) -> Vec<MarkRow> {
-    merged_marks(project)
-        .into_iter()
-        .filter_map(|(relation, origin)| {
-            let MarkRelation::Incidence(key) = relation else {
-                return None;
-            };
-            (&key.track == object || &key.point == object).then_some(MarkRow { key, origin })
-        })
-        .collect()
-}
-
 /// Returns marked points that are currently intersection branches of a pair.
 ///
 /// A point qualifies when both tracks mark the same label and it currently
@@ -487,78 +257,120 @@ pub fn marked_tangents(project: &Project, point: &Label, conic: &Label) -> Vec<L
 /// the construction, or a missing/duplicate explicit mark.
 pub fn apply_mark_command(project: &mut Project, command: MarkCommand) -> Result<(), MarkError> {
     match command {
-        MarkCommand::Add { track, point, kind } => {
-            require_label(project, &track)?;
-            require_label(project, &point)?;
-            let key = MarkKey { track, point };
-            let relation = MarkRelation::Incidence(key);
-            if automatic_marks(&project.construction).contains(&relation) {
-                return Err(MarkError::Automatic(relation));
-            }
-            if project.marks.contains_key(&relation) {
-                return Err(MarkError::Duplicate(relation));
-            }
-            project.marks.insert(relation, kind);
-        }
+        MarkCommand::Add { track, point, kind } => add_incidence(project, track, point, kind)?,
         MarkCommand::AddTangency {
             tangent,
             conic,
             kind,
-        } => {
-            require_label(project, &tangent)?;
-            require_label(project, &conic)?;
-            let relation = MarkRelation::tangency(tangent, conic);
-            if automatic_marks(&project.construction).contains(&relation) {
-                return Err(MarkError::Automatic(relation));
-            }
-            if project.marks.contains_key(&relation) {
-                return Err(MarkError::Duplicate(relation));
-            }
-            project.marks.insert(relation, kind);
-        }
+        } => add_tangency(project, tangent, conic, kind)?,
         MarkCommand::SetKind { track, point, kind } => {
-            let key = MarkKey { track, point };
-            let relation = MarkRelation::Incidence(key);
-            if automatic_marks(&project.construction).contains(&relation) {
-                return Err(MarkError::Automatic(relation));
-            }
-            let entry = project
-                .marks
-                .get_mut(&relation)
-                .ok_or(MarkError::Missing(relation))?;
-            *entry = kind;
+            set_incidence_kind(project, track, point, kind)?;
         }
-        MarkCommand::Remove { track, point } => {
-            let key = MarkKey { track, point };
-            let relation = MarkRelation::Incidence(key);
-            if automatic_marks(&project.construction).contains(&relation) {
-                return Err(MarkError::Automatic(relation));
-            }
-            project
-                .marks
-                .remove(&relation)
-                .ok_or(MarkError::Missing(relation))?;
-        }
+        MarkCommand::Remove { track, point } => remove_incidence(project, track, point)?,
         MarkCommand::SetTangencyKind {
             tangent,
             conic,
             kind,
-        } => {
-            let relation = MarkRelation::tangency(tangent, conic);
-            let entry = project
-                .marks
-                .get_mut(&relation)
-                .ok_or(MarkError::Missing(relation))?;
-            *entry = kind;
-        }
+        } => set_tangency_kind(project, tangent, conic, kind)?,
         MarkCommand::RemoveTangency { tangent, conic } => {
-            let relation = MarkRelation::tangency(tangent, conic);
-            project
-                .marks
-                .remove(&relation)
-                .ok_or(MarkError::Missing(relation))?;
+            remove_tangency(project, tangent, conic)?;
         }
     }
+    Ok(())
+}
+
+fn add_incidence(
+    project: &mut Project,
+    track: Label,
+    point: Label,
+    kind: MarkKind,
+) -> Result<(), MarkError> {
+    require_label(project, &track)?;
+    require_label(project, &point)?;
+    insert_new_mark(
+        project,
+        MarkRelation::Incidence(MarkKey { track, point }),
+        kind,
+    )
+}
+
+fn add_tangency(
+    project: &mut Project,
+    tangent: Label,
+    conic: Label,
+    kind: MarkKind,
+) -> Result<(), MarkError> {
+    require_label(project, &tangent)?;
+    require_label(project, &conic)?;
+    insert_new_mark(project, MarkRelation::tangency(tangent, conic), kind)
+}
+
+fn insert_new_mark(
+    project: &mut Project,
+    relation: MarkRelation,
+    kind: MarkKind,
+) -> Result<(), MarkError> {
+    if automatic_marks(&project.construction).contains(&relation) {
+        return Err(MarkError::Automatic(relation));
+    }
+    if project.marks.contains_key(&relation) {
+        return Err(MarkError::Duplicate(relation));
+    }
+    project.marks.insert(relation, kind);
+    Ok(())
+}
+
+fn set_incidence_kind(
+    project: &mut Project,
+    track: Label,
+    point: Label,
+    kind: MarkKind,
+) -> Result<(), MarkError> {
+    let relation = MarkRelation::Incidence(MarkKey { track, point });
+    set_mark_kind(project, relation, kind)
+}
+
+fn set_tangency_kind(
+    project: &mut Project,
+    tangent: Label,
+    conic: Label,
+    kind: MarkKind,
+) -> Result<(), MarkError> {
+    set_mark_kind(project, MarkRelation::tangency(tangent, conic), kind)
+}
+
+fn set_mark_kind(
+    project: &mut Project,
+    relation: MarkRelation,
+    kind: MarkKind,
+) -> Result<(), MarkError> {
+    if automatic_marks(&project.construction).contains(&relation) {
+        return Err(MarkError::Automatic(relation));
+    }
+    let entry = project
+        .marks
+        .get_mut(&relation)
+        .ok_or(MarkError::Missing(relation))?;
+    *entry = kind;
+    Ok(())
+}
+
+fn remove_incidence(project: &mut Project, track: Label, point: Label) -> Result<(), MarkError> {
+    remove_mark(project, MarkRelation::Incidence(MarkKey { track, point }))
+}
+
+fn remove_tangency(project: &mut Project, tangent: Label, conic: Label) -> Result<(), MarkError> {
+    remove_mark(project, MarkRelation::tangency(tangent, conic))
+}
+
+fn remove_mark(project: &mut Project, relation: MarkRelation) -> Result<(), MarkError> {
+    if automatic_marks(&project.construction).contains(&relation) {
+        return Err(MarkError::Automatic(relation));
+    }
+    project
+        .marks
+        .remove(&relation)
+        .ok_or(MarkError::Missing(relation))?;
     Ok(())
 }
 
@@ -568,29 +380,6 @@ fn require_label(project: &Project, label: &Label) -> Result<(), MarkError> {
         .contains_label(label)
         .then_some(())
         .ok_or_else(|| MarkError::UnknownLabel(label.clone()))
-}
-
-/// Validates that every explicit mark references an existing object.
-///
-/// Shadowed explicit marks are tolerated: the automatic mark wins in the
-/// merged view and the explicit entry can be removed from the panel.
-///
-/// # Errors
-///
-/// Returns [`ProjectError::Invalid`] for a dangling track or point label.
-pub fn validate_marks(project: &Project) -> Result<(), ProjectError> {
-    for relation in project.marks.keys() {
-        let labels = match relation {
-            MarkRelation::Incidence(key) => [&key.track, &key.point],
-            MarkRelation::Tangency { tangent, conic } => [tangent, conic],
-        };
-        for label in labels {
-            require_label(project, label)
-                .map_err(|error| error.to_string())
-                .map_err(ProjectError::Invalid)?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -671,7 +460,7 @@ mod tests {
             .expect("contact");
         assert!(
             automatic_marks(&project.construction)
-                .contains(&MarkRelation::incidence(label("circle"), label("contact"),))
+                .contains(&MarkRelation::incidence(label("circle"), label("contact"),)),
         );
     }
 
@@ -1282,6 +1071,24 @@ mod tests {
             "a secant must not be marked tangent",
         );
 
+        add_complex_tangent(&mut project);
+        assert!(
+            !automatic_tangency_marks(&project.construction).contains(&MarkRelation::tangency(
+                label("complex_tangent"),
+                label("circle")
+            )),
+            "complex tangent candidates are not automatic real marks",
+        );
+
+        make_circle_undefined(&mut project);
+        assert!(
+            !automatic_tangency_marks(&project.construction)
+                .contains(&MarkRelation::tangency(label("tangent"), label("circle"))),
+            "undefined conics must recover without an automatic mark",
+        );
+    }
+
+    fn add_complex_tangent(project: &mut Project) {
         project
             .construction
             .apply(GeoCommand::AddPoint {
@@ -1303,14 +1110,9 @@ mod tests {
                 index: 1,
             })
             .expect("complex tangent");
-        assert!(
-            !automatic_tangency_marks(&project.construction).contains(&MarkRelation::tangency(
-                label("complex_tangent"),
-                label("circle")
-            )),
-            "complex tangent candidates are not automatic real marks",
-        );
+    }
 
+    fn make_circle_undefined(project: &mut Project) {
         project
             .construction
             .apply(GeoCommand::MovePoint {
@@ -1319,10 +1121,5 @@ mod tests {
                     .expect("infinite center"),
             })
             .expect("undefined circle");
-        assert!(
-            !automatic_tangency_marks(&project.construction)
-                .contains(&MarkRelation::tangency(label("tangent"), label("circle"))),
-            "undefined conics must recover without an automatic mark",
-        );
     }
 }

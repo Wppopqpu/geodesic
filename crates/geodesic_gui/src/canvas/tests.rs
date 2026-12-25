@@ -1626,7 +1626,7 @@ fn two_circle_intersections_keep_builtin_marks_and_a_valid_draft() {
                     marks.contains(&crate::geodesic_document::MarkRelation::incidence(
                         Label::parse(track).expect("label"),
                         point.clone(),
-                    ),)
+                    ),),
                 );
             }
         }

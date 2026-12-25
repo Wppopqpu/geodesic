@@ -33,9 +33,7 @@ pub(super) fn draw_captions(
                 position,
                 egui::Align2::LEFT_TOP,
                 &placement.caption,
-                egui::FontId::proportional(
-                    crate::geodesic_presentation::CAPTION_FONT_SIZE_PT as f32,
-                ),
+                egui::FontId::proportional(crate::geodesic_presentation::CAPTION_FONT_SIZE_PT_F32),
                 color,
             );
         }
@@ -61,9 +59,17 @@ fn caption_position(
     rect: egui::Rect,
 ) -> egui::Pos2 {
     egui::pos2(
-        (f64::from(rect.center().x) + (origin.0 - view.center_x) / view.world_per_pixel) as f32,
-        (f64::from(rect.center().y) + (origin.1 + view.center_y) / view.world_per_pixel) as f32,
+        f64_to_f32(f64::from(rect.center().x) + (origin.0 - view.center_x) / view.world_per_pixel),
+        f64_to_f32(f64::from(rect.center().y) + (origin.1 + view.center_y) / view.world_per_pixel),
     )
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "The value is clamped to the representable f32 range before conversion."
+)]
+fn f64_to_f32(value: f64) -> f32 {
+    value.clamp(f64::from(f32::MIN), f64::from(f32::MAX)) as f32
 }
 
 /// Painter restricted to one pane's rectangle.

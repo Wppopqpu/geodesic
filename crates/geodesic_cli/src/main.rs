@@ -587,68 +587,126 @@ fn apply_circle_operation(
                 third: parse_label(&third)?,
             },
         ),
+        operation => apply_conic_operation(project, operation),
+    }
+}
+
+fn apply_conic_operation(
+    project: &mut geodesic_document::Project,
+    operation: Operation,
+) -> Result<(), String> {
+    match operation {
         Operation::AddTangentFromPoint {
             label,
             point,
             conic,
             index,
-        } => apply_relation(
-            project,
-            GeoCommand::AddTangentFromPoint {
-                label: parse_label(&label)?,
-                point: parse_label(&point)?,
-                conic: parse_label(&conic)?,
-                index,
-            },
-        ),
+        } => apply_tangent(project, &label, &point, &conic, index),
         Operation::AddCommonTangent {
             label,
             first,
             second,
             index,
-        } => apply_relation(
-            project,
-            GeoCommand::AddCommonTangent {
-                label: parse_label(&label)?,
-                first: parse_label(&first)?,
-                second: parse_label(&second)?,
-                index,
-            },
-        ),
-        Operation::AddPoleFromLine { label, line, conic } => apply_relation(
-            project,
-            GeoCommand::AddPoleFromLine {
-                label: parse_label(&label)?,
-                line: parse_label(&line)?,
-                conic: parse_label(&conic)?,
-            },
-        ),
+        } => apply_common_tangent(project, &label, &first, &second, index),
+        Operation::AddPoleFromLine { label, line, conic } => {
+            apply_pole(project, &label, &line, &conic)
+        }
         Operation::AddPolarFromPoint {
             label,
             point,
             conic,
-        } => apply_relation(
-            project,
-            GeoCommand::AddPolarFromPoint {
-                label: parse_label(&label)?,
-                point: parse_label(&point)?,
-                conic: parse_label(&conic)?,
-            },
-        ),
+        } => apply_polar(project, &label, &point, &conic),
         Operation::AddTangentPoint {
             label,
             tangent,
             conic,
-        } => apply_relation(
-            project,
-            GeoCommand::AddTangentPoint {
-                label: parse_label(&label)?,
-                tangent: parse_label(&tangent)?,
-                conic: parse_label(&conic)?,
-            },
-        ),
+        } => apply_tangent_point(project, &label, &tangent, &conic),
         operation => apply_arc_operation(project, operation),
     }
+}
+
+fn apply_tangent(
+    project: &mut geodesic_document::Project,
+    label: &str,
+    point: &str,
+    conic: &str,
+    index: u32,
+) -> Result<(), String> {
+    apply_relation(
+        project,
+        GeoCommand::AddTangentFromPoint {
+            label: parse_label(label)?,
+            point: parse_label(point)?,
+            conic: parse_label(conic)?,
+            index,
+        },
+    )
+}
+
+fn apply_common_tangent(
+    project: &mut geodesic_document::Project,
+    label: &str,
+    first: &str,
+    second: &str,
+    index: u32,
+) -> Result<(), String> {
+    apply_relation(
+        project,
+        GeoCommand::AddCommonTangent {
+            label: parse_label(label)?,
+            first: parse_label(first)?,
+            second: parse_label(second)?,
+            index,
+        },
+    )
+}
+
+fn apply_pole(
+    project: &mut geodesic_document::Project,
+    label: &str,
+    line: &str,
+    conic: &str,
+) -> Result<(), String> {
+    apply_relation(
+        project,
+        GeoCommand::AddPoleFromLine {
+            label: parse_label(label)?,
+            line: parse_label(line)?,
+            conic: parse_label(conic)?,
+        },
+    )
+}
+
+fn apply_polar(
+    project: &mut geodesic_document::Project,
+    label: &str,
+    point: &str,
+    conic: &str,
+) -> Result<(), String> {
+    apply_relation(
+        project,
+        GeoCommand::AddPolarFromPoint {
+            label: parse_label(label)?,
+            point: parse_label(point)?,
+            conic: parse_label(conic)?,
+        },
+    )
+}
+
+fn apply_tangent_point(
+    project: &mut geodesic_document::Project,
+    label: &str,
+    tangent: &str,
+    conic: &str,
+) -> Result<(), String> {
+    apply_relation(
+        project,
+        GeoCommand::AddTangentPoint {
+            label: parse_label(label)?,
+            tangent: parse_label(tangent)?,
+            conic: parse_label(conic)?,
+        },
+    )
 }
 
 /// Adds a circle from two points, as center/through or as a diameter.

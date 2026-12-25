@@ -469,7 +469,7 @@ pub(crate) fn apply_outcome(state: &mut GuiState, completion: FileCompletion) {
             Err(error) => state.message = format!("error: {error}"),
         },
         FileOutcome::Saved { name, location } => {
-            apply_saved(state, document, revision, &name, location)
+            apply_saved(state, document, revision, &name, location);
         }
         FileOutcome::Exported { name } => state.message = format!("exported {name}"),
         FileOutcome::Cancelled { kind } => apply_interrupted_save(state, document, kind, None),

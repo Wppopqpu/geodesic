@@ -12,7 +12,7 @@ mod view;
 pub use fonts::TEX_GYRE_DEJAVU_MATH;
 pub use label::{LabelCandidate, LabelDirection, place_labels};
 pub use view::{
-    AxisLabel, Bounds2, CAPTION_FONT_SIZE_PT, CanvasChrome, LOGICAL_PIXELS_PER_BP, LabelArea,
-    NORMAL_WORLD_PER_PIXEL, ViewSpec, axis_labels, clip_segment, format_coordinate, grid_step,
-    nice_step,
+    AxisLabel, Bounds2, CAPTION_FONT_SIZE_PT, CAPTION_FONT_SIZE_PT_F32, CanvasChrome,
+    LOGICAL_PIXELS_PER_BP, LabelArea, NORMAL_WORLD_PER_PIXEL, ViewSpec, axis_labels, clip_segment,
+    format_coordinate, grid_step, nice_step,
 };

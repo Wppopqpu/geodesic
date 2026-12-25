@@ -127,93 +127,133 @@ impl Construction {
                 label,
                 focus,
                 directrix,
-            } => {
-                self.require_point(&focus)?;
-                self.require_supporting_line(&directrix)?;
-                self.insert(
-                    label,
-                    ObjectDefinition::ParabolaFocusDirectrix { focus, directrix },
-                )
-            }
-            GeoCommand::AddConicCenter { label, conic } => {
-                self.require_conic(&conic)?;
-                self.insert(label, ObjectDefinition::ConicCenter { conic })
-            }
+            } => self.apply_parabola(label, focus, directrix),
+            GeoCommand::AddConicCenter { label, conic } => self.apply_conic_center(label, conic),
             GeoCommand::AddPoleFromLine { label, line, conic } => {
-                self.require_supporting_line(&line)?;
-                self.require_conic(&conic)?;
-                self.insert(label, ObjectDefinition::PoleFromLine { line, conic })
+                self.apply_pole(label, line, conic)
             }
             GeoCommand::AddPolarFromPoint {
                 label,
                 point,
                 conic,
-            } => {
-                self.require_point(&point)?;
-                self.require_conic(&conic)?;
-                self.insert(label, ObjectDefinition::PolarFromPoint { point, conic })
-            }
+            } => self.apply_polar(label, point, conic),
             GeoCommand::AddTangentPoint {
                 label,
                 tangent,
                 conic,
-            } => {
-                self.require_supporting_line(&tangent)?;
-                self.require_conic(&conic)?;
-                self.insert(label, ObjectDefinition::TangentPoint { tangent, conic })
-            }
+            } => self.apply_tangent_point(label, tangent, conic),
             GeoCommand::AddTangentFromPoint {
                 label,
                 point,
                 conic,
                 index,
-            } => {
-                self.require_point(&point)?;
-                self.require_conic(&conic)?;
-                let maximum = 2;
-                if index == 0 || index > maximum {
-                    return Err(CommandError::InvalidTangentIndex {
-                        label,
-                        index,
-                        maximum,
-                    });
-                }
-                self.insert(
-                    label,
-                    ObjectDefinition::TangentFromPoint {
-                        point,
-                        conic,
-                        index,
-                    },
-                )
-            }
+            } => self.apply_tangent_from_point(label, point, conic, index),
             GeoCommand::AddCommonTangent {
                 label,
                 first,
                 second,
                 index,
-            } => {
-                self.require_conic(&first)?;
-                self.require_conic(&second)?;
-                let maximum = 4;
-                if index == 0 || index > maximum {
-                    return Err(CommandError::InvalidTangentIndex {
-                        label,
-                        index,
-                        maximum,
-                    });
-                }
-                self.insert(
-                    label,
-                    ObjectDefinition::CommonTangent {
-                        first,
-                        second,
-                        index,
-                    },
-                )
-            }
+            } => self.apply_common_tangent(label, first, second, index),
             _ => unreachable!("apply_conic_loci receives only locus-defined conic commands"),
         }
+    }
+
+    fn apply_parabola(
+        &mut self,
+        label: Label,
+        focus: Label,
+        directrix: Label,
+    ) -> Result<(), CommandError> {
+        self.require_point(&focus)?;
+        self.require_supporting_line(&directrix)?;
+        self.insert(
+            label,
+            ObjectDefinition::ParabolaFocusDirectrix { focus, directrix },
+        )
+    }
+
+    fn apply_conic_center(&mut self, label: Label, conic: Label) -> Result<(), CommandError> {
+        self.require_conic(&conic)?;
+        self.insert(label, ObjectDefinition::ConicCenter { conic })
+    }
+
+    fn apply_pole(&mut self, label: Label, line: Label, conic: Label) -> Result<(), CommandError> {
+        self.require_supporting_line(&line)?;
+        self.require_conic(&conic)?;
+        self.insert(label, ObjectDefinition::PoleFromLine { line, conic })
+    }
+
+    fn apply_polar(
+        &mut self,
+        label: Label,
+        point: Label,
+        conic: Label,
+    ) -> Result<(), CommandError> {
+        self.require_point(&point)?;
+        self.require_conic(&conic)?;
+        self.insert(label, ObjectDefinition::PolarFromPoint { point, conic })
+    }
+
+    fn apply_tangent_point(
+        &mut self,
+        label: Label,
+        tangent: Label,
+        conic: Label,
+    ) -> Result<(), CommandError> {
+        self.require_supporting_line(&tangent)?;
+        self.require_conic(&conic)?;
+        self.insert(label, ObjectDefinition::TangentPoint { tangent, conic })
+    }
+
+    fn apply_tangent_from_point(
+        &mut self,
+        label: Label,
+        point: Label,
+        conic: Label,
+        index: u32,
+    ) -> Result<(), CommandError> {
+        self.require_point(&point)?;
+        self.require_conic(&conic)?;
+        Self::require_tangent_index(&label, index, 2)?;
+        self.insert(
+            label,
+            ObjectDefinition::TangentFromPoint {
+                point,
+                conic,
+                index,
+            },
+        )
+    }
+
+    fn apply_common_tangent(
+        &mut self,
+        label: Label,
+        first: Label,
+        second: Label,
+        index: u32,
+    ) -> Result<(), CommandError> {
+        self.require_conic(&first)?;
+        self.require_conic(&second)?;
+        Self::require_tangent_index(&label, index, 4)?;
+        self.insert(
+            label,
+            ObjectDefinition::CommonTangent {
+                first,
+                second,
+                index,
+            },
+        )
+    }
+
+    fn require_tangent_index(label: &Label, index: u32, maximum: u32) -> Result<(), CommandError> {
+        if index == 0 || index > maximum {
+            return Err(CommandError::InvalidTangentIndex {
+                label: label.clone(),
+                index,
+                maximum,
+            });
+        }
+        Ok(())
     }
 
     /// Applies a command that builds a circular arc or sector.

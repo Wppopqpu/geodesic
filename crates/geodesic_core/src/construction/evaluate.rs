@@ -8,10 +8,11 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
+mod basic;
 mod centers;
+mod common_tangent;
 mod intersections;
 
-use super::canonical_intersection_pair;
 use super::supporting_locus::SupportingLocus;
 use super::transform::{ComplexAffineTransform, TransformDefinition, TransformError};
 use super::{
@@ -166,13 +167,10 @@ impl Construction {
         match definition {
             ObjectDefinition::LineThrough { .. }
             | ObjectDefinition::ParallelThrough { .. }
-            | ObjectDefinition::PerpendicularThrough { .. } => {
-                self.evaluate_straight_lines(label, definition, context)
-            }
-            ObjectDefinition::AngleBisector { .. } | ObjectDefinition::LineAngleBisector { .. } => {
-                self.evaluate_angle_bisectors(label, definition, context)
-            }
-            ObjectDefinition::Segment { .. }
+            | ObjectDefinition::PerpendicularThrough { .. }
+            | ObjectDefinition::AngleBisector { .. }
+            | ObjectDefinition::LineAngleBisector { .. }
+            | ObjectDefinition::Segment { .. }
             | ObjectDefinition::Ray { .. }
             | ObjectDefinition::Vector { .. }
             | ObjectDefinition::Midpoint { .. }
@@ -180,14 +178,12 @@ impl Construction {
             | ObjectDefinition::TriangleCenter { .. }
             | ObjectDefinition::PerpendicularBisector { .. }
             | ObjectDefinition::PerpendicularFoot { .. }
-            | ObjectDefinition::PointOnLocus { .. } => {
-                self.evaluate_bounded(label, definition, context)
-            }
-            ObjectDefinition::CircleCenterPoint { .. }
+            | ObjectDefinition::PointOnLocus { .. }
+            | ObjectDefinition::CircleCenterPoint { .. }
             | ObjectDefinition::CircleDiameter { .. }
             | ObjectDefinition::CircleCenterRadius { .. }
             | ObjectDefinition::CircleThreePoints { .. } => {
-                self.evaluate_circles(label, definition, context)
+                self.evaluate_basic_dependent(label, definition, context)
             }
             ObjectDefinition::ConicFivePoints { .. }
             | ObjectDefinition::EllipseFociPoint { .. }
@@ -196,11 +192,10 @@ impl Construction {
             | ObjectDefinition::ConicCenter { .. }
             | ObjectDefinition::PoleFromLine { .. }
             | ObjectDefinition::PolarFromPoint { .. }
-            | ObjectDefinition::TangentPoint { .. } => {
-                self.evaluate_conic_points(label, definition, context)
-            }
-            ObjectDefinition::TangentFromPoint { .. } | ObjectDefinition::CommonTangent { .. } => {
-                self.evaluate_tangent(label, definition, context)
+            | ObjectDefinition::TangentPoint { .. }
+            | ObjectDefinition::TangentFromPoint { .. }
+            | ObjectDefinition::CommonTangent { .. } => {
+                self.evaluate_conic_or_tangent(label, definition, context)
             }
             ObjectDefinition::CircularArc { .. }
             | ObjectDefinition::CircularSector { .. }
@@ -209,13 +204,11 @@ impl Construction {
             | ObjectDefinition::TranslatedPolygon { .. }
             | ObjectDefinition::PolygonArea { .. }
             | ObjectDefinition::RegularPolygon { .. }
-            | ObjectDefinition::RegularPolygonVertex { .. } => {
-                self.evaluate_polygon(label, definition, context)
-            }
-            ObjectDefinition::Intersection { .. }
+            | ObjectDefinition::RegularPolygonVertex { .. }
+            | ObjectDefinition::Intersection { .. }
             | ObjectDefinition::RemainingIntersection { .. }
             | ObjectDefinition::Transformed { .. } => {
-                self.evaluate_derived(label, definition, context)
+                self.evaluate_complex_dependent(label, definition, context)
             }
             _ => unreachable!("only dependent objects are routed here"),
         }
@@ -465,6 +458,22 @@ impl Construction {
             ObjectDefinition::ConicCenter { .. } => {
                 self.evaluate_conic_center(label, definition, context)
             }
+            ObjectDefinition::PoleFromLine { .. }
+            | ObjectDefinition::PolarFromPoint { .. }
+            | ObjectDefinition::TangentPoint { .. } => {
+                self.evaluate_dual_conic_point(label, definition, context)
+            }
+            _ => unreachable!("evaluate_conic_points routes only point-defined conics here"),
+        }
+    }
+
+    fn evaluate_dual_conic_point(
+        &self,
+        label: &Label,
+        definition: &ObjectDefinition,
+        context: &mut EvaluationContext,
+    ) -> Result<GeometricObject, EvaluationError> {
+        match definition {
             ObjectDefinition::PoleFromLine { line, conic } => {
                 let line = self
                     .supporting_locus_dependency(label, line, context)?
@@ -498,7 +507,7 @@ impl Construction {
                         .map_err(|source| projective_error(label, source))?,
                 ))
             }
-            _ => unreachable!("evaluate_conic_points routes only point-defined conics here"),
+            _ => unreachable!("evaluate_dual_conic_point routes only dual definitions here"),
         }
     }
 
@@ -532,7 +541,7 @@ impl Construction {
                 let first = self.conic_dependency(label, first_label, context)?;
                 let second = self.conic_dependency(label, second_label, context)?;
                 (
-                    stable_common_tangent_candidates(
+                    common_tangent::stable_common_tangent_candidates(
                         label,
                         first_label,
                         second_label,
@@ -1032,69 +1041,6 @@ fn projective_error(label: &Label, source: ProjectiveError) -> EvaluationError {
         label: label.clone(),
         source,
     }
-}
-
-fn stable_common_tangent_candidates(
-    label: &Label,
-    first_label: &Label,
-    second_label: &Label,
-    first: &ComplexProjectiveConic,
-    second: &ComplexProjectiveConic,
-    context: &mut EvaluationContext,
-) -> Result<Vec<(crate::ProjectiveLine, usize)>, EvaluationError> {
-    let candidates = first
-        .common_tangent_candidates(second)
-        .map_err(|source| projective_error(label, source))?;
-    let mut points = Vec::new();
-    let mut groups = Vec::new();
-    let mut lines = Vec::new();
-    for candidate in candidates {
-        let [a, b, c] = candidate.line.coefficients();
-        let point =
-            ProjectivePoint::new(a, b, c).map_err(|source| projective_error(label, source))?;
-        if candidate.multiplicity == 0 {
-            return Err(projective_error(
-                label,
-                ProjectiveError::UnreliableConicIntersection,
-            ));
-        }
-        for _ in 0..candidate.multiplicity {
-            points.push(point);
-            groups.push(candidate.group());
-            lines.push(candidate.line);
-        }
-    }
-    if points.len() > 4 {
-        return Err(projective_error(
-            label,
-            ProjectiveError::UnsupportedConicIntersection,
-        ));
-    }
-    let (key, _) = canonical_intersection_pair(first_label, second_label);
-    let slots = context
-        .branches
-        .common_tangents
-        .entry(key)
-        .or_default()
-        .assign_grouped(&points, &groups, 4);
-    let mut used = vec![false; lines.len()];
-    Ok(slots
-        .into_iter()
-        .filter_map(|slot| {
-            let point = slot?;
-            let index = lines.iter().enumerate().position(|(index, line)| {
-                !used[index]
-                    && ProjectivePoint::new(
-                        line.coefficients()[0],
-                        line.coefficients()[1],
-                        line.coefficients()[2],
-                    )
-                    .is_ok_and(|candidate| candidate.is_equivalent_to(point))
-            })?;
-            used[index] = true;
-            Some((lines[index], 1))
-        })
-        .collect())
 }
 
 fn select_tangent_candidate(

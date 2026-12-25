@@ -40,6 +40,12 @@ pub(super) fn write_annotations(output: &mut String, project: &Project) {
     for (label, caption) in &project.captions {
         let _ = write!(output, r#" (caption {label} "{}")"#, escape(caption));
     }
+    write_marks(output, project);
+    write_hidden_labels(output, project);
+    write_canvas_settings(output, project);
+}
+
+fn write_marks(output: &mut String, project: &Project) {
     let exists = |label: &Label| project.construction.contains_label(label);
     for (relation, kind) in &project.marks {
         match relation {
@@ -69,12 +75,19 @@ pub(super) fn write_annotations(output: &mut String, project: &Project) {
             }
         }
     }
+}
+
+fn write_hidden_labels(output: &mut String, project: &Project) {
+    let exists = |label: &Label| project.construction.contains_label(label);
     for label in &project.hidden {
         if !exists(label) {
             continue;
         }
         let _ = write!(output, " (hide {label})");
     }
+}
+
+fn write_canvas_settings(output: &mut String, project: &Project) {
     if project.canvas != CanvasSettings::default() {
         let state = |shown: bool| if shown { "on" } else { "off" };
         let _ = write!(

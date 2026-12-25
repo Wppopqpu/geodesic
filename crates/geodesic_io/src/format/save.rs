@@ -76,30 +76,37 @@ fn write_common_tangent_states(output: &mut String, project: &Project) {
     for (first, second, anchors, groups) in project.construction.common_tangent_branch_states() {
         let _ = write!(output, " (common_tangent_state {first} {second}");
         for (anchor, group) in anchors.iter().zip(groups) {
-            output.push_str(" (slot");
-            if let Some(point) = anchor {
-                write_anchor(output, *point);
-            } else {
-                output.push_str(" none");
-            }
-            if let Some(group) = group {
-                let renderability = match group.renderability {
-                    TangentRenderability::Renderable => "renderable",
-                    TangentRenderability::NotRenderable => "not_renderable",
-                };
-                let side = match group.side {
-                    TangentSide::Outer => "outer",
-                    TangentSide::Inner => "inner",
-                    TangentSide::Unclassified => "unclassified",
-                };
-                let _ = write!(output, " {renderability} {side}");
-            } else {
-                output.push_str(" none none");
-            }
-            output.push(')');
+            write_common_tangent_slot(output, *anchor, *group);
         }
         output.push(')');
     }
+}
+
+fn write_common_tangent_slot(
+    output: &mut String,
+    anchor: Option<geodesic_core::ProjectivePoint>,
+    group: Option<geodesic_core::TangentGroup>,
+) {
+    output.push_str(" (slot");
+    if let Some(point) = anchor {
+        write_anchor(output, point);
+    } else {
+        output.push_str(" none");
+    }
+    let Some(group) = group else {
+        output.push_str(" none none)");
+        return;
+    };
+    let renderability = match group.renderability {
+        TangentRenderability::Renderable => "renderable",
+        TangentRenderability::NotRenderable => "not_renderable",
+    };
+    let side = match group.side {
+        TangentSide::Outer => "outer",
+        TangentSide::Inner => "inner",
+        TangentSide::Unclassified => "unclassified",
+    };
+    let _ = write!(output, " {renderability} {side})");
 }
 
 fn write_anchor(output: &mut String, point: geodesic_core::ProjectivePoint) {
@@ -406,8 +413,8 @@ fn conic_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
             tangent: line,
             conic,
         } => label_set(&[line, conic]),
-        ObjectDefinition::PolarFromPoint { point, conic } => label_set(&[point, conic]),
-        ObjectDefinition::TangentFromPoint { point, conic, .. } => label_set(&[point, conic]),
+        ObjectDefinition::PolarFromPoint { point, conic }
+        | ObjectDefinition::TangentFromPoint { point, conic, .. } => label_set(&[point, conic]),
         _ => unreachable!("definition_dependencies routes only conics here"),
     }
 }
@@ -777,6 +784,20 @@ fn write_relation(output: &mut String, label: &Label, definition: &ObjectDefinit
         ObjectDefinition::PerpendicularFoot { point, line } => {
             let _ = write!(output, " (perpendicular_foot {label} {point} {line})");
         }
+        definition @ (ObjectDefinition::Segment { .. }
+        | ObjectDefinition::Ray { .. }
+        | ObjectDefinition::Vector { .. }
+        | ObjectDefinition::Midpoint { .. }
+        | ObjectDefinition::PerpendicularBisector { .. }
+        | ObjectDefinition::AngleBisector { .. }) => {
+            write_bounded_relation(output, label, definition);
+        }
+        _ => unreachable!("write_definition routes only relations here"),
+    }
+}
+
+fn write_bounded_relation(output: &mut String, label: &Label, definition: &ObjectDefinition) {
+    match definition {
         ObjectDefinition::Segment { start, end } => {
             let _ = write!(output, " (segment {label} {start} {end})");
         }
@@ -802,7 +823,7 @@ fn write_relation(output: &mut String, label: &Label, definition: &ObjectDefinit
                 " (angle_bisector {label} {first} {vertex} {second})",
             );
         }
-        _ => unreachable!("write_definition routes only relations here"),
+        _ => unreachable!("write_bounded_relation routes only bounded relations"),
     }
 }
 

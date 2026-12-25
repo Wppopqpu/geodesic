@@ -175,8 +175,8 @@ fn remaining_exclusions_consume_nearest_occurrences_in_sequence() {
             &[label("near_left"), label("near_right")],
         )
         .expect("sequential exclusions");
-    assert!(remaining.is_empty());
-    assert!(branches[0].1 != branches[1].1);
+    assert_eq!(remaining.len(), 0);
+    assert_ne!(branches[0].1, branches[1].1);
 }
 
 #[test]
@@ -199,7 +199,7 @@ fn remaining_near_exclusions_consume_tangent_occurrences_one_at_a_time() {
             &[label("near"), label("near")],
         )
         .expect("both tangent occurrences");
-    assert!(remaining.is_empty());
+    assert_eq!(remaining.len(), 0);
 }
 
 #[test]

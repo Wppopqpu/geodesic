@@ -64,37 +64,19 @@ pub(crate) fn line_extent(
     let mut has_mark = false;
     let mut marked_points = Vec::new();
     for (relation, origin) in merged_marks(project) {
-        match relation {
+        let Some(contribution) = (match relation {
             crate::geodesic_document::MarkRelation::Incidence(key) => {
-                if &key.track != label || !project.is_visible(&key.point) {
-                    continue;
-                }
-                has_mark = true;
-                if !origin.participates_in_extent() {
-                    continue;
-                }
-                if let Some(point) = snapshot
-                    .object(&key.point)
-                    .and_then(|object| object.point_value())
-                {
-                    marked_points.push(point);
-                }
+                extent_incidence_point(snapshot, project, label, &key, origin)
             }
             crate::geodesic_document::MarkRelation::Tangency { tangent, conic } => {
-                if &tangent != label || !project.is_visible(&conic) {
-                    continue;
-                }
-                has_mark = true;
-                if !origin.participates_in_extent() {
-                    continue;
-                }
-                if let (Some(GeometricObject::Line(tangent)), Some(GeometricObject::Conic(conic))) =
-                    (snapshot.object(&tangent), snapshot.object(&conic))
-                    && let Ok(point) = conic.tangent_point(tangent)
-                {
-                    marked_points.push(point);
-                }
+                extent_tangency_point(snapshot, project, label, &tangent, &conic, origin)
             }
+        }) else {
+            continue;
+        };
+        has_mark = true;
+        if let Some(point) = contribution.point {
+            marked_points.push(point);
         }
     }
     if !has_mark {
@@ -103,6 +85,52 @@ pub(crate) fn line_extent(
     marked_line_span(line, marked_points, extension).map_or(LineExtent::Hidden, |(start, end)| {
         LineExtent::Span(start, end)
     })
+}
+
+struct ExtentMarkContribution {
+    point: Option<crate::geodesic_core::ProjectivePoint>,
+}
+
+fn extent_incidence_point(
+    snapshot: &GeometrySnapshot,
+    project: &Project,
+    label: &Label,
+    key: &crate::geodesic_document::MarkKey,
+    origin: crate::geodesic_document::MarkOrigin,
+) -> Option<ExtentMarkContribution> {
+    if &key.track != label || !project.is_visible(&key.point) {
+        return None;
+    }
+    let point = origin
+        .participates_in_extent()
+        .then(|| snapshot.object(&key.point))
+        .flatten()
+        .and_then(|object| object.point_value());
+    Some(ExtentMarkContribution { point })
+}
+
+fn extent_tangency_point(
+    snapshot: &GeometrySnapshot,
+    project: &Project,
+    label: &Label,
+    tangent: &Label,
+    conic: &Label,
+    origin: crate::geodesic_document::MarkOrigin,
+) -> Option<ExtentMarkContribution> {
+    if tangent != label || !project.is_visible(conic) {
+        return None;
+    }
+    let point = if origin.participates_in_extent() {
+        match (snapshot.object(tangent), snapshot.object(conic)) {
+            (Some(GeometricObject::Line(tangent)), Some(GeometricObject::Conic(conic))) => {
+                conic.tangent_point(tangent).ok()
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+    Some(ExtentMarkContribution { point })
 }
 
 /// Viewport-local endpoints of a line after mark trimming.

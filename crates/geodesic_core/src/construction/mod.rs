@@ -274,27 +274,7 @@ impl Construction {
         anchors: Vec<Option<ProjectivePoint>>,
         groups: Vec<Option<TangentGroup>>,
     ) -> Result<(), CommandError> {
-        let valid_pair = self.definitions.values().any(|definition| {
-            matches!(
-                definition,
-                ObjectDefinition::CommonTangent { first: a, second: b, .. }
-                    if (a == first && b == second) || (a == second && b == first),
-            )
-        });
-        let anchors_valid = anchors
-            .iter()
-            .zip(&groups)
-            .all(|(anchor, group)| anchor.is_some() == group.is_some());
-        if !valid_pair
-            || first > second
-            || anchors.len() != 4
-            || groups.len() != anchors.len()
-            || !anchors_valid
-            || anchors
-                .iter()
-                .flatten()
-                .any(|point| point.normalized_coordinates().is_none())
-        {
+        if !self.valid_common_tangent_state(first, second, &anchors, &groups) {
             return Err(CommandError::InvalidCommonTangentState {
                 reason: "invalid pair, canonical order, slot count, or anchor".into(),
             });
@@ -317,6 +297,33 @@ impl Construction {
             .common_tangents
             .insert((first.clone(), second.clone()), state);
         Ok(())
+    }
+
+    fn valid_common_tangent_state(
+        &self,
+        first: &Label,
+        second: &Label,
+        anchors: &[Option<ProjectivePoint>],
+        groups: &[Option<TangentGroup>],
+    ) -> bool {
+        let valid_pair = self.definitions.values().any(|definition| {
+            matches!(
+                definition,
+                ObjectDefinition::CommonTangent { first: a, second: b, .. }
+                    if (a == first && b == second) || (a == second && b == first),
+            )
+        });
+        let slot_count_valid = anchors.len() == 4 && groups.len() == anchors.len();
+        let metadata_valid = anchors
+            .iter()
+            .zip(groups)
+            .all(|(anchor, group)| anchor.is_some() == group.is_some());
+        let coordinates_valid = anchors
+            .iter()
+            .flatten()
+            .map(|point| point.normalized_coordinates())
+            .all(|coordinates| coordinates.is_some());
+        valid_pair && first <= second && slot_count_valid && metadata_valid && coordinates_valid
     }
 
     /// Restores persisted branch anchors without changing command history.

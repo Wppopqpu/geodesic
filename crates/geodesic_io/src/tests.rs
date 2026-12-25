@@ -364,7 +364,7 @@ fn tangent_forms_round_trip_and_keep_complex_candidates() {
     assert!(saved.contains("(tangent tangent_2 P circle 2)"), "{saved}");
     assert!(
         saved.contains("(tangent complex_tangent complex_p circle 1)"),
-        "{saved}"
+        "{saved}",
     );
     let restored = load(&saved).expect("reload tangent project");
     assert_eq!(save(&restored), saved);
@@ -392,7 +392,7 @@ fn pole_polar_and_tangent_point_forms_round_trip() {
     assert!(saved.contains("(polar polar pole circle)"), "{saved}");
     assert!(
         saved.contains("(tangent_point contact tangent circle)"),
-        "{saved}"
+        "{saved}",
     );
     assert_eq!(save(&load(&saved).expect("reload")), saved);
 }
@@ -436,7 +436,7 @@ fn common_tangent_forms_validate_schema_and_indices() {
             "(common_tangent common  first second 4)",
             "(common_tangent common first second 5)"
         ))
-        .is_err()
+        .is_err(),
     );
     assert!(load("(geodesic 15 (point O 0 0) (point A 1 0) (point P 2 0) (circle_center_point c O A) (tangent t P c 1))").is_err());
     assert!(
@@ -444,7 +444,7 @@ fn common_tangent_forms_validate_schema_and_indices() {
             "(common_tangent common  first second 4)",
             "(common_tangent common first second 4 extra)"
         ))
-        .is_err()
+        .is_err(),
     );
 }
 
@@ -469,7 +469,7 @@ fn common_tangent_lines(
     let snapshot = project.construction.evaluate().expect("evaluation");
     (1..=4)
         .map(|index| {
-            let label = Label::parse(&format!("common_{index}")).expect("label");
+            let label = Label::parse(format!("common_{index}")).expect("label");
             let Some(geodesic_core::GeometricObject::Line(line)) = snapshot.object(&label) else {
                 panic!("common tangent {index}");
             };
@@ -482,11 +482,13 @@ fn equivalent_lines(
     first: geodesic_core::ProjectiveLine,
     second: geodesic_core::ProjectiveLine,
 ) -> bool {
-    let [a, b, c] = first.coefficients();
-    let [x, y, z] = second.coefficients();
-    geodesic_core::ProjectivePoint::new(a, b, c)
+    let [first_a, first_b, first_c] = first.coefficients();
+    let [second_a, second_b, second_c] = second.coefficients();
+    geodesic_core::ProjectivePoint::new(first_a, first_b, first_c)
         .expect("line point")
-        .is_equivalent_to(geodesic_core::ProjectivePoint::new(x, y, z).expect("line point"))
+        .is_equivalent_to(
+            geodesic_core::ProjectivePoint::new(second_a, second_b, second_c).expect("line point"),
+        )
 }
 
 #[test]
@@ -496,7 +498,7 @@ fn common_tangent_branch_state_round_trips_without_swapping_slots() {
     let saved = save(&project);
     assert!(
         saved.contains("(common_tangent_state first second"),
-        "{saved}"
+        "{saved}",
     );
     assert_eq!(saved.matches("(slot ").count(), 4, "{saved}");
     let restored = load(&saved).expect("reload");
@@ -522,7 +524,7 @@ fn repeated_common_tangent_slots_round_trip_with_multiplicity() {
     assert!(
         lines
             .windows(2)
-            .any(|pair| equivalent_lines(pair[0], pair[1]))
+            .any(|pair| equivalent_lines(pair[0], pair[1])),
     );
 }
 
@@ -536,11 +538,11 @@ fn swapped_common_tangent_input_has_canonical_state_pair() {
     let saved = save(&project);
     assert!(
         saved.contains("(common_tangent_state first second"),
-        "{saved}"
+        "{saved}",
     );
     assert!(
         !saved.contains("(common_tangent_state second first"),
-        "{saved}"
+        "{saved}",
     );
     assert_eq!(save(&load(&saved).expect("reload")), saved);
 }
@@ -597,7 +599,7 @@ fn common_tangent_state_survives_preview_undo_and_redo_save() {
     let committed = save(&project);
     assert!(
         committed.contains("(common_tangent_state first second"),
-        "{committed}"
+        "{committed}",
     );
     load(&committed).expect("reload committed");
 
@@ -605,7 +607,7 @@ fn common_tangent_state_survives_preview_undo_and_redo_save() {
     let undone = save(&project);
     assert!(
         undone.contains("(common_tangent_state first second"),
-        "{undone}"
+        "{undone}",
     );
     load(&undone).expect("reload undone");
 
@@ -613,7 +615,7 @@ fn common_tangent_state_survives_preview_undo_and_redo_save() {
     let redone = save(&project);
     assert!(
         redone.contains("(common_tangent_state first second"),
-        "{redone}"
+        "{redone}",
     );
     assert_eq!(save(&load(&redone).expect("reload redone")), redone);
 }
@@ -644,11 +646,11 @@ fn schema_16_common_tangents_migrate_with_initialized_branch_state() {
     let saved = save(&project);
     assert!(
         saved.starts_with(&format!("(geodesic {}", crate::SCHEMA_VERSION)),
-        "{saved}"
+        "{saved}",
     );
     assert!(
         saved.contains("(common_tangent_state first second"),
-        "{saved}"
+        "{saved}",
     );
     assert_eq!(save(&load(&saved).expect("reload")), saved);
 }
@@ -1992,7 +1994,7 @@ fn tangency_marks_round_trip_with_tangent_definitions() {
     let saved = save(&project);
     assert!(
         saved.contains("(mark_tangency tangent circle ignored)"),
-        "{saved}"
+        "{saved}",
     );
     assert_eq!(save(&load(&saved).expect("reload tangency")), saved);
 }
@@ -2010,7 +2012,7 @@ fn tangency_mark_forms_are_schema_16_only_and_reject_duplicates() {
     .expect_err("duplicate tangency mark");
     assert!(
         error.to_string().contains("duplicate tangency mark"),
-        "{error}"
+        "{error}",
     );
 }
 

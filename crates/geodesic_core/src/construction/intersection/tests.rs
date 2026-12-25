@@ -485,7 +485,7 @@ fn dual_tangent_candidates_keep_projective_multiplicity() {
     assert!(
         tangents
             .iter()
-            .all(|(line, _)| line.is_incident_with(point))
+            .all(|(line, _)| line.is_incident_with(point)),
     );
     assert!(tangents.iter().all(|(line, _)| {
         conic
