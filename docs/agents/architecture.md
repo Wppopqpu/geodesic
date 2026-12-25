@@ -179,6 +179,11 @@ frosted glass over it:
   whole window, while its origin is compensated so the visible pane rectangle
   keeps exactly the same world-to-screen mapping as before. Interaction,
   captions, axis labels, and picking keep using the visible pane rectangles.
+- Each pane keeps its own mesh entity, transform, visibility, and render layer.
+  The Bevy mesh asset may be shared only when the panes' complete `PaintInputs`
+  match, including origin, render size, view scale, pixel scale, palette, and
+  transient pointer/tool state. A pane that changes inputs detaches before
+  rebuilding so it cannot mutate an asset still used by the other pane.
 - The egui camera owns the window clear and draws the sharp canvas image as
   the bottom egui layer. Glass surfaces sample a quarter-resolution blurred
   copy of the same image, produced by a box downsample followed by two

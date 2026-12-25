@@ -315,6 +315,7 @@ pub(crate) struct CanvasBatch {
     pub(crate) painter: PathPainter,
     pub(crate) mesh: Option<Handle<Mesh>>,
     pub(crate) entity: Option<Entity>,
+    pub(crate) visible: bool,
     pub(crate) last_error: Option<String>,
 }
 

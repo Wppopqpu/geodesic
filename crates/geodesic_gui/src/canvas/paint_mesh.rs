@@ -2,8 +2,8 @@
 //!
 //! Each pane owns one mesh entity on its render layer and one paint cache. A
 //! pane's mesh is rebuilt only when its document, view, size, palette or
-//! transient canvas state changes; a document shown in both panes is still
-//! evaluated once and painted twice from the same document.
+//! transient canvas state changes; panes with identical complete paint inputs
+//! may share the resulting mesh asset while retaining separate entities.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -140,7 +140,7 @@ pub(crate) fn draw_canvas(
             &mut commands,
             &mut meshes,
             &mut materials,
-            &mut paints[slot.index()],
+            &mut paints,
             &state,
             document,
             pane,
@@ -162,7 +162,7 @@ fn paint_pane(
     commands: &mut Commands<'_, '_>,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<ColorMaterial>,
-    paint: &mut PanePaint,
+    paints: &mut [PanePaint; 2],
     state: &GuiState,
     document: &Document,
     pane: &crate::state::Pane,
@@ -184,6 +184,9 @@ fn paint_pane(
         pixel_scale,
         palette,
     );
+    let (shared_mesh, previous_mesh_is_shared) =
+        pane_reuse_state(paints, slot, state.active_tool, &inputs);
+    let paint = &mut paints[slot.index()];
     if can_reuse_mesh(
         &paint.batch,
         state.active_tool,
@@ -193,6 +196,15 @@ fn paint_pane(
         return;
     }
     paint.inputs = Some(inputs);
+    if let Some(mesh) = shared_mesh {
+        let mesh_transform = mesh_transform(origin, pane.view.scale);
+        submit_shared_mesh(commands, materials, paint, mesh, mesh_transform, slot);
+        return;
+    }
+    // A changed pane must not mutate an asset still used by the other pane.
+    if previous_mesh_is_shared {
+        paint.batch.mesh = None;
+    }
     paint.batch.painter.clear();
     paint.batch.painter.set_pixel_scale(pixel_scale);
     let scene = CanvasScene::new(
@@ -213,6 +225,20 @@ fn paint_pane(
     submit_pane_mesh(commands, meshes, materials, paint, pane, slot, origin);
 }
 
+fn pane_reuse_state(
+    paints: &[PanePaint; 2],
+    slot: PaneSlot,
+    tool: ActiveTool,
+    inputs: &PaintInputs,
+) -> (Option<Handle<Mesh>>, bool) {
+    let other_index = 1 - slot.index();
+    let shared_mesh = matching_mesh(&paints[other_index], tool, inputs);
+    let previous_mesh = paints[slot.index()].batch.mesh.as_ref();
+    let previous_mesh_is_shared =
+        previous_mesh.is_some_and(|mesh| paints[other_index].batch.mesh.as_ref() == Some(mesh));
+    (shared_mesh, previous_mesh_is_shared)
+}
+
 /// Reports painter errors and submits the finished mesh, or hides an empty one.
 fn submit_pane_mesh(
     commands: &mut Commands<'_, '_>,
@@ -225,15 +251,11 @@ fn submit_pane_mesh(
 ) {
     report_painter_error(&mut paint.batch);
     if paint.batch.painter.is_empty() {
-        hide_mesh(commands, &paint.batch);
+        hide_mesh(commands, &mut paint.batch);
         return;
     }
     let mesh = paint.batch.painter.mesh();
-    let mesh_transform = Transform::from_xyz(origin.x, origin.y, 0.0).with_scale(Vec3::new(
-        pane.view.scale,
-        pane.view.scale,
-        1.0,
-    ));
+    let mesh_transform = mesh_transform(origin, pane.view.scale);
     submit_mesh(
         commands,
         meshes,
@@ -243,6 +265,63 @@ fn submit_pane_mesh(
         mesh,
         RenderLayers::layer(slot.index()),
     );
+}
+
+/// Returns a visible mesh from the other pane only for an exact input match.
+fn matching_mesh(
+    other: &PanePaint,
+    tool: ActiveTool,
+    inputs: &PaintInputs,
+) -> Option<Handle<Mesh>> {
+    if !other.batch.visible {
+        return None;
+    }
+    can_reuse_mesh(&other.batch, tool, other.inputs.as_ref(), inputs)
+        .then(|| other.batch.mesh.clone())
+        .flatten()
+}
+
+fn mesh_transform(origin: Vec2, scale: f32) -> Transform {
+    Transform::from_xyz(origin.x, origin.y, 0.0).with_scale(Vec3::new(scale, scale, 1.0))
+}
+
+/// Binds an existing asset to this pane's own entity.
+fn submit_shared_mesh(
+    commands: &mut Commands<'_, '_>,
+    materials: &mut Assets<ColorMaterial>,
+    batch: &mut PanePaint,
+    mesh: Handle<Mesh>,
+    transform: Transform,
+    slot: PaneSlot,
+) {
+    if let Some(entity) = batch.batch.entity {
+        commands.entity(entity).insert((
+            Mesh2d(mesh.clone()),
+            transform,
+            Visibility::Visible,
+            RenderLayers::layer(slot.index()),
+        ));
+    } else {
+        let material = materials.add(ColorMaterial {
+            color: Color::WHITE,
+            alpha_mode: bevy::sprite_render::AlphaMode2d::Blend,
+            ..default()
+        });
+        batch.batch.entity = Some(
+            commands
+                .spawn((
+                    CanvasMesh,
+                    Mesh2d(mesh.clone()),
+                    MeshMaterial2d(material),
+                    transform,
+                    Visibility::Visible,
+                    RenderLayers::layer(slot.index()),
+                ))
+                .id(),
+        );
+    }
+    batch.batch.mesh = Some(mesh);
+    batch.batch.visible = true;
 }
 
 /// Whether the previous mesh still matches the document and pane state.
@@ -271,10 +350,11 @@ fn report_painter_error(batch: &mut CanvasBatch) {
 ///
 /// Hiding the previous mesh avoids handing Bevy an empty asset, which would
 /// log an allocator warning on every frame.
-fn hide_mesh(commands: &mut Commands<'_, '_>, batch: &CanvasBatch) {
+fn hide_mesh(commands: &mut Commands<'_, '_>, batch: &mut CanvasBatch) {
     if let Some(entity) = batch.entity {
         commands.entity(entity).insert(Visibility::Hidden);
     }
+    batch.visible = false;
 }
 
 /// Uploads the painted mesh, reusing the entity and handle once they exist.
@@ -298,12 +378,20 @@ fn submit_mesh(
         }
     } else {
         let handle = meshes.add(mesh);
-        let material = materials.add(ColorMaterial {
-            color: Color::WHITE,
-            alpha_mode: bevy::sprite_render::AlphaMode2d::Blend,
-            ..default()
-        });
-        batch.entity = Some(
+        batch.entity = Some(if let Some(entity) = batch.entity {
+            commands.entity(entity).insert((
+                Mesh2d(handle.clone()),
+                mesh_transform,
+                Visibility::Visible,
+                layers,
+            ));
+            entity
+        } else {
+            let material = materials.add(ColorMaterial {
+                color: Color::WHITE,
+                alpha_mode: bevy::sprite_render::AlphaMode2d::Blend,
+                ..default()
+            });
             commands
                 .spawn((
                     CanvasMesh,
@@ -312,20 +400,21 @@ fn submit_mesh(
                     mesh_transform,
                     layers,
                 ))
-                .id(),
-        );
+                .id()
+        });
         batch.mesh = Some(handle);
     }
+    batch.visible = true;
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{PaintInputs, can_reuse_mesh};
+    use super::{PaintInputs, PanePaint, can_reuse_mesh, matching_mesh};
     use crate::geodesic_core::Label;
     use crate::path_renderer::CanvasBatch;
     use crate::presentation::canvas_palette;
     use crate::state::{ActiveTool, GuiState, PaneView};
-    use bevy::prelude::Vec2;
+    use bevy::prelude::{Entity, Mesh, Vec2};
     use bevy::window::WindowTheme;
 
     fn inputs(state: &GuiState, view: PaneView, size: Vec2) -> PaintInputs {
@@ -359,8 +448,57 @@ mod tests {
     }
 
     #[test]
-    fn view_document_and_pointer_changes_invalidate_the_mesh() {
-        let mut state = GuiState::default();
+    fn identical_inputs_can_share_only_the_mesh_handle() {
+        let state = GuiState::default();
+        let view = PaneView::default();
+        let size = Vec2::new(640.0, 480.0);
+        let first = inputs(&state, view, size);
+        let second = inputs(&state, view, size);
+        let handle = bevy::prelude::Handle::<Mesh>::default();
+        let other = PanePaint {
+            batch: CanvasBatch {
+                mesh: Some(handle.clone()),
+                entity: Some(Entity::from_bits(2)),
+                visible: true,
+                ..CanvasBatch::default()
+            },
+            inputs: Some(first),
+        };
+        let current = PanePaint {
+            batch: CanvasBatch {
+                mesh: Some(handle.clone()),
+                entity: Some(Entity::from_bits(1)),
+                visible: true,
+                ..CanvasBatch::default()
+            },
+            inputs: Some(second.clone()),
+        };
+
+        assert_eq!(
+            matching_mesh(&other, ActiveTool::Move, &second),
+            Some(handle),
+        );
+        assert_ne!(current.batch.entity, other.batch.entity);
+        assert_ne!(current.batch.entity, None);
+        assert_ne!(other.batch.entity, None);
+
+        let hidden = PanePaint {
+            batch: CanvasBatch {
+                visible: false,
+                ..other.batch
+            },
+            inputs: other.inputs,
+        };
+        assert_eq!(
+            matching_mesh(&hidden, ActiveTool::Move, &second),
+            None,
+            "a hidden or empty pane cannot provide a shared mesh",
+        );
+    }
+
+    #[test]
+    fn view_and_geometry_inputs_invalidate_the_mesh() {
+        let state = GuiState::default();
         let view = PaneView::default();
         let size = Vec2::new(640.0, 480.0);
         let base = inputs(&state, view, size);
@@ -383,6 +521,25 @@ mod tests {
         let resized = inputs(&state, view, size + Vec2::X);
         assert_ne!(base, resized, "a pane resize repaints");
 
+        let moved = PaintInputs::new(
+            state.workspace.active(),
+            &state.pane(crate::state::PaneSlot::Left).pointer,
+            state.active_tool,
+            view,
+            view.translation + Vec2::X,
+            size,
+            1.0,
+            canvas_palette(Some(WindowTheme::Light)),
+        );
+        assert_ne!(base, moved, "an origin change repaints");
+    }
+
+    #[test]
+    fn palette_and_tool_inputs_invalidate_the_mesh() {
+        let mut state = GuiState::default();
+        let view = PaneView::default();
+        let size = Vec2::new(640.0, 480.0);
+        let base = inputs(&state, view, size);
         let dark = PaintInputs::new(
             state.workspace.active(),
             &state.pane(crate::state::PaneSlot::Left).pointer,
@@ -395,6 +552,36 @@ mod tests {
         );
         assert_ne!(base, dark, "a palette change repaints");
 
+        let alternate_tool = PaintInputs::new(
+            state.workspace.active(),
+            &state.pane(crate::state::PaneSlot::Left).pointer,
+            ActiveTool::Point,
+            view,
+            view.translation,
+            size,
+            1.0,
+            canvas_palette(Some(WindowTheme::Light)),
+        );
+        assert_ne!(base, alternate_tool, "a tool overlay change repaints");
+
+        let mut canvas = state.project.canvas;
+        canvas.grid = true;
+        state.set_canvas(canvas);
+        let grid = inputs(&state, view, size);
+        assert_ne!(base, grid, "a grid change repaints");
+
+        canvas.axes = true;
+        state.set_canvas(canvas);
+        let axes = inputs(&state, view, size);
+        assert_ne!(grid, axes, "an axes change repaints");
+    }
+
+    #[test]
+    fn document_and_pointer_inputs_invalidate_the_mesh() {
+        let mut state = GuiState::default();
+        let view = PaneView::default();
+        let size = Vec2::new(640.0, 480.0);
+        let base = inputs(&state, view, size);
         state.select_only(Label::parse("A").expect("label"));
         let selected = inputs(&state, view, size);
         assert_ne!(base, selected, "a selection change repaints");
@@ -425,6 +612,71 @@ mod tests {
             canvas_palette(Some(WindowTheme::Light)),
         );
         assert_ne!(base, scaled);
+    }
+
+    fn measure_tessellation(
+        scene: &crate::state::CanvasScene<'_>,
+        size: Vec2,
+        scale: f32,
+        palette: crate::presentation::CanvasPalette,
+        pane_count: usize,
+    ) -> std::time::Duration {
+        let mut painter = crate::path_renderer::PathPainter::default();
+        painter.set_pixel_scale(1.0);
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            for _ in 0..pane_count {
+                painter.clear();
+                super::super::paint::paint_scene(
+                    &mut painter,
+                    scene,
+                    size,
+                    Vec2::ZERO,
+                    scale,
+                    palette,
+                    0.0,
+                );
+                std::hint::black_box(painter.mesh());
+            }
+        }
+        start.elapsed()
+    }
+
+    #[test]
+    #[ignore = "manual CPU comparison for identical two-pane inputs"]
+    fn benchmark_identical_two_pane_tessellation_reuse() {
+        let mut state = GuiState::default();
+        for index in 0..500 {
+            state
+                .project
+                .construction
+                .apply(crate::geodesic_core::GeoCommand::AddPoint {
+                    label: Label::parse(format!("P{index}")).expect("label"),
+                    point: crate::geodesic_core::ProjectivePoint::real_affine(
+                        f64::from(index % 20 - 10),
+                        f64::from(index / 20 - 12),
+                    ),
+                })
+                .expect("point");
+        }
+        state.preview_snapshot = state.project.construction.evaluate().ok();
+        let scene = state.scene();
+        let palette = canvas_palette(Some(WindowTheme::Light));
+        let size = Vec2::new(440.0, 400.0);
+        let scale = 0.2;
+        let mut duplicate_samples = Vec::new();
+        let mut reuse_samples = Vec::new();
+        for _ in 0..7 {
+            duplicate_samples.push(measure_tessellation(&scene, size, scale, palette, 2));
+            reuse_samples.push(measure_tessellation(&scene, size, scale, palette, 1));
+        }
+        duplicate_samples.sort_unstable();
+        reuse_samples.sort_unstable();
+        eprintln!(
+            "identical two-pane CPU comparison: duplicate median {:?}, reused median {:?}, \
+             500 points, 100 frames, 7 samples",
+            duplicate_samples[3], reuse_samples[3],
+        );
     }
 
     #[test]
@@ -478,6 +730,7 @@ mod tests {
     fn painted() -> CanvasBatch {
         CanvasBatch {
             mesh: Some(bevy::prelude::Handle::default()),
+            visible: true,
             ..CanvasBatch::default()
         }
     }
