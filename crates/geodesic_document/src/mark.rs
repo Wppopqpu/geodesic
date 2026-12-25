@@ -338,6 +338,7 @@ fn collect_definition_marks(
         Def::AngleBisector { vertex, .. } => push(marks, label, vertex),
         Def::PointOnLocus { locus, .. } => push(marks, locus, label),
         Def::PerpendicularFoot { line, .. } => push(marks, line, label),
+        Def::TangentPoint { conic, .. } => push(marks, conic, label),
         // Definitions without incidence marks; new variants default to none.
         _ => {}
     }
@@ -434,6 +435,47 @@ pub fn marked_intersections(project: &Project, first: &Label, second: &Label) ->
         .map(|key| key.point.clone())
         .collect::<BTreeSet<_>>()
         .into_iter()
+        .collect()
+}
+
+/// Returns marked tangent lines from `point` to `conic`.
+///
+/// Automatic and explicit tangency marks participate. A tangent is selected
+/// only when its current line passes through the supplied point and its
+/// contact is currently defined for the supplied conic.
+#[must_use]
+pub fn marked_tangents(project: &Project, point: &Label, conic: &Label) -> Vec<Label> {
+    let Ok(snapshot) = project.construction.evaluate() else {
+        return Vec::new();
+    };
+    let Some(point) = snapshot
+        .object(point)
+        .and_then(|object| object.point_value())
+    else {
+        return Vec::new();
+    };
+    let Some(GeometricObject::Conic(conic_value)) = snapshot.object(conic) else {
+        return Vec::new();
+    };
+    merged_marks(project)
+        .keys()
+        .filter_map(|relation| {
+            let MarkRelation::Tangency {
+                tangent,
+                conic: marked_conic,
+            } = relation
+            else {
+                return None;
+            };
+            (marked_conic == conic).then_some(tangent)
+        })
+        .filter(|tangent| {
+            let Some(GeometricObject::Line(line)) = snapshot.object(tangent) else {
+                return false;
+            };
+            line.is_incident_with(point) && conic_value.tangent_point(line).is_ok()
+        })
+        .cloned()
         .collect()
 }
 
@@ -594,6 +636,43 @@ mod tests {
             })
             .expect("line");
         project
+    }
+
+    #[test]
+    fn tangent_point_automatically_marks_its_conic_incidence() {
+        let mut project = Project::default();
+        add_point(&mut project, "O", 0.0, 0.0);
+        add_point(&mut project, "A", 1.0, 0.0);
+        add_point(&mut project, "P", 2.0, 0.0);
+        project
+            .construction
+            .apply(GeoCommand::AddCircleCenterPoint {
+                label: label("circle"),
+                center: label("O"),
+                point: label("A"),
+            })
+            .expect("circle");
+        project
+            .construction
+            .apply(GeoCommand::AddTangentFromPoint {
+                label: label("tangent"),
+                point: label("P"),
+                conic: label("circle"),
+                index: 1,
+            })
+            .expect("tangent");
+        project
+            .construction
+            .apply(GeoCommand::AddTangentPoint {
+                label: label("contact"),
+                tangent: label("tangent"),
+                conic: label("circle"),
+            })
+            .expect("contact");
+        assert!(
+            automatic_marks(&project.construction)
+                .contains(&MarkRelation::incidence(label("circle"), label("contact"),))
+        );
     }
 
     fn add_mark(project: &mut Project, track: &str, point: &str, kind: MarkKind) {

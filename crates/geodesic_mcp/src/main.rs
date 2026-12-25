@@ -196,6 +196,21 @@ fn operation_command(
             second: json_label(command, "second")?,
             index: json_tangent_index(command)?,
         }),
+        "add_pole_from_line" | "add_pole" => Ok(GeoCommand::AddPoleFromLine {
+            label: json_label(command, "label")?,
+            line: json_label(command, "line")?,
+            conic: json_label(command, "conic")?,
+        }),
+        "add_polar_from_point" | "add_polar" => Ok(GeoCommand::AddPolarFromPoint {
+            label: json_label(command, "label")?,
+            point: json_label(command, "point")?,
+            conic: json_label(command, "conic")?,
+        }),
+        "add_tangent_point" => Ok(GeoCommand::AddTangentPoint {
+            label: json_label(command, "label")?,
+            tangent: json_label(command, "tangent")?,
+            conic: json_label(command, "conic")?,
+        }),
         operation => line_command(operation, command),
     }
 }

@@ -6,6 +6,7 @@ use crate::state::{ActiveTool, GuiState};
 use super::click::{collect_tool_input, create_conic_center, create_polygon_area};
 use super::intersection::{create_all_intersections, is_intersectable};
 use super::parameters::{NextParameter, accepts_parameter, is_area_target, next_parameter};
+use super::tangent::create_all_tangents;
 
 /// Applies an object chosen from the algebra panel as the tool's next input.
 pub(crate) fn apply_tool_label(state: &mut GuiState, label: Label, alt: bool) {
@@ -19,6 +20,7 @@ pub(crate) fn apply_tool_label(state: &mut GuiState, label: Label, alt: bool) {
             "this tool takes its input from the canvas".clone_into(&mut state.message);
         }
         ActiveTool::Intersection => apply_intersection_label(state, &snapshot, label),
+        ActiveTool::Tangent => apply_tangent_label(state, &snapshot, label),
         ActiveTool::Midpoint if state.tool_inputs.is_empty() => {
             apply_midpoint_label(state, &snapshot, label, alt);
         }
@@ -30,6 +32,38 @@ pub(crate) fn apply_tool_label(state: &mut GuiState, label: Label, alt: bool) {
         ActiveTool::FilledPolygon => apply_filled_polygon_label(state, &snapshot, label, alt),
         _ => apply_generic_label(state, &snapshot, label, alt),
     }
+}
+
+fn apply_tangent_label(state: &mut GuiState, snapshot: &GeometrySnapshot, label: Label) {
+    let valid = if state.tool_inputs.is_empty() {
+        matches!(snapshot.object(&label), Some(GeometricObject::Point(_)))
+    } else {
+        matches!(snapshot.object(&label), Some(GeometricObject::Conic(_)))
+    };
+    if !valid {
+        state.message = format!(
+            "{label} is not a {}",
+            if state.tool_inputs.is_empty() {
+                "point"
+            } else {
+                "conic"
+            }
+        );
+        return;
+    }
+    if state.tool_inputs.contains(&label) {
+        state.tool_inputs.clear();
+        "tangent selection cleared".clone_into(&mut state.message);
+        return;
+    }
+    state.tool_inputs.push(label);
+    if state.tool_inputs.len() < 2 {
+        "select the conic".clone_into(&mut state.message);
+        return;
+    }
+    let point = state.tool_inputs.remove(0);
+    let conic = state.tool_inputs.remove(0);
+    create_all_tangents(state, point, conic);
 }
 
 /// The intersection tool fed from the algebra panel.

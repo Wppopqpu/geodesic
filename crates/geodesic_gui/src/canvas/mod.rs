@@ -44,7 +44,6 @@ pub(crate) use input::{canvas_input, delete_selection};
 pub(crate) use paint_mesh::draw_canvas;
 pub(crate) use pointer::{CanvasPointer, TouchPointer, track_canvas_pointer};
 pub(crate) use preview::paint_svg_preview;
-pub(crate) use selection::caption_anchor;
 #[cfg(test)]
 pub(crate) use selection::{context_menu_alternatives, context_menu_is_click, context_menu_target};
 #[cfg(test)]

@@ -30,7 +30,10 @@ impl Construction {
                 let (first_locus, second_locus, solutions) =
                     self.intersection_solutions(label, first, second, context)?;
                 if solutions.iter().all(Option::is_none) {
-                    return Err(projective_error(label, ProjectiveError::NoIntersection));
+                    return Err(projective_error(
+                        label,
+                        ProjectiveError::UnreliableConicIntersection,
+                    ));
                 }
                 let order = self.intersection_view_order(
                     label,
@@ -197,7 +200,7 @@ impl Construction {
                 return Err(projective_error(
                     label,
                     if no_candidates {
-                        ProjectiveError::NoIntersection
+                        ProjectiveError::UnreliableConicIntersection
                     } else {
                         ProjectiveError::IntersectionBranchMissing
                     },
@@ -206,7 +209,10 @@ impl Construction {
             remaining.remove(index);
         }
         if no_candidates {
-            return Err(projective_error(label, ProjectiveError::NoIntersection));
+            return Err(projective_error(
+                label,
+                ProjectiveError::UnreliableConicIntersection,
+            ));
         }
         Ok(remaining)
     }

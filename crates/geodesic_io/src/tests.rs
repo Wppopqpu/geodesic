@@ -375,6 +375,44 @@ fn tangent_forms_round_trip_and_keep_complex_candidates() {
 }
 
 #[test]
+fn pole_polar_and_tangent_point_forms_round_trip() {
+    let source = format!(
+        "(geodesic {} \
+          (point O 0 0) (point A 1 0) (point P 2 0) \
+          (circle_center_point circle O A) \
+          (tangent tangent P circle 1) \
+          (pole pole tangent circle) \
+          (polar polar pole circle) \
+          (tangent_point contact tangent circle))",
+        crate::SCHEMA_VERSION,
+    );
+    let project = load(&source).expect("duality project");
+    let saved = save(&project);
+    assert!(saved.contains("(pole pole tangent circle)"), "{saved}");
+    assert!(saved.contains("(polar polar pole circle)"), "{saved}");
+    assert!(
+        saved.contains("(tangent_point contact tangent circle)"),
+        "{saved}"
+    );
+    assert_eq!(save(&load(&saved).expect("reload")), saved);
+}
+
+#[test]
+fn pole_polar_and_tangent_point_forms_require_schema_18() {
+    for form in [
+        "(pole pole line circle)",
+        "(polar polar point circle)",
+        "(tangent_point contact tangent circle)",
+    ] {
+        let source = format!(
+            "(geodesic 17 (point O 0 0) (point A 1 0) (point P 2 0) \
+             (circle_center_point circle O A) (line tangent 0 1 0) {form})",
+        );
+        assert!(load(&source).is_err(), "{form}");
+    }
+}
+
+#[test]
 fn common_tangent_forms_validate_schema_and_indices() {
     let source = format!(
         "(geodesic {} (point O1 0 0) (point O2 4 0) \
@@ -604,7 +642,10 @@ fn malformed_common_tangent_states_are_rejected() {
 fn schema_16_common_tangents_migrate_with_initialized_branch_state() {
     let project = load(&common_tangent_source(16, 4.0)).expect("legacy project");
     let saved = save(&project);
-    assert!(saved.starts_with("(geodesic 17"), "{saved}");
+    assert!(
+        saved.starts_with(&format!("(geodesic {}", crate::SCHEMA_VERSION)),
+        "{saved}"
+    );
     assert!(
         saved.contains("(common_tangent_state first second"),
         "{saved}"

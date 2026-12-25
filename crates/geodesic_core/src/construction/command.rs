@@ -151,6 +151,24 @@ pub enum GeoCommand {
     },
     /// Adds the center of a conic.
     AddConicCenter { label: Label, conic: Label },
+    /// Adds the pole of a line with respect to a conic.
+    AddPoleFromLine {
+        label: Label,
+        line: Label,
+        conic: Label,
+    },
+    /// Adds the polar line of a point with respect to a conic.
+    AddPolarFromPoint {
+        label: Label,
+        point: Label,
+        conic: Label,
+    },
+    /// Adds the contact point of a tangent line and conic.
+    AddTangentPoint {
+        label: Label,
+        tangent: Label,
+        conic: Label,
+    },
     /// Adds one canonical tangent from a point to a conic.
     AddTangentFromPoint {
         label: Label,

@@ -301,6 +301,95 @@ fn conic_center_stands_in_point_positions() {
 }
 
 #[test]
+fn pole_polar_and_tangent_point_definitions_are_projectively_inverse() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "o", 0.0, 0.0);
+    add_point(&mut construction, "a", 1.0, 0.0);
+    add_point(&mut construction, "p", 2.0, 0.0);
+    add_circle(&mut construction, "circle", "o", "a");
+    construction
+        .apply(GeoCommand::AddTangentFromPoint {
+            label: label("tangent"),
+            point: label("p"),
+            conic: label("circle"),
+            index: 1,
+        })
+        .expect("tangent");
+    construction
+        .apply(GeoCommand::AddPoleFromLine {
+            label: label("pole"),
+            line: label("tangent"),
+            conic: label("circle"),
+        })
+        .expect("pole");
+    construction
+        .apply(GeoCommand::AddPolarFromPoint {
+            label: label("polar"),
+            point: label("pole"),
+            conic: label("circle"),
+        })
+        .expect("polar");
+    construction
+        .apply(GeoCommand::AddTangentPoint {
+            label: label("contact"),
+            tangent: label("tangent"),
+            conic: label("circle"),
+        })
+        .expect("tangent point");
+    let snapshot = construction.evaluate().expect("evaluation");
+    let Some(GeometricObject::Line(tangent)) = snapshot.object(&label("tangent")) else {
+        panic!("tangent line");
+    };
+    let Some(GeometricObject::Point(pole)) = snapshot.object(&label("pole")) else {
+        panic!("pole point");
+    };
+    let Some(GeometricObject::Line(polar)) = snapshot.object(&label("polar")) else {
+        panic!("polar line");
+    };
+    let Some(GeometricObject::Point(contact)) = snapshot.object(&label("contact")) else {
+        panic!("contact point");
+    };
+    assert!(equivalent_lines(polar, tangent));
+    assert!(tangent.is_incident_with(contact));
+    assert!(pole.is_equivalent_to(contact));
+    assert!(polar.is_incident_with(pole));
+}
+
+#[test]
+fn tangent_point_rejects_an_explicit_non_tangent_line() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "o", 0.0, 0.0);
+    add_point(&mut construction, "a", 1.0, 0.0);
+    add_point(&mut construction, "p", 0.0, 2.0);
+    add_circle(&mut construction, "circle", "o", "a");
+    construction
+        .apply(GeoCommand::AddLineThrough {
+            label: label("secant"),
+            first: label("o"),
+            second: label("p"),
+        })
+        .expect("line");
+    construction
+        .apply(GeoCommand::AddTangentPoint {
+            label: label("contact"),
+            tangent: label("secant"),
+            conic: label("circle"),
+        })
+        .expect("definition");
+    let snapshot = construction.evaluate().expect("evaluation");
+    assert!(snapshot.undefined().any(|(name, error)| {
+        name == &label("contact")
+            && matches!(
+                error,
+                crate::EvaluationError::Projective {
+                    source: crate::ProjectiveError::NotTangentLine,
+                    ..
+                }
+            )
+    }));
+}
+
+#[test]
 fn tangent_objects_select_canonical_point_candidates_and_validate_indices() {
     let mut construction = Construction::new();
     add_point(&mut construction, "o", 0.0, 0.0);

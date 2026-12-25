@@ -69,6 +69,10 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
             return Err(ProjectError::Invalid(
                 "tangent forms require schema version 16".into(),
             ));
+        } else if matches!(head, Some("pole" | "polar" | "tangent_point")) && version < 18 {
+            return Err(ProjectError::Invalid(
+                "pole, polar, and tangent point forms require schema version 18".into(),
+            ));
         } else {
             load_form(&mut project, &form)?;
         }
@@ -332,6 +336,7 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
             load_conic(project, name, form)
         }
         "tangent" | "tangent_from_point" | "common_tangent" => load_tangent(project, name, form),
+        "pole" | "polar" | "tangent_point" => load_duality(project, name, form),
         "circular_arc" | "circular_sector" | "semicircle" => load_arc(project, name, form),
         "filled_polygon" | "polygon_area" | "translated_polygon" => {
             load_polygon(project, name, form)
@@ -692,6 +697,37 @@ fn load_tangent(
             first: parse_label(form, 2)?,
             second: parse_label(form, 3)?,
             index,
+        },
+        _ => return Err(unknown_form(name)),
+    };
+    apply(project, command)
+}
+
+fn load_duality(
+    project: &mut Project,
+    name: &str,
+    form: &[lexpr::Value],
+) -> Result<(), ProjectError> {
+    if form.len() != 4 {
+        return Err(ProjectError::Invalid(format!(
+            "{name} requires exactly three arguments"
+        )));
+    }
+    let command = match name {
+        "pole" => GeoCommand::AddPoleFromLine {
+            label: parse_label(form, 1)?,
+            line: parse_label(form, 2)?,
+            conic: parse_label(form, 3)?,
+        },
+        "polar" => GeoCommand::AddPolarFromPoint {
+            label: parse_label(form, 1)?,
+            point: parse_label(form, 2)?,
+            conic: parse_label(form, 3)?,
+        },
+        "tangent_point" => GeoCommand::AddTangentPoint {
+            label: parse_label(form, 1)?,
+            tangent: parse_label(form, 2)?,
+            conic: parse_label(form, 3)?,
         },
         _ => return Err(unknown_form(name)),
     };

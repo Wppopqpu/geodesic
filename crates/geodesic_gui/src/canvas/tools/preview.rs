@@ -25,9 +25,59 @@ pub(in crate::canvas) fn tool_point_preview(
         ActiveTool::Point => point_tool_preview(state, world, camera_scale),
         ActiveTool::PointOnLocus => point_on_locus_preview(state, world, camera_scale),
         ActiveTool::Intersection => intersection_tool_preview(state, world, camera_scale),
+        ActiveTool::Tangent => tangent_tool_preview(state, world, camera_scale),
         ActiveTool::PerpendicularFoot => perpendicular_foot_preview(state, world, camera_scale),
         _ => Vec::new(),
     }
+}
+
+fn tangent_tool_preview(
+    state: &CanvasScene<'_>,
+    world: Vec2,
+    camera_scale: f32,
+) -> Vec<ProjectivePoint> {
+    let Ok(snapshot) = state.project.construction.evaluate() else {
+        return Vec::new();
+    };
+    let Some(point_label) = state.tool_inputs.first().cloned().or_else(|| {
+        canvas_candidates(&state.project, world, camera_scale, state.selection_radius)
+            .into_iter()
+            .find(|label| matches!(snapshot.object(label), Some(GeometricObject::Point(_))))
+    }) else {
+        return Vec::new();
+    };
+    let Some(conic_label) =
+        canvas_candidates(&state.project, world, camera_scale, state.selection_radius)
+            .into_iter()
+            .filter(|label| label != &point_label)
+            .find(|label| matches!(snapshot.object(label), Some(GeometricObject::Conic(_))))
+    else {
+        return Vec::new();
+    };
+    let (Some(GeometricObject::Point(point)), Some(GeometricObject::Conic(conic))) =
+        (snapshot.object(&point_label), snapshot.object(&conic_label))
+    else {
+        return Vec::new();
+    };
+    let marked =
+        crate::geodesic_document::marked_tangents(&state.project, &point_label, &conic_label);
+    let Ok(candidates) = conic.canonical_tangent_lines_from_point(point) else {
+        return Vec::new();
+    };
+    candidates
+        .into_iter()
+        .flat_map(|(line, multiplicity)| std::iter::repeat_n(line, multiplicity))
+        .filter(|line| {
+            marked.iter().all(|label| {
+                !snapshot
+                    .object(label)
+                    .is_some_and(|object| {
+                        matches!(object, GeometricObject::Line(marked) if marked.is_equivalent_to(*line))
+                    })
+            })
+        })
+        .filter_map(|line| conic.tangent_point(line).ok())
+        .collect()
 }
 
 /// The foot of the perpendicular from the chosen point to the hovered track.

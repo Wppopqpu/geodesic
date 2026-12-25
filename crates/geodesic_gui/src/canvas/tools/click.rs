@@ -14,6 +14,7 @@ use super::naming::{next_prefixed_labels, next_tool_label};
 use super::parameters::{
     NextParameter, is_area_target, next_parameter, required_inputs, select_transformable_object,
 };
+use super::tangent::apply_tangent_click;
 
 pub(in crate::canvas) fn apply_tool_click(
     state: &mut GuiState,
@@ -37,6 +38,10 @@ pub(in crate::canvas) fn apply_tool_click(
     }
     if state.active_tool == ActiveTool::Intersection {
         apply_intersection_click(state, world, camera_scale);
+        return;
+    }
+    if state.active_tool == ActiveTool::Tangent {
+        apply_tangent_click(state, world, camera_scale);
         return;
     }
     if state.active_tool == ActiveTool::Midpoint
@@ -85,6 +90,8 @@ fn select_tool_input(
         select_canvas_point_path(&state.project, world, camera_scale, state.selection_radius)
     } else if parameter == NextParameter::SupportingLocus {
         select_canvas_supporting_locus(&state.project, world, camera_scale, state.selection_radius)
+    } else if parameter == NextParameter::Conic {
+        select_canvas_conic(state, world, camera_scale)
     } else if parameter == NextParameter::Transformable {
         select_transformable_object(state, world, camera_scale)
     } else {

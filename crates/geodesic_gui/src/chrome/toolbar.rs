@@ -14,6 +14,7 @@ pub(super) const TOOL_STACKS: [&[ActiveTool]; 9] = [
         ActiveTool::Point,
         ActiveTool::PointOnLocus,
         ActiveTool::Intersection,
+        ActiveTool::Tangent,
         ActiveTool::Midpoint,
         ActiveTool::PerpendicularFoot,
         ActiveTool::EtcCenter,

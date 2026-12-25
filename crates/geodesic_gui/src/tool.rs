@@ -18,6 +18,8 @@ pub(crate) enum ActiveTool {
     Line,
     /// Create an intersection of two supported loci.
     Intersection,
+    /// Create tangent lines from a point to a conic.
+    Tangent,
     /// Select two points to create a segment.
     Segment,
     /// Select an origin and a direction point.
@@ -174,13 +176,14 @@ const fn rotate_hint(similarity: SimilaritySourceChoice, step: usize) -> &'stati
 }
 
 impl ActiveTool {
-    pub(crate) const ALL: [Self; 35] = [
+    pub(crate) const ALL: [Self; 36] = [
         Self::Move,
         Self::Point,
         Self::PointOnLocus,
         Self::EtcCenter,
         Self::Line,
         Self::Intersection,
+        Self::Tangent,
         Self::Segment,
         Self::Ray,
         Self::Vector,
@@ -220,6 +223,7 @@ impl ActiveTool {
             Self::EtcCenter => "ETC center",
             Self::Line => "Line",
             Self::Intersection => "Intersect",
+            Self::Tangent => "Tangent",
             Self::Segment => "Segment",
             Self::Ray => "Ray",
             Self::Vector => "Vector",
@@ -261,6 +265,7 @@ impl ActiveTool {
             Self::EtcCenter => "Construct a triangle center from three ordered points.",
             Self::Line => "Draw an infinite line through two points.",
             Self::Intersection => "Intersect two lines, segments, rays, or conics.",
+            Self::Tangent => "Draw tangent lines from a point to a conic.",
             Self::Segment => "Join two points with a bounded segment.",
             Self::Ray => "Draw a ray from an origin through another point.",
             Self::Vector => "Draw a vector from a start to an end point.",
@@ -303,6 +308,7 @@ impl ActiveTool {
             Self::PointOnLocus | Self::PolygonArea => 1,
             Self::Line
             | Self::Intersection
+            | Self::Tangent
             | Self::Segment
             | Self::Ray
             | Self::Vector
@@ -370,6 +376,7 @@ impl ActiveTool {
             ),
             Self::Line | Self::PerpendicularBisector => hint(step, FIRST_POINT),
             Self::Intersection => hint(step, FIRST_OBJECT),
+            Self::Tangent => hint(step, &["select the point", "select the conic"]),
             Self::Segment | Self::Vector => hint(step, START_END),
             Self::Ray => hint(step, RAY),
             Self::Parallel | Self::Perpendicular | Self::PerpendicularFoot => {
@@ -405,6 +412,7 @@ impl ActiveTool {
             Self::PointOnLocus => "point_on_locus",
             Self::Line => "line",
             Self::Intersection => "intersection",
+            Self::Tangent => "tangent",
             Self::Segment => "segment",
             Self::Ray => "ray",
             Self::Vector => "vector",

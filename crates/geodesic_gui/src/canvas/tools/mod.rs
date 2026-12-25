@@ -14,6 +14,7 @@ mod locus;
 mod naming;
 mod parameters;
 mod preview;
+mod tangent;
 
 pub(super) use click::apply_tool_click;
 pub(crate) use labels::apply_tool_label;

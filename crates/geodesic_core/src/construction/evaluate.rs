@@ -193,7 +193,10 @@ impl Construction {
             | ObjectDefinition::EllipseFociPoint { .. }
             | ObjectDefinition::HyperbolaFociPoint { .. }
             | ObjectDefinition::ParabolaFocusDirectrix { .. }
-            | ObjectDefinition::ConicCenter { .. } => {
+            | ObjectDefinition::ConicCenter { .. }
+            | ObjectDefinition::PoleFromLine { .. }
+            | ObjectDefinition::PolarFromPoint { .. }
+            | ObjectDefinition::TangentPoint { .. } => {
                 self.evaluate_conic_points(label, definition, context)
             }
             ObjectDefinition::TangentFromPoint { .. } | ObjectDefinition::CommonTangent { .. } => {
@@ -461,6 +464,39 @@ impl Construction {
             }
             ObjectDefinition::ConicCenter { .. } => {
                 self.evaluate_conic_center(label, definition, context)
+            }
+            ObjectDefinition::PoleFromLine { line, conic } => {
+                let line = self
+                    .supporting_locus_dependency(label, line, context)?
+                    .line()
+                    .map_err(|source| projective_error(label, source))?;
+                let conic = self.conic_dependency(label, conic, context)?;
+                Ok(GeometricObject::Point(
+                    conic
+                        .pole_point(line)
+                        .map_err(|source| projective_error(label, source))?,
+                ))
+            }
+            ObjectDefinition::PolarFromPoint { point, conic } => {
+                let point = self.point_dependency(label, point, context)?;
+                let conic = self.conic_dependency(label, conic, context)?;
+                Ok(GeometricObject::Line(
+                    conic
+                        .polar_line(point)
+                        .map_err(|source| projective_error(label, source))?,
+                ))
+            }
+            ObjectDefinition::TangentPoint { tangent, conic } => {
+                let tangent = self
+                    .supporting_locus_dependency(label, tangent, context)?
+                    .line()
+                    .map_err(|source| projective_error(label, source))?;
+                let conic = self.conic_dependency(label, conic, context)?;
+                Ok(GeometricObject::Point(
+                    conic
+                        .tangent_point(tangent)
+                        .map_err(|source| projective_error(label, source))?,
+                ))
             }
             _ => unreachable!("evaluate_conic_points routes only point-defined conics here"),
         }

@@ -187,7 +187,6 @@ pub(crate) fn application_chrome(
     // Touch sizing is applied after the theme so both live in the same pass,
     // and only on touch so desktop keeps egui's defaults.
     touch::apply_touch_style(context, *platform);
-    command_bar::reset_bottom_ui_height(&mut state);
     let view = current_view(&windows, system_theme, &state);
     dialogs::show_regular_polygon_dialog(context, &mut state, *platform);
     mark_tool::show_mark_window(context, &mut state, *platform);
@@ -196,6 +195,7 @@ pub(crate) fn application_chrome(
     let mut viewport_ui = viewport_ui(context);
     paint_canvas_backdrop(context, &viewport_ui, &glass);
     show_canvas_captions(&viewport_ui, &state, &math, &windows, *platform);
+    command_bar::reset_bottom_ui_height(&mut state);
     let command_bar_tab_pressed = command_bar::handle_command_bar_shortcuts(context, &mut state);
     state.reconcile_lisp_draft(context.input(|input| input.time));
     show_document_chrome(

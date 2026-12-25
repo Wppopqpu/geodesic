@@ -615,6 +615,38 @@ fn apply_circle_operation(
                 index,
             },
         ),
+        Operation::AddPoleFromLine { label, line, conic } => apply_relation(
+            project,
+            GeoCommand::AddPoleFromLine {
+                label: parse_label(&label)?,
+                line: parse_label(&line)?,
+                conic: parse_label(&conic)?,
+            },
+        ),
+        Operation::AddPolarFromPoint {
+            label,
+            point,
+            conic,
+        } => apply_relation(
+            project,
+            GeoCommand::AddPolarFromPoint {
+                label: parse_label(&label)?,
+                point: parse_label(&point)?,
+                conic: parse_label(&conic)?,
+            },
+        ),
+        Operation::AddTangentPoint {
+            label,
+            tangent,
+            conic,
+        } => apply_relation(
+            project,
+            GeoCommand::AddTangentPoint {
+                label: parse_label(&label)?,
+                tangent: parse_label(&tangent)?,
+                conic: parse_label(&conic)?,
+            },
+        ),
         operation => apply_arc_operation(project, operation),
     }
 }

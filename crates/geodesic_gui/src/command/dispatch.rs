@@ -443,6 +443,33 @@ fn dispatch_conic_loci(
             },
             "center",
         ),
+        "pole" if fields.len() == 4 => apply_relation(
+            construction,
+            GeoCommand::AddPoleFromLine {
+                label: parse_label(fields[1])?,
+                line: parse_label(fields[2])?,
+                conic: parse_label(fields[3])?,
+            },
+            "pole",
+        ),
+        "polar" if fields.len() == 4 => apply_relation(
+            construction,
+            GeoCommand::AddPolarFromPoint {
+                label: parse_label(fields[1])?,
+                point: parse_label(fields[2])?,
+                conic: parse_label(fields[3])?,
+            },
+            "polar",
+        ),
+        "tangent_point" if fields.len() == 4 => apply_relation(
+            construction,
+            GeoCommand::AddTangentPoint {
+                label: parse_label(fields[1])?,
+                tangent: parse_label(fields[2])?,
+                conic: parse_label(fields[3])?,
+            },
+            "tangent point",
+        ),
         "tangent" if matches!(fields.len(), 4 | 5) => apply_relation(
             construction,
             GeoCommand::AddTangentFromPoint {

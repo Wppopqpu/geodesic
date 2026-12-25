@@ -107,6 +107,21 @@ pub(crate) enum Operation {
         #[arg(default_value_t = 1)]
         index: u32,
     },
+    AddPoleFromLine {
+        label: String,
+        line: String,
+        conic: String,
+    },
+    AddPolarFromPoint {
+        label: String,
+        point: String,
+        conic: String,
+    },
+    AddTangentPoint {
+        label: String,
+        tangent: String,
+        conic: String,
+    },
     AddCircularArc {
         label: String,
         center: String,

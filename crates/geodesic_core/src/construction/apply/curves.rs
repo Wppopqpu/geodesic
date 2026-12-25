@@ -139,6 +139,29 @@ impl Construction {
                 self.require_conic(&conic)?;
                 self.insert(label, ObjectDefinition::ConicCenter { conic })
             }
+            GeoCommand::AddPoleFromLine { label, line, conic } => {
+                self.require_supporting_line(&line)?;
+                self.require_conic(&conic)?;
+                self.insert(label, ObjectDefinition::PoleFromLine { line, conic })
+            }
+            GeoCommand::AddPolarFromPoint {
+                label,
+                point,
+                conic,
+            } => {
+                self.require_point(&point)?;
+                self.require_conic(&conic)?;
+                self.insert(label, ObjectDefinition::PolarFromPoint { point, conic })
+            }
+            GeoCommand::AddTangentPoint {
+                label,
+                tangent,
+                conic,
+            } => {
+                self.require_supporting_line(&tangent)?;
+                self.require_conic(&conic)?;
+                self.insert(label, ObjectDefinition::TangentPoint { tangent, conic })
+            }
             GeoCommand::AddTangentFromPoint {
                 label,
                 point,

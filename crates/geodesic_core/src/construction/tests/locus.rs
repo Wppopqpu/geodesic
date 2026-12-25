@@ -52,6 +52,53 @@ fn point_on_locus_tracks_parent_and_clamps_bounded_parameters() {
 }
 
 #[test]
+fn point_on_parabola_uses_projective_parameterization() {
+    let mut construction = Construction::new();
+    for (name, x, y) in [
+        ("focus", 0.0, 1.0),
+        ("directrix_a", -1.0, -1.0),
+        ("directrix_b", 1.0, -1.0),
+    ] {
+        construction
+            .apply(GeoCommand::AddPoint {
+                label: label(name),
+                point: ProjectivePoint::real_affine(x, y),
+            })
+            .expect("point");
+    }
+    construction
+        .apply(GeoCommand::AddLineThrough {
+            label: label("directrix"),
+            first: label("directrix_a"),
+            second: label("directrix_b"),
+        })
+        .expect("directrix");
+    construction
+        .apply(GeoCommand::AddParabolaFocusDirectrix {
+            label: label("parabola"),
+            focus: label("focus"),
+            directrix: label("directrix"),
+        })
+        .expect("parabola");
+    construction
+        .apply(GeoCommand::AddPointOnLocus {
+            label: label("on_parabola"),
+            locus: label("parabola"),
+            parameter: LocusParameter::real(0.0),
+        })
+        .expect("point on parabola");
+
+    let snapshot = construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Conic(parabola)) = snapshot.object(&label("parabola")) else {
+        panic!("parabola");
+    };
+    let Some(GeometricObject::Point(point)) = snapshot.object(&label("on_parabola")) else {
+        panic!("point on parabola");
+    };
+    assert!(parabola.is_incident_with(point), "{point:?}");
+}
+
+#[test]
 fn point_on_locus_extends_lines_to_complex_parameters_only() {
     let mut construction = line_with_complex_point_on_locus();
     assert_complex_parameter_moves(&mut construction);

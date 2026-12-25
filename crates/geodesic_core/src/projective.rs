@@ -304,6 +304,25 @@ impl ProjectiveLine {
         self.coefficients
     }
 
+    /// Returns whether two lines represent the same projective line within
+    /// [`STANDARD_PRECISION`].
+    #[must_use]
+    pub fn is_equivalent_to(self, other: Self) -> bool {
+        let (Ok(left), Ok(right)) = (
+            normalized(self.coefficients),
+            normalized(other.coefficients),
+        ) else {
+            return false;
+        };
+        [
+            left[0] * right[1] - left[1] * right[0],
+            left[0] * right[2] - left[2] * right[0],
+            left[1] * right[2] - left[2] * right[1],
+        ]
+        .into_iter()
+        .all(|value| value.norm() <= STANDARD_PRECISION)
+    }
+
     /// Extracts a real affine line after removing homogeneous scale and phase.
     ///
     /// Non-real lines may contain isolated real points; this method classifies

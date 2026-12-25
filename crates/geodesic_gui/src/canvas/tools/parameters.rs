@@ -20,6 +20,8 @@ pub(super) enum NextParameter {
     Locus,
     /// A point or a conic.
     PointOrConic,
+    /// A conic.
+    Conic,
     /// A filled polygon.
     FilledPolygon,
     /// An object the transform tools can map.
@@ -46,6 +48,8 @@ pub(super) fn next_parameter(state: &GuiState) -> NextParameter {
         ActiveTool::Point | ActiveTool::PointOnLocus | ActiveTool::Intersection => {
             NextParameter::Locus
         }
+        ActiveTool::Tangent if state.tool_inputs.is_empty() => NextParameter::Point,
+        ActiveTool::Tangent => NextParameter::Conic,
         ActiveTool::PolygonArea => NextParameter::FilledPolygon,
         tool if tool.is_transform() && state.tool_inputs.is_empty() => NextParameter::Transformable,
         ActiveTool::ReflectLine => NextParameter::SupportingLocus,
@@ -129,6 +133,7 @@ pub(super) fn accepts_parameter(
                 Some(GeometricObject::Point(_) | GeometricObject::Conic(_)),
             ) || (alt && object.map(GeometricObject::point_value).is_some())
         }
+        NextParameter::Conic => matches!(object, Some(GeometricObject::Conic(_))),
         NextParameter::FilledPolygon => is_area_target(state, label),
         NextParameter::Transformable => object.is_some_and(is_transformable_object),
         NextParameter::Any => true,

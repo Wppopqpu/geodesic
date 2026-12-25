@@ -231,6 +231,33 @@ fn dispatches_point_and_common_tangent_primitives_with_indices() {
 }
 
 #[test]
+fn dispatches_pole_polar_and_tangent_point_primitives() {
+    let mut construction = Construction::new();
+    dispatch(
+        "(geo::point O 0 0) (geo::point A 1 0) (geo::point P 2 0) \
+         (geo::circle_center_point c O A) (geo::tangent t P c 1) \
+         (geo::pole pole t c) (geo::polar polar pole c) \
+         (geo::tangent_point contact t c)",
+        &mut construction,
+        ScriptLimits::default(),
+    )
+    .expect("duality commands");
+    let snapshot = construction.evaluate().expect("evaluation");
+    assert!(matches!(
+        snapshot.object(&Label::parse("pole").expect("label")),
+        Some(geodesic_core::GeometricObject::Point(_))
+    ));
+    assert!(matches!(
+        snapshot.object(&Label::parse("polar").expect("label")),
+        Some(geodesic_core::GeometricObject::Line(_))
+    ));
+    assert!(matches!(
+        snapshot.object(&Label::parse("contact").expect("label")),
+        Some(geodesic_core::GeometricObject::Point(_))
+    ));
+}
+
+#[test]
 fn moving_a_constrained_circle_center_keeps_its_intersection_branch() {
     use geodesic_core::{GeometricObject, Renderability};
     let mut construction = Construction::new();

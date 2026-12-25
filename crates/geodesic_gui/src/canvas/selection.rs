@@ -78,36 +78,6 @@ pub(super) fn marquee_captures(
         })
 }
 
-/// Viewport-local anchor where an object's caption is drawn.
-#[allow(
-    clippy::cast_precision_loss,
-    clippy::cast_possible_truncation,
-    reason = "Caption anchors only need screen-space precision."
-)]
-pub(crate) fn caption_anchor(
-    project: &crate::geodesic_document::Project,
-    snapshot: &crate::geodesic_core::GeometrySnapshot,
-    label: &crate::geodesic_core::Label,
-    object: &GeometricObject,
-    origin: Vec2,
-    scale: f32,
-    half: Vec2,
-) -> Option<Vec2> {
-    if let GeometricObject::Conic(conic) = object {
-        let crate::geodesic_core::ConicRenderability::Renderable(shape) = conic.renderability()
-        else {
-            return None;
-        };
-        let anchor = shape
-            .sample_points(affine_view(origin, half, scale))
-            .into_iter()
-            .max_by(|left, right| left.x.total_cmp(&right.x))?;
-        return Some(affine_to_screen(anchor, origin, scale));
-    }
-    let points = marquee_sample_points(project, snapshot, label, object, origin, scale, half)?;
-    (!points.is_empty()).then(|| points.iter().copied().sum::<Vec2>() / points.len() as f32)
-}
-
 /// Viewport-local sample points that bound an object for marquee selection.
 pub(super) fn marquee_sample_points(
     project: &crate::geodesic_document::Project,

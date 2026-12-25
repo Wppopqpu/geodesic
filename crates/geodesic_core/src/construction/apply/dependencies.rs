@@ -34,6 +34,9 @@ pub(super) fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Lab
         | ObjectDefinition::HyperbolaFociPoint { .. }
         | ObjectDefinition::ParabolaFocusDirectrix { .. }
         | ObjectDefinition::ConicCenter { .. }
+        | ObjectDefinition::PoleFromLine { .. }
+        | ObjectDefinition::PolarFromPoint { .. }
+        | ObjectDefinition::TangentPoint { .. }
         | ObjectDefinition::TangentFromPoint { .. }
         | ObjectDefinition::CommonTangent { .. } => conic_dependencies(definition),
         ObjectDefinition::CircularArc { .. }
@@ -127,6 +130,12 @@ fn conic_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
         } => vec![first_focus, second_focus, point],
         ObjectDefinition::ParabolaFocusDirectrix { focus, directrix } => vec![focus, directrix],
         ObjectDefinition::ConicCenter { conic } => vec![conic],
+        ObjectDefinition::PoleFromLine { line, conic }
+        | ObjectDefinition::TangentPoint {
+            tangent: line,
+            conic,
+        } => vec![line, conic],
+        ObjectDefinition::PolarFromPoint { point, conic } => vec![point, conic],
         ObjectDefinition::TangentFromPoint { point, conic, .. } => vec![point, conic],
         _ => unreachable!("definition_dependencies routes only conics here"),
     }
@@ -183,6 +192,9 @@ pub(super) fn is_supporting_line(definition: &ObjectDefinition) -> bool {
             | ObjectDefinition::PerpendicularBisector { .. }
             | ObjectDefinition::AngleBisector { .. }
             | ObjectDefinition::LineAngleBisector { .. }
+            | ObjectDefinition::PolarFromPoint { .. }
+            | ObjectDefinition::TangentFromPoint { .. }
+            | ObjectDefinition::CommonTangent { .. }
             | ObjectDefinition::Segment { .. }
             | ObjectDefinition::Ray { .. },
     )
@@ -215,6 +227,8 @@ pub(super) fn is_point_definition(definition: &ObjectDefinition) -> bool {
             | ObjectDefinition::PerpendicularFoot { .. }
             | ObjectDefinition::PointOnLocus { .. }
             | ObjectDefinition::ConicCenter { .. }
+            | ObjectDefinition::PoleFromLine { .. }
+            | ObjectDefinition::TangentPoint { .. }
             | ObjectDefinition::RegularPolygonVertex { .. },
     )
 }

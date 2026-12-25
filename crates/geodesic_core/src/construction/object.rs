@@ -459,6 +459,12 @@ pub enum ObjectDefinition {
     ParabolaFocusDirectrix { focus: Label, directrix: Label },
     /// The center of a conic, or its point at infinity for a parabola.
     ConicCenter { conic: Label },
+    /// The pole of a line with respect to a non-degenerate conic.
+    PoleFromLine { line: Label, conic: Label },
+    /// The polar line of a point with respect to a non-degenerate conic.
+    PolarFromPoint { point: Label, conic: Label },
+    /// The contact point of a marked or explicit tangent line and conic.
+    TangentPoint { tangent: Label, conic: Label },
     /// One canonical tangent line from a point to a conic.
     TangentFromPoint {
         point: Label,

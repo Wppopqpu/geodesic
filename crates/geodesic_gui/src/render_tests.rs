@@ -685,6 +685,10 @@ fn capture_application_chrome() {
                 ),
             );
         }
+        state.project.captions.insert(
+            Label::parse("glass_green").expect("caption label"),
+            "x^2".to_owned(),
+        );
         state.sync_lisp_draft();
         state.command_bar_visible = true;
         state.command_bar_focus_requested = true;

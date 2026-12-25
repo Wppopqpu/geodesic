@@ -13,7 +13,7 @@ mod style;
 pub use mark::{
     MarkCommand, MarkError, MarkKey, MarkKind, MarkOrigin, MarkRelation, MarkRow,
     apply_mark_command, automatic_marks, automatic_tangency_marks, mark_rows, marked_intersections,
-    merged_marks, validate_marks,
+    marked_tangents, merged_marks, validate_marks,
 };
 pub use model::{
     CanvasSettings, CompatibilityPlaceholder, CompatibilityReport, LinePattern, ObjectStyle,

@@ -46,8 +46,6 @@ struct TypesetFormula {
 #[derive(Clone, Copy)]
 pub(crate) struct LatexMetrics {
     pub(crate) rect: egui::Rect,
-    /// Distance from the layout origin to the actual ink top, in points.
-    pub(crate) ink_top: f32,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -189,10 +187,9 @@ fn typeset(
         .ok()?;
         let (shapes, rect) =
             latex_rust::shapes(&tree, font, &options, egui::Pos2::ZERO, 1.0).ok()?;
-        let ink_top = svg_ink_top(&tree, font, font_size_pt).unwrap_or_default();
         Some(TypesetFormula {
             shapes,
-            metrics: LatexMetrics { rect, ink_top },
+            metrics: LatexMetrics { rect },
         })
     });
     remember_rect(latex.to_owned(), font_size_pt, value.as_ref());
@@ -248,34 +245,12 @@ pub(crate) fn latex_metrics(
 }
 
 fn paint_formula(painter: &egui::Painter, formula: TypesetFormula, position: egui::Pos2) {
-    // Callers pass the layout origin. Caption placement adjusts that origin by
-    // the formula's dynamic ink top before reaching this function.
     let offset = position.to_vec2();
     let mut shapes = formula.shapes;
     for shape in &mut shapes {
         shape.translate(offset);
     }
     painter.extend(shapes);
-}
-
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "LaTeX dimensions are converted to egui's f32 point coordinates."
-)]
-fn svg_ink_top(
-    tree: &latex_rust::MathBox,
-    font: &latex_rust::MathFont,
-    font_size_pt: i64,
-) -> Option<f32> {
-    let options = latex_rust::SvgOptions {
-        font_size_pt: latex_rust::Dim::from_i64(font_size_pt),
-        color: latex_rust::Color::rgb(0, 0, 0),
-        display: false,
-    };
-    let image = latex_rust::render_svg_with_metrics(tree, font, &options).ok()?;
-    let em = options.font_size_pt.to_dec_string().parse::<f64>().ok()?;
-    let height = tree.height.to_dec_string().parse::<f64>().ok()?;
-    Some((height * em - image.baseline_pt.to_dec_string().parse::<f64>().ok()?) as f32)
 }
 
 /// Paints one LaTeX formula and allocates its layout size.
@@ -365,6 +340,9 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
         | Def::HyperbolaFociPoint { .. }
         | Def::ParabolaFocusDirectrix { .. }
         | Def::ConicCenter { .. }
+        | Def::PoleFromLine { .. }
+        | Def::PolarFromPoint { .. }
+        | Def::TangentPoint { .. }
         | Def::TangentFromPoint { .. }
         | Def::CommonTangent { .. } => conic_latex(definition),
         Def::FilledPolygon { .. }
@@ -486,6 +464,11 @@ fn conic_latex(definition: &ObjectDefinition) -> String {
             call("Parabola", &[focus, directrix])
         }
         ObjectDefinition::ConicCenter { conic } => call("Center", &[conic]),
+        ObjectDefinition::PoleFromLine { line, conic } => call("Pole", &[line, conic]),
+        ObjectDefinition::PolarFromPoint { point, conic } => call("Polar", &[point, conic]),
+        ObjectDefinition::TangentPoint { tangent, conic } => {
+            call("TangentPoint", &[tangent, conic])
+        }
         ObjectDefinition::TangentFromPoint {
             point,
             conic,
@@ -838,7 +821,6 @@ mod tests {
                 },
                 Some(LatexMetrics {
                     rect: egui::Rect::ZERO,
-                    ink_top: 0.0,
                 }),
             );
         }
@@ -855,7 +837,6 @@ mod tests {
                 },
                 Some(LatexMetrics {
                     rect: egui::Rect::ZERO,
-                    ink_top: 0.0,
                 }),
             );
         }
@@ -885,14 +866,13 @@ mod tests {
     }
 
     #[test]
-    fn caption_ink_top_uses_formula_geometry() {
+    fn caption_metrics_use_formula_geometry() {
         let font = MathTypesetting::load().font.expect("embedded math font");
         for latex in ["x^2", r"\frac{1}{2}"] {
             let metrics =
                 latex_metrics(&font, latex, 16, egui::Color32::BLACK).expect("formula metrics");
             assert!(metrics.rect.width() > 0.0, "{latex}");
             assert!(metrics.rect.height() > 0.0, "{latex}");
-            assert!(metrics.ink_top.is_finite(), "{latex}");
         }
     }
 

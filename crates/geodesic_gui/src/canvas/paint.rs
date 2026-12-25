@@ -118,6 +118,7 @@ pub(super) fn paint_scene(
         ActiveTool::Point
             | ActiveTool::PointOnLocus
             | ActiveTool::Intersection
+            | ActiveTool::Tangent
             | ActiveTool::PerpendicularFoot,
     ) {
         paint_point_preview(painter, state, half, origin, scale);

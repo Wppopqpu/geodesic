@@ -50,6 +50,9 @@ impl Construction {
             | GeoCommand::AddHyperbolaFociPoint { .. } => self.apply_conic_points(command),
             GeoCommand::AddParabolaFocusDirectrix { .. }
             | GeoCommand::AddConicCenter { .. }
+            | GeoCommand::AddPoleFromLine { .. }
+            | GeoCommand::AddPolarFromPoint { .. }
+            | GeoCommand::AddTangentPoint { .. }
             | GeoCommand::AddTangentFromPoint { .. }
             | GeoCommand::AddCommonTangent { .. } => self.apply_conic_loci(command),
             GeoCommand::AddCircularArc { .. }

@@ -78,9 +78,12 @@ impl StyleCategory {
             | ObjectDefinition::PerpendicularFoot { .. }
             | ObjectDefinition::PointOnLocus { .. }
             | ObjectDefinition::ConicCenter { .. }
+            | ObjectDefinition::PoleFromLine { .. }
+            | ObjectDefinition::TangentPoint { .. }
             | ObjectDefinition::RegularPolygonVertex { .. } => Self::Point,
             ObjectDefinition::FreeLine(_)
             | ObjectDefinition::LineThrough { .. }
+            | ObjectDefinition::PolarFromPoint { .. }
             | ObjectDefinition::TangentFromPoint { .. }
             | ObjectDefinition::CommonTangent { .. }
             | ObjectDefinition::ParallelThrough { .. }

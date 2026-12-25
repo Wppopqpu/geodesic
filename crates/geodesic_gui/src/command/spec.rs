@@ -340,6 +340,24 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         variadic: false,
     },
     CommandSpec {
+        name: "pole",
+        usage: "usage: :pole label line conic",
+        arguments: &[ArgKind::NewLabel, ArgKind::StraightLocus, ArgKind::Conic],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "polar",
+        usage: "usage: :polar label point conic",
+        arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::Conic],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "tangent_point",
+        usage: "usage: :tangent_point label tangent conic",
+        arguments: &[ArgKind::NewLabel, ArgKind::StraightLocus, ArgKind::Conic],
+        variadic: false,
+    },
+    CommandSpec {
         name: "tangent",
         usage: "usage: :tangent label point conic [index]",
         arguments: &[
@@ -585,6 +603,7 @@ pub(crate) fn commands_for_tool(tool: ActiveTool) -> &'static [&'static str] {
         ActiveTool::PointOnLocus => &["point_on_locus"],
         ActiveTool::EtcCenter => &["etc_center"],
         ActiveTool::Intersection => &["intersection"],
+        ActiveTool::Tangent => &["tangent"],
         ActiveTool::Midpoint => &["midpoint", "center"],
         ActiveTool::Line => &["line"],
         ActiveTool::Segment => &["segment"],

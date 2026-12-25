@@ -72,6 +72,18 @@ fn line_conic_inner(
     {
         points.push(infinity);
     }
+    // When the linear term also vanishes, a non-zero constant means that
+    // the direction at infinity is a double intersection.
+    if curvature.norm() <= tolerances[2]
+        && slope.norm() <= tolerances[1]
+        && value.norm() > tolerances[0]
+        && let Ok(infinity) = ProjectivePoint::new(direction[0], direction[1], direction[2])
+        && !points
+            .iter()
+            .any(|existing| existing.is_equivalent_to(infinity))
+    {
+        points.push(infinity);
+    }
     Ok(points)
 }
 
@@ -111,6 +123,9 @@ fn line_conic_with_multiplicity_inner(
                 direction[2],
             )?);
         }
+    }
+    if points.is_empty() {
+        return Err(ProjectiveError::UnreliableConicIntersection);
     }
     let multiplicity = if points.len() == 1 { 2 } else { 1 };
     Ok(points
@@ -421,9 +436,8 @@ fn local_expansion_coefficient(
 /// # Errors
 ///
 /// Returns [`ProjectiveError::NonUniqueIntersection`] when the conics share a
-/// component or cannot be parameterized, and
-/// [`ProjectiveError::NoIntersection`] when no point of the first conic can be
-/// found.
+/// component, and [`ProjectiveError::UnreliableConicIntersection`] when a
+/// parameterization or its computed candidates cannot be trusted.
 pub(super) fn conic_conic(
     first: ComplexProjectiveConic,
     second: ComplexProjectiveConic,
@@ -471,7 +485,7 @@ fn conic_conic_inner(
     let (direction, line_coefficients) = pencil_polynomials(line_zero, line_one);
     let quartic = intersection_quartic(first_matrix, second_matrix, anchor, &direction);
     if quartic.is_empty() {
-        return Err(ProjectiveError::NonUniqueIntersection);
+        return Err(ProjectiveError::UnreliableConicIntersection);
     }
     let roots = polynomial_roots(&quartic);
     let mut points = Vec::new();
@@ -486,6 +500,9 @@ fn conic_conic_inner(
     collect_second_intersections(line_one, first, second, anchor, &mut points)?;
     if first.is_incident_with(anchor) && second.is_incident_with(anchor) {
         push_unique(&mut points, anchor);
+    }
+    if points.is_empty() {
+        return Err(ProjectiveError::UnreliableConicIntersection);
     }
     points.sort_by(compare_points);
     Ok(points)
@@ -547,6 +564,7 @@ fn collect_parameter_intersections(
     anchor: ProjectivePoint,
     points: &mut Vec<ProjectivePoint>,
 ) -> Result<(), ProjectiveError> {
+    let mut found = false;
     for root in roots {
         let coefficients = [
             poly_eval(&line_coefficients[0], *root),
@@ -557,7 +575,10 @@ fn collect_parameter_intersections(
         else {
             continue;
         };
-        collect_second_intersections(line, first, second, anchor, points)?;
+        found |= collect_second_intersections(line, first, second, anchor, points)?;
+    }
+    if !roots.is_empty() && !found {
+        return Err(ProjectiveError::UnreliableConicIntersection);
     }
     Ok(())
 }
@@ -830,10 +851,10 @@ pub(super) fn point_on_conic(
         let Ok(line) = line else {
             continue;
         };
-        let Ok(points) = line_conic(line, conic) else {
+        let Ok(points) = line_conic_with_multiplicity(line, conic) else {
             continue;
         };
-        for point in points {
+        for (point, _) in points {
             let smooth = is_smooth(matrix, point);
             let renderable = matches!(point.renderability(), crate::Renderability::Renderable(_));
             let score = usize::from(smooth) * 2 + usize::from(renderable);
@@ -908,16 +929,21 @@ fn collect_second_intersections(
     second: ComplexProjectiveConic,
     anchor: ProjectivePoint,
     points: &mut Vec<ProjectivePoint>,
-) -> Result<(), ProjectiveError> {
-    for point in line_conic(line, first)? {
+) -> Result<bool, ProjectiveError> {
+    let mut found = false;
+    for (point, _) in line_conic_with_multiplicity(line, first)? {
         if point.is_equivalent_to(anchor) {
+            if second.is_incident_with(point) {
+                found = true;
+            }
             continue;
         }
         if second.is_incident_with(point) {
+            found = true;
             push_unique(points, point);
         }
     }
-    Ok(())
+    Ok(found)
 }
 
 fn push_unique(points: &mut Vec<ProjectivePoint>, point: ProjectivePoint) {

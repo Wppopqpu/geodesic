@@ -19,6 +19,20 @@ fn line(a: f64, b: f64, c: f64) -> ProjectiveLine {
     .expect("line")
 }
 
+fn circle_conic() -> ComplexProjectiveConic {
+    ComplexProjectiveConic {
+        coefficients: [
+            1.0.into(),
+            0.0.into(),
+            1.0.into(),
+            0.0.into(),
+            0.0.into(),
+            (-1.0).into(),
+        ],
+        circle: None,
+    }
+}
+
 fn affine(point: ProjectivePoint) -> (f64, f64) {
     match point.renderability() {
         crate::Renderability::Renderable(point) => (point.x, point.y),
@@ -437,6 +451,47 @@ fn missing_line_keeps_complex_conjugate_points() {
     imaginary.sort_by(f64::total_cmp);
     assert!((imaginary[0] + 3.0_f64.sqrt()).abs() < 1e-9);
     assert!((imaginary[1] - 3.0_f64.sqrt()).abs() < 1e-9);
+}
+
+#[test]
+fn line_conic_and_multiplicity_keep_an_infinite_double_root() {
+    let conic = circle_conic();
+    let tangent_at_infinity =
+        ProjectiveLine::new(1.0.into(), Complex64::new(0.0, 1.0), 0.0.into()).expect("line");
+    let plain = line_conic(tangent_at_infinity, conic).expect("intersection");
+    let with_multiplicity =
+        line_conic_with_multiplicity(tangent_at_infinity, conic).expect("intersection");
+    assert_eq!(plain.len(), 1, "{plain:?}");
+    assert_eq!(with_multiplicity.len(), 1, "{with_multiplicity:?}");
+    assert_eq!(with_multiplicity[0].1, 2);
+    assert!(
+        plain[0].is_equivalent_to(with_multiplicity[0].0),
+        "{plain:?} != {with_multiplicity:?}",
+    );
+    assert_eq!(plain[0].coordinates()[2].norm(), 0.0);
+    assert!(conic.is_incident_with(plain[0]));
+    assert!(tangent_at_infinity.is_incident_with(plain[0]));
+}
+
+#[test]
+fn dual_tangent_candidates_keep_projective_multiplicity() {
+    let conic = circle(0.0, 0.0, 1.0);
+    let point = ProjectivePoint::real_affine(2.0, 0.0);
+    let tangents = conic
+        .tangent_lines_from_point(point)
+        .expect("tangent candidates");
+    assert_eq!(tangents.len(), 2, "{tangents:?}");
+    assert!(tangents.iter().all(|(_, multiplicity)| *multiplicity == 1));
+    assert!(
+        tangents
+            .iter()
+            .all(|(line, _)| line.is_incident_with(point))
+    );
+    assert!(tangents.iter().all(|(line, _)| {
+        conic
+            .tangent_point(*line)
+            .is_ok_and(|contact| conic.is_incident_with(contact))
+    }));
 }
 
 #[test]
