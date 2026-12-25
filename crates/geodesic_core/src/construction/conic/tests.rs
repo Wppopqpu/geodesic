@@ -2,8 +2,8 @@ use num_complex::Complex64;
 
 use super::*;
 use crate::{
-    AffineConic, ComplexCoordinate, ComplexProjectiveConic, ConicRenderability, ProjectivePoint,
-    RealAffinePoint,
+    AffineConic, ComplexCoordinate, ComplexProjectiveConic, ConicRenderability, LocusParameter,
+    ProjectivePoint, RealAffinePoint,
 };
 
 fn point(x: f64, y: f64) -> ProjectivePoint {
@@ -153,6 +153,222 @@ fn conic(values: [f64; 6]) -> ComplexProjectiveConic {
 
 fn line_contains(line: crate::RealAffineLine, x: f64, y: f64) -> bool {
     (line.a * x + line.b * y + line.c).abs() < 1e-8
+}
+
+#[allow(
+    clippy::many_single_char_names,
+    reason = "The coefficient names mirror homogeneous line coordinates."
+)]
+fn equivalent_lines(first: crate::ProjectiveLine, second: crate::ProjectiveLine) -> bool {
+    let [a, b, c] = first.coefficients();
+    let [x, y, z] = second.coefficients();
+    [b * z - c * y, c * x - a * z, a * y - b * x]
+        .into_iter()
+        .all(|value| value.norm() <= 1e-8)
+}
+
+#[test]
+fn circle_duality_uses_the_expected_cross_term_convention() {
+    let circle = circle((0.0, 0.0), 2.0);
+    let matrix = circle.dual_conic_matrix().expect("dual matrix");
+    let coefficients = circle.dual_conic_coefficients().expect("dual coefficients");
+
+    assert_eq!(coefficients[1], 2.0 * matrix[0][1]);
+    assert_eq!(coefficients[3], 2.0 * matrix[0][2]);
+    assert_eq!(coefficients[4], 2.0 * matrix[1][2]);
+    assert!((coefficients[0] / coefficients[5] + 4.0).norm() < 1e-12);
+    assert!((coefficients[2] / coefficients[5] + 4.0).norm() < 1e-12);
+}
+
+#[test]
+fn circle_polar_and_pole_are_projectively_inverse() {
+    let circle = circle((0.0, 0.0), 2.0);
+    let contact = point(0.0, 2.0);
+    let tangent = circle.polar_line(contact).expect("polar");
+    let expected_tangent =
+        crate::ProjectiveLine::new(0.0.into(), 1.0.into(), (-2.0).into()).expect("line");
+    assert!(equivalent_lines(tangent, expected_tangent));
+    assert!(tangent.is_incident_with(contact));
+    assert!(circle.is_incident_with(circle.tangent_point(tangent).expect("contact point")));
+
+    let recovered = circle.pole_point(tangent).expect("pole");
+    assert!(recovered.is_equivalent_to(contact));
+    assert!(
+        circle
+            .tangent_point(tangent)
+            .unwrap()
+            .is_equivalent_to(contact),
+    );
+
+    let polar_again = circle.polar_line(recovered).expect("polar again");
+    assert!(equivalent_lines(polar_again, tangent));
+
+    let secant = crate::ProjectiveLine::new(0.0.into(), 1.0.into(), 0.0.into()).expect("secant");
+    assert_eq!(
+        circle.tangent_point(secant),
+        Err(crate::ProjectiveError::NotTangentLine),
+    );
+    assert_eq!(
+        circle
+            .pole_point(secant)
+            .expect("secant pole")
+            .renderability(),
+        crate::Renderability::AtInfinity,
+    );
+}
+
+#[test]
+fn dual_operations_are_invariant_under_complex_conic_scaling() {
+    let base = conic([1.0, 2.0, 3.0, 4.0, 5.0, 7.0]);
+    let factor = ComplexCoordinate::new(-3.0, 4.0);
+    let scaled = ComplexProjectiveConic {
+        coefficients: base.coefficients().map(|value| value * factor),
+        circle: None,
+    };
+    let point = ProjectivePoint::new(
+        ComplexCoordinate::new(1.0, 0.5),
+        ComplexCoordinate::new(-0.25, 2.0),
+        1.0.into(),
+    )
+    .expect("point");
+    let base_polar = base.polar_line(point).expect("base polar");
+    let scaled_polar = scaled.polar_line(point).expect("scaled polar");
+    assert!(equivalent_lines(base_polar, scaled_polar));
+
+    let base_coefficients = base.dual_conic_coefficients().expect("base dual");
+    let scaled_coefficients = scaled.dual_conic_coefficients().expect("scaled dual");
+    let ratio = scaled_coefficients[0] / base_coefficients[0];
+    assert!(ratio.norm() > 0.0);
+    assert!(
+        base_coefficients
+            .into_iter()
+            .zip(scaled_coefficients)
+            .all(|(left, right)| (right - ratio * left).norm() < 1e-10),
+    );
+}
+
+#[test]
+fn tangent_candidates_include_multiplicity_and_do_not_depend_on_root_order() {
+    let circle = circle((0.0, 0.0), 2.0);
+    let on_conic = circle
+        .tangent_lines_from_point(point(2.0, 0.0))
+        .expect("tangent at point");
+    assert_eq!(on_conic.len(), 1);
+    assert_eq!(on_conic[0].1, 2);
+    assert!(on_conic[0].0.is_incident_with(point(2.0, 0.0)));
+    assert!(
+        circle
+            .tangent_point(on_conic[0].0)
+            .expect("contact")
+            .is_equivalent_to(point(2.0, 0.0)),
+    );
+
+    let outside = circle
+        .tangent_lines_from_point(point(4.0, 0.0))
+        .expect("two tangents");
+    assert_eq!(outside.len(), 2);
+    assert!(outside.iter().all(|(line, multiplicity)| {
+        *multiplicity == 1
+            && line.is_incident_with(point(4.0, 0.0))
+            && circle.is_incident_with(circle.tangent_point(*line).expect("contact"))
+    }));
+}
+
+#[test]
+fn duality_works_for_ellipse_hyperbola_and_parabola() {
+    let ellipse = ComplexProjectiveConic::ellipse_foci_point(
+        point(-2.0, 0.0),
+        point(2.0, 0.0),
+        point(0.0, 3.0),
+    )
+    .expect("ellipse");
+    let hyperbola = ComplexProjectiveConic::hyperbola_foci_point(
+        point(-5.0, 0.0),
+        point(5.0, 0.0),
+        point(3.0, 0.0),
+    )
+    .expect("hyperbola");
+    let directrix =
+        crate::ProjectiveLine::new(0.0.into(), 1.0.into(), 1.0.into()).expect("directrix");
+    let parabola = ComplexProjectiveConic::parabola_focus_directrix(point(0.0, 1.0), directrix)
+        .expect("parabola");
+
+    for conic in [ellipse, hyperbola, parabola] {
+        let contact = conic
+            .point_at_locus_parameter(LocusParameter::real(0.37))
+            .expect("point on conic");
+        let tangent = conic.polar_line(contact).expect("polar");
+        assert!(tangent.is_incident_with(contact));
+        assert!(
+            conic
+                .tangent_point(tangent)
+                .expect("tangent contact")
+                .is_equivalent_to(contact),
+        );
+        assert!(conic.dual_conic_matrix().is_ok());
+        assert!(conic.dual_conic_coefficients().is_ok());
+    }
+}
+
+#[test]
+fn tangent_candidates_support_complex_and_infinite_points() {
+    let circle = circle((0.0, 0.0), 2.0);
+    let infinity = ProjectivePoint::new(1.0.into(), 0.0.into(), 0.0.into()).expect("infinity");
+    let infinite_tangents = circle
+        .tangent_lines_from_point(infinity)
+        .expect("tangents from infinity");
+    assert_eq!(infinite_tangents.len(), 2);
+    assert!(infinite_tangents.iter().all(|(line, multiplicity)| {
+        *multiplicity == 1 && line.is_incident_with(infinity) && circle.tangent_point(*line).is_ok()
+    }));
+
+    let complex_point = ProjectivePoint::new(
+        ComplexCoordinate::new(0.5, 1.5),
+        ComplexCoordinate::new(-0.25, 0.75),
+        1.0.into(),
+    )
+    .expect("complex point");
+    let complex_tangents = circle
+        .tangent_lines_from_point(complex_point)
+        .expect("complex tangents");
+    assert_eq!(complex_tangents.len(), 2);
+    assert!(complex_tangents.iter().all(|(line, multiplicity)| {
+        *multiplicity == 1
+            && line.is_incident_with(complex_point)
+            && circle.tangent_point(*line).is_ok()
+    }));
+}
+
+#[test]
+fn dual_operations_reject_a_singular_conic() {
+    let degenerate = conic([1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    let point = point(1.0, 1.0);
+    let line = crate::ProjectiveLine::new(1.0.into(), 0.0.into(), 0.0.into()).expect("line");
+
+    assert_eq!(
+        degenerate.dual_conic_matrix(),
+        Err(crate::ProjectiveError::DegenerateConic),
+    );
+    assert_eq!(
+        degenerate.dual_conic_coefficients(),
+        Err(crate::ProjectiveError::DegenerateConic),
+    );
+    assert_eq!(
+        degenerate.polar_line(point),
+        Err(crate::ProjectiveError::DegenerateConic),
+    );
+    assert_eq!(
+        degenerate.pole_point(line),
+        Err(crate::ProjectiveError::DegenerateConic),
+    );
+    assert_eq!(
+        degenerate.tangent_lines_from_point(point),
+        Err(crate::ProjectiveError::DegenerateConic),
+    );
+    assert_eq!(
+        degenerate.tangent_point(line),
+        Err(crate::ProjectiveError::DegenerateConic),
+    );
 }
 
 #[test]

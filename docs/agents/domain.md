@@ -17,6 +17,9 @@ errors.
 | `DependentObject` | A geometric object derived from other objects or expressions. |
 | `ProjectivePoint` | A point represented internally by homogeneous coordinates. |
 | `ProjectiveLine` | A line represented by homogeneous coefficients and evaluated through projective incidence. |
+| `DualConic` | The projective conic in line coordinates defined by the adjugate of a non-degenerate primal conic matrix. |
+| `PolarLine` | The line `Qp` associated with a point `p` under a non-degenerate conic `Q`; on the conic it is the tangent. |
+| `PolePoint` | The point `adj(Q)l` associated with a line `l`; for a dual-conic line it is the tangent contact point. |
 | `AffineSegment` | A closed bounded straight locus between two distinct real finite `ProjectivePoint` values. |
 | `AffineRay` | A one-sided straight locus starting at one real finite `ProjectivePoint` and passing through another. |
 | `AffineVector` | A directed real-affine displacement represented by distinct start and end points. |

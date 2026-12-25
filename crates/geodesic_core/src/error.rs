@@ -74,6 +74,9 @@ pub enum ProjectiveError {
     /// The conic has no parameterization in the current circle-only slice.
     #[error("conic parameterization requires a circle")]
     UnsupportedConicParameterization,
+    /// A line is not tangent to the supplied non-degenerate conic.
+    #[error("line is not tangent to the conic")]
+    NotTangentLine,
     /// An affine construction needs a finite point, not a point at infinity.
     #[error("construction requires a finite affine point")]
     InfiniteAffinePoint,

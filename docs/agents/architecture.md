@@ -47,6 +47,15 @@ Rules:
   types from the core public API.
 - Keep public APIs deliberate and re-exported through crate roots. A public item
   is a compatibility promise.
+- Core conic duality uses the coefficient order
+  `[a,b,c,d,e,f]` for `a*x^2 + b*x*y + c*y^2 + d*x*z + e*y*z + f*z^2`.
+  Its symmetric matrix has off-diagonal entries `b/2`, `d/2`, and `e/2`.
+  For a non-degenerate primal matrix `Q`, the dual matrix is projectively
+  `adj(Q)` and its coefficient cross terms are twice the dual off-diagonal
+  entries. Polar lines are `Q*p`, poles are `adj(Q)*l`, and tangent
+  candidates come from intersecting the dual conic with the dual line of a
+  point. Singular conics return `ProjectiveError::DegenerateConic`; candidate
+  ordering is not part of the dual API contract.
 - Keep platform-specific code at adapter edges. `geodesic_gui` keeps
   `#![forbid(unsafe_code)]`; Android entry points, JNI and other unsafe
   integration belong in `geodesic_android`.

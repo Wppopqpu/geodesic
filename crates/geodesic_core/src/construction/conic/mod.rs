@@ -9,6 +9,7 @@
 mod affine;
 mod classification;
 mod construction;
+mod dual;
 
 #[cfg(test)]
 mod tests;
