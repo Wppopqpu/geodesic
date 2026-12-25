@@ -1,11 +1,13 @@
 //! Stable slots for the solutions of one unordered pair of loci.
 
+use super::conic::TangentGroup;
 use crate::{ComplexCoordinate, ProjectivePoint, Renderability};
 
 /// Last unambiguous positions associated with the numbered solution slots.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct BranchState {
     pub(super) anchors: Vec<Option<ProjectivePoint>>,
+    pub(super) slot_groups: Vec<Option<TangentGroup>>,
     pub(super) ordinary_forward: Option<Vec<usize>>,
     pub(super) ordinary_reverse: Option<Vec<usize>>,
     pub(super) remaining: Option<Vec<usize>>,
@@ -118,6 +120,56 @@ impl BranchState {
         assigned
     }
 
+    /// Assigns grouped solutions without allowing an anchor from one group to
+    /// match a candidate in another group.
+    pub(super) fn assign_grouped(
+        &mut self,
+        solutions: &[ProjectivePoint],
+        groups: &[TangentGroup],
+        maximum: usize,
+    ) -> Vec<Option<ProjectivePoint>> {
+        self.anchors.resize(maximum, None);
+        self.slot_groups.resize(maximum, None);
+        let mut assigned = vec![None; maximum];
+        if solutions.is_empty() || solutions.len() > maximum || solutions.len() != groups.len() {
+            return assigned;
+        }
+        let initial = self.anchors.iter().all(Option::is_none);
+        let mut assigned_groups = vec![None; maximum];
+        if initial {
+            for (slot, ((assigned_slot, point), group)) in
+                assigned.iter_mut().zip(solutions).zip(groups).enumerate()
+            {
+                *assigned_slot = Some(*point);
+                assigned_groups[slot] = Some(*group);
+            }
+        } else {
+            let mut best = None;
+            let scale = matching_scale(solutions, &self.anchors);
+            find_grouped_assignment(
+                solutions,
+                groups,
+                &self.anchors,
+                &self.slot_groups,
+                0,
+                &mut Vec::new(),
+                AssignmentCost::default(),
+                scale,
+                &mut best,
+            );
+            if let Some((_, indices)) = best {
+                for ((point, group), index) in solutions.iter().zip(groups).zip(indices) {
+                    assigned[index] = Some(*point);
+                    assigned_groups[index] = Some(*group);
+                }
+            }
+        }
+        if solutions.len() >= self.anchors.iter().flatten().count() {
+            self.update_grouped_anchors(solutions, &assigned, &assigned_groups, initial);
+        }
+        assigned
+    }
+
     fn update_anchors(
         &mut self,
         solutions: &[ProjectivePoint],
@@ -130,6 +182,31 @@ impl BranchState {
             let repeated = current.is_some_and(|point| is_multiple_root(solutions, point));
             if current.is_some() && (initial || !repeated) {
                 *anchor = *current;
+            }
+        }
+    }
+
+    fn update_grouped_anchors(
+        &mut self,
+        solutions: &[ProjectivePoint],
+        assigned: &[Option<ProjectivePoint>],
+        assigned_groups: &[Option<TangentGroup>],
+        initial: bool,
+    ) {
+        for (((anchor, current), slot_group), assigned_group) in self
+            .anchors
+            .iter_mut()
+            .zip(assigned)
+            .zip(&mut self.slot_groups)
+            .zip(assigned_groups)
+        {
+            let repeated = current.is_some_and(|point| is_multiple_root(solutions, point));
+            let same_group = *slot_group == *assigned_group;
+            if current.is_some() && (initial || !repeated || !same_group) {
+                *anchor = *current;
+            }
+            if assigned_group.is_some() {
+                *slot_group = *assigned_group;
             }
         }
     }
@@ -306,6 +383,53 @@ fn find_assignment(
     }
 }
 
+fn find_grouped_assignment(
+    solutions: &[ProjectivePoint],
+    groups: &[TangentGroup],
+    anchors: &[Option<ProjectivePoint>],
+    slot_groups: &[Option<TangentGroup>],
+    index: usize,
+    used: &mut Vec<usize>,
+    cost: AssignmentCost,
+    scale: f64,
+    best: &mut Option<(AssignmentCost, Vec<usize>)>,
+) {
+    if index == solutions.len() {
+        if best
+            .as_ref()
+            .is_none_or(|(previous, _)| cost.better_than(*previous))
+        {
+            *best = Some((cost, used.clone()));
+        }
+        return;
+    }
+    for (slot, (anchor, slot_group)) in anchors.iter().zip(slot_groups).enumerate() {
+        if used.contains(&slot) {
+            continue;
+        }
+        let anchor = (*slot_group == Some(groups[index]))
+            .then_some(*anchor)
+            .flatten();
+        let added = matching_cost(anchor, solutions[index], scale);
+        used.push(slot);
+        find_grouped_assignment(
+            solutions,
+            groups,
+            anchors,
+            slot_groups,
+            index + 1,
+            used,
+            AssignmentCost {
+                unanchored: cost.unanchored + added.unanchored,
+                distance: cost.distance + added.distance,
+            },
+            scale,
+            best,
+        );
+        used.pop();
+    }
+}
+
 /// Returns the distance used to match an excluded point to an occurrence.
 ///
 /// Finite real-affine points use geometric Euclidean distance. All other
@@ -352,7 +476,16 @@ fn projective_distance(first: ProjectivePoint, second: ProjectivePoint) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::{BranchState, exclusion_distance, projective_distance};
-    use crate::{ComplexCoordinate, ProjectivePoint};
+    use crate::{
+        ComplexCoordinate, ProjectivePoint, TangentGroup, TangentRenderability, TangentSide,
+    };
+
+    fn group(side: TangentSide) -> TangentGroup {
+        TangentGroup {
+            renderability: TangentRenderability::Renderable,
+            side,
+        }
+    }
 
     #[test]
     fn roots_can_continue_through_infinity_without_swapping_charts() {
@@ -419,6 +552,33 @@ mod tests {
         assert_eq!(
             state.assign(&[right, left], 2),
             vec![Some(left), Some(right)],
+        );
+    }
+
+    #[test]
+    fn grouped_slots_preserve_same_group_identity() {
+        let left = ProjectivePoint::real_affine(-2.0, 0.0);
+        let right = ProjectivePoint::real_affine(2.0, 0.0);
+        let outer = group(TangentSide::Outer);
+        let mut state = BranchState::default();
+        state.assign_grouped(&[left, right], &[outer, outer], 4);
+        assert_eq!(
+            state.assign_grouped(&[right, left], &[outer, outer], 4),
+            vec![Some(left), Some(right), None, None],
+        );
+    }
+
+    #[test]
+    fn grouped_slots_do_not_match_across_classification_groups() {
+        let left = ProjectivePoint::real_affine(-2.0, 0.0);
+        let right = ProjectivePoint::real_affine(2.0, 0.0);
+        let outer = group(TangentSide::Outer);
+        let inner = group(TangentSide::Inner);
+        let mut state = BranchState::default();
+        state.assign_grouped(&[left, right], &[outer, outer], 4);
+        assert_eq!(
+            state.assign_grouped(&[right, left], &[inner, inner], 4),
+            vec![Some(right), Some(left), None, None],
         );
     }
 

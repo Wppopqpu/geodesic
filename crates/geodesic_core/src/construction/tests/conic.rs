@@ -1,5 +1,15 @@
 use super::*;
 
+fn equivalent_lines(first: ProjectiveLine, second: ProjectiveLine) -> bool {
+    let first = first.coefficients();
+    let second = second.coefficients();
+    ProjectivePoint::new(first[0], first[1], first[2])
+        .and_then(|first| {
+            ProjectivePoint::new(second[0], second[1], second[2]).map(|second| (first, second))
+        })
+        .is_ok_and(|(first, second)| first.is_equivalent_to(second))
+}
+
 #[test]
 fn constructs_circles_with_complex_projective_invariants() {
     let mut construction = Construction::new();
@@ -408,6 +418,86 @@ fn common_tangent_objects_expose_four_canonical_circle_candidates() {
             ..
         })
     ));
+}
+
+#[test]
+fn common_tangent_swapped_arguments_keep_the_same_slots() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "o1", 0.0, 0.0);
+    add_point(&mut construction, "o2", 4.0, 0.0);
+    add_point(&mut construction, "a1", 1.0, 0.0);
+    add_point(&mut construction, "a2", 5.0, 0.0);
+    add_circle(&mut construction, "first", "o1", "a1");
+    add_circle(&mut construction, "second", "o2", "a2");
+    for index in 1..=4 {
+        construction
+            .apply(GeoCommand::AddCommonTangent {
+                label: label(&format!("forward_{index}")),
+                first: label("first"),
+                second: label("second"),
+                index,
+            })
+            .expect("forward tangent");
+        construction
+            .apply(GeoCommand::AddCommonTangent {
+                label: label(&format!("reverse_{index}")),
+                first: label("second"),
+                second: label("first"),
+                index,
+            })
+            .expect("reverse tangent");
+    }
+    let snapshot = construction.evaluate().expect("evaluation");
+    for index in 1..=4 {
+        let Some(GeometricObject::Line(forward)) =
+            snapshot.object(&label(&format!("forward_{index}")))
+        else {
+            panic!("forward tangent {index}");
+        };
+        let Some(GeometricObject::Line(reverse)) =
+            snapshot.object(&label(&format!("reverse_{index}")))
+        else {
+            panic!("reverse tangent {index}");
+        };
+        assert!(equivalent_lines(forward, reverse), "slot {index}");
+    }
+}
+
+#[test]
+fn common_tangent_objects_expand_a_repeated_root_to_four_slots() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "o1", 0.0, 0.0);
+    add_point(&mut construction, "o2", 2.0, 0.0);
+    add_point(&mut construction, "a1", 1.0, 0.0);
+    add_point(&mut construction, "a2", 3.0, 0.0);
+    add_circle(&mut construction, "first", "o1", "a1");
+    add_circle(&mut construction, "second", "o2", "a2");
+    for index in 1..=4 {
+        construction
+            .apply(GeoCommand::AddCommonTangent {
+                label: label(&format!("common_{index}")),
+                first: label("first"),
+                second: label("second"),
+                index,
+            })
+            .expect("common tangent");
+    }
+    let snapshot = construction.evaluate().expect("evaluation");
+    let lines = (1..=4)
+        .map(|index| {
+            let Some(GeometricObject::Line(line)) =
+                snapshot.object(&label(&format!("common_{index}")))
+            else {
+                panic!("common tangent {index}");
+            };
+            line
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        lines
+            .windows(2)
+            .any(|pair| equivalent_lines(pair[0], pair[1]))
+    );
 }
 
 #[test]

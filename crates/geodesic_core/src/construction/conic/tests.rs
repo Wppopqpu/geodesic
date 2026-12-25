@@ -392,6 +392,63 @@ fn canonical_common_tangents_put_outer_circle_tangents_first() {
 }
 
 #[test]
+fn common_tangent_metadata_is_symmetric_and_classified() {
+    let first = circle((0.0, 0.0), 1.0);
+    let second = circle((4.0, 0.0), 1.0);
+    let forward = first
+        .common_tangent_candidates(&second)
+        .expect("forward candidates");
+    let reverse = second
+        .common_tangent_candidates(&first)
+        .expect("reverse candidates");
+    assert_eq!(forward.len(), 4);
+    assert_eq!(
+        forward
+            .iter()
+            .map(|candidate| candidate.side)
+            .collect::<Vec<_>>(),
+        [
+            crate::TangentSide::Outer,
+            crate::TangentSide::Outer,
+            crate::TangentSide::Inner,
+            crate::TangentSide::Inner,
+        ],
+    );
+    assert!(
+        forward
+            .iter()
+            .all(|candidate| candidate.renderability == crate::TangentRenderability::Renderable),
+    );
+    assert!(
+        forward
+            .iter()
+            .zip(reverse)
+            .all(|(left, right)| equivalent_lines(left.line, right.line)),
+    );
+}
+
+#[test]
+fn common_tangent_metadata_preserves_tangent_contact_multiplicity() {
+    let first = circle((0.0, 0.0), 1.0);
+    let second = circle((2.0, 0.0), 1.0);
+    let candidates = first
+        .common_tangent_candidates(&second)
+        .expect("tangent candidates");
+    assert_eq!(
+        candidates
+            .iter()
+            .map(|candidate| candidate.multiplicity)
+            .sum::<usize>(),
+        4,
+    );
+    assert!(
+        candidates
+            .iter()
+            .any(|candidate| candidate.multiplicity > 1)
+    );
+}
+
+#[test]
 fn canonical_circle_tangent_order_survives_small_center_and_radius_changes() {
     let original_first = circle((0.0, 0.0), 1.0);
     let original_second = circle((4.0, 0.0), 1.0);

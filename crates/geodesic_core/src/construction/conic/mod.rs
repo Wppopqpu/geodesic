@@ -19,3 +19,4 @@ pub use affine::{
     AffineConic, AffineEllipse, AffineHyperbola, AffineLinePair, AffineParabola, AffineView,
 };
 pub use construction::LocusParameterization;
+pub use tangent_order::{TangentCandidate, TangentGroup, TangentRenderability, TangentSide};

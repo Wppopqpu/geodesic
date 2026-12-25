@@ -19,7 +19,8 @@ pub use construction::{
     CIRCULAR_POINT_I, CIRCULAR_POINT_J, ComplexAffineTransform, ComplexProjectiveConic,
     ConicRenderability, Construction, GeoCommand, GeometricObject, GeometrySnapshot,
     LINE_AT_INFINITY, LineAngleBisectorBranch, LocusParameter, LocusParameterization,
-    ObjectDefinition, TransformDefinition, TransformError,
+    ObjectDefinition, TangentCandidate, TangentGroup, TangentRenderability, TangentSide,
+    TransformDefinition, TransformError,
 };
 pub use error::{
     CommandError, EvaluationError, HistoryError, LabelError, PreviewError, ProjectiveError,

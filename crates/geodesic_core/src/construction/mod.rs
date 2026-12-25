@@ -19,6 +19,7 @@ pub use builtin::{CIRCULAR_POINT_I, CIRCULAR_POINT_J, LINE_AT_INFINITY};
 pub use command::GeoCommand;
 pub use conic::{
     AffineConic, AffineEllipse, AffineHyperbola, AffineParabola, AffineView, LocusParameterization,
+    TangentCandidate, TangentGroup, TangentRenderability, TangentSide,
 };
 pub use object::{
     AffineCircle, AffineCircularArc, AffineCircularSector, AffineRay, AffineSegment, AffineVector,
@@ -35,6 +36,7 @@ use self::builtin::BuiltinObject;
 #[derive(Clone, Debug, Default, PartialEq)]
 struct BranchMemory {
     pairs: BTreeMap<(Label, Label), BranchState>,
+    common_tangents: BTreeMap<(Label, Label), BranchState>,
 }
 
 fn canonical_intersection_pair(first: &Label, second: &Label) -> ((Label, Label), bool) {
@@ -233,6 +235,74 @@ impl Construction {
                 ],
             )
         })
+    }
+
+    /// Returns persisted common-tangent dual-line anchors and their groups.
+    pub fn common_tangent_branch_states(
+        &self,
+    ) -> impl Iterator<
+        Item = (
+            &Label,
+            &Label,
+            &[Option<ProjectivePoint>],
+            &[Option<TangentGroup>],
+        ),
+    > {
+        self.branches
+            .common_tangents
+            .iter()
+            .map(|((first, second), state)| {
+                (
+                    first,
+                    second,
+                    state.anchors.as_slice(),
+                    state.slot_groups.as_slice(),
+                )
+            })
+    }
+
+    /// Restores persisted common-tangent slots without changing command history.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the pair, slot count, anchor coordinates, or
+    /// classification metadata is invalid.
+    pub fn restore_common_tangent_branches(
+        &mut self,
+        first: &Label,
+        second: &Label,
+        anchors: Vec<Option<ProjectivePoint>>,
+        groups: Vec<Option<TangentGroup>>,
+    ) -> Result<(), CommandError> {
+        let valid_pair = self.definitions.values().any(|definition| {
+            matches!(
+                definition,
+                ObjectDefinition::CommonTangent { first: a, second: b, .. }
+                    if (a == first && b == second) || (a == second && b == first),
+            )
+        });
+        if !valid_pair
+            || first > second
+            || anchors.len() != 4
+            || groups.len() != anchors.len()
+            || anchors
+                .iter()
+                .flatten()
+                .any(|point| point.normalized_coordinates().is_none())
+        {
+            return Err(CommandError::InvalidCommonTangentState {
+                reason: "invalid pair, canonical order, slot count, or anchor".into(),
+            });
+        }
+        let state = BranchState {
+            anchors,
+            slot_groups: groups,
+            ..BranchState::default()
+        };
+        self.branches
+            .common_tangents
+            .insert((first.clone(), second.clone()), state);
+        Ok(())
     }
 
     /// Restores persisted branch anchors without changing command history.

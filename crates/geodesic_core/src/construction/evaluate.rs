@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 mod centers;
 mod intersections;
 
+use super::canonical_intersection_pair;
 use super::supporting_locus::SupportingLocus;
 use super::transform::{ComplexAffineTransform, TransformDefinition, TransformError};
 use super::{
@@ -89,7 +90,8 @@ impl Construction {
             matches!(
                 definition,
                 ObjectDefinition::Intersection { .. }
-                    | ObjectDefinition::RemainingIntersection { .. },
+                    | ObjectDefinition::RemainingIntersection { .. }
+                    | ObjectDefinition::CommonTangent { .. },
             )
         }) && let Ok((_, branches)) = self.evaluate_with_branches()
         {
@@ -102,6 +104,18 @@ impl Construction {
                     ObjectDefinition::Intersection { first: a, second: b, .. }
                         | ObjectDefinition::RemainingIntersection { first: a, second: b, .. }
                         if (a == first && b == second) || (a == second && b == first),
+                )
+            })
+        });
+        self.branches.common_tangents.retain(|(first, second), _| {
+            self.definitions.values().any(|definition| {
+                matches!(
+                    definition,
+                    ObjectDefinition::CommonTangent {
+                        first: a,
+                        second: b,
+                        ..
+                    } if (a == first && b == second) || (a == second && b == first),
                 )
             })
         });
@@ -475,16 +489,21 @@ impl Construction {
                 )
             }
             ObjectDefinition::CommonTangent {
-                first,
-                second,
+                first: first_label,
+                second: second_label,
                 index,
             } => {
-                let first = self.conic_dependency(label, first, context)?;
-                let second = self.conic_dependency(label, second, context)?;
+                let first = self.conic_dependency(label, first_label, context)?;
+                let second = self.conic_dependency(label, second_label, context)?;
                 (
-                    first
-                        .canonical_common_tangent_lines(&second)
-                        .map_err(|source| projective_error(label, source))?,
+                    stable_common_tangent_candidates(
+                        label,
+                        first_label,
+                        second_label,
+                        &first,
+                        &second,
+                        context,
+                    )?,
                     *index,
                 )
             }
@@ -977,6 +996,69 @@ fn projective_error(label: &Label, source: ProjectiveError) -> EvaluationError {
         label: label.clone(),
         source,
     }
+}
+
+fn stable_common_tangent_candidates(
+    label: &Label,
+    first_label: &Label,
+    second_label: &Label,
+    first: &ComplexProjectiveConic,
+    second: &ComplexProjectiveConic,
+    context: &mut EvaluationContext,
+) -> Result<Vec<(crate::ProjectiveLine, usize)>, EvaluationError> {
+    let candidates = first
+        .common_tangent_candidates(second)
+        .map_err(|source| projective_error(label, source))?;
+    let mut points = Vec::new();
+    let mut groups = Vec::new();
+    let mut lines = Vec::new();
+    for candidate in candidates {
+        let [a, b, c] = candidate.line.coefficients();
+        let point =
+            ProjectivePoint::new(a, b, c).map_err(|source| projective_error(label, source))?;
+        if candidate.multiplicity == 0 {
+            return Err(projective_error(
+                label,
+                ProjectiveError::UnreliableConicIntersection,
+            ));
+        }
+        for _ in 0..candidate.multiplicity {
+            points.push(point);
+            groups.push(candidate.group());
+            lines.push(candidate.line);
+        }
+    }
+    if points.len() > 4 {
+        return Err(projective_error(
+            label,
+            ProjectiveError::UnsupportedConicIntersection,
+        ));
+    }
+    let (key, _) = canonical_intersection_pair(first_label, second_label);
+    let slots = context
+        .branches
+        .common_tangents
+        .entry(key)
+        .or_default()
+        .assign_grouped(&points, &groups, 4);
+    let mut used = vec![false; lines.len()];
+    Ok(slots
+        .into_iter()
+        .filter_map(|slot| {
+            let point = slot?;
+            let index = lines.iter().enumerate().position(|(index, line)| {
+                !used[index]
+                    && ProjectivePoint::new(
+                        line.coefficients()[0],
+                        line.coefficients()[1],
+                        line.coefficients()[2],
+                    )
+                    .is_ok_and(|candidate| candidate.is_equivalent_to(point))
+            })?;
+            used[index] = true;
+            Some((lines[index], 1))
+        })
+        .collect())
 }
 
 fn select_tangent_candidate(
