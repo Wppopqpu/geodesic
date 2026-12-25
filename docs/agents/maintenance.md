@@ -72,6 +72,26 @@ once:
 cargo install cargo-dylint dylint-link
 ```
 
+## Unified quality gate
+
+Run the complete host-side Rust and Android cross-check gate serially from any
+directory:
+
+```bash
+scripts/quality-gate.sh
+```
+
+The script runs Rust formatting, Clippy, workspace tests, Dylint, Android Java
+debug unit tests (including Java compilation), and the arm64/API 26
+`cargo ndk check`. It keeps the default `rustc-wrapper` and network settings,
+and does not use offline mode. By default it prints phase summaries and all
+warnings or errors; set `QUALITY_GATE_VERBOSE=1` to show raw command output.
+Failures print the complete log for the failed phase.
+
+This gate does not verify a physical device, SAF provider behavior, APK
+installation, release signing, or release packaging. Those remain separate
+device and release checks.
+
 ## Performance
 
 The reproducible Linux measurement inputs, stage probes, quiet-window runner,
