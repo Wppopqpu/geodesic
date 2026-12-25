@@ -17,7 +17,8 @@ struct RemainingRequest {
 ///
 /// Without explicit excluded labels the marked intersections of the pair are
 /// excluded. An omitted index creates every remaining branch; the first uses
-/// the supplied label and the others receive generated labels.
+/// the supplied label and the others receive generated labels. Each excluded
+/// point consumes the nearest unconsumed intersection occurrence.
 pub(super) fn execute_remaining_intersection(
     state: &mut GuiState,
     remainder: &str,

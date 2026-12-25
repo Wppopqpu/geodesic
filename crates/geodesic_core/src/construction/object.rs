@@ -399,7 +399,8 @@ pub enum ObjectDefinition {
         second: Label,
         branch: u32,
     },
-    /// The n-th surviving solution in the pair's stable remaining view.
+    /// The n-th surviving solution in the pair's stable remaining view after
+    /// each excluded point consumes its nearest unconsumed occurrence.
     RemainingIntersection {
         first: Label,
         second: Label,

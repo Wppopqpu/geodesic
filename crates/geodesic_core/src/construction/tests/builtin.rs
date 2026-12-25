@@ -256,15 +256,8 @@ fn remaining_two_circle_intersections_accept_builtin_exclusions_and_undo() {
 }
 
 #[test]
-fn remaining_intersection_follows_the_excluded_point() {
+fn remaining_intersection_follows_the_nearest_excluded_point() {
     let (mut construction, _) = circle_and_axis();
-    let is_undefined = |construction: &Construction| {
-        construction
-            .evaluate()
-            .expect("snapshot")
-            .object(&label("remaining"))
-            .is_none()
-    };
     add_point(&mut construction, "excluded", -2.0, 0.0);
     construction
         .apply(GeoCommand::AddRemainingIntersection {
@@ -295,14 +288,22 @@ fn remaining_intersection_follows_the_excluded_point() {
             point: ProjectivePoint::real_affine(0.0, 0.0),
         })
         .expect("move off intersection");
-    assert!(is_undefined(&construction));
+    assert!(
+        point_at(&construction, "remaining")
+            .is_equivalent_to(ProjectivePoint::real_affine(2.0, 0.0)),
+        "an off-locus exclusion consumes the nearest stable occurrence",
+    );
     construction.undo().expect("undo");
     assert!(
         point_at(&construction, "remaining")
             .is_equivalent_to(ProjectivePoint::real_affine(-2.0, 0.0)),
     );
     construction.redo().expect("redo");
-    assert!(is_undefined(&construction));
+    assert!(
+        point_at(&construction, "remaining")
+            .is_equivalent_to(ProjectivePoint::real_affine(2.0, 0.0)),
+        "the nearest exclusion remains stable after redo",
+    );
 }
 
 #[test]

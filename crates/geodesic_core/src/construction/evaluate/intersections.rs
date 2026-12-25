@@ -1,3 +1,4 @@
+use super::super::branch::exclusion_distance;
 use super::super::canonical_intersection_pair;
 use super::super::supporting_locus::SupportingLocus;
 use super::{EvaluationContext, IntersectionSolutions, projective_error};
@@ -131,9 +132,12 @@ impl Construction {
 
     /// Returns ordered solution occurrences remaining after exclusions.
     ///
-    /// Each excluded label consumes one matching occurrence. Numbers are
-    /// positions in the pair's stable remaining view before exclusions, not
-    /// ordinary branch numbers. An invalid exclusion is an error.
+    /// Each excluded label resolves to a point and consumes the currently
+    /// nearest unconsumed occurrence. Numbers are positions in the pair's
+    /// stable remaining view before exclusions, not ordinary branch numbers.
+    /// Finite real points are matched by Euclidean distance; other projective
+    /// points use a phase-invariant homogeneous distance. An undefined
+    /// exclusion is an error.
     ///
     /// # Errors
     ///
@@ -159,6 +163,7 @@ impl Construction {
     ) -> Result<Vec<(u32, ProjectivePoint)>, EvaluationError> {
         let (first_locus, second_locus, solutions) =
             self.intersection_solutions(label, first, second, context)?;
+        let no_candidates = solutions.iter().all(Option::is_none);
         let order = self.intersection_view_order(
             label,
             (first, second),
@@ -179,28 +184,29 @@ impl Construction {
             .collect();
         for dependency in excluded {
             let point = self.point_dependency(label, dependency, context)?;
-            if !first_locus.contains(point)
-                || !second_locus.contains(point)
-                || !solutions
-                    .iter()
-                    .flatten()
-                    .any(|candidate| candidate.is_equivalent_to(point))
-            {
-                return Err(projective_error(
-                    label,
-                    ProjectiveError::ExcludedPointNotIntersection,
-                ));
-            }
             let Some(index) = remaining
                 .iter()
-                .position(|(_, candidate)| candidate.is_equivalent_to(point))
+                .enumerate()
+                .min_by(|(left_index, (_, left)), (right_index, (_, right))| {
+                    exclusion_distance(point, *left)
+                        .total_cmp(&exclusion_distance(point, *right))
+                        .then_with(|| left_index.cmp(right_index))
+                })
+                .map(|(index, _)| index)
             else {
                 return Err(projective_error(
                     label,
-                    ProjectiveError::IntersectionBranchMissing,
+                    if no_candidates {
+                        ProjectiveError::NoIntersection
+                    } else {
+                        ProjectiveError::IntersectionBranchMissing
+                    },
                 ));
             };
             remaining.remove(index);
+        }
+        if no_candidates {
+            return Err(projective_error(label, ProjectiveError::NoIntersection));
         }
         Ok(remaining)
     }

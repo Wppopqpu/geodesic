@@ -42,6 +42,8 @@ pub enum GeoCommand {
         second: Label,
     },
     /// Adds the n-th surviving solution in the pair's stable remaining view.
+    ///
+    /// Each excluded point consumes the nearest unconsumed occurrence.
     AddRemainingIntersection {
         label: Label,
         first: Label,

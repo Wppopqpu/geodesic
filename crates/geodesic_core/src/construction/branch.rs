@@ -1,6 +1,6 @@
 //! Stable slots for the solutions of one unordered pair of loci.
 
-use crate::{ComplexCoordinate, ProjectivePoint};
+use crate::{ComplexCoordinate, ProjectivePoint, Renderability};
 
 /// Last unambiguous positions associated with the numbered solution slots.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -306,6 +306,30 @@ fn find_assignment(
     }
 }
 
+/// Returns the distance used to match an excluded point to an occurrence.
+///
+/// Finite real-affine points use geometric Euclidean distance. All other
+/// projective points use the phase-invariant squared chordal distance below,
+/// which remains defined for complex points and points at infinity.
+pub(super) fn exclusion_distance(first: ProjectivePoint, second: ProjectivePoint) -> f64 {
+    match (
+        real_affine_coordinates(first),
+        real_affine_coordinates(second),
+    ) {
+        (Some(first), Some(second)) => (first[0] - second[0]).hypot(first[1] - second[1]),
+        _ => projective_distance(first, second),
+    }
+}
+
+fn real_affine_coordinates(point: ProjectivePoint) -> Option<[f64; 2]> {
+    match point.renderability() {
+        Renderability::Renderable(point) => Some([point.x, point.y]),
+        Renderability::AtInfinity
+        | Renderability::NonReal
+        | Renderability::NumericallyUncertain => None,
+    }
+}
+
 /// Squared chordal distance is invariant under complex homogeneous scaling.
 fn projective_distance(first: ProjectivePoint, second: ProjectivePoint) -> f64 {
     let first = first
@@ -327,7 +351,7 @@ fn projective_distance(first: ProjectivePoint, second: ProjectivePoint) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{BranchState, projective_distance};
+    use super::{BranchState, exclusion_distance, projective_distance};
     use crate::{ComplexCoordinate, ProjectivePoint};
 
     #[test]
@@ -348,6 +372,13 @@ mod tests {
         let second = ProjectivePoint::real_affine(1e9, -1.0);
         let distance = projective_distance(first, second);
         assert!((distance - 4e-18).abs() < 1e-27, "distance: {distance}");
+    }
+
+    #[test]
+    fn exclusion_distance_uses_euclidean_distance_for_real_finite_points() {
+        let first = ProjectivePoint::real_affine(3.0, 4.0);
+        let second = ProjectivePoint::real_affine(0.0, 0.0);
+        assert_eq!(exclusion_distance(first, second), 5.0);
     }
 
     #[test]

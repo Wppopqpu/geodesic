@@ -12,6 +12,31 @@ fn add_circle_pair(construction: &mut Construction) {
     }
 }
 
+fn circle_and_axis() -> (Construction, Vec<(u32, ProjectivePoint)>) {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "center", 0.0, 0.0);
+    construction
+        .apply(GeoCommand::AddCircleCenterRadius {
+            label: label("circle"),
+            center: label("center"),
+            radius: 2.0,
+        })
+        .expect("circle");
+    add_point(&mut construction, "left", -1.0, 0.0);
+    add_point(&mut construction, "right", 1.0, 0.0);
+    construction
+        .apply(GeoCommand::AddLineThrough {
+            label: label("axis"),
+            first: label("left"),
+            second: label("right"),
+        })
+        .expect("axis");
+    let branches = construction
+        .intersection_candidates(&label("axis"), &label("circle"))
+        .expect("branches");
+    (construction, branches)
+}
+
 fn half_turn_preview(construction: &Construction, point: &str) -> Construction {
     let mut previous = None;
     for step in 1..=36 {
@@ -125,6 +150,98 @@ fn million_unit_tangency_keeps_both_coincident_occurrences() {
     assert_eq!(remaining, Vec::new());
     let close = ProjectivePoint::real_affine(1e6 + 1e-4, 2.0);
     assert!(!x.is_equivalent_to(close));
+}
+
+#[test]
+fn remaining_exclusion_matches_the_nearest_finite_occurrence_without_incidence() {
+    let (mut construction, branches) = circle_and_axis();
+    add_point(&mut construction, "near_left", -1.9, 0.0);
+    let remaining = construction
+        .remaining_intersection_candidates(&label("axis"), &label("circle"), &[label("near_left")])
+        .expect("near exclusion");
+    assert_eq!(remaining.len(), 1);
+    assert!(remaining[0].1.is_equivalent_to(branches[1].1));
+}
+
+#[test]
+fn remaining_exclusions_consume_nearest_occurrences_in_sequence() {
+    let (mut construction, branches) = circle_and_axis();
+    add_point(&mut construction, "near_left", -1.9, 0.0);
+    add_point(&mut construction, "near_right", 1.9, 0.0);
+    let remaining = construction
+        .remaining_intersection_candidates(
+            &label("axis"),
+            &label("circle"),
+            &[label("near_left"), label("near_right")],
+        )
+        .expect("sequential exclusions");
+    assert!(remaining.is_empty());
+    assert!(branches[0].1 != branches[1].1);
+}
+
+#[test]
+fn remaining_near_exclusions_consume_tangent_occurrences_one_at_a_time() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "center", 0.0, 0.0);
+    add_point(&mut construction, "rim", 2.0, 0.0);
+    add_circle(&mut construction, "circle", "center", "rim");
+    construction
+        .apply(GeoCommand::AddLine {
+            label: label("tangent"),
+            line: ProjectiveLine::new(0.0.into(), 1.0.into(), (-2.0).into()).expect("line"),
+        })
+        .expect("line");
+    add_point(&mut construction, "near", 0.0, 2.1);
+    let remaining = construction
+        .remaining_intersection_candidates(
+            &label("tangent"),
+            &label("circle"),
+            &[label("near"), label("near")],
+        )
+        .expect("both tangent occurrences");
+    assert!(remaining.is_empty());
+}
+
+#[test]
+fn remaining_equal_distance_exclusion_uses_stable_view_order() {
+    let (mut construction, branches) = circle_and_axis();
+    add_point(&mut construction, "middle", 0.0, 0.0);
+    let remaining = construction
+        .remaining_intersection_candidates(&label("axis"), &label("circle"), &[label("middle")])
+        .expect("tie exclusion");
+    assert_eq!(remaining.len(), 1);
+    assert!(
+        remaining[0].1.is_equivalent_to(branches[1].1),
+        "remaining occurrence must follow stable view order: {remaining:?}",
+    );
+}
+
+#[test]
+fn remaining_complex_and_infinite_candidates_use_projective_distance() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "center", 0.0, 0.0);
+    add_point(&mut construction, "through", 2.0, 0.0);
+    add_circle(&mut construction, "circle", "center", "through");
+    let complex = ProjectivePoint::new(
+        crate::ComplexCoordinate::new(1.0, 1.0),
+        0.0.into(),
+        1.0.into(),
+    )
+    .expect("complex point");
+    construction
+        .apply(GeoCommand::AddPoint {
+            label: label("complex"),
+            point: complex,
+        })
+        .expect("complex point");
+    let remaining = construction
+        .remaining_intersection_candidates(
+            &label("circle"),
+            &label(crate::LINE_AT_INFINITY),
+            &[label("complex")],
+        )
+        .expect("complex exclusion");
+    assert_eq!(remaining.len(), 1);
 }
 
 fn distant_circle_and_ellipse(center: ProjectivePoint) -> Construction {

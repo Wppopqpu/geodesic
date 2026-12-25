@@ -50,7 +50,10 @@ pub enum ProjectiveError {
     /// The intersection has fewer points than the requested branch.
     #[error("intersection does not have the requested branch")]
     IntersectionBranchMissing,
-    /// A point to exclude is not an intersection of the supplied loci.
+    /// Legacy error retained for callers compiled against strict exclusions.
+    ///
+    /// Remaining-intersection evaluation now consumes the nearest occurrence
+    /// instead of producing this error for an off-locus finite point.
     #[error("excluded point is not an intersection of the supplied loci")]
     ExcludedPointNotIntersection,
     /// Conic intersection is not supported for the supplied conics.
