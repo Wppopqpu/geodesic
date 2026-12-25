@@ -127,8 +127,16 @@ run_phase() {
     local command_display="$2"
     local log="$LOG_DIR/phase-$PHASE_NUMBER.log"
     local status
+    local warning_count
+    local warnings_are_fatal=0
     local -a pipeline_status
     shift 2
+
+    case "$name" in
+        "Rust clippy"|"Rust dylint")
+            warnings_are_fatal=1
+            ;;
+    esac
 
     printf '\n=== %s ===\n' "$name"
     if [[ "${QUALITY_GATE_VERBOSE:-0}" == 1 ]]; then
@@ -154,6 +162,17 @@ run_phase() {
         echo "full log:" >&2
         cat "$log" >&2
         return "$status"
+    fi
+
+    warning_count="$(grep -Ec '^[[:space:]]*warning:' "$log" || true)"
+    if (( warnings_are_fatal == 1 && warning_count > 0 )); then
+        if [[ "${QUALITY_GATE_VERBOSE:-0}" != 1 ]]; then
+            print_summary "$log"
+        fi
+        printf '\n--- %s requires warning cleanup ---\n' "$name" >&2
+        printf 'warning lines: %s\n' "$warning_count" >&2
+        printf 'action: clean every warning, then rerun scripts/quality-gate.sh\n' >&2
+        return 1
     fi
 
     if [[ "${QUALITY_GATE_VERBOSE:-0}" != 1 ]]; then

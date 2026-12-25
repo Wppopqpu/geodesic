@@ -20,7 +20,9 @@
   Clippy, workspace tests, Dylint, Android Java debug unit tests, and the
   arm64/API 26 Android Rust check. Use the individual commands only for
   targeted iteration or to diagnose a failed gate, not as a second copy of the
-  complete gate. Add relevant integration and golden tests as required.
+  complete gate. Clippy and Dylint warnings are gate failures: clean every
+  warning and rerun the gate instead of treating exit code zero as clean.
+  Add relevant integration and golden tests as required.
 - Delegate work with targeted checks while iterating (`cargo check -p <crate>`,
   `cargo test -p <crate>`, formatting of touched files) and the full gate suite
   once at the end of each delegated task, never repeatedly on every iteration.
