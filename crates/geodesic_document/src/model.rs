@@ -81,6 +81,8 @@ impl StyleCategory {
             | ObjectDefinition::RegularPolygonVertex { .. } => Self::Point,
             ObjectDefinition::FreeLine(_)
             | ObjectDefinition::LineThrough { .. }
+            | ObjectDefinition::TangentFromPoint { .. }
+            | ObjectDefinition::CommonTangent { .. }
             | ObjectDefinition::ParallelThrough { .. }
             | ObjectDefinition::PerpendicularThrough { .. }
             | ObjectDefinition::Segment { .. }

@@ -150,6 +150,13 @@ pub enum CommandError {
     /// Persisted intersection state is inconsistent with the construction.
     #[error("invalid intersection state: {reason}")]
     InvalidIntersectionState { reason: String },
+    /// A tangent candidate index is zero or beyond the pair's maximum.
+    #[error("tangent `{label}` requires a candidate index between 1 and {maximum}")]
+    InvalidTangentIndex {
+        label: Label,
+        index: u32,
+        maximum: u32,
+    },
 }
 
 /// Failure while evaluating a construction definition.

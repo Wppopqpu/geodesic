@@ -24,6 +24,9 @@ fn register_primitive_commands(engine: &mut Engine) {
     engine.register_fn("geo::line_through", geo_relation);
     engine.register_fn("geo::intersection", geo_relation);
     engine.register_fn("geo::intersection", geo_relation_indexed);
+    engine.register_fn("geo::tangent", geo_relation_indexed);
+    engine.register_fn("geo::tangent_from_point", geo_relation_indexed);
+    engine.register_fn("geo::common_tangent", geo_relation_indexed);
     engine.register_fn("geo::parallel_through", geo_relation);
     engine.register_fn("geo::perpendicular_through", geo_relation);
     engine.register_fn("geo::perpendicular_foot", geo_relation);

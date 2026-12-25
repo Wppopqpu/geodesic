@@ -65,6 +65,9 @@ fn parse_command(
         "geo::point" | "geo::point_complex" => parse_point_command(fields, source),
         "geo::line_through"
         | "geo::intersection"
+        | "geo::tangent"
+        | "geo::tangent_from_point"
+        | "geo::common_tangent"
         | "geo::parallel_through"
         | "geo::perpendicular_through"
         | "geo::perpendicular_foot" => parse_line_command(fields, source),
@@ -334,6 +337,45 @@ fn parse_line_command(fields: &[&str], source: &str) -> Result<GeoCommand, Scrip
                 .parse()
                 .map_err(|_| ScriptError::Invalid(source.to_owned()))?,
         }),
+        [
+            "geo::tangent" | "geo::tangent_from_point",
+            object,
+            point,
+            conic,
+        ] => Ok(GeoCommand::AddTangentFromPoint {
+            label: script_label(object)?,
+            point: script_label(point)?,
+            conic: script_label(conic)?,
+            index: 1,
+        }),
+        [
+            "geo::tangent" | "geo::tangent_from_point",
+            object,
+            point,
+            conic,
+            index,
+        ] => Ok(GeoCommand::AddTangentFromPoint {
+            label: script_label(object)?,
+            point: script_label(point)?,
+            conic: script_label(conic)?,
+            index: index
+                .parse()
+                .map_err(|_| ScriptError::Invalid(source.to_owned()))?,
+        }),
+        ["geo::common_tangent", object, first, second] => Ok(GeoCommand::AddCommonTangent {
+            label: script_label(object)?,
+            first: script_label(first)?,
+            second: script_label(second)?,
+            index: 1,
+        }),
+        ["geo::common_tangent", object, first, second, index] => Ok(GeoCommand::AddCommonTangent {
+            label: script_label(object)?,
+            first: script_label(first)?,
+            second: script_label(second)?,
+            index: index
+                .parse()
+                .map_err(|_| ScriptError::Invalid(source.to_owned()))?,
+        }),
         ["geo::parallel_through", object, point, line] => Ok(GeoCommand::AddParallelThrough {
             label: script_label(object)?,
             point: script_label(point)?,
@@ -570,6 +612,9 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
         "geo::point" | "geo::point_complex" => steel_point_form(fields),
         "geo::line_through"
         | "geo::intersection"
+        | "geo::tangent"
+        | "geo::tangent_from_point"
+        | "geo::common_tangent"
         | "geo::parallel_through"
         | "geo::perpendicular_through"
         | "geo::perpendicular_foot"
@@ -749,6 +794,39 @@ fn steel_relation_form(fields: &[&str]) -> Result<String, ScriptError> {
                 .map_err(|_| ScriptError::Invalid(fields.join(" ")))?;
             Ok(format!(
                 r#"(geo::intersection "{object}" "{first}" "{second}" {branch})"#,
+            ))
+        }
+        [
+            "geo::tangent" | "geo::tangent_from_point",
+            object,
+            point,
+            conic,
+        ] => Ok(format!(
+            r#"(geo::tangent "{object}" "{point}" "{conic}" 1)"#,
+        )),
+        [
+            "geo::tangent" | "geo::tangent_from_point",
+            object,
+            point,
+            conic,
+            index,
+        ] => {
+            let index: u32 = index
+                .parse()
+                .map_err(|_| ScriptError::Invalid(fields.join(" ")))?;
+            Ok(format!(
+                r#"(geo::tangent "{object}" "{point}" "{conic}" {index})"#,
+            ))
+        }
+        ["geo::common_tangent", object, first, second] => Ok(format!(
+            r#"(geo::common_tangent "{object}" "{first}" "{second}" 1)"#,
+        )),
+        ["geo::common_tangent", object, first, second, index] => {
+            let index: u32 = index
+                .parse()
+                .map_err(|_| ScriptError::Invalid(fields.join(" ")))?;
+            Ok(format!(
+                r#"(geo::common_tangent "{object}" "{first}" "{second}" {index})"#,
             ))
         }
         ["geo::circle_center_radius", object, center, radius] => {

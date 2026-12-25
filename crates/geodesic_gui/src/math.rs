@@ -323,7 +323,9 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
         | Def::EllipseFociPoint { .. }
         | Def::HyperbolaFociPoint { .. }
         | Def::ParabolaFocusDirectrix { .. }
-        | Def::ConicCenter { .. } => conic_latex(definition),
+        | Def::ConicCenter { .. }
+        | Def::TangentFromPoint { .. }
+        | Def::CommonTangent { .. } => conic_latex(definition),
         Def::FilledPolygon { .. }
         | Def::PolygonArea { .. }
         | Def::RegularPolygon { .. }
@@ -443,6 +445,26 @@ fn conic_latex(definition: &ObjectDefinition) -> String {
             call("Parabola", &[focus, directrix])
         }
         ObjectDefinition::ConicCenter { conic } => call("Center", &[conic]),
+        ObjectDefinition::TangentFromPoint {
+            point,
+            conic,
+            index,
+        } => format!(
+            r"= \mathrm{{Tangent}}\left({},\ {},\ {}\right)",
+            label_latex(point),
+            label_latex(conic),
+            index,
+        ),
+        ObjectDefinition::CommonTangent {
+            first,
+            second,
+            index,
+        } => format!(
+            r"= \mathrm{{CommonTangent}}\left({},\ {},\ {}\right)",
+            label_latex(first),
+            label_latex(second),
+            index,
+        ),
         _ => unreachable!("conic_latex receives only conic definitions"),
     }
 }

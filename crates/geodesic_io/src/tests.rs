@@ -347,6 +347,70 @@ fn round_trips_circular_constructions() {
 }
 
 #[test]
+fn tangent_forms_round_trip_and_keep_complex_candidates() {
+    let source = format!(
+        "(geodesic {} \
+          (point O 0 0) (point A 1 0) (point P 2 0) \
+          (circle_center_point circle O A) \
+          (tangent tangent_1 P circle 1) \
+          (tangent tangent_2 P circle 2) \
+          (point_complex complex_p 2 1 0 0 1 0) \
+          (tangent complex_tangent complex_p circle 1))",
+        crate::SCHEMA_VERSION,
+    );
+    let project = load(&source).expect("tangent project");
+    let saved = save(&project);
+    assert!(saved.contains("(tangent tangent_1 P circle 1)"), "{saved}");
+    assert!(saved.contains("(tangent tangent_2 P circle 2)"), "{saved}");
+    assert!(
+        saved.contains("(tangent complex_tangent complex_p circle 1)"),
+        "{saved}"
+    );
+    let restored = load(&saved).expect("reload tangent project");
+    assert_eq!(save(&restored), saved);
+    assert_eq!(
+        restored.construction.evaluate().expect("evaluation"),
+        project.construction.evaluate().expect("evaluation"),
+    );
+}
+
+#[test]
+fn common_tangent_forms_validate_schema_and_indices() {
+    let source = format!(
+        "(geodesic {} (point O1 0 0) (point O2 4 0) \
+          (point A1 1 0) (point A2 5 0) \
+          (circle_center_point first O1 A1) \
+          (circle_center_point second O2 A2) \
+          (common_tangent common  first second 4))",
+        crate::SCHEMA_VERSION,
+    );
+    let project = load(&source).expect("common tangent project");
+    assert!(matches!(
+        project
+            .construction
+            .evaluate()
+            .expect("evaluation")
+            .object(&Label::parse("common").expect("label")),
+        Some(geodesic_core::GeometricObject::Line(_))
+    ));
+    assert!(
+        load(&source.replace(
+            "(common_tangent common  first second 4)",
+            "(common_tangent common first second 5)"
+        ))
+        .is_err()
+    );
+    assert!(load("(geodesic 15 (point O 0 0) (point A 1 0) (point P 2 0) (circle_center_point c O A) (tangent t P c 1))").is_err());
+    assert!(
+        load(&source.replace(
+            "(common_tangent common  first second 4)",
+            "(common_tangent common first second 4 extra)"
+        ))
+        .is_err()
+    );
+}
+
+#[test]
 fn round_trips_diameter_circles_and_perpendicular_feet() {
     let source = "(geodesic 12 (point A 0 0) (point B 4 0) (point P 1 3) (line_through AB A B) (circle_diameter c A B) (perpendicular_foot F P AB))";
     let project = load(source).expect("project");

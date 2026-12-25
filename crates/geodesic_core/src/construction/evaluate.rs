@@ -182,6 +182,9 @@ impl Construction {
             | ObjectDefinition::ConicCenter { .. } => {
                 self.evaluate_conic_points(label, definition, context)
             }
+            ObjectDefinition::TangentFromPoint { .. } | ObjectDefinition::CommonTangent { .. } => {
+                self.evaluate_tangent(label, definition, context)
+            }
             ObjectDefinition::CircularArc { .. }
             | ObjectDefinition::CircularSector { .. }
             | ObjectDefinition::Semicircle { .. } => self.evaluate_arcs(label, definition, context),
@@ -447,6 +450,47 @@ impl Construction {
             }
             _ => unreachable!("evaluate_conic_points routes only point-defined conics here"),
         }
+    }
+
+    /// Evaluates a canonical tangent candidate as a line.
+    fn evaluate_tangent(
+        &self,
+        label: &Label,
+        definition: &ObjectDefinition,
+        context: &mut EvaluationContext,
+    ) -> Result<GeometricObject, EvaluationError> {
+        let (candidates, index) = match definition {
+            ObjectDefinition::TangentFromPoint {
+                point,
+                conic,
+                index,
+            } => {
+                let point = self.point_dependency(label, point, context)?;
+                let conic = self.conic_dependency(label, conic, context)?;
+                (
+                    conic
+                        .canonical_tangent_lines_from_point(point)
+                        .map_err(|source| projective_error(label, source))?,
+                    *index,
+                )
+            }
+            ObjectDefinition::CommonTangent {
+                first,
+                second,
+                index,
+            } => {
+                let first = self.conic_dependency(label, first, context)?;
+                let second = self.conic_dependency(label, second, context)?;
+                (
+                    first
+                        .canonical_common_tangent_lines(&second)
+                        .map_err(|source| projective_error(label, source))?,
+                    *index,
+                )
+            }
+            _ => unreachable!("evaluate_tangent receives only tangent definitions"),
+        };
+        select_tangent_candidate(label, &candidates, index).map(GeometricObject::Line)
     }
 
     /// Evaluates the conic through two foci and a point.
@@ -775,6 +819,25 @@ impl Construction {
         })
     }
 
+    fn conic_dependency(
+        &self,
+        label: &Label,
+        dependency: &Label,
+        context: &mut EvaluationContext,
+    ) -> Result<ComplexProjectiveConic, EvaluationError> {
+        match self
+            .evaluate_label(dependency, context)
+            .map_err(|error| dependency_error(label, dependency, error))?
+        {
+            GeometricObject::Conic(conic) => Ok(conic),
+            _ => Err(EvaluationError::WrongDependencyKind {
+                label: label.clone(),
+                dependency: dependency.clone(),
+                expected: "conic",
+            }),
+        }
+    }
+
     /// Resolves a transform definition against the current construction.
     #[allow(
         clippy::too_many_lines,
@@ -914,6 +977,26 @@ fn projective_error(label: &Label, source: ProjectiveError) -> EvaluationError {
         label: label.clone(),
         source,
     }
+}
+
+fn select_tangent_candidate(
+    label: &Label,
+    candidates: &[(crate::ProjectiveLine, usize)],
+    index: u32,
+) -> Result<crate::ProjectiveLine, EvaluationError> {
+    let mut slot = 0_u32;
+    for (line, multiplicity) in candidates {
+        let multiplicity = u32::try_from(*multiplicity).unwrap_or(u32::MAX);
+        let end = slot.saturating_add(multiplicity);
+        if index > slot && index <= end {
+            return Ok(*line);
+        }
+        slot = end;
+    }
+    Err(projective_error(
+        label,
+        ProjectiveError::IntersectionBranchMissing,
+    ))
 }
 
 fn is_recoverably_undefined(error: &EvaluationError) -> bool {

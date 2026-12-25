@@ -50,6 +50,14 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
                 ));
             }
             intersection_views.push(form);
+        } else if matches!(
+            head,
+            Some("tangent" | "tangent_from_point" | "common_tangent")
+        ) && version < 16
+        {
+            return Err(ProjectError::Invalid(
+                "tangent forms require schema version 16".into(),
+            ));
         } else {
             load_form(&mut project, &form)?;
         }
@@ -236,6 +244,7 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
         "conic_five_points" | "ellipse" | "hyperbola" | "parabola" | "center" => {
             load_conic(project, name, form)
         }
+        "tangent" | "tangent_from_point" | "common_tangent" => load_tangent(project, name, form),
         "circular_arc" | "circular_sector" | "semicircle" => load_arc(project, name, form),
         "filled_polygon" | "polygon_area" | "translated_polygon" => {
             load_polygon(project, name, form)
@@ -566,6 +575,36 @@ fn load_conic(
         "center" => GeoCommand::AddConicCenter {
             label: parse_label(form, 1)?,
             conic: parse_label(form, 2)?,
+        },
+        _ => return Err(unknown_form(name)),
+    };
+    apply(project, command)
+}
+
+fn load_tangent(
+    project: &mut Project,
+    name: &str,
+    form: &[lexpr::Value],
+) -> Result<(), ProjectError> {
+    if form.len() != 5 {
+        return Err(ProjectError::Invalid(format!(
+            "{name} requires exactly four arguments"
+        )));
+    }
+    let index = u32::try_from(integer(&form[4])?)
+        .map_err(|_| ProjectError::Invalid(format!("{name} index must be a positive integer")))?;
+    let command = match name {
+        "tangent" | "tangent_from_point" => GeoCommand::AddTangentFromPoint {
+            label: parse_label(form, 1)?,
+            point: parse_label(form, 2)?,
+            conic: parse_label(form, 3)?,
+            index,
+        },
+        "common_tangent" => GeoCommand::AddCommonTangent {
+            label: parse_label(form, 1)?,
+            first: parse_label(form, 2)?,
+            second: parse_label(form, 3)?,
+            index,
         },
         _ => return Err(unknown_form(name)),
     };

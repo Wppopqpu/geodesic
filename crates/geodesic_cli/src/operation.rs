@@ -91,6 +91,22 @@ pub(crate) enum Operation {
         second: String,
         third: String,
     },
+    AddTangentFromPoint {
+        label: String,
+        point: String,
+        conic: String,
+        /// 1-based canonical tangent candidate slot; defaults to the first.
+        #[arg(default_value_t = 1)]
+        index: u32,
+    },
+    AddCommonTangent {
+        label: String,
+        first: String,
+        second: String,
+        /// 1-based canonical common tangent candidate slot; defaults to the first.
+        #[arg(default_value_t = 1)]
+        index: u32,
+    },
     AddCircularArc {
         label: String,
         center: String,

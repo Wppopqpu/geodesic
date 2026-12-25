@@ -184,6 +184,18 @@ fn operation_command(
             label: json_label(command, "label")?,
             point: complex_point(command)?,
         }),
+        "add_tangent_from_point" | "add_tangent" => Ok(GeoCommand::AddTangentFromPoint {
+            label: json_label(command, "label")?,
+            point: json_label(command, "point")?,
+            conic: json_label(command, "conic")?,
+            index: json_tangent_index(command)?,
+        }),
+        "add_common_tangent" => Ok(GeoCommand::AddCommonTangent {
+            label: json_label(command, "label")?,
+            first: json_label(command, "first")?,
+            second: json_label(command, "second")?,
+            index: json_tangent_index(command)?,
+        }),
         operation => line_command(operation, command),
     }
 }
@@ -582,6 +594,17 @@ fn json_branch(command: &serde_json::Map<String, serde_json::Value>) -> Result<u
             .map(u32::try_from)
             .and_then(Result::ok)
             .ok_or_else(|| "command.branch must be an unsigned integer".to_owned()),
+    }
+}
+
+fn json_tangent_index(command: &serde_json::Map<String, serde_json::Value>) -> Result<u32, String> {
+    match command.get("index").or_else(|| command.get("branch")) {
+        None | Some(serde_json::Value::Null) => Ok(1),
+        Some(value) => value
+            .as_u64()
+            .map(u32::try_from)
+            .and_then(Result::ok)
+            .ok_or_else(|| "command.index must be an unsigned integer".to_owned()),
     }
 }
 

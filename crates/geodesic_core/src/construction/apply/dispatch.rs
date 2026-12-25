@@ -48,9 +48,10 @@ impl Construction {
             GeoCommand::AddConicFivePoints { .. }
             | GeoCommand::AddEllipseFociPoint { .. }
             | GeoCommand::AddHyperbolaFociPoint { .. } => self.apply_conic_points(command),
-            GeoCommand::AddParabolaFocusDirectrix { .. } | GeoCommand::AddConicCenter { .. } => {
-                self.apply_conic_loci(command)
-            }
+            GeoCommand::AddParabolaFocusDirectrix { .. }
+            | GeoCommand::AddConicCenter { .. }
+            | GeoCommand::AddTangentFromPoint { .. }
+            | GeoCommand::AddCommonTangent { .. } => self.apply_conic_loci(command),
             GeoCommand::AddCircularArc { .. }
             | GeoCommand::AddCircularSector { .. }
             | GeoCommand::AddSemicircle { .. } => self.apply_curve(command),

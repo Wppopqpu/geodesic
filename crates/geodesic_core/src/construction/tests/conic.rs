@@ -291,6 +291,126 @@ fn conic_center_stands_in_point_positions() {
 }
 
 #[test]
+fn tangent_objects_select_canonical_point_candidates_and_validate_indices() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "o", 0.0, 0.0);
+    add_point(&mut construction, "a", 1.0, 0.0);
+    add_point(&mut construction, "p", 2.0, 0.0);
+    add_circle(&mut construction, "circle", "o", "a");
+    for (name, index) in [("tangent_1", 1), ("tangent_2", 2)] {
+        construction
+            .apply(GeoCommand::AddTangentFromPoint {
+                label: label(name),
+                point: label("p"),
+                conic: label("circle"),
+                index,
+            })
+            .expect("tangent");
+    }
+    let snapshot = construction.evaluate().expect("evaluation");
+    let Some(GeometricObject::Conic(circle)) = snapshot.object(&label("circle")) else {
+        panic!("circle");
+    };
+    for name in ["tangent_1", "tangent_2"] {
+        let Some(GeometricObject::Line(line)) = snapshot.object(&label(name)) else {
+            panic!("{name}");
+        };
+        let contact = circle.tangent_point(line).expect("contact");
+        assert!(circle.is_incident_with(contact));
+        assert!(line.is_incident_with(contact));
+    }
+    assert!(matches!(
+        construction.apply(GeoCommand::AddTangentFromPoint {
+            label: label("invalid"),
+            point: label("p"),
+            conic: label("circle"),
+            index: 3,
+        }),
+        Err(crate::CommandError::InvalidTangentIndex {
+            index: 3,
+            maximum: 2,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn tangent_on_conic_preserves_double_candidate_slots() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "o", 0.0, 0.0);
+    add_point(&mut construction, "a", 1.0, 0.0);
+    add_circle(&mut construction, "circle", "o", "a");
+    add_point(&mut construction, "touch", 1.0, 0.0);
+    for (name, index) in [("first", 1), ("second", 2)] {
+        construction
+            .apply(GeoCommand::AddTangentFromPoint {
+                label: label(name),
+                point: label("touch"),
+                conic: label("circle"),
+                index,
+            })
+            .expect("tangent");
+    }
+    let snapshot = construction.evaluate().expect("evaluation");
+    let Some(GeometricObject::Line(first)) = snapshot.object(&label("first")) else {
+        panic!("first tangent");
+    };
+    let Some(GeometricObject::Line(second)) = snapshot.object(&label("second")) else {
+        panic!("second tangent");
+    };
+    assert_eq!(first.coefficients(), second.coefficients());
+}
+
+#[test]
+fn common_tangent_objects_expose_four_canonical_circle_candidates() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "o1", 0.0, 0.0);
+    add_point(&mut construction, "o2", 4.0, 0.0);
+    add_point(&mut construction, "a1", 1.0, 0.0);
+    add_point(&mut construction, "a2", 5.0, 0.0);
+    add_circle(&mut construction, "first", "o1", "a1");
+    add_circle(&mut construction, "second", "o2", "a2");
+    for index in 1..=4 {
+        construction
+            .apply(GeoCommand::AddCommonTangent {
+                label: label(&format!("common_{index}")),
+                first: label("first"),
+                second: label("second"),
+                index,
+            })
+            .expect("common tangent");
+    }
+    let snapshot = construction.evaluate().expect("evaluation");
+    let Some(GeometricObject::Conic(first)) = snapshot.object(&label("first")) else {
+        panic!("first circle");
+    };
+    let Some(GeometricObject::Conic(second)) = snapshot.object(&label("second")) else {
+        panic!("second circle");
+    };
+    for index in 1..=4 {
+        let name = label(&format!("common_{index}"));
+        let Some(GeometricObject::Line(line)) = snapshot.object(&name) else {
+            panic!("common tangent {index}");
+        };
+        assert!(first.tangent_point(line).is_ok());
+        assert!(second.tangent_point(line).is_ok());
+    }
+    assert!(matches!(
+        construction.apply(GeoCommand::AddCommonTangent {
+            label: label("invalid_common"),
+            first: label("first"),
+            second: label("second"),
+            index: 5,
+        }),
+        Err(crate::CommandError::InvalidTangentIndex {
+            index: 5,
+            maximum: 4,
+            ..
+        })
+    ));
+}
+
+#[test]
 fn prepared_locus_parameterization_matches_point_at_locus_parameter() {
     let mut construction = Construction::new();
     add_point(&mut construction, "o", 0.0, 0.0);

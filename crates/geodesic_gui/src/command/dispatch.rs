@@ -443,6 +443,34 @@ fn dispatch_conic_loci(
             },
             "center",
         ),
+        "tangent" if matches!(fields.len(), 4 | 5) => apply_relation(
+            construction,
+            GeoCommand::AddTangentFromPoint {
+                label: parse_label(fields[1])?,
+                point: parse_label(fields[2])?,
+                conic: parse_label(fields[3])?,
+                index: fields.get(4).map_or(Ok(1), |index| {
+                    index
+                        .parse()
+                        .map_err(|_| "invalid tangent index".to_owned())
+                })?,
+            },
+            "tangent",
+        ),
+        "common_tangent" if matches!(fields.len(), 4 | 5) => apply_relation(
+            construction,
+            GeoCommand::AddCommonTangent {
+                label: parse_label(fields[1])?,
+                first: parse_label(fields[2])?,
+                second: parse_label(fields[3])?,
+                index: fields.get(4).map_or(Ok(1), |index| {
+                    index
+                        .parse()
+                        .map_err(|_| "invalid tangent index".to_owned())
+                })?,
+            },
+            "common tangent",
+        ),
         _ => return Ok(None),
     };
     Ok(Some(result?))

@@ -340,6 +340,28 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         variadic: false,
     },
     CommandSpec {
+        name: "tangent",
+        usage: "usage: :tangent label point conic [index]",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::Point,
+            ArgKind::Conic,
+            ArgKind::Number,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
+        name: "common_tangent",
+        usage: "usage: :common_tangent label first_conic second_conic [index]",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::Conic,
+            ArgKind::Conic,
+            ArgKind::Number,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
         name: "circular_arc",
         usage: "usage: :circular_arc label center start end",
         arguments: &[

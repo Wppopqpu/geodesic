@@ -458,6 +458,18 @@ pub enum ObjectDefinition {
     ParabolaFocusDirectrix { focus: Label, directrix: Label },
     /// The center of a conic, or its point at infinity for a parabola.
     ConicCenter { conic: Label },
+    /// One canonical tangent line from a point to a conic.
+    TangentFromPoint {
+        point: Label,
+        conic: Label,
+        index: u32,
+    },
+    /// One canonical common tangent line of two conics.
+    CommonTangent {
+        first: Label,
+        second: Label,
+        index: u32,
+    },
     /// A real circular arc with center, start and end points.
     CircularArc {
         center: Label,

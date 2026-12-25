@@ -149,6 +149,20 @@ pub enum GeoCommand {
     },
     /// Adds the center of a conic.
     AddConicCenter { label: Label, conic: Label },
+    /// Adds one canonical tangent from a point to a conic.
+    AddTangentFromPoint {
+        label: Label,
+        point: Label,
+        conic: Label,
+        index: u32,
+    },
+    /// Adds one canonical common tangent of two conics.
+    AddCommonTangent {
+        label: Label,
+        first: Label,
+        second: Label,
+        index: u32,
+    },
     /// Adds a real-affine circular arc, traversed counterclockwise.
     AddCircularArc {
         label: Label,

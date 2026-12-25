@@ -249,7 +249,9 @@ fn definition_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
         | ObjectDefinition::EllipseFociPoint { .. }
         | ObjectDefinition::HyperbolaFociPoint { .. }
         | ObjectDefinition::ParabolaFocusDirectrix { .. }
-        | ObjectDefinition::ConicCenter { .. } => conic_dependencies(definition),
+        | ObjectDefinition::ConicCenter { .. }
+        | ObjectDefinition::TangentFromPoint { .. }
+        | ObjectDefinition::CommonTangent { .. } => conic_dependencies(definition),
         ObjectDefinition::CircularArc { .. }
         | ObjectDefinition::CircularSector { .. }
         | ObjectDefinition::Semicircle { .. } => curve_dependencies(definition),
@@ -314,7 +316,8 @@ fn straight_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
 fn conic_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
     match definition {
         ObjectDefinition::CircleCenterPoint { center, point } => label_set(&[center, point]),
-        ObjectDefinition::CircleDiameter { first, second } => label_set(&[first, second]),
+        ObjectDefinition::CircleDiameter { first, second }
+        | ObjectDefinition::CommonTangent { first, second, .. } => label_set(&[first, second]),
         ObjectDefinition::CircleCenterRadius { center, .. } => label_set(&[center]),
         ObjectDefinition::CircleThreePoints {
             first,
@@ -342,6 +345,7 @@ fn conic_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
             label_set(&[focus, directrix])
         }
         ObjectDefinition::ConicCenter { conic } => label_set(&[conic]),
+        ObjectDefinition::TangentFromPoint { point, conic, .. } => label_set(&[point, conic]),
         _ => unreachable!("definition_dependencies routes only conics here"),
     }
 }
@@ -668,6 +672,20 @@ fn write_relation(output: &mut String, label: &Label, definition: &ObjectDefinit
     match definition {
         ObjectDefinition::LineThrough { first, second } => {
             let _ = write!(output, " (line_through {label} {first} {second})");
+        }
+        ObjectDefinition::TangentFromPoint {
+            point,
+            conic,
+            index,
+        } => {
+            let _ = write!(output, " (tangent {label} {point} {conic} {index})");
+        }
+        ObjectDefinition::CommonTangent {
+            first,
+            second,
+            index,
+        } => {
+            let _ = write!(output, " (common_tangent {label} {first} {second} {index})");
         }
         ObjectDefinition::Intersection {
             first,

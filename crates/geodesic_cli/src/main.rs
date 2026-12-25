@@ -587,6 +587,34 @@ fn apply_circle_operation(
                 third: parse_label(&third)?,
             },
         ),
+        Operation::AddTangentFromPoint {
+            label,
+            point,
+            conic,
+            index,
+        } => apply_relation(
+            project,
+            GeoCommand::AddTangentFromPoint {
+                label: parse_label(&label)?,
+                point: parse_label(&point)?,
+                conic: parse_label(&conic)?,
+                index,
+            },
+        ),
+        Operation::AddCommonTangent {
+            label,
+            first,
+            second,
+            index,
+        } => apply_relation(
+            project,
+            GeoCommand::AddCommonTangent {
+                label: parse_label(&label)?,
+                first: parse_label(&first)?,
+                second: parse_label(&second)?,
+                index,
+            },
+        ),
         operation => apply_arc_operation(project, operation),
     }
 }

@@ -199,6 +199,38 @@ fn dispatches_indexed_intersection_primitives() {
 }
 
 #[test]
+fn dispatches_point_and_common_tangent_primitives_with_indices() {
+    let mut construction = Construction::new();
+    let source = "(geo::point O1 0 0) (geo::point O2 4 0) \
+        (geo::point A1 1 0) (geo::point A2 5 0) \
+        (geo::circle_center_point first O1 A1) \
+        (geo::circle_center_point second O2 A2) \
+        (geo::point P 2 0) (geo::tangent t P first 1) \
+        (geo::common_tangent common first second 4)";
+    assert_eq!(
+        dispatch(source, &mut construction, ScriptLimits::default()).expect("tangent commands"),
+        9,
+    );
+    let snapshot = construction.evaluate().expect("evaluation");
+    assert!(matches!(
+        snapshot.object(&Label::parse("t").expect("label")),
+        Some(geodesic_core::GeometricObject::Line(_))
+    ));
+    assert!(matches!(
+        snapshot.object(&Label::parse("common").expect("label")),
+        Some(geodesic_core::GeometricObject::Line(_))
+    ));
+    assert!(
+        dispatch(
+            "(geo::tangent bad P first 3)",
+            &mut construction,
+            ScriptLimits::default(),
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn moving_a_constrained_circle_center_keeps_its_intersection_branch() {
     use geodesic_core::{GeometricObject, Renderability};
     let mut construction = Construction::new();

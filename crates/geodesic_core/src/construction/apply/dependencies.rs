@@ -33,7 +33,9 @@ pub(super) fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Lab
         | ObjectDefinition::EllipseFociPoint { .. }
         | ObjectDefinition::HyperbolaFociPoint { .. }
         | ObjectDefinition::ParabolaFocusDirectrix { .. }
-        | ObjectDefinition::ConicCenter { .. } => conic_dependencies(definition),
+        | ObjectDefinition::ConicCenter { .. }
+        | ObjectDefinition::TangentFromPoint { .. }
+        | ObjectDefinition::CommonTangent { .. } => conic_dependencies(definition),
         ObjectDefinition::CircularArc { .. }
         | ObjectDefinition::CircularSector { .. }
         | ObjectDefinition::Semicircle { .. } => curve_dependencies(definition),
@@ -98,7 +100,8 @@ fn straight_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
 fn conic_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
     match definition {
         ObjectDefinition::CircleCenterPoint { center, point } => vec![center, point],
-        ObjectDefinition::CircleDiameter { first, second } => vec![first, second],
+        ObjectDefinition::CircleDiameter { first, second }
+        | ObjectDefinition::CommonTangent { first, second, .. } => vec![first, second],
         ObjectDefinition::CircleCenterRadius { center, .. } => vec![center],
         ObjectDefinition::CircleThreePoints {
             first,
@@ -124,6 +127,7 @@ fn conic_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
         } => vec![first_focus, second_focus, point],
         ObjectDefinition::ParabolaFocusDirectrix { focus, directrix } => vec![focus, directrix],
         ObjectDefinition::ConicCenter { conic } => vec![conic],
+        ObjectDefinition::TangentFromPoint { point, conic, .. } => vec![point, conic],
         _ => unreachable!("definition_dependencies routes only conics here"),
     }
 }

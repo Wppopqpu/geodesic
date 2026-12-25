@@ -118,7 +118,10 @@ and broad Classic 6 tool parity are explicitly later milestones.
   only one occurrence. An undefined or nonincident mark is not selected as an
   exclusion for a newly created intersection; an existing remaining
   intersection that explicitly excludes that point remains undefined.
-- Version 15 persists shared intersection branch anchors and ordinary forward,
+- Version 16 persists canonical tangent and common-tangent definitions as
+  stateless 1-based candidate slots; tangent slots expand multiplicity and do
+  not introduce a separate branch-state system. Version 15 persists shared
+  intersection branch anchors and ordinary forward,
   ordinary reverse, and remaining slot orderings. Version 14 ordinary anchors
   are migrated while preserving their numbered branch mapping. Versions 1--13
   initialize ordinary branch identities using the former order, except that

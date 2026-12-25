@@ -139,6 +139,56 @@ impl Construction {
                 self.require_conic(&conic)?;
                 self.insert(label, ObjectDefinition::ConicCenter { conic })
             }
+            GeoCommand::AddTangentFromPoint {
+                label,
+                point,
+                conic,
+                index,
+            } => {
+                self.require_point(&point)?;
+                self.require_conic(&conic)?;
+                let maximum = 2;
+                if index == 0 || index > maximum {
+                    return Err(CommandError::InvalidTangentIndex {
+                        label,
+                        index,
+                        maximum,
+                    });
+                }
+                self.insert(
+                    label,
+                    ObjectDefinition::TangentFromPoint {
+                        point,
+                        conic,
+                        index,
+                    },
+                )
+            }
+            GeoCommand::AddCommonTangent {
+                label,
+                first,
+                second,
+                index,
+            } => {
+                self.require_conic(&first)?;
+                self.require_conic(&second)?;
+                let maximum = 4;
+                if index == 0 || index > maximum {
+                    return Err(CommandError::InvalidTangentIndex {
+                        label,
+                        index,
+                        maximum,
+                    });
+                }
+                self.insert(
+                    label,
+                    ObjectDefinition::CommonTangent {
+                        first,
+                        second,
+                        index,
+                    },
+                )
+            }
             _ => unreachable!("apply_conic_loci receives only locus-defined conic commands"),
         }
     }
