@@ -9,6 +9,10 @@ const SELECTION_EXTRA_PIXELS: f32 = 3.0;
 /// Extra width in logical pixels for stroke halos. Curves need a bolder band
 /// than point markers to read as a highlight.
 const SELECTION_STROKE_EXTRA_PIXELS: f32 = 6.0;
+/// Mark candidates need a stable screen-space stroke at every zoom level.
+pub(super) const MARK_OVERLAY_STROKE_PIXELS: f32 = 3.0;
+/// Screen-space radius for a point candidate in the Mark overlay.
+pub(super) const MARK_OVERLAY_POINT_RADIUS_PIXELS: f32 = 6.0;
 /// Movement beyond this distance turns a secondary-button gesture into a drag,
 /// matching `GeoGebra`'s distinction between a context click and a selection gesture.
 const CONTEXT_MENU_DRAG_THRESHOLD_PIXELS: f32 = 4.0;

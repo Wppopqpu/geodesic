@@ -15,6 +15,7 @@ use crate::path_renderer::PathPainter;
 use crate::state::{
     ActiveTool, GuiState, PaneSlot, PaneView, SelectionRadius, SimilaritySourceChoice, UiPlatform,
 };
+use bevy::color::ColorToComponents;
 use bevy::prelude::Vec2;
 use bevy::render::mesh::{Indices, Mesh, VertexAttributeValues};
 use bevy_egui::egui;
@@ -278,16 +279,16 @@ fn a_canvas_click_can_still_activate_the_other_pane() {
 fn canvas_and_pane_focus_highlights_use_flandre_emphasis_purple() {
     let expected = crate::presentation::egui_color(crate::geodesic_document::flandre::EMPHASIS);
     let context = egui::Context::default();
-    crate::presentation::apply_theme(&context, Some(bevy::window::WindowTheme::Light));
-    assert_eq!(
-        context
-            .style_of(context.theme())
-            .visuals
-            .selection
-            .stroke
-            .color,
-        expected,
-    );
+    for theme in [
+        bevy::window::WindowTheme::Light,
+        bevy::window::WindowTheme::Dark,
+    ] {
+        crate::presentation::apply_theme(&context, Some(theme));
+        let selection = context.style_of(context.theme()).visuals.selection;
+        assert_eq!(selection.stroke.color, expected);
+        assert!((selection.stroke.width - 1.5).abs() < f32::EPSILON);
+        assert_eq!(selection.bg_fill.a(), 112);
+    }
     let actual =
         super::paint::ring_color_for_test(&crate::geodesic_document::ObjectStyle::default(), 1)
             .to_srgba();
@@ -296,6 +297,82 @@ fn canvas_and_pane_focus_highlights_use_flandre_emphasis_purple() {
     assert_eq!(
         (actual.red, actual.green, actual.blue),
         (expected.red, expected.green, expected.blue),
+    );
+    assert!(actual.alpha >= 0.6, "ring alpha is {}", actual.alpha);
+    assert!(
+        super::paint::ring_color_for_test(&crate::geodesic_document::ObjectStyle::default(), 2)
+            .to_srgba()
+            .alpha
+            >= 0.3,
+    );
+}
+
+#[test]
+fn emphasis_has_canvas_contrast_in_both_themes() {
+    let emphasis =
+        crate::presentation::bevy_color(crate::geodesic_document::flandre::EMPHASIS).to_srgba();
+    let luminance = |red: f32, green: f32, blue: f32| {
+        let linear = |channel: f32| {
+            if channel <= 0.04045 {
+                channel / 12.92
+            } else {
+                ((channel + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+    };
+    let foreground = luminance(emphasis.red, emphasis.green, emphasis.blue);
+    for theme in [
+        bevy::window::WindowTheme::Light,
+        bevy::window::WindowTheme::Dark,
+    ] {
+        let background = crate::presentation::canvas_palette(Some(theme))
+            .background
+            .to_srgba();
+        let background = luminance(background.red, background.green, background.blue);
+        let ratio = (foreground.max(background) + 0.05) / (foreground.min(background) + 0.05);
+        assert!(ratio >= 3.0, "{theme:?} contrast ratio: {ratio}");
+    }
+}
+
+#[test]
+fn selected_point_highlight_is_appended_after_its_base_marker() {
+    let label = Label::parse("A").expect("label");
+    let mut state = GuiState::default();
+    state.replace_project(crate::geodesic_io::load("(geodesic 5 (point A 0 0))").expect("project"));
+    state.select_only(label.clone());
+    state.preview_snapshot = state.project.construction.evaluate().ok();
+
+    let mut painter = PathPainter::default();
+    super::paint::paint_scene(
+        &mut painter,
+        &state.scene(),
+        Vec2::splat(200.0),
+        Vec2::ZERO,
+        1.0,
+        crate::presentation::canvas_palette(Some(bevy::window::WindowTheme::Light)),
+        0.0,
+    );
+    let mesh = painter.mesh();
+    let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+    else {
+        panic!("color attribute");
+    };
+    let base = crate::presentation::bevy_color(
+        &crate::geodesic_document::effective_style(&state.project, &label).color,
+    )
+    .to_linear()
+    .to_f32_array();
+    let emphasis = crate::presentation::bevy_color(crate::geodesic_document::flandre::EMPHASIS)
+        .to_linear()
+        .to_f32_array();
+    assert_eq!(&colors[0][..3], &base[..3]);
+    assert!(
+        colors
+            .iter()
+            .skip(1)
+            .any(|color| color[..3] == emphasis[..3]),
+        "highlight vertices must be appended after the base marker",
     );
 }
 

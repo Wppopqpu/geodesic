@@ -389,7 +389,7 @@ pub(crate) fn paint_overlay(
             continue;
         };
         let color = mark_highlight_color(&state.display_style(&label), pulse);
-        hint_disk(painter, affine_to_screen(point, origin, scale), 4.0, color);
+        hint_disk(painter, affine_to_screen(point, origin, scale), color);
     }
     for (label, hint) in tracks {
         if !hint.unmarked {
@@ -519,7 +519,7 @@ fn hint_conic(
             .map(|point| affine_to_screen(point, origin, scale))
             .collect();
         for pair in points.windows(2) {
-            painter.line(pair[0], pair[1], 1.5, color);
+            painter.line(pair[0], pair[1], super::MARK_OVERLAY_STROKE_PIXELS, color);
         }
     }
 }
@@ -551,26 +551,31 @@ fn mark_highlight_color(style: &crate::geodesic_document::ObjectStyle, pulse: f3
 }
 
 fn hint_line(painter: &mut PathPainter, start: Vec2, end: Vec2, color: Color) {
-    painter.line(start, end, 1.5, color);
+    painter.line(start, end, super::MARK_OVERLAY_STROKE_PIXELS, color);
 }
 
-fn hint_disk(painter: &mut PathPainter, center: Vec2, radius: f32, color: Color) {
-    painter.circle(center, radius, 1.5, color);
+fn hint_disk(painter: &mut PathPainter, center: Vec2, color: Color) {
+    painter.circle(
+        center,
+        super::MARK_OVERLAY_POINT_RADIUS_PIXELS,
+        super::MARK_OVERLAY_STROKE_PIXELS,
+        color,
+    );
 }
 
 fn hint_circle(painter: &mut PathPainter, center: Vec2, radius: f32, color: Color) {
-    painter.circle(center, radius, 1.5, color);
+    painter.circle(center, radius, super::MARK_OVERLAY_STROKE_PIXELS, color);
 }
 
 fn hint_arc(painter: &mut PathPainter, center: Vec2, start: Vec2, end: Vec2, color: Color) {
-    painter.arc(center, start, end, 1.5, color);
+    painter.arc(center, start, end, super::MARK_OVERLAY_STROKE_PIXELS, color);
 }
 
 fn hint_sector(painter: &mut PathPainter, center: Vec2, start: Vec2, end: Vec2, color: Color) {
     painter.sector(center, start, end, color.with_alpha(color.alpha() * 0.12));
-    painter.arc(center, start, end, 1.5, color);
-    painter.line(center, start, 1.5, color);
-    painter.line(center, end, 1.5, color);
+    painter.arc(center, start, end, super::MARK_OVERLAY_STROKE_PIXELS, color);
+    painter.line(center, start, super::MARK_OVERLAY_STROKE_PIXELS, color);
+    painter.line(center, end, super::MARK_OVERLAY_STROKE_PIXELS, color);
 }
 
 #[cfg(test)]
@@ -578,8 +583,10 @@ mod tests {
     use super::{IncidenceCandidate, overlay_candidates};
     use crate::geodesic_core::Label;
     use crate::geodesic_document::{MarkKey, MarkKind, MarkOrigin, MarkRelation};
+    use crate::path_renderer::PathPainter;
     use crate::state::{ActiveTool, GuiState, MarkPending};
     use bevy::prelude::Vec2;
+    use bevy::render::mesh::{Mesh, VertexAttributeValues};
 
     fn label(value: &str) -> Label {
         Label::parse(value).expect("valid label")
@@ -660,6 +667,43 @@ mod tests {
         let kept = overlay_candidates(candidates, None);
 
         assert_eq!(keys(&kept), vec![("t1", "A"), ("t1", "B"), ("t2", "A")]);
+    }
+
+    #[test]
+    fn mark_overlay_stroke_and_point_are_large_enough_to_read() {
+        let mut painter = PathPainter::default();
+        super::hint_line(
+            &mut painter,
+            Vec2::new(-50.0, 0.0),
+            Vec2::new(50.0, 0.0),
+            bevy::prelude::Color::WHITE,
+        );
+        let mesh = painter.mesh();
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("position attribute");
+        };
+        let min = positions
+            .iter()
+            .map(|position| position[1])
+            .fold(f32::INFINITY, f32::min);
+        let max = positions
+            .iter()
+            .map(|position| position[1])
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            (max - min - super::super::MARK_OVERLAY_STROKE_PIXELS).abs() < 0.01,
+            "overlay stroke width: {}",
+            max - min,
+        );
+        assert_eq!(super::super::MARK_OVERLAY_POINT_RADIUS_PIXELS, 6.0);
+
+        let alpha =
+            super::mark_highlight_color(&crate::geodesic_document::ObjectStyle::default(), 0.0)
+                .to_srgba()
+                .alpha;
+        assert!(alpha >= 0.5, "mark overlay alpha: {alpha}");
     }
 
     fn manual_tangent_state() -> GuiState {

@@ -146,8 +146,8 @@ pub(crate) fn apply_theme(context: &egui::Context, system_theme: Option<WindowTh
     };
     let emphasis = egui_color(crate::geodesic_document::flandre::EMPHASIS);
     visuals.selection.bg_fill =
-        egui::Color32::from_rgba_unmultiplied(emphasis.r(), emphasis.g(), emphasis.b(), 64);
-    visuals.selection.stroke.color = emphasis;
+        egui::Color32::from_rgba_unmultiplied(emphasis.r(), emphasis.g(), emphasis.b(), 112);
+    visuals.selection.stroke = egui::Stroke::new(1.5, emphasis);
     context.set_visuals(visuals);
 }
 
