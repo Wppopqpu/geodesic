@@ -1,11 +1,13 @@
 #![forbid(unsafe_code)]
 mod operation;
+mod tangent_operation;
 use clap::{Parser, Subcommand};
 use geodesic_core::GeoCommand;
 use geodesic_desktop_shared::{geodesic_core, geodesic_document, geodesic_io, geodesic_svg};
 use operation::Operation;
 use std::fs;
 use std::process::ExitCode;
+use tangent_operation::apply_tangent_at_point;
 
 /// Project math face passed to the PNG rasterizer for any SVG text.
 const MATH_FONT: &[u8] = include_bytes!("../../../assets/fonts/texgyredejavu-math.otf");
@@ -622,6 +624,11 @@ fn apply_conic_operation(
             point,
             conic,
         } => apply_polar(project, &label, &point, &conic),
+        Operation::AddTangentAtPoint {
+            label,
+            point,
+            conic,
+        } => apply_tangent_at_point(project, &label, &point, &conic),
         Operation::AddTangentPoint {
             label,
             tangent,

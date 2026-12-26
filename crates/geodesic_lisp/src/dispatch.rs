@@ -43,10 +43,8 @@ fn parse_command(
     source: &str,
     construction: &Construction,
 ) -> Result<GeoCommand, ScriptError> {
-    let name = fields
-        .first()
-        .ok_or_else(|| ScriptError::Invalid(source.to_owned()))?;
-    match *name {
+    let name = command_name(fields, source)?;
+    match name {
         "geo::translated_polygon"
         | "geo::translate_filled_polygon"
         | "geo::polygon_area"
@@ -73,6 +71,7 @@ fn parse_command(
         | "geo::polar"
         | "geo::polar_from_point"
         | "geo::tangent_point"
+        | "geo::tangent_at_point"
         | "geo::parallel_through"
         | "geo::perpendicular_through"
         | "geo::perpendicular_foot" => parse_line_command(fields, source),
@@ -93,6 +92,13 @@ fn parse_command(
         "geo::etc_center" | "geo::etc_center_extraversion" => parse_etc_command(fields, source),
         _ => Err(ScriptError::Invalid(source.to_owned())),
     }
+}
+
+fn command_name<'a>(fields: &'a [&'a str], source: &str) -> Result<&'a str, ScriptError> {
+    fields
+        .first()
+        .copied()
+        .ok_or_else(|| ScriptError::Invalid(source.to_owned()))
 }
 
 fn parse_etc_command(fields: &[&str], source: &str) -> Result<GeoCommand, ScriptError> {
@@ -423,6 +429,11 @@ fn parse_other_line_command(fields: &[&str], source: &str) -> Result<GeoCommand,
             tangent: script_label(tangent)?,
             conic: script_label(conic)?,
         }),
+        ["geo::tangent_at_point", object, point, conic] => Ok(GeoCommand::AddTangentAtPoint {
+            label: script_label(object)?,
+            point: script_label(point)?,
+            conic: script_label(conic)?,
+        }),
         ["geo::parallel_through", object, point, line] => Ok(GeoCommand::AddParallelThrough {
             label: script_label(object)?,
             point: script_label(point)?,
@@ -667,6 +678,7 @@ fn steel_form(fields: &[&str]) -> Result<String, ScriptError> {
         | "geo::polar"
         | "geo::polar_from_point"
         | "geo::tangent_point"
+        | "geo::tangent_at_point"
         | "geo::parallel_through"
         | "geo::perpendicular_through"
         | "geo::perpendicular_foot"
@@ -873,6 +885,7 @@ fn steel_basic_relation_form(fields: &[&str]) -> Option<String> {
             | "geo::polar"
             | "geo::polar_from_point"
             | "geo::tangent_point"
+            | "geo::tangent_at_point"
             | "geo::circle_center_point"
             | "geo::circle_diameter"
             | "geo::semicircle"),

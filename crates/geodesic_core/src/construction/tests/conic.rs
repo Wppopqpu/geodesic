@@ -361,6 +361,36 @@ fn assert_projective_inverse(snapshot: &crate::GeometrySnapshot) {
 }
 
 #[test]
+fn tangent_at_point_uses_the_conic_polar_and_rejects_external_points() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "o", 0.0, 0.0);
+    add_point(&mut construction, "a", 1.0, 0.0);
+    add_point(&mut construction, "p", 0.0, 1.0);
+    add_point(&mut construction, "q", 2.0, 0.0);
+    add_circle(&mut construction, "circle", "o", "a");
+    construction
+        .apply(GeoCommand::AddTangentAtPoint {
+            label: label("tangent"),
+            point: label("p"),
+            conic: label("circle"),
+        })
+        .expect("tangent at incident point");
+    let snapshot = construction.evaluate().expect("evaluation");
+    let Some(GeometricObject::Line(tangent)) = snapshot.object(&label("tangent")) else {
+        panic!("tangent line");
+    };
+    assert!(tangent.is_incident_with(ProjectivePoint::real_affine(0.0, 1.0)));
+    assert!(matches!(
+        construction.apply(GeoCommand::AddTangentAtPoint {
+            label: label("invalid"),
+            point: label("q"),
+            conic: label("circle"),
+        }),
+        Err(crate::CommandError::PointNotOnConic { .. })
+    ));
+}
+
+#[test]
 fn tangent_point_rejects_an_explicit_non_tangent_line() {
     let mut construction = Construction::new();
     add_point(&mut construction, "o", 0.0, 0.0);

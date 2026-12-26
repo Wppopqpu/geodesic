@@ -148,6 +148,42 @@ fn restores_commands_through_undo_and_redo() {
 }
 
 #[test]
+fn tangent_at_point_is_undoable_and_redoable() {
+    let mut construction = Construction::new();
+    for (name, point) in [
+        ("O", ProjectivePoint::real_affine(0.0, 0.0)),
+        ("A", ProjectivePoint::real_affine(1.0, 0.0)),
+        ("P", ProjectivePoint::real_affine(0.0, 1.0)),
+    ] {
+        construction
+            .apply(GeoCommand::AddPoint {
+                label: label(name),
+                point,
+            })
+            .expect("point");
+    }
+    construction
+        .apply(GeoCommand::AddCircleCenterPoint {
+            label: label("circle"),
+            center: label("O"),
+            point: label("A"),
+        })
+        .expect("circle");
+    construction
+        .apply(GeoCommand::AddTangentAtPoint {
+            label: label("tangent"),
+            point: label("P"),
+            conic: label("circle"),
+        })
+        .expect("tangent");
+    assert!(construction.contains_label(&label("tangent")));
+    construction.undo().expect("undo tangent");
+    assert!(!construction.contains_label(&label("tangent")));
+    construction.redo().expect("redo tangent");
+    assert!(construction.contains_label(&label("tangent")));
+}
+
+#[test]
 fn moves_a_free_point_and_records_the_change() {
     let mut construction = Construction::new();
     construction

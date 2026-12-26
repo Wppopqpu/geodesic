@@ -1478,6 +1478,36 @@ fn point_tangent_slots_round_trip_and_continue_after_motion() {
 }
 
 #[test]
+fn tangent_at_point_round_trips_as_a_distinct_definition() {
+    use geodesic_core::{GeometricObject, Label, ProjectivePoint};
+    let source = "(geodesic 20 \
+        (point O 0 0) (point A 1 0) (point P 0 1) \
+        (circle_center_point c O A) \
+        (tangent_at_point t P c))";
+    let project = load(source).expect("project");
+    let saved = save(&project);
+    assert!(saved.starts_with("(geodesic 20"));
+    assert!(saved.contains("(tangent_at_point t P c)"));
+    let reopened = load(&saved).expect("reload");
+    assert_eq!(save(&reopened), saved);
+    let Some(GeometricObject::Line(line)) = reopened
+        .construction
+        .evaluate()
+        .expect("snapshot")
+        .object(&Label::parse("t").expect("label"))
+    else {
+        panic!("missing tangent");
+    };
+    assert!(line.is_incident_with(ProjectivePoint::real_affine(0.0, 1.0)));
+    assert!(matches!(
+        reopened
+            .construction
+            .definition(&Label::parse("t").expect("label")),
+        Some(geodesic_core::ObjectDefinition::TangentAtPoint { .. })
+    ));
+}
+
+#[test]
 fn coincident_circles_preserve_undefined_branch_anchors_through_reopen() {
     use geodesic_core::{GeoCommand, GeometricObject, ProjectivePoint};
     let mut project = load(

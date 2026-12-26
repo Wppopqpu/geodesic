@@ -203,6 +203,7 @@ impl Construction {
             | ObjectDefinition::PolarFromPoint { .. }
             | ObjectDefinition::TangentPoint { .. }
             | ObjectDefinition::TangentFromPoint { .. }
+            | ObjectDefinition::TangentAtPoint { .. }
             | ObjectDefinition::CommonTangent { .. } => {
                 self.evaluate_conic_or_tangent(label, definition, context)
             }
@@ -496,6 +497,15 @@ impl Construction {
                 ))
             }
             ObjectDefinition::PolarFromPoint { point, conic } => {
+                let point = self.point_dependency(label, point, context)?;
+                let conic = self.conic_dependency(label, conic, context)?;
+                Ok(GeometricObject::Line(
+                    conic
+                        .polar_line(point)
+                        .map_err(|source| projective_error(label, source))?,
+                ))
+            }
+            ObjectDefinition::TangentAtPoint { point, conic } => {
                 let point = self.point_dependency(label, point, context)?;
                 let conic = self.conic_dependency(label, conic, context)?;
                 Ok(GeometricObject::Line(

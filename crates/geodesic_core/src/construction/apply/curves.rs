@@ -137,6 +137,11 @@ impl Construction {
                 point,
                 conic,
             } => self.apply_polar(label, point, conic),
+            GeoCommand::AddTangentAtPoint {
+                label,
+                point,
+                conic,
+            } => self.apply_tangent_at_point(label, point, conic),
             GeoCommand::AddTangentPoint {
                 label,
                 tangent,
@@ -192,6 +197,33 @@ impl Construction {
         self.require_point(&point)?;
         self.require_conic(&conic)?;
         self.insert(label, ObjectDefinition::PolarFromPoint { point, conic })
+    }
+
+    fn apply_tangent_at_point(
+        &mut self,
+        label: Label,
+        point: Label,
+        conic: Label,
+    ) -> Result<(), CommandError> {
+        self.require_point(&point)?;
+        self.require_conic(&conic)?;
+        let incident = self
+            .evaluate()
+            .ok()
+            .and_then(
+                |snapshot| match (snapshot.object(&point), snapshot.object(&conic)) {
+                    (
+                        Some(crate::GeometricObject::Point(point)),
+                        Some(crate::GeometricObject::Conic(conic)),
+                    ) => Some(conic.is_incident_with(point)),
+                    _ => None,
+                },
+            )
+            .unwrap_or(false);
+        if !incident {
+            return Err(CommandError::PointNotOnConic { point, conic });
+        }
+        self.insert(label, ObjectDefinition::TangentAtPoint { point, conic })
     }
 
     fn apply_tangent_point(

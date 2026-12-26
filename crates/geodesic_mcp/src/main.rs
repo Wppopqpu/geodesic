@@ -206,6 +206,7 @@ fn operation_command(
             point: json_label(command, "point")?,
             conic: json_label(command, "conic")?,
         }),
+        "add_tangent_at_point" => tangent_at_point_command(command),
         "add_tangent_point" => Ok(GeoCommand::AddTangentPoint {
             label: json_label(command, "label")?,
             tangent: json_label(command, "tangent")?,
@@ -213,6 +214,16 @@ fn operation_command(
         }),
         operation => line_command(operation, command),
     }
+}
+
+fn tangent_at_point_command(
+    command: &serde_json::Map<String, serde_json::Value>,
+) -> Result<GeoCommand, String> {
+    Ok(GeoCommand::AddTangentAtPoint {
+        label: json_label(command, "label")?,
+        point: json_label(command, "point")?,
+        conic: json_label(command, "conic")?,
+    })
 }
 
 fn complex_point(

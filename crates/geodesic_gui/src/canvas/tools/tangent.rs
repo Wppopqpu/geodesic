@@ -31,7 +31,7 @@ pub(super) fn apply_tangent_click(state: &mut GuiState, world: Vec2, camera_scal
             .iter()
             .find(|label| matches!(snapshot.object(label), Some(GeometricObject::Conic(_))));
         if let (Some(point), Some(conic)) = (point, conic)
-            && !point_has_conic_incidence_mark(&state.project, &snapshot, point)
+            && !point_has_conic_incidence_mark(&state.project, &snapshot, point, conic)
         {
             create_tangent_pair(state, point, conic);
             return;
@@ -109,10 +109,18 @@ fn create_tangent_pair(state: &mut GuiState, first: &Label, second: &Label) {
     };
     match (snapshot.object(first), snapshot.object(second)) {
         (Some(GeometricObject::Point(_)), Some(GeometricObject::Conic(_))) => {
-            create_all_tangents(state, first, second);
+            if point_has_conic_incidence_mark(&state.project, &snapshot, first, second) {
+                create_tangent_at_point(state, first, second);
+            } else {
+                create_all_tangents(state, first, second);
+            }
         }
         (Some(GeometricObject::Conic(_)), Some(GeometricObject::Point(_))) => {
-            create_all_tangents(state, second, first);
+            if point_has_conic_incidence_mark(&state.project, &snapshot, second, first) {
+                create_tangent_at_point(state, second, first);
+            } else {
+                create_all_tangents(state, second, first);
+            }
         }
         (Some(GeometricObject::Conic(_)), Some(GeometricObject::Conic(_))) => {
             create_all_common_tangents(state, first, second);
@@ -260,15 +268,43 @@ pub(super) fn point_has_conic_incidence_mark(
     project: &crate::geodesic_document::Project,
     snapshot: &GeometrySnapshot,
     point: &Label,
+    conic: &Label,
 ) -> bool {
     crate::geodesic_document::merged_marks(project)
         .keys()
         .any(|relation| match relation {
-            crate::geodesic_document::MarkRelation::Incidence(key) if &key.point == point => {
+            crate::geodesic_document::MarkRelation::Incidence(key)
+                if &key.point == point && &key.track == conic =>
+            {
                 matches!(snapshot.object(&key.track), Some(GeometricObject::Conic(_)))
             }
             _ => false,
         })
+}
+
+fn create_tangent_at_point(state: &mut GuiState, point: &Label, conic: &Label) {
+    let Some(label) = next_tool_labels(&state.project.construction, ActiveTool::Tangent, 1)
+        .map(IntoIterator::into_iter)
+        .and_then(|mut labels| labels.next())
+    else {
+        "error: unable to create object labels".clone_into(&mut state.message);
+        return;
+    };
+    match state
+        .project
+        .construction
+        .apply(GeoCommand::AddTangentAtPoint {
+            label: label.clone(),
+            point: point.clone(),
+            conic: conic.clone(),
+        }) {
+        Ok(()) => {
+            state.select_many([label.clone()]);
+            state.message = format!("created tangent {label}");
+            state.sync_lisp_draft();
+        }
+        Err(error) => state.message = format!("error: {error}"),
+    }
 }
 
 pub(super) fn canonical_tangent_slots(
@@ -761,6 +797,82 @@ mod tests {
                     ObjectDefinition::TangentFromPoint { .. }
                 )),
             "the ambiguous first hit must not construct a tangent",
+        );
+    }
+
+    #[test]
+    fn marked_point_on_conic_creates_tangent_at_point_definition() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            crate::geodesic_io::load(
+                "(geodesic 20 \
+                 (point O 0 0) (point A 1 0) (point P 0 1) \
+                 (circle_center_point c O A) (mark c P ignored))",
+            )
+            .expect("project"),
+        );
+        state.active_tool = ActiveTool::Tangent;
+        state.tool_inputs.push(Label::parse("P").expect("point"));
+        assert_eq!(
+            crate::canvas::tools::tool_point_preview(&state.scene(), Vec2::new(0.0, 1.0), 0.01),
+            vec![ProjectivePoint::real_affine(0.0, 1.0)],
+        );
+        let snapshot = state.project.construction.evaluate().expect("snapshot");
+        apply_tangent_label(&mut state, &snapshot, Label::parse("c").expect("conic"));
+        assert!(
+            state
+                .project
+                .construction
+                .definitions()
+                .any(|(_, definition)| {
+                    matches!(definition, ObjectDefinition::TangentAtPoint { .. })
+                }),
+        );
+        assert!(
+            !state
+                .project
+                .construction
+                .definitions()
+                .any(|(_, definition)| {
+                    matches!(definition, ObjectDefinition::TangentFromPoint { .. })
+                }),
+        );
+    }
+
+    #[test]
+    fn unmarked_point_on_conic_keeps_candidate_tangent_definitions() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            crate::geodesic_io::load(
+                "(geodesic 20 \
+                 (point O 0 0) (point A 1 0) (point P 2 0) \
+                 (circle_center_point c O A))",
+            )
+            .expect("project"),
+        );
+        state.active_tool = ActiveTool::Tangent;
+        state.tool_inputs.push(Label::parse("P").expect("point"));
+        let snapshot = state.project.construction.evaluate().expect("snapshot");
+        apply_tangent_label(&mut state, &snapshot, Label::parse("c").expect("conic"));
+        assert_eq!(
+            state
+                .project
+                .construction
+                .definitions()
+                .filter(|(_, definition)| {
+                    matches!(definition, ObjectDefinition::TangentFromPoint { .. })
+                })
+                .count(),
+            2,
+        );
+        assert!(
+            !state
+                .project
+                .construction
+                .definitions()
+                .any(|(_, definition)| {
+                    matches!(definition, ObjectDefinition::TangentAtPoint { .. })
+                })
         );
     }
 }

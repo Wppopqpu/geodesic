@@ -51,7 +51,8 @@ pub fn automatic_tangency_marks(construction: &Construction) -> BTreeSet<MarkRel
     let mut marks = BTreeSet::new();
     for (label, definition) in construction.definitions() {
         let pairs = match definition {
-            ObjectDefinition::TangentFromPoint { conic, .. } => {
+            ObjectDefinition::TangentAtPoint { conic, .. }
+            | ObjectDefinition::TangentFromPoint { conic, .. } => {
                 vec![(label, conic)]
             }
             ObjectDefinition::CommonTangent { first, second, .. } => {
@@ -161,6 +162,7 @@ fn collect_definition_marks(
         | Def::PerpendicularThrough { point, .. }
         | Def::EllipseFociPoint { point, .. }
         | Def::HyperbolaFociPoint { point, .. }
+        | Def::TangentAtPoint { point, .. }
         | Def::TangentFromPoint { point, .. } => push(marks, label, point),
         Def::Segment { start, end }
         | Def::Vector { start, end }

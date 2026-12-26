@@ -84,6 +84,7 @@ impl StyleCategory {
             ObjectDefinition::FreeLine(_)
             | ObjectDefinition::LineThrough { .. }
             | ObjectDefinition::PolarFromPoint { .. }
+            | ObjectDefinition::TangentAtPoint { .. }
             | ObjectDefinition::TangentFromPoint { .. }
             | ObjectDefinition::CommonTangent { .. }
             | ObjectDefinition::ParallelThrough { .. }

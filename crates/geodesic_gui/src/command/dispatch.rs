@@ -443,7 +443,7 @@ fn dispatch_conic_loci(
             },
             "center",
         ),
-        "pole" | "polar" | "tangent_point" | "tangent" | "common_tangent" => {
+        "pole" | "polar" | "tangent_point" | "tangent_at_point" | "tangent" | "common_tangent" => {
             dispatch_conic_relation(construction, command, fields)?
         }
         _ => return Ok(None),
@@ -483,6 +483,15 @@ fn dispatch_conic_relation(
                 conic: parse_label(fields[3])?,
             },
             "tangent point",
+        ),
+        "tangent_at_point" if fields.len() == 4 => apply_relation(
+            construction,
+            GeoCommand::AddTangentAtPoint {
+                label: parse_label(fields[1])?,
+                point: parse_label(fields[2])?,
+                conic: parse_label(fields[3])?,
+            },
+            "tangent at point",
         ),
         "tangent" | "common_tangent" if matches!(fields.len(), 4 | 5) => {
             dispatch_tangent_relation(construction, command, fields)?

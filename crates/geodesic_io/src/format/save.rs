@@ -295,6 +295,7 @@ fn definition_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
         | ObjectDefinition::ConicCenter { .. }
         | ObjectDefinition::PoleFromLine { .. }
         | ObjectDefinition::PolarFromPoint { .. }
+        | ObjectDefinition::TangentAtPoint { .. }
         | ObjectDefinition::TangentPoint { .. }
         | ObjectDefinition::TangentFromPoint { .. }
         | ObjectDefinition::CommonTangent { .. } => conic_dependencies(definition),
@@ -397,6 +398,7 @@ fn conic_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
             conic,
         } => label_set(&[line, conic]),
         ObjectDefinition::PolarFromPoint { point, conic }
+        | ObjectDefinition::TangentAtPoint { point, conic }
         | ObjectDefinition::TangentFromPoint { point, conic, .. } => label_set(&[point, conic]),
         _ => unreachable!("definition_dependencies routes only conics here"),
     }
@@ -470,6 +472,7 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
         | ObjectDefinition::ConicCenter { .. }
         | ObjectDefinition::PoleFromLine { .. }
         | ObjectDefinition::PolarFromPoint { .. }
+        | ObjectDefinition::TangentAtPoint { .. }
         | ObjectDefinition::TangentPoint { .. } => write_conic(output, label, definition),
         ObjectDefinition::CircularArc { .. }
         | ObjectDefinition::CircularSector { .. }
@@ -704,16 +707,29 @@ fn write_conic(output: &mut String, label: &Label, definition: &ObjectDefinition
         ObjectDefinition::ConicCenter { conic } => {
             let _ = write!(output, " (center {label} {conic})");
         }
+        ObjectDefinition::PoleFromLine { .. }
+        | ObjectDefinition::PolarFromPoint { .. }
+        | ObjectDefinition::TangentAtPoint { .. }
+        | ObjectDefinition::TangentPoint { .. } => write_duality(output, label, definition),
+        _ => unreachable!("write_definition routes only conics here"),
+    }
+}
+
+fn write_duality(output: &mut String, label: &Label, definition: &ObjectDefinition) {
+    match definition {
         ObjectDefinition::PoleFromLine { line, conic } => {
             let _ = write!(output, " (pole {label} {line} {conic})");
         }
         ObjectDefinition::PolarFromPoint { point, conic } => {
             let _ = write!(output, " (polar {label} {point} {conic})");
         }
+        ObjectDefinition::TangentAtPoint { point, conic } => {
+            let _ = write!(output, " (tangent_at_point {label} {point} {conic})");
+        }
         ObjectDefinition::TangentPoint { tangent, conic } => {
             let _ = write!(output, " (tangent_point {label} {tangent} {conic})");
         }
-        _ => unreachable!("write_definition routes only conics here"),
+        _ => unreachable!("write_duality routes only dual definitions"),
     }
 }
 

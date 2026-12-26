@@ -163,6 +163,12 @@ pub enum GeoCommand {
         point: Label,
         conic: Label,
     },
+    /// Adds the tangent line at a point incident with a conic.
+    AddTangentAtPoint {
+        label: Label,
+        point: Label,
+        conic: Label,
+    },
     /// Adds the contact point of a tangent line and conic.
     AddTangentPoint {
         label: Label,

@@ -463,6 +463,8 @@ pub enum ObjectDefinition {
     PoleFromLine { line: Label, conic: Label },
     /// The polar line of a point with respect to a non-degenerate conic.
     PolarFromPoint { point: Label, conic: Label },
+    /// The tangent line at a point incident with a non-degenerate conic.
+    TangentAtPoint { point: Label, conic: Label },
     /// The contact point of a marked or explicit tangent line and conic.
     TangentPoint { tangent: Label, conic: Label },
     /// One canonical tangent line from a point to a conic.

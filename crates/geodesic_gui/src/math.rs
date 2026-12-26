@@ -347,6 +347,7 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
         | Def::ConicCenter { .. }
         | Def::PoleFromLine { .. }
         | Def::PolarFromPoint { .. }
+        | Def::TangentAtPoint { .. }
         | Def::TangentPoint { .. }
         | Def::TangentFromPoint { .. }
         | Def::CommonTangent { .. } => conic_latex(definition),
@@ -469,8 +470,23 @@ fn conic_latex(definition: &ObjectDefinition) -> String {
             call("Parabola", &[focus, directrix])
         }
         ObjectDefinition::ConicCenter { conic } => call("Center", &[conic]),
+        ObjectDefinition::PoleFromLine { .. }
+        | ObjectDefinition::PolarFromPoint { .. }
+        | ObjectDefinition::TangentAtPoint { .. }
+        | ObjectDefinition::TangentPoint { .. }
+        | ObjectDefinition::TangentFromPoint { .. }
+        | ObjectDefinition::CommonTangent { .. } => tangent_latex(definition),
+        _ => unreachable!("conic_latex receives only conic definitions"),
+    }
+}
+
+fn tangent_latex(definition: &ObjectDefinition) -> String {
+    match definition {
         ObjectDefinition::PoleFromLine { line, conic } => call("Pole", &[line, conic]),
         ObjectDefinition::PolarFromPoint { point, conic } => call("Polar", &[point, conic]),
+        ObjectDefinition::TangentAtPoint { point, conic } => {
+            call("TangentAtPoint", &[point, conic])
+        }
         ObjectDefinition::TangentPoint { tangent, conic } => {
             call("TangentPoint", &[tangent, conic])
         }
@@ -494,7 +510,7 @@ fn conic_latex(definition: &ObjectDefinition) -> String {
             label_latex(second),
             index,
         ),
-        _ => unreachable!("conic_latex receives only conic definitions"),
+        _ => unreachable!("tangent_latex receives only tangent definitions"),
     }
 }
 

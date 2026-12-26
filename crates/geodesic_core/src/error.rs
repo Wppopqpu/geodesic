@@ -166,6 +166,9 @@ pub enum CommandError {
         index: u32,
         maximum: u32,
     },
+    /// A tangent-at-point command references a point outside its conic.
+    #[error("point `{point}` is not incident with conic `{conic}`")]
+    PointNotOnConic { point: Label, conic: Label },
 }
 
 /// Failure while evaluating a construction definition.

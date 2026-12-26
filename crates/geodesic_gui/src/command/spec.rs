@@ -358,6 +358,12 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         variadic: false,
     },
     CommandSpec {
+        name: "tangent_at_point",
+        usage: "usage: :tangent_at_point label point conic",
+        arguments: &[ArgKind::NewLabel, ArgKind::Point, ArgKind::Conic],
+        variadic: false,
+    },
+    CommandSpec {
         name: "tangent",
         usage: "usage: :tangent label point conic [index]",
         arguments: &[

@@ -180,6 +180,7 @@ fn check_form_version(head: Option<&str>, version: i64) -> Result<(), ProjectErr
             18,
             "pole, polar, and tangent point forms require schema version 18",
         ),
+        Some("tangent_at_point") => (20, "tangent-at-point forms require schema version 20"),
         _ => return Ok(()),
     };
     if version < minimum {
@@ -445,7 +446,9 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
             load_conic(project, name, form)
         }
         "tangent" | "tangent_from_point" | "common_tangent" => load_tangent(project, name, form),
-        "pole" | "polar" | "tangent_point" => load_duality(project, name, form),
+        "pole" | "polar" | "tangent_point" | "tangent_at_point" => {
+            load_duality(project, name, form)
+        }
         "circular_arc" | "circular_sector" | "semicircle" => load_arc(project, name, form),
         "filled_polygon" | "polygon_area" | "translated_polygon" => {
             load_polygon(project, name, form)
@@ -836,6 +839,11 @@ fn load_duality(
         "tangent_point" => GeoCommand::AddTangentPoint {
             label: parse_label(form, 1)?,
             tangent: parse_label(form, 2)?,
+            conic: parse_label(form, 3)?,
+        },
+        "tangent_at_point" => GeoCommand::AddTangentAtPoint {
+            label: parse_label(form, 1)?,
+            point: parse_label(form, 2)?,
             conic: parse_label(form, 3)?,
         },
         _ => return Err(unknown_form(name)),

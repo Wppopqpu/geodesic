@@ -117,6 +117,11 @@ pub(crate) enum Operation {
         point: String,
         conic: String,
     },
+    AddTangentAtPoint {
+        label: String,
+        point: String,
+        conic: String,
+    },
     AddTangentPoint {
         label: String,
         tangent: String,

@@ -36,6 +36,7 @@ pub(super) fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Lab
         | ObjectDefinition::ConicCenter { .. }
         | ObjectDefinition::PoleFromLine { .. }
         | ObjectDefinition::PolarFromPoint { .. }
+        | ObjectDefinition::TangentAtPoint { .. }
         | ObjectDefinition::TangentPoint { .. }
         | ObjectDefinition::TangentFromPoint { .. }
         | ObjectDefinition::CommonTangent { .. } => conic_dependencies(definition),
@@ -136,6 +137,7 @@ fn conic_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
             conic,
         } => vec![line, conic],
         ObjectDefinition::PolarFromPoint { point, conic }
+        | ObjectDefinition::TangentAtPoint { point, conic }
         | ObjectDefinition::TangentFromPoint { point, conic, .. } => vec![point, conic],
         _ => unreachable!("definition_dependencies routes only conics here"),
     }
@@ -193,6 +195,7 @@ pub(super) fn is_supporting_line(definition: &ObjectDefinition) -> bool {
             | ObjectDefinition::AngleBisector { .. }
             | ObjectDefinition::LineAngleBisector { .. }
             | ObjectDefinition::PolarFromPoint { .. }
+            | ObjectDefinition::TangentAtPoint { .. }
             | ObjectDefinition::TangentFromPoint { .. }
             | ObjectDefinition::CommonTangent { .. }
             | ObjectDefinition::Segment { .. }

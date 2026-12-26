@@ -52,6 +52,7 @@ impl Construction {
             | GeoCommand::AddConicCenter { .. }
             | GeoCommand::AddPoleFromLine { .. }
             | GeoCommand::AddPolarFromPoint { .. }
+            | GeoCommand::AddTangentAtPoint { .. }
             | GeoCommand::AddTangentPoint { .. }
             | GeoCommand::AddTangentFromPoint { .. }
             | GeoCommand::AddCommonTangent { .. } => self.apply_conic_loci(command),

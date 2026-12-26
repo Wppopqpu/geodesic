@@ -47,11 +47,11 @@ fn tangent_tool_preview(
         return Vec::new();
     };
     match (snapshot.object(&first), snapshot.object(&second)) {
-        (Some(GeometricObject::Point(_point)), Some(GeometricObject::Conic(conic))) => {
-            point_tangent_preview(state, &snapshot, &first, &second, &conic)
+        (Some(GeometricObject::Point(point)), Some(GeometricObject::Conic(conic))) => {
+            point_tangent_preview(state, &snapshot, &first, &second, point, &conic)
         }
-        (Some(GeometricObject::Conic(conic)), Some(GeometricObject::Point(_point))) => {
-            point_tangent_preview(state, &snapshot, &second, &first, &conic)
+        (Some(GeometricObject::Conic(conic)), Some(GeometricObject::Point(point))) => {
+            point_tangent_preview(state, &snapshot, &second, &first, point, &conic)
         }
         (Some(GeometricObject::Conic(_)), Some(GeometricObject::Conic(_))) => {
             common_tangent_preview(state, &snapshot, &first, &second)
@@ -80,7 +80,7 @@ fn tangent_preview_pair(
     let conic = candidates
         .iter()
         .find(|label| matches!(snapshot.object(label), Some(GeometricObject::Conic(_))))?;
-    (!point_has_conic_incidence_mark(&state.project, snapshot, point))
+    (!point_has_conic_incidence_mark(&state.project, snapshot, point, conic))
         .then(|| (point.clone(), conic.clone()))
 }
 
@@ -112,8 +112,12 @@ fn point_tangent_preview(
     snapshot: &crate::geodesic_core::GeometrySnapshot,
     point_label: &crate::geodesic_core::Label,
     conic_label: &crate::geodesic_core::Label,
+    point: ProjectivePoint,
     conic: &crate::geodesic_core::ComplexProjectiveConic,
 ) -> Vec<ProjectivePoint> {
+    if point_has_conic_incidence_mark(&state.project, snapshot, point_label, conic_label) {
+        return vec![point];
+    }
     let Ok(mut slots) = canonical_tangent_slots(snapshot, point_label, conic_label) else {
         return Vec::new();
     };
