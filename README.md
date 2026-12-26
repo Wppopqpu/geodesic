@@ -72,6 +72,15 @@ scripts/android.sh run     # install and launch on a connected device
 scripts/android.sh log     # filtered logcat
 ```
 
+To create Linux and Android distribution artifacts together:
+
+```bash
+bash scripts/release.sh dist/geodesic-release
+```
+
+The Android artifact is currently debug-signed; release signing is a separate
+configuration step.
+
 See `docs/agents/maintenance.md` for toolchain paths, environment variables
 and the manual commands.
 

@@ -60,6 +60,20 @@ This workflow is Linux-only; macOS and Windows packaging is not yet provided.
 The directory is a local staging artifact, not a redistribution approval:
 the embedded ETC archive's redistribution rights are still unverified.
 
+To create one distribution directory containing both platform artifacts, run:
+
+```bash
+bash scripts/release.sh NEW_DIRECTORY
+```
+
+The script derives the version from the workspace, verifies that Android's
+`versionName` matches it, creates
+`geodesic-VERSION-linux-x86_64.tar.gz`, builds the arm64 APK through
+`scripts/android.sh`, and writes `SHA256SUMS` plus `RELEASE-MANIFEST.txt`.
+The Android artifact is explicitly named `android-arm64-debug.apk` because
+release signing is not configured; this script does not claim to produce a
+production-signed APK. The destination must not already exist.
+
 ## Dylint
 
 `cargo dylint --all -- --all-targets` runs the perfectionist lints configured in
