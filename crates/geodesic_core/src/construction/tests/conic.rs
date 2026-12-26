@@ -1,5 +1,5 @@
 use super::*;
-use crate::ComplexProjectiveConic;
+use crate::{ComplexProjectiveConic, Renderability, TangentSide};
 
 fn equivalent_lines(first: ProjectiveLine, second: ProjectiveLine) -> bool {
     let first = first.coefficients();
@@ -464,6 +464,60 @@ fn point_tangent_branches_continue_through_real_and_complex_previews() {
     assert!(construction.evaluate().is_ok());
 }
 
+#[test]
+fn point_tangent_branches_restore_their_number_after_complex_state() {
+    let mut through_complex = point_tangent_construction();
+    let initial = through_complex.evaluate().expect("initial evaluation");
+    let initial = ["first", "second"].map(|name| {
+        let Some(GeometricObject::Line(line)) = initial.object(&label(name)) else {
+            panic!("{name} tangent");
+        };
+        line
+    });
+    through_complex
+        .apply(GeoCommand::MovePoint {
+            label: label("p"),
+            point: ProjectivePoint::real_affine(0.5, 0.0),
+        })
+        .expect("move inside circle");
+    let complex = through_complex.evaluate().expect("complex evaluation");
+    for name in ["first", "second"] {
+        let Some(GeometricObject::Line(line)) = complex.object(&label(name)) else {
+            panic!("{name} tangent");
+        };
+        assert_eq!(line.renderability(), Renderability::NonReal);
+    }
+    through_complex
+        .apply(GeoCommand::MovePoint {
+            label: label("p"),
+            point: ProjectivePoint::real_affine(1.8, 0.0),
+        })
+        .expect("move back outside circle");
+    let restored = through_complex.evaluate().expect("restored evaluation");
+
+    let mut direct = point_tangent_construction();
+    direct
+        .apply(GeoCommand::MovePoint {
+            label: label("p"),
+            point: ProjectivePoint::real_affine(1.8, 0.0),
+        })
+        .expect("direct move");
+    let direct = direct.evaluate().expect("direct evaluation");
+    for (name, expected) in ["first", "second"].into_iter().zip(initial) {
+        let Some(GeometricObject::Line(restored)) = restored.object(&label(name)) else {
+            panic!("{name} restored tangent");
+        };
+        let Some(GeometricObject::Line(direct)) = direct.object(&label(name)) else {
+            panic!("{name} direct tangent");
+        };
+        assert!(
+            equivalent_lines(restored, direct),
+            "{name} swapped after complex state",
+        );
+        assert!(!equivalent_lines(restored, expected), "{name} did not move");
+    }
+}
+
 fn point_tangent_construction() -> Construction {
     let mut construction = Construction::new();
     add_point(&mut construction, "o", 0.0, 0.0);
@@ -643,6 +697,112 @@ fn common_tangent_objects_expose_four_canonical_circle_candidates() {
             ..
         })
     ));
+}
+
+#[test]
+fn common_tangent_branches_keep_outer_inner_identity_through_complex_state() {
+    let mut construction = common_fixed_circle_tangents();
+    let candidates = common_tangent_candidates(&construction);
+    assert!(
+        candidates[..2]
+            .iter()
+            .all(|candidate| candidate.side == TangentSide::Outer),
+    );
+    assert!(
+        candidates[2..]
+            .iter()
+            .all(|candidate| candidate.side == TangentSide::Inner),
+    );
+    let initial = common_tangent_lines(&construction);
+    construction
+        .apply(GeoCommand::MovePoint {
+            label: label("o2"),
+            point: ProjectivePoint::real_affine(1.5, 0.0),
+        })
+        .expect("move to complex inner tangents");
+    assert_complex_common_tangents(&construction);
+    construction
+        .apply(GeoCommand::MovePoint {
+            label: label("o2"),
+            point: ProjectivePoint::real_affine(4.0, 0.0),
+        })
+        .expect("move back to separated circles");
+    for (index, expected) in (1..=4).zip(initial) {
+        let actual = common_tangent_lines(&construction)[index - 1];
+        assert!(
+            equivalent_lines(actual, expected),
+            "branch {index} changed family",
+        );
+    }
+}
+
+fn common_fixed_circle_tangents() -> Construction {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "o1", 0.0, 0.0);
+    add_point(&mut construction, "o2", 4.0, 0.0);
+    construction
+        .apply(GeoCommand::AddCircleCenterRadius {
+            label: label("first"),
+            center: label("o1"),
+            radius: 1.0,
+        })
+        .expect("first circle");
+    construction
+        .apply(GeoCommand::AddCircleCenterRadius {
+            label: label("second"),
+            center: label("o2"),
+            radius: 1.0,
+        })
+        .expect("second circle");
+    for index in 1..=4 {
+        construction
+            .apply(GeoCommand::AddCommonTangent {
+                label: label(&format!("common_{index}")),
+                first: label("first"),
+                second: label("second"),
+                index,
+            })
+            .expect("common tangent");
+    }
+    construction
+}
+
+fn common_tangent_candidates(construction: &Construction) -> Vec<crate::TangentCandidate> {
+    let snapshot = construction.evaluate().expect("evaluation");
+    let Some(GeometricObject::Conic(first)) = snapshot.object(&label("first")) else {
+        panic!("first circle");
+    };
+    let Some(GeometricObject::Conic(second)) = snapshot.object(&label("second")) else {
+        panic!("second circle");
+    };
+    first
+        .common_tangent_candidates(&second)
+        .expect("candidates")
+}
+
+fn common_tangent_lines(construction: &Construction) -> Vec<ProjectiveLine> {
+    let snapshot = construction.evaluate().expect("evaluation");
+    (1..=4)
+        .map(|index| {
+            let Some(GeometricObject::Line(line)) =
+                snapshot.object(&label(&format!("common_{index}")))
+            else {
+                panic!("common tangent {index}");
+            };
+            line
+        })
+        .collect()
+}
+
+fn assert_complex_common_tangents(construction: &Construction) {
+    let snapshot = construction.evaluate().expect("complex evaluation");
+    for index in 3..=4 {
+        let Some(GeometricObject::Line(line)) = snapshot.object(&label(&format!("common_{index}")))
+        else {
+            panic!("complex common tangent {index}");
+        };
+        assert_eq!(line.renderability(), Renderability::NonReal);
+    }
 }
 
 #[test]

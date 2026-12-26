@@ -6,7 +6,7 @@ use super::cache::IntersectionSolutions;
 use super::errors::projective_error;
 use crate::{
     Construction, EvaluationError, GeometricObject, Label, ObjectDefinition, ProjectiveError,
-    ProjectivePoint,
+    ProjectivePoint, Renderability,
 };
 
 #[derive(Clone, Copy)]
@@ -164,9 +164,8 @@ impl Construction {
     /// Each excluded label resolves to a point and consumes the currently
     /// nearest unconsumed occurrence. Numbers are positions in the pair's
     /// stable remaining view before exclusions, not ordinary branch numbers.
-    /// Finite real points are matched by Euclidean distance; other projective
-    /// points use a phase-invariant homogeneous distance. An undefined
-    /// exclusion is an error.
+    /// All projective points are matched by the same phase-invariant
+    /// homogeneous distance. An undefined exclusion is an error.
     ///
     /// # Errors
     ///
@@ -427,13 +426,27 @@ fn order_intersection_roots(
     second: SupportingLocus,
     mut roots: Vec<(ProjectivePoint, usize)>,
 ) -> Vec<ProjectivePoint> {
-    roots.sort_by(|(left, _), (right, _)| {
-        crate::projective::compare_points_by_category(left, right)
-    });
+    roots.sort_by(|(left, _), (right, _)| compare_intersection_points(left, right));
     let mut solutions: Vec<_> = roots
         .into_iter()
         .flat_map(|(point, multiplicity)| std::iter::repeat_n(point, multiplicity))
         .collect();
     solutions.sort_by_key(|point| !(first.contains(*point) && second.contains(*point)));
     solutions
+}
+
+/// Gives finite real roots a deterministic affine order before continuity
+/// matching takes over. Other projective categories retain the CP2 category
+/// order and normalized-coordinate tie-breaker.
+fn compare_intersection_points(
+    left: &ProjectivePoint,
+    right: &ProjectivePoint,
+) -> std::cmp::Ordering {
+    match (left.renderability(), right.renderability()) {
+        (Renderability::Renderable(left), Renderability::Renderable(right)) => left
+            .x
+            .total_cmp(&right.x)
+            .then_with(|| left.y.total_cmp(&right.y)),
+        _ => crate::projective::compare_points_by_category(left, right),
+    }
 }

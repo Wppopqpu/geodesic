@@ -36,5 +36,5 @@ pub(super) fn stable_point_tangent_candidates(
         .point_tangents
         .entry((point_label.clone(), conic_label.clone()))
         .or_default()
-        .assign_projective_lines(&lines, None, 2))
+        .assign_projective_lines(&lines, 2))
 }

@@ -1003,14 +1003,6 @@ pub(super) fn paint_line(
     let style = state.display_style(label);
     let width = line_width_pixels(style.line_width);
     if let Some((start, end)) = visible {
-        for ring in (1..=highlight_rings(state, label)).rev() {
-            painter.line(
-                start,
-                end,
-                ring_width(width, ring),
-                ring_color(&style, ring),
-            );
-        }
         paint_styled_line(
             painter,
             start,
@@ -1019,6 +1011,14 @@ pub(super) fn paint_line(
             canvas_color(&style),
             style.line_pattern,
         );
+        for ring in (1..=highlight_rings(state, label)).rev() {
+            painter.line(
+                start,
+                end,
+                ring_width(width, ring),
+                ring_color(&style, ring),
+            );
+        }
     }
     let segments = super::extent::hidden_line_segments(
         &state.project,

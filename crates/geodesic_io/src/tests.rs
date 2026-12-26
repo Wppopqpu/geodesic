@@ -619,6 +619,81 @@ fn common_tangent_state_survives_preview_undo_and_redo_save() {
 }
 
 #[test]
+fn common_tangent_branches_survive_real_complex_real_preview_and_reload() {
+    use geodesic_core::{GeoCommand, ProjectivePoint};
+
+    let mut project = load(&fixed_common_tangent_source()).expect("project");
+    let initial = common_tangent_lines(&project);
+    let move_inside = GeoCommand::MovePoint {
+        label: Label::parse("O2").expect("label"),
+        point: ProjectivePoint::real_affine(1.5, 0.0),
+    };
+    let preview = project
+        .construction
+        .preview_construction(move_inside.clone(), None)
+        .expect("complex preview");
+    assert_complex_common_tangent_preview(&preview);
+    project
+        .construction
+        .apply_with_preview(move_inside, &preview)
+        .expect("commit complex preview");
+    project
+        .construction
+        .apply(GeoCommand::MovePoint {
+            label: Label::parse("O2").expect("label"),
+            point: ProjectivePoint::real_affine(4.0, 0.0),
+        })
+        .expect("restore separated circles");
+    let restored = common_tangent_lines(&project);
+    assert!(
+        initial
+            .iter()
+            .zip(&restored)
+            .all(|(before, after)| equivalent_lines(*before, *after)),
+        "branches changed after the real/complex/real preview chain",
+    );
+
+    let saved = save(&project);
+    let reopened = load(&saved).expect("reload");
+    let reopened_lines = common_tangent_lines(&reopened);
+    assert!(
+        restored
+            .iter()
+            .zip(reopened_lines)
+            .all(|(before, after)| equivalent_lines(*before, after)),
+        "branch anchors changed after reload",
+    );
+}
+
+fn fixed_common_tangent_source() -> String {
+    format!(
+        "(geodesic {} \
+          (point O1 0 0) (point O2 4 0) \
+          (circle_center_radius first O1 1) \
+          (circle_center_radius second O2 1) \
+          (common_tangent common_1 first second 1) \
+          (common_tangent common_2 first second 2) \
+          (common_tangent common_3 first second 3) \
+          (common_tangent common_4 first second 4))",
+        crate::SCHEMA_VERSION,
+    )
+}
+
+fn assert_complex_common_tangent_preview(construction: &geodesic_core::Construction) {
+    use geodesic_core::Renderability;
+
+    let snapshot = construction.evaluate().expect("complex preview snapshot");
+    for index in 3..=4 {
+        let Some(geodesic_core::GeometricObject::Line(line)) =
+            snapshot.object(&Label::parse(format!("common_{index}")).expect("label"))
+        else {
+            panic!("complex common tangent {index}");
+        };
+        assert_eq!(line.renderability(), Renderability::NonReal);
+    }
+}
+
+#[test]
 fn malformed_common_tangent_states_are_rejected() {
     let definitions = common_tangent_source(crate::SCHEMA_VERSION, 4.0);
     let definitions = definitions

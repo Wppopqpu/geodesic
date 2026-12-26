@@ -13,7 +13,8 @@ use super::tools::apply_tool_click;
 use crate::geodesic_core::{GeometricObject, Label, ProjectiveLine, ProjectivePoint};
 use crate::path_renderer::PathPainter;
 use crate::state::{
-    ActiveTool, GuiState, PaneSlot, PaneView, SelectionRadius, SimilaritySourceChoice, UiPlatform,
+    ActiveTool, GuiState, MarkPending, PaneSlot, PaneView, SelectionRadius, SimilaritySourceChoice,
+    UiPlatform,
 };
 use bevy::color::ColorToComponents;
 use bevy::prelude::Vec2;
@@ -373,6 +374,101 @@ fn selected_point_highlight_is_appended_after_its_base_marker() {
             .skip(1)
             .any(|color| color[..3] == emphasis[..3]),
         "highlight vertices must be appended after the base marker",
+    );
+}
+
+#[test]
+fn tool_highlights_are_emitted_after_the_base_stroke_in_the_canvas_mesh() {
+    let label = Label::parse("l").expect("label");
+    let project = crate::geodesic_io::load(
+        "(geodesic 5 (point A 0 -10) (point B 0 10) (line_through l A B))",
+    )
+    .expect("project");
+    let mut state = GuiState::for_project(project);
+    state.preview_snapshot = state.project.construction.evaluate().ok();
+    let base_mesh = paint_test_scene(&state);
+    for (name, tool) in [
+        ("confirmed input", ActiveTool::Line),
+        ("hover", ActiveTool::Line),
+        ("move selection", ActiveTool::Move),
+        ("mark pending", ActiveTool::Mark),
+    ] {
+        let mut highlighted = GuiState::for_project(state.project.clone());
+        highlighted.preview_snapshot = highlighted.project.construction.evaluate().ok();
+        highlighted.active_tool = tool;
+        configure_highlight_case(&mut highlighted, name, &label);
+        assert_highlight_mesh(name, &base_mesh, &paint_test_scene(&highlighted));
+    }
+}
+
+fn paint_test_scene(state: &GuiState) -> Mesh {
+    let mut painter = PathPainter::default();
+    super::paint::paint_scene(
+        &mut painter,
+        &state.scene(),
+        Vec2::splat(200.0),
+        Vec2::ZERO,
+        1.0,
+        crate::presentation::canvas_palette(Some(bevy::window::WindowTheme::Light)),
+        0.0,
+    );
+    painter.mesh()
+}
+
+fn configure_highlight_case(state: &mut GuiState, name: &str, label: &Label) {
+    match name {
+        "confirmed input" => state.tool_inputs.push(label.clone()),
+        "hover" => state.pointer_mut().hovered.push(label.clone()),
+        "move selection" => state.select_only(label.clone()),
+        "mark pending" => {
+            state.mark_pending = Some(MarkPending {
+                label: label.clone(),
+                is_point: false,
+            });
+        }
+        _ => unreachable!(),
+    }
+}
+
+fn assert_highlight_mesh(name: &str, base_mesh: &Mesh, highlighted: &Mesh) {
+    let Some(VertexAttributeValues::Float32x4(base_colors)) =
+        base_mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+    else {
+        panic!("base color attribute");
+    };
+    let Some(VertexAttributeValues::Float32x4(colors)) =
+        highlighted.attribute(Mesh::ATTRIBUTE_COLOR)
+    else {
+        panic!("{name}: color attribute");
+    };
+    let emphasis = crate::presentation::bevy_color(crate::geodesic_document::flandre::EMPHASIS)
+        .to_linear()
+        .to_f32_array();
+    assert_eq!(
+        &colors[0][..3],
+        &base_colors[0][..3],
+        "{name}: base color moved",
+    );
+    assert!(
+        colors
+            .iter()
+            .skip(1)
+            .any(|color| color[..3] == emphasis[..3]),
+        "{name}: emphasis halo missing from the mesh",
+    );
+    let Some(VertexAttributeValues::Float32x3(base_positions)) =
+        base_mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        panic!("base position attribute");
+    };
+    let Some(VertexAttributeValues::Float32x3(positions)) =
+        highlighted.attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        panic!("{name}: position attribute");
+    };
+    assert!(
+        positions.len() > base_positions.len(),
+        "{name}: halo did not add mesh geometry",
     );
 }
 

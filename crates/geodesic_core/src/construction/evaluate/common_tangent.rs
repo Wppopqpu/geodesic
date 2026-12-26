@@ -1,6 +1,4 @@
-use super::super::{
-    ComplexProjectiveConic, TangentCandidate, TangentGroup, canonical_intersection_pair,
-};
+use super::super::{ComplexProjectiveConic, TangentCandidate, canonical_intersection_pair};
 use super::EvaluationContext;
 use super::errors::projective_error;
 use crate::{EvaluationError, ProjectiveError};
@@ -38,11 +36,10 @@ pub(super) fn stable_common_tangent_candidates(
         .common_tangents
         .entry(key)
         .or_default()
-        .assign_projective_lines(&slots.lines, Some(&slots.groups), 4))
+        .assign_projective_lines(&slots.lines, 4))
 }
 
 struct TangentSlots {
-    groups: Vec<TangentGroup>,
     lines: Vec<crate::ProjectiveLine>,
 }
 
@@ -50,10 +47,7 @@ fn collect_tangent_slots(
     label: &crate::Label,
     candidates: &[TangentCandidate],
 ) -> Result<TangentSlots, EvaluationError> {
-    let mut slots = TangentSlots {
-        groups: Vec::new(),
-        lines: Vec::new(),
-    };
+    let mut slots = TangentSlots { lines: Vec::new() };
     for candidate in candidates {
         if candidate.multiplicity == 0 {
             return Err(projective_error(
@@ -62,7 +56,6 @@ fn collect_tangent_slots(
             ));
         }
         for _ in 0..candidate.multiplicity {
-            slots.groups.push(candidate.group());
             slots.lines.push(candidate.line);
         }
     }
