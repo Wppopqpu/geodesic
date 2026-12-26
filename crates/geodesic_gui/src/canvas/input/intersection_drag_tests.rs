@@ -43,6 +43,7 @@ fn pointer_frame(app: &mut App, world: Vec2, primary: ButtonState) {
         let mut state = app.world_mut().resource_mut::<GuiState>();
         let mut pointer = std::mem::take(&mut state.active_pane_mut().pointer);
         let mut view = state.active_pane_mut().view;
+        update_hover_target(&mut state, &mut pointer, &frame, false);
         handle_primary_button(
             &mut view,
             &mut state,
@@ -90,6 +91,75 @@ fn release(app: &mut App, world: Vec2) {
             just_released: true,
         },
     );
+}
+
+fn point_line_segment_drag_app() -> App {
+    let mut state = GuiState::default();
+    state.replace_project(
+        crate::geodesic_io::load(
+            "(geodesic 14
+              (point P 0 0) (point A 1 0) (point B 0 1)
+              (line_through l P A) (segment s P B))",
+        )
+        .expect("point, line, and segment project"),
+    );
+    state.active_pane_mut().view.scale = 0.01;
+    let mut app = App::new();
+    app.insert_resource(state);
+    app.add_systems(Update, refresh_preview_snapshots);
+    app
+}
+
+#[test]
+fn point_drag_keeps_hover_and_drag_target_when_crossing_line_and_segment() {
+    let mut app = point_line_segment_drag_app();
+    app.update();
+
+    let origin = Vec2::ZERO;
+    press(&mut app, origin);
+    {
+        let state = app.world().resource::<GuiState>();
+        assert!(matches!(
+            state.pointer().dragging.as_ref().map(|gesture| &gesture.target),
+            Some(crate::state::DragTarget::Point(label)) if label.as_str() == "P"
+        ));
+    }
+
+    move_pointer(&mut app, Vec2::new(0.5, 0.0));
+    {
+        let state = app.world().resource::<GuiState>();
+        assert_eq!(
+            state.pointer().hovered,
+            vec![Label::parse("P").expect("point label")],
+            "crossing the supporting line must not replace point hover",
+        );
+    }
+
+    move_pointer(&mut app, Vec2::new(0.0, 0.5));
+    let state = app.world().resource::<GuiState>();
+    assert_eq!(
+        state.pointer().hovered,
+        vec![Label::parse("P").expect("point label")],
+        "crossing the segment must not replace point hover",
+    );
+}
+
+#[test]
+fn point_line_segment_click_keeps_point_selection() {
+    let mut app = point_line_segment_drag_app();
+    app.update();
+
+    let origin = Vec2::ZERO;
+    press(&mut app, origin);
+    release(&mut app, origin);
+
+    let state = app.world().resource::<GuiState>();
+    assert_eq!(
+        state.selected,
+        Some(Label::parse("P").expect("point label")),
+        "a click at a point/locus intersection keeps point-first selection",
+    );
+    assert!(state.pointer().dragging.is_none());
 }
 
 fn check_snapshot(app: &App, context: &str) {

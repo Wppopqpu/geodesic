@@ -630,6 +630,9 @@ fn update_hover_target(
     frame: &InputFrame,
     alt: bool,
 ) {
+    if pointer.dragging.is_some() {
+        return;
+    }
     let hovered = if frame.on_canvas {
         tool_hover_target(state, frame.world, frame.scale, alt)
     } else {
