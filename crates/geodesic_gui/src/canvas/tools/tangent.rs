@@ -1,5 +1,6 @@
 use crate::geodesic_core::{
-    GeoCommand, GeometricObject, GeometrySnapshot, Label, ObjectDefinition, ProjectiveLine,
+    ComplexCoordinate, GeoCommand, GeometricObject, GeometrySnapshot, Label, ProjectiveLine,
+    ProjectivePoint,
 };
 use bevy::prelude::*;
 
@@ -135,7 +136,12 @@ pub(super) fn create_all_tangents(state: &mut GuiState, point: &Label, conic: &L
             return;
         }
     };
-    remove_marked_tangent_slots(&mut slots, &snapshot, &state.project, point, conic);
+    if let Err(error) =
+        remove_marked_tangent_slots(&mut slots, &snapshot, &state.project, point, conic)
+    {
+        state.message = format!("error: {error}");
+        return;
+    }
     if slots.is_empty() {
         "all tangents already exist".clone_into(&mut state.message);
         return;
@@ -164,7 +170,12 @@ pub(super) fn create_all_common_tangents(state: &mut GuiState, first: &Label, se
             return;
         }
     };
-    remove_existing_common_tangent_slots(&mut slots, &state.project, first, second);
+    if let Err(error) =
+        remove_marked_common_tangent_slots(&mut slots, &snapshot, &state.project, first, second)
+    {
+        state.message = format!("error: {error}");
+        return;
+    }
     if slots.is_empty() {
         "all common tangents already exist".clone_into(&mut state.message);
         return;
@@ -177,6 +188,16 @@ pub(super) fn create_all_common_tangents(state: &mut GuiState, first: &Label, se
         "error: unable to create object labels".clone_into(&mut state.message);
         return;
     };
+    apply_common_tangent_slots(state, &labels, slots, first, second);
+}
+
+fn apply_common_tangent_slots(
+    state: &mut GuiState,
+    labels: &[Label],
+    slots: Vec<(u32, ProjectiveLine)>,
+    first: &Label,
+    second: &Label,
+) {
     let commands =
         labels
             .iter()
@@ -204,29 +225,35 @@ pub(super) fn create_all_common_tangents(state: &mut GuiState, first: &Label, se
     }
 }
 
-fn remove_existing_common_tangent_slots(
+pub(super) fn remove_marked_common_tangent_slots(
     slots: &mut Vec<(u32, ProjectiveLine)>,
+    snapshot: &GeometrySnapshot,
     project: &crate::geodesic_document::Project,
     first: &Label,
     second: &Label,
-) {
-    let existing: Vec<_> = project
-        .construction
-        .definitions()
-        .filter_map(|(_, definition)| match definition {
-            ObjectDefinition::CommonTangent {
-                first: saved_first,
-                second: saved_second,
-                index,
-            } if (saved_first == first && saved_second == second)
-                || (saved_first == second && saved_second == first) =>
-            {
-                Some(*index)
+) -> Result<(), String> {
+    let marks = crate::geodesic_document::merged_marks(project);
+    let mut seen = std::collections::BTreeSet::new();
+    let marked_lines = marks
+        .keys()
+        .filter_map(|relation| {
+            let crate::geodesic_document::MarkRelation::Tangency { tangent, conic } = relation
+            else {
+                return None;
+            };
+            if conic != first && conic != second {
+                return None;
             }
-            _ => None,
+            let other = if conic == first { second } else { first };
+            let counterpart =
+                crate::geodesic_document::MarkRelation::tangency(tangent.clone(), other.clone());
+            (marks.contains_key(&counterpart) && seen.insert(tangent.clone())).then_some(tangent)
         })
-        .collect();
-    slots.retain(|(index, _)| !existing.contains(index));
+        .filter_map(|tangent| match snapshot.object(tangent) {
+            Some(GeometricObject::Line(line)) => Some(line),
+            _ => None,
+        });
+    consume_marked_tangent_occurrences(slots, marked_lines)
 }
 
 pub(super) fn point_has_conic_incidence_mark(
@@ -291,25 +318,83 @@ fn flatten_tangent_slots(
     Ok(slots)
 }
 
-fn remove_marked_tangent_slots(
+pub(super) fn remove_marked_tangent_slots(
     slots: &mut Vec<(u32, ProjectiveLine)>,
     snapshot: &crate::geodesic_core::GeometrySnapshot,
     project: &crate::geodesic_document::Project,
     point: &Label,
     conic: &Label,
-) {
-    let marked = crate::geodesic_document::marked_tangents(project, point, conic);
-    for marked_label in marked {
-        let Some(GeometricObject::Line(marked_line)) = snapshot.object(&marked_label) else {
-            continue;
+) -> Result<(), String> {
+    let marks = crate::geodesic_document::merged_marks(project);
+    let marked_lines = marks.keys().filter_map(|relation| {
+        let crate::geodesic_document::MarkRelation::Tangency {
+            tangent,
+            conic: marked_conic,
+        } = relation
+        else {
+            return None;
         };
-        if let Some(index) = slots
-            .iter()
-            .position(|(_, candidate)| candidate.is_equivalent_to(marked_line))
-        {
-            slots.remove(index);
+        if marked_conic != conic {
+            return None;
         }
+        let incidence =
+            crate::geodesic_document::MarkRelation::incidence(tangent.clone(), point.clone());
+        if !marks.contains_key(&incidence) {
+            return None;
+        }
+        match snapshot.object(tangent) {
+            Some(GeometricObject::Line(line)) => Some(line),
+            _ => None,
+        }
+    });
+    consume_marked_tangent_occurrences(slots, marked_lines)
+}
+
+fn consume_marked_tangent_occurrences(
+    slots: &mut Vec<(u32, ProjectiveLine)>,
+    marked_lines: impl IntoIterator<Item = ProjectiveLine>,
+) -> Result<(), String> {
+    for marked_line in marked_lines {
+        let Some(index) = slots
+            .iter()
+            .enumerate()
+            .min_by(|(left_index, (_, left)), (right_index, (_, right))| {
+                tangent_distance(marked_line, *left)
+                    .total_cmp(&tangent_distance(marked_line, *right))
+                    .then_with(|| left_index.cmp(right_index))
+            })
+            .map(|(index, _)| index)
+        else {
+            return Err("tangent candidate exhausted".to_owned());
+        };
+        slots.remove(index);
     }
+    Ok(())
+}
+
+/// Returns the phase-invariant distance between two projective dual lines.
+fn tangent_distance(first: ProjectiveLine, second: ProjectiveLine) -> f64 {
+    let dual_point = |line: ProjectiveLine| {
+        let [a, b, c] = line.coefficients();
+        ProjectivePoint::new(a, b, c)
+            .ok()
+            .and_then(ProjectivePoint::normalized_coordinates)
+    };
+    let Some(first) = dual_point(first) else {
+        return f64::INFINITY;
+    };
+    let Some(second) = dual_point(second) else {
+        return f64::INFINITY;
+    };
+    let first_norm: f64 = first.iter().map(ComplexCoordinate::norm_sqr).sum();
+    let second_norm: f64 = second.iter().map(ComplexCoordinate::norm_sqr).sum();
+    let minors = [
+        first[0] * second[1] - first[1] * second[0],
+        first[0] * second[2] - first[2] * second[0],
+        first[1] * second[2] - first[2] * second[1],
+    ];
+    (minors.iter().map(ComplexCoordinate::norm_sqr).sum::<f64>() / (first_norm * second_norm))
+        .clamp(0.0, 1.0)
 }
 
 fn apply_tangent_slots(
@@ -349,6 +434,7 @@ fn apply_tangent_slots(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geodesic_core::ObjectDefinition;
 
     #[test]
     fn tangent_tool_creates_remaining_slot_after_an_explicit_tangency_mark() {
@@ -357,9 +443,10 @@ mod tests {
             crate::geodesic_io::load(
                 "(geodesic 18 \
                  (point O 0 0) (point A 1 0) (point P 2 0) \
-                 (circle_center_point circle O A) \
-                 (line marked_tangent 0.5 0.8660254037844386 -1) \
-                 (mark_tangency marked_tangent circle ignored))",
+                  (circle_center_point circle O A) \
+                  (line marked_tangent 0.5 0.8660254037844386 -1) \
+                  (mark_tangency marked_tangent circle ignored) \
+                  (mark marked_tangent P ignored))",
             )
             .expect("project"),
         );
@@ -381,6 +468,175 @@ mod tests {
                 })
                 .count(),
             1,
+        );
+    }
+
+    #[test]
+    fn point_tangent_marks_consume_the_nearest_occurrence_once() {
+        let project = crate::geodesic_io::load(
+            "(geodesic 19 \
+             (point O 0 0) (point A 1 0) (point P 2 0) \
+             (circle_center_point circle O A) \
+             (line marked 0.5 0.8 -1) \
+             (mark_tangency marked circle ignored) \
+             (mark marked P ignored))",
+        )
+        .expect("project");
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        let mut slots = canonical_tangent_slots(
+            &snapshot,
+            &Label::parse("P").expect("point"),
+            &Label::parse("circle").expect("circle"),
+        )
+        .expect("tangent slots");
+        let original = slots.clone();
+        remove_marked_tangent_slots(
+            &mut slots,
+            &snapshot,
+            &project,
+            &Label::parse("P").expect("point"),
+            &Label::parse("circle").expect("circle"),
+        )
+        .expect("mark consumption");
+        assert_eq!(slots.len(), 1);
+        assert!(
+            slots[0].1.is_equivalent_to(original[1].1),
+            "the closest marked line must consume the first stable slot",
+        );
+    }
+
+    #[test]
+    fn point_tangent_marks_consume_repeated_occurrences_separately() {
+        let project = crate::geodesic_io::load(
+            "(geodesic 19 \
+             (point O 0 0) (point P 1 0) \
+             (circle_center_radius circle O 1) \
+             (line first 1 0 -1) \
+             (line second 1 0 -1) \
+             (mark_tangency first circle ignored) \
+             (mark first P ignored) \
+             (mark_tangency second circle ignored) \
+             (mark second P ignored))",
+        )
+        .expect("project");
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        let mut slots = canonical_tangent_slots(
+            &snapshot,
+            &Label::parse("P").expect("point"),
+            &Label::parse("circle").expect("circle"),
+        )
+        .expect("tangent slots");
+        assert_eq!(slots.len(), 2);
+        remove_marked_tangent_slots(
+            &mut slots,
+            &snapshot,
+            &project,
+            &Label::parse("P").expect("point"),
+            &Label::parse("circle").expect("circle"),
+        )
+        .expect("mark consumption");
+        assert!(slots.is_empty(), "two marks consume two repeated slots");
+    }
+
+    #[test]
+    fn point_tangent_ties_use_stable_candidate_order() {
+        let project = crate::geodesic_io::load(
+            "(geodesic 19 \
+             (point O 0 0) (point A 1 0) (point P 2 0) \
+             (circle_center_point circle O A) \
+             (line middle 0.5 0 -1) \
+             (mark_tangency middle circle ignored) \
+             (mark middle P ignored))",
+        )
+        .expect("project");
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        let mut slots = canonical_tangent_slots(
+            &snapshot,
+            &Label::parse("P").expect("point"),
+            &Label::parse("circle").expect("circle"),
+        )
+        .expect("tangent slots");
+        let original = slots.clone();
+        remove_marked_tangent_slots(
+            &mut slots,
+            &snapshot,
+            &project,
+            &Label::parse("P").expect("point"),
+            &Label::parse("circle").expect("circle"),
+        )
+        .expect("mark consumption");
+        assert_eq!(slots.len(), 1);
+        assert!(
+            slots[0].1.is_equivalent_to(original[1].1),
+            "an equal-distance mark consumes the first stable slot",
+        );
+    }
+
+    #[test]
+    fn point_tangent_without_a_matching_incidence_keeps_old_candidates() {
+        let project = crate::geodesic_io::load(
+            "(geodesic 19 \
+             (point O 0 0) (point A 1 0) (point P 2 0) (point Q 0 2) \
+             (circle_center_point circle O A) \
+             (line marked 0.5 0.8660254037844386 -1) \
+             (mark_tangency marked circle ignored) \
+             (mark marked Q ignored))",
+        )
+        .expect("project");
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        let mut slots = canonical_tangent_slots(
+            &snapshot,
+            &Label::parse("P").expect("point"),
+            &Label::parse("circle").expect("circle"),
+        )
+        .expect("tangent slots");
+        remove_marked_tangent_slots(
+            &mut slots,
+            &snapshot,
+            &project,
+            &Label::parse("P").expect("point"),
+            &Label::parse("circle").expect("circle"),
+        )
+        .expect("mark consumption");
+        assert_eq!(slots.len(), 2, "an incidence for another point is ignored");
+    }
+
+    #[test]
+    fn tangent_preview_and_creation_consume_the_same_point_marks() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            crate::geodesic_io::load(
+                "(geodesic 19 \
+                 (point O 0 0) (point A 1 0) (point P 2 0) \
+                 (circle_center_point circle O A) \
+                 (line marked 0.5 0.8660254037844386 -1) \
+                 (mark_tangency marked circle ignored) \
+                 (mark marked P ignored))",
+            )
+            .expect("project"),
+        );
+        state.active_tool = ActiveTool::Tangent;
+        state.tool_inputs.push(Label::parse("P").expect("point"));
+        let preview =
+            crate::canvas::tools::tool_point_preview(&state.scene(), Vec2::new(0.0, 1.0), 0.01);
+        assert_eq!(preview.len(), 1, "preview shows the one unconsumed tangent");
+        create_all_tangents(
+            &mut state,
+            &Label::parse("P").expect("point"),
+            &Label::parse("circle").expect("circle"),
+        );
+        assert_eq!(
+            state
+                .project
+                .construction
+                .definitions()
+                .filter(|(_, definition)| matches!(
+                    definition,
+                    ObjectDefinition::TangentFromPoint { .. }
+                ))
+                .count(),
+            1,
+            "formal creation matches the preview",
         );
     }
 
@@ -412,6 +668,72 @@ mod tests {
                 ))
                 .count(),
             4,
+        );
+    }
+
+    #[test]
+    fn common_tangent_marks_require_both_conics_and_consume_nearest_once() {
+        let mut project = crate::geodesic_io::load(
+            "(geodesic 19 \
+             (point O1 -3 0) (point A1 -2 0) \
+             (point O2 3 0) (point A2 4 0) \
+             (circle_center_point c1 O1 A1) \
+             (circle_center_point c2 O2 A2) \
+             (line marked 0 1 -0.8) \
+             (mark_tangency marked c1 ignored))",
+        )
+        .expect("project");
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        let first = Label::parse("c1").expect("first conic");
+        let second = Label::parse("c2").expect("second conic");
+        let mut slots = canonical_common_tangent_slots(&snapshot, &first, &second)
+            .expect("common tangent slots");
+        remove_marked_common_tangent_slots(&mut slots, &snapshot, &project, &first, &second)
+            .expect("single-sided mark is ignored");
+        assert_eq!(slots.len(), 4);
+
+        crate::geodesic_document::apply_mark_command(
+            &mut project,
+            crate::geodesic_document::MarkCommand::AddTangency {
+                tangent: Label::parse("marked").expect("line"),
+                conic: second.clone(),
+                kind: crate::geodesic_document::MarkKind::Ignored,
+            },
+        )
+        .expect("second tangency mark");
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        let mut slots = canonical_common_tangent_slots(&snapshot, &first, &second)
+            .expect("common tangent slots");
+        remove_marked_common_tangent_slots(&mut slots, &snapshot, &project, &first, &second)
+            .expect("paired mark consumption");
+        assert_eq!(slots.len(), 3);
+    }
+
+    #[test]
+    fn common_tangent_ties_use_stable_candidate_order() {
+        let project = crate::geodesic_io::load(
+            "(geodesic 19 \
+             (point O1 -3 0) (point A1 -2 0) \
+             (point O2 3 0) (point A2 4 0) \
+             (circle_center_point c1 O1 A1) \
+             (circle_center_point c2 O2 A2) \
+             (line middle 0 1 0) \
+             (mark_tangency middle c1 ignored) \
+             (mark_tangency middle c2 ignored))",
+        )
+        .expect("project");
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        let first = Label::parse("c1").expect("first conic");
+        let second = Label::parse("c2").expect("second conic");
+        let mut slots =
+            canonical_common_tangent_slots(&snapshot, &first, &second).expect("common slots");
+        let original = slots.clone();
+        remove_marked_common_tangent_slots(&mut slots, &snapshot, &project, &first, &second)
+            .expect("mark consumption");
+        assert_eq!(slots.len(), 3);
+        assert!(
+            slots[2].1.is_equivalent_to(original[3].1),
+            "an equal-distance common mark consumes the first stable slot: slots={slots:?}, original={original:?}",
         );
     }
 

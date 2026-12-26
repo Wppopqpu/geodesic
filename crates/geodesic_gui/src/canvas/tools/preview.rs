@@ -14,7 +14,7 @@ use super::intersection::{
 use super::locus::{locus_parameter, select_canvas_point_path, select_canvas_supporting_locus};
 use super::tangent::{
     canonical_common_tangent_slots, canonical_tangent_slots, point_has_conic_incidence_mark,
-    tangent_input_allowed,
+    remove_marked_common_tangent_slots, remove_marked_tangent_slots, tangent_input_allowed,
 };
 
 /// Points the active cursor tool would define at a world position.
@@ -93,51 +93,18 @@ fn common_tangent_preview(
     let Some(GeometricObject::Conic(first_conic)) = snapshot.object(first) else {
         return Vec::new();
     };
-    let Ok(slots) = canonical_common_tangent_slots(snapshot, first, second) else {
+    let Ok(mut slots) = canonical_common_tangent_slots(snapshot, first, second) else {
         return Vec::new();
     };
+    if remove_marked_common_tangent_slots(&mut slots, snapshot, &state.project, first, second)
+        .is_err()
+    {
+        return Vec::new();
+    }
     slots
         .into_iter()
-        .filter_map(|(index, line)| {
-            let exists = state
-                .project
-                .construction
-                .definitions()
-                .any(|(_, definition)| {
-                    common_tangent_definition_matches(definition, first, second, index)
-                });
-            (!exists)
-                .then(|| first_conic.tangent_point(line).ok())
-                .flatten()
-        })
+        .filter_map(|(_, line)| first_conic.tangent_point(line).ok())
         .collect()
-}
-
-fn common_tangent_definition_matches(
-    definition: &crate::geodesic_core::ObjectDefinition,
-    first: &crate::geodesic_core::Label,
-    second: &crate::geodesic_core::Label,
-    index: u32,
-) -> bool {
-    matches!(
-        definition,
-        crate::geodesic_core::ObjectDefinition::CommonTangent {
-            first: saved_first,
-            second: saved_second,
-            index: saved_index,
-        } if *saved_index == index
-            && same_common_tangent_pair(saved_first, saved_second, first, second),
-    )
-}
-
-fn same_common_tangent_pair(
-    saved_first: &crate::geodesic_core::Label,
-    saved_second: &crate::geodesic_core::Label,
-    first: &crate::geodesic_core::Label,
-    second: &crate::geodesic_core::Label,
-) -> bool {
-    (saved_first == first && saved_second == second)
-        || (saved_first == second && saved_second == first)
 }
 
 fn point_tangent_preview(
@@ -147,18 +114,22 @@ fn point_tangent_preview(
     conic_label: &crate::geodesic_core::Label,
     conic: &crate::geodesic_core::ComplexProjectiveConic,
 ) -> Vec<ProjectivePoint> {
-    let marked =
-        crate::geodesic_document::marked_tangents(&state.project, point_label, conic_label);
-    canonical_tangent_slots(snapshot, point_label, conic_label)
-        .unwrap_or_default()
+    let Ok(mut slots) = canonical_tangent_slots(snapshot, point_label, conic_label) else {
+        return Vec::new();
+    };
+    if remove_marked_tangent_slots(
+        &mut slots,
+        snapshot,
+        &state.project,
+        point_label,
+        conic_label,
+    )
+    .is_err()
+    {
+        return Vec::new();
+    }
+    slots
         .into_iter()
-        .filter(|(_, line)| {
-            marked.iter().all(|label| {
-                !snapshot.object(label).is_some_and(|object| {
-                    matches!(object, GeometricObject::Line(marked) if marked.is_equivalent_to(*line))
-                })
-            })
-        })
         .filter_map(|(_, line)| conic.tangent_point(line).ok())
         .collect()
 }
