@@ -90,6 +90,17 @@ Any Clippy or Dylint warning makes the gate fail and prints an explicit warning
 cleanup instruction, even when the underlying command exits zero. Failures
 print the complete log for the failed phase.
 
+For local automatic fixes, run:
+
+```bash
+scripts/quality-fix.sh
+```
+
+This applies rustfmt, machine-applicable Clippy suggestions and supported
+Dylint suggestions, then prints the working-tree changes. It never commits or
+discards files. Pass `--verify` to run the complete quality gate after applying
+the fixes. The quality gate itself remains check-only.
+
 This gate does not verify a physical device, SAF provider behavior, APK
 installation, release signing, or release packaging. Those remain separate
 device and release checks.

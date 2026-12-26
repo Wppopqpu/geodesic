@@ -191,13 +191,13 @@ run_phase "Rust clippy" \
     "cargo clippy --workspace --all-targets" \
     cargo clippy --workspace --all-targets
 
-run_phase "Rust tests" \
-    "cargo test --workspace" \
-    cargo test --workspace
-
 run_phase "Rust dylint" \
     "cargo dylint --all -- --all-targets" \
     cargo dylint --all -- --all-targets
+
+run_phase "Rust tests" \
+    "cargo test --workspace" \
+    cargo test --workspace
 
 run_gradle_tests() {
     (cd "$ANDROID_DIR" && "$GRADLEW" :app:testDebugUnitTest --console=plain)
