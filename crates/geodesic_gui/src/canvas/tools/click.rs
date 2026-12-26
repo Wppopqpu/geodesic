@@ -22,7 +22,7 @@ pub(in crate::canvas) fn apply_tool_click(
     camera_scale: f32,
     alt: bool,
 ) {
-    if state.regular_polygon_input.is_some() {
+    if state.active_tool == ActiveTool::RegularPolygon && state.tool_inputs.len() >= 2 {
         return;
     }
     if state.active_tool == ActiveTool::EtcCenter && state.etc_browser.open {
@@ -154,7 +154,11 @@ pub(super) fn finish_collected_inputs(state: &mut GuiState, world: Vec2) {
         state.etc_browser.open_for(state.workspace.active_id());
         return;
     }
-    let inputs = std::mem::take(&mut state.tool_inputs);
+    let inputs = if state.active_tool == ActiveTool::RegularPolygon {
+        state.tool_inputs.clone()
+    } else {
+        std::mem::take(&mut state.tool_inputs)
+    };
     finish_generic_tool(state, &inputs, world);
 }
 

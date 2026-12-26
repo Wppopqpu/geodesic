@@ -36,6 +36,7 @@ use self::builtin::BuiltinObject;
 #[derive(Clone, Debug, Default, PartialEq)]
 struct BranchMemory {
     pairs: BTreeMap<(Label, Label), BranchState>,
+    point_tangents: BTreeMap<(Label, Label), BranchState>,
     common_tangents: BTreeMap<(Label, Label), BranchState>,
 }
 
@@ -259,6 +260,63 @@ impl Construction {
                     state.slot_groups.as_slice(),
                 )
             })
+    }
+
+    /// Returns persisted point/conic tangent anchors.
+    pub fn point_tangent_branch_states(
+        &self,
+    ) -> impl Iterator<Item = (&Label, &Label, &[Option<ProjectivePoint>])> {
+        self.branches
+            .point_tangents
+            .iter()
+            .map(|((point, conic), state)| (point, conic, state.anchors.as_slice()))
+    }
+
+    /// Restores persisted point/conic tangent slots without changing history.
+    ///
+    /// The pair is role-ordered (point, then second locus), unlike common
+    /// tangents, whose locus pair is unordered.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the pair is not used by a tangent definition, the
+    /// slot count is not two, or an anchor is not normalizable.
+    pub fn restore_point_tangent_branches(
+        &mut self,
+        point: &Label,
+        conic: &Label,
+        anchors: Vec<Option<ProjectivePoint>>,
+    ) -> Result<(), CommandError> {
+        let valid_pair = self.definitions.values().any(|definition| {
+            matches!(
+                definition,
+                ObjectDefinition::TangentFromPoint {
+                    point: saved_point,
+                    conic: saved_conic,
+                    ..
+                } if saved_point == point && saved_conic == conic,
+            )
+        });
+        if !valid_pair
+            || anchors.len() != 2
+            || anchors
+                .iter()
+                .flatten()
+                .map(|point| point.normalized_coordinates())
+                .any(|point| point.is_none())
+        {
+            return Err(CommandError::InvalidPointTangentState {
+                reason: "invalid point tangent pair, slot count, or anchor".into(),
+            });
+        }
+        self.branches.point_tangents.insert(
+            (point.clone(), conic.clone()),
+            BranchState {
+                anchors,
+                ..BranchState::default()
+            },
+        );
+        Ok(())
     }
 
     /// Restores persisted common-tangent slots without changing command history.

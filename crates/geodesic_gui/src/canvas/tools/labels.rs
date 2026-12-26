@@ -4,9 +4,9 @@ use bevy::prelude::*;
 use crate::state::{ActiveTool, GuiState};
 
 use super::click::{collect_tool_input, create_conic_center, create_polygon_area};
-use super::intersection::{create_all_intersections, is_intersectable};
+use super::intersection::{collect_selection_pair, create_all_intersections, is_intersectable};
 use super::parameters::{NextParameter, accepts_parameter, is_area_target, next_parameter};
-use super::tangent::create_all_tangents;
+use super::tangent::apply_tangent_label;
 
 /// Applies an object chosen from the algebra panel as the tool's next input.
 pub(crate) fn apply_tool_label(state: &mut GuiState, label: Label, alt: bool) {
@@ -34,57 +34,20 @@ pub(crate) fn apply_tool_label(state: &mut GuiState, label: Label, alt: bool) {
     }
 }
 
-fn apply_tangent_label(state: &mut GuiState, snapshot: &GeometrySnapshot, label: Label) {
-    let valid = if state.tool_inputs.is_empty() {
-        matches!(snapshot.object(&label), Some(GeometricObject::Point(_)))
-    } else {
-        matches!(snapshot.object(&label), Some(GeometricObject::Conic(_)))
-    };
-    if !valid {
-        state.message = format!(
-            "{label} is not a {}",
-            if state.tool_inputs.is_empty() {
-                "point"
-            } else {
-                "conic"
-            },
-        );
-        return;
-    }
-    if state.tool_inputs.contains(&label) {
-        state.tool_inputs.clear();
-        "tangent selection cleared".clone_into(&mut state.message);
-        return;
-    }
-    state.tool_inputs.push(label);
-    if state.tool_inputs.len() < 2 {
-        "select the conic".clone_into(&mut state.message);
-        return;
-    }
-    let point = state.tool_inputs.remove(0);
-    let conic = state.tool_inputs.remove(0);
-    create_all_tangents(state, &point, &conic);
-}
-
 /// The intersection tool fed from the algebra panel.
 fn apply_intersection_label(state: &mut GuiState, snapshot: &GeometrySnapshot, label: Label) {
     if !is_intersectable(snapshot, &label) {
         state.message = format!("{label} is not an intersectable object");
         return;
     }
-    if state.tool_inputs.contains(&label) {
-        state.tool_inputs.clear();
-        "intersection selection cleared".clone_into(&mut state.message);
+    let Some((first, second)) = collect_selection_pair(
+        state,
+        label,
+        "intersection selection cleared",
+        "select a second object",
+    ) else {
         return;
-    }
-    state.tool_inputs.push(label);
-    if state.tool_inputs.len() < 2 {
-        "select a second object".clone_into(&mut state.message);
-        return;
-    }
-    let first = state.tool_inputs[0].clone();
-    let second = state.tool_inputs[1].clone();
-    state.tool_inputs.clear();
+    };
     create_all_intersections(state, first, second);
 }
 

@@ -1,7 +1,9 @@
 use super::super::branch::exclusion_distance;
 use super::super::canonical_intersection_pair;
 use super::super::supporting_locus::SupportingLocus;
-use super::{EvaluationContext, IntersectionSolutions, projective_error};
+use super::EvaluationContext;
+use super::cache::IntersectionSolutions;
+use super::errors::projective_error;
 use crate::{
     Construction, EvaluationError, GeometricObject, Label, ObjectDefinition, ProjectiveError,
     ProjectivePoint,
@@ -49,8 +51,7 @@ impl Construction {
                 let Some(point) = index
                     .and_then(|index| order.get(index))
                     .and_then(|slot| solutions.get(*slot))
-                    .copied()
-                    .flatten()
+                    .and_then(|point| *point)
                 else {
                     return Err(projective_error(
                         label,
@@ -280,7 +281,7 @@ impl Construction {
         } else {
             (first_locus, second_locus)
         };
-        let solutions = match context.intersections.get(&key) {
+        let solutions = match context.cache.intersections.get(&key) {
             Some(Ok(solutions)) => solutions.clone(),
             Some(Err(error)) => return Err(projective_error(label, *error)),
             None => match solver_first.intersections_with_multiplicity(solver_second) {
@@ -304,11 +305,14 @@ impl Construction {
                         .entry(key.clone())
                         .or_default()
                         .assign(&solutions, maximum);
-                    context.intersections.insert(key, Ok(assigned.clone()));
+                    context
+                        .cache
+                        .intersections
+                        .insert(key, Ok(assigned.clone()));
                     assigned
                 }
                 Err(error) => {
-                    context.intersections.insert(key, Err(error));
+                    context.cache.intersections.insert(key, Err(error));
                     return Err(projective_error(label, error));
                 }
             },

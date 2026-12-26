@@ -199,7 +199,9 @@ fn close_open_dialog(state: &mut GuiState, recovery: &mut RecoveryPrompt) {
     if state.close_prompt.take().is_some() {
         return;
     }
-    if state.regular_polygon_input.take().is_some() {
+    if state.active_tool == crate::state::ActiveTool::RegularPolygon && state.tool_inputs.len() >= 2
+    {
+        state.tool_inputs.clear();
         return;
     }
     if state.etc_browser.open {

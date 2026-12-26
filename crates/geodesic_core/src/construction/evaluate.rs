@@ -3,25 +3,24 @@ use crate::projective::{
     perpendicular_bisector, perpendicular_foot, perpendicular_through, real_affine_point,
     triangle_center,
 };
-use crate::{
-    EvaluationError, Label, ProjectiveError, ProjectivePoint, RealAffinePoint, STANDARD_PRECISION,
-};
+use crate::{EvaluationError, Label, ProjectiveError, ProjectivePoint, STANDARD_PRECISION};
 use std::collections::BTreeMap;
 
 mod basic;
+mod cache;
 mod centers;
 mod common_tangent;
+mod errors;
 mod intersections;
-
+mod point_tangent;
+mod snapshot;
 use super::supporting_locus::SupportingLocus;
 use super::transform::{ComplexAffineTransform, TransformDefinition, TransformError};
 use super::{
     AffineCircularArc, AffineCircularSector, AffineRay, AffineSegment, AffineVector, BranchMemory,
     ComplexProjectiveConic, Construction, GeometricObject, GeometrySnapshot, ObjectDefinition,
 };
-
-type IntersectionSolutions = Vec<Option<ProjectivePoint>>;
-type IntersectionCache = BTreeMap<(Label, Label), Result<IntersectionSolutions, ProjectiveError>>;
+use errors::{is_recoverably_undefined, projective_error};
 
 /// State shared by one evaluation pass.
 ///
@@ -34,13 +33,10 @@ struct EvaluationContext {
     objects: BTreeMap<Label, GeometricObject>,
     /// Recoverable failures by label.
     undefined: BTreeMap<Label, EvaluationError>,
-    /// Vertex tables shared by all points derived from one polygon.
-    polygon_vertices: BTreeMap<Label, Result<Vec<RealAffinePoint>, EvaluationError>>,
-    /// Intersection solutions shared by all views of one unordered pair.
-    intersections: IntersectionCache,
+    /// Intermediate results shared by all dependent definitions in this pass.
+    cache: cache::ComputationCache,
     branches: BranchMemory,
 }
-
 impl Construction {
     fn evaluation_context(&self) -> EvaluationContext {
         EvaluationContext {
@@ -92,6 +88,7 @@ impl Construction {
                 definition,
                 ObjectDefinition::Intersection { .. }
                     | ObjectDefinition::RemainingIntersection { .. }
+                    | ObjectDefinition::TangentFromPoint { .. }
                     | ObjectDefinition::CommonTangent { .. },
             )
         }) && let Ok((_, branches)) = self.evaluate_with_branches()
@@ -117,6 +114,18 @@ impl Construction {
                         second: b,
                         ..
                     } if (a == first && b == second) || (a == second && b == first),
+                )
+            })
+        });
+        self.branches.point_tangents.retain(|(point, conic), _| {
+            self.definitions.values().any(|definition| {
+                matches!(
+                    definition,
+                    ObjectDefinition::TangentFromPoint {
+                        point: saved_point,
+                        conic: saved_conic,
+                        ..
+                    } if saved_point == point && saved_conic == conic,
                 )
             })
         });
@@ -524,12 +533,19 @@ impl Construction {
                 conic,
                 index,
             } => {
-                let point = self.point_dependency(label, point, context)?;
-                let conic = self.conic_dependency(label, conic, context)?;
+                let point_label = point;
+                let conic_label = conic;
+                let point = self.point_dependency(label, point_label, context)?;
+                let conic = self.conic_dependency(label, conic_label, context)?;
                 (
-                    conic
-                        .canonical_tangent_lines_from_point(point)
-                        .map_err(|source| projective_error(label, source))?,
+                    point_tangent::stable_point_tangent_candidates(
+                        label,
+                        point_label,
+                        conic_label,
+                        point,
+                        &conic,
+                        context,
+                    )?,
                     *index,
                 )
             }
@@ -775,7 +791,7 @@ impl Construction {
         index: u32,
         context: &mut EvaluationContext,
     ) -> Result<ProjectivePoint, EvaluationError> {
-        if !context.polygon_vertices.contains_key(polygon) {
+        if !context.cache.polygon_vertices.contains_key(polygon) {
             let result = match self
                 .evaluate_label(polygon, context)
                 .map_err(|error| dependency_error(label, polygon, error))?
@@ -787,9 +803,12 @@ impl Construction {
                     expected: "filled polygon",
                 }),
             };
-            context.polygon_vertices.insert(polygon.clone(), result);
+            context
+                .cache
+                .polygon_vertices
+                .insert(polygon.clone(), result);
         }
-        let Some(vertices) = context.polygon_vertices.get(polygon) else {
+        let Some(vertices) = context.cache.polygon_vertices.get(polygon) else {
             return Err(EvaluationError::MissingDependency {
                 label: label.clone(),
                 dependency: polygon.clone(),
@@ -1018,31 +1037,6 @@ impl Construction {
     }
 }
 
-impl GeometrySnapshot {
-    /// Looks up an evaluated object by its canonical label.
-    #[must_use]
-    pub fn object(&self, label: &Label) -> Option<GeometricObject> {
-        self.objects.get(label).cloned()
-    }
-
-    /// Iterates over evaluated objects in deterministic label order.
-    pub fn iter(&self) -> impl Iterator<Item = (&Label, &GeometricObject)> {
-        self.objects.iter()
-    }
-
-    /// Iterates over definitions currently undefined through recoverable geometry.
-    pub fn undefined(&self) -> impl Iterator<Item = (&Label, &EvaluationError)> {
-        self.undefined.iter()
-    }
-}
-
-fn projective_error(label: &Label, source: ProjectiveError) -> EvaluationError {
-    EvaluationError::Projective {
-        label: label.clone(),
-        source,
-    }
-}
-
 fn select_tangent_candidate(
     label: &Label,
     candidates: &[(crate::ProjectiveLine, usize)],
@@ -1061,17 +1055,6 @@ fn select_tangent_candidate(
         label,
         ProjectiveError::IntersectionBranchMissing,
     ))
-}
-
-fn is_recoverably_undefined(error: &EvaluationError) -> bool {
-    matches!(
-        error,
-        EvaluationError::Projective { .. }
-            | EvaluationError::EtcCenter { .. }
-            | EvaluationError::Polygon { .. }
-            | EvaluationError::MissingPolygonVertex { .. }
-            | EvaluationError::UndefinedDependency { .. },
-    )
 }
 
 fn dependency_error(label: &Label, dependency: &Label, error: EvaluationError) -> EvaluationError {

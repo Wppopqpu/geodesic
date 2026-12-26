@@ -8,10 +8,14 @@ use crate::state::{ActiveTool, CanvasScene};
 
 use super::super::selection::{canvas_candidates, select_canvas_point};
 use super::intersection::{
-    best_intersection_pair, closest_intersection_point, existing_intersection, is_intersectable,
-    is_remaining_candidate,
+    best_intersection_pair, closest_intersection_point, existing_intersection,
+    existing_tangent_point, is_intersectable, is_remaining_candidate, matching_tangency_mark,
 };
 use super::locus::{locus_parameter, select_canvas_point_path, select_canvas_supporting_locus};
+use super::tangent::{
+    canonical_common_tangent_slots, canonical_tangent_slots, point_has_conic_incidence_mark,
+    tangent_input_allowed,
+};
 
 /// Points the active cursor tool would define at a world position.
 ///
@@ -39,44 +43,123 @@ fn tangent_tool_preview(
     let Ok(snapshot) = state.project.construction.evaluate() else {
         return Vec::new();
     };
-    let Some(point_label) = state.tool_inputs.first().cloned().or_else(|| {
-        canvas_candidates(&state.project, world, camera_scale, state.selection_radius)
+    let Some((first, second)) = tangent_preview_pair(state, &snapshot, world, camera_scale) else {
+        return Vec::new();
+    };
+    match (snapshot.object(&first), snapshot.object(&second)) {
+        (Some(GeometricObject::Point(_point)), Some(GeometricObject::Conic(conic))) => {
+            point_tangent_preview(state, &snapshot, &first, &second, &conic)
+        }
+        (Some(GeometricObject::Conic(conic)), Some(GeometricObject::Point(_point))) => {
+            point_tangent_preview(state, &snapshot, &second, &first, &conic)
+        }
+        (Some(GeometricObject::Conic(_)), Some(GeometricObject::Conic(_))) => {
+            common_tangent_preview(state, &snapshot, &first, &second)
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn tangent_preview_pair(
+    state: &CanvasScene<'_>,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
+    world: Vec2,
+    camera_scale: f32,
+) -> Option<(crate::geodesic_core::Label, crate::geodesic_core::Label)> {
+    let candidates = canvas_candidates(&state.project, world, camera_scale, state.selection_radius);
+    if let Some(first) = state.tool_inputs.first() {
+        return candidates
             .into_iter()
-            .find(|label| matches!(snapshot.object(label), Some(GeometricObject::Point(_))))
-    }) else {
+            .filter(|label| label != first)
+            .find(|label| tangent_input_allowed(snapshot, Some(first), label))
+            .map(|second| (first.clone(), second));
+    }
+    let point = candidates
+        .iter()
+        .find(|label| matches!(snapshot.object(label), Some(GeometricObject::Point(_))))?;
+    let conic = candidates
+        .iter()
+        .find(|label| matches!(snapshot.object(label), Some(GeometricObject::Conic(_))))?;
+    (!point_has_conic_incidence_mark(&state.project, snapshot, point))
+        .then(|| (point.clone(), conic.clone()))
+}
+
+fn common_tangent_preview(
+    state: &CanvasScene<'_>,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
+    first: &crate::geodesic_core::Label,
+    second: &crate::geodesic_core::Label,
+) -> Vec<ProjectivePoint> {
+    let Some(GeometricObject::Conic(first_conic)) = snapshot.object(first) else {
         return Vec::new();
     };
-    let Some(conic_label) =
-        canvas_candidates(&state.project, world, camera_scale, state.selection_radius)
-            .into_iter()
-            .filter(|label| label != &point_label)
-            .find(|label| matches!(snapshot.object(label), Some(GeometricObject::Conic(_))))
-    else {
+    let Ok(slots) = canonical_common_tangent_slots(snapshot, first, second) else {
         return Vec::new();
     };
-    let (Some(GeometricObject::Point(point)), Some(GeometricObject::Conic(conic))) =
-        (snapshot.object(&point_label), snapshot.object(&conic_label))
-    else {
-        return Vec::new();
-    };
-    let marked =
-        crate::geodesic_document::marked_tangents(&state.project, &point_label, &conic_label);
-    let Ok(candidates) = conic.canonical_tangent_lines_from_point(point) else {
-        return Vec::new();
-    };
-    candidates
+    slots
         .into_iter()
-        .flat_map(|(line, multiplicity)| std::iter::repeat_n(line, multiplicity))
-        .filter(|line| {
+        .filter_map(|(index, line)| {
+            let exists = state
+                .project
+                .construction
+                .definitions()
+                .any(|(_, definition)| {
+                    common_tangent_definition_matches(definition, first, second, index)
+                });
+            (!exists)
+                .then(|| first_conic.tangent_point(line).ok())
+                .flatten()
+        })
+        .collect()
+}
+
+fn common_tangent_definition_matches(
+    definition: &crate::geodesic_core::ObjectDefinition,
+    first: &crate::geodesic_core::Label,
+    second: &crate::geodesic_core::Label,
+    index: u32,
+) -> bool {
+    matches!(
+        definition,
+        crate::geodesic_core::ObjectDefinition::CommonTangent {
+            first: saved_first,
+            second: saved_second,
+            index: saved_index,
+        } if *saved_index == index
+            && same_common_tangent_pair(saved_first, saved_second, first, second),
+    )
+}
+
+fn same_common_tangent_pair(
+    saved_first: &crate::geodesic_core::Label,
+    saved_second: &crate::geodesic_core::Label,
+    first: &crate::geodesic_core::Label,
+    second: &crate::geodesic_core::Label,
+) -> bool {
+    (saved_first == first && saved_second == second)
+        || (saved_first == second && saved_second == first)
+}
+
+fn point_tangent_preview(
+    state: &CanvasScene<'_>,
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
+    point_label: &crate::geodesic_core::Label,
+    conic_label: &crate::geodesic_core::Label,
+    conic: &crate::geodesic_core::ComplexProjectiveConic,
+) -> Vec<ProjectivePoint> {
+    let marked =
+        crate::geodesic_document::marked_tangents(&state.project, point_label, conic_label);
+    canonical_tangent_slots(snapshot, point_label, conic_label)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(_, line)| {
             marked.iter().all(|label| {
-                !snapshot
-                    .object(label)
-                    .is_some_and(|object| {
-                        matches!(object, GeometricObject::Line(marked) if marked.is_equivalent_to(*line))
-                    })
+                !snapshot.object(label).is_some_and(|object| {
+                    matches!(object, GeometricObject::Line(marked) if marked.is_equivalent_to(*line))
+                })
             })
         })
-        .filter_map(|line| conic.tangent_point(line).ok())
+        .filter_map(|(_, line)| conic.tangent_point(line).ok())
         .collect()
 }
 
@@ -143,6 +226,11 @@ fn point_tool_preview(
             .filter(|label| is_intersectable(&snapshot, label))
             .collect();
     if let Some((first, second)) = best_intersection_pair(&snapshot, &candidates) {
+        if let Some((tangent, conic)) = matching_tangency_mark(&state.project, &first, &second)
+            && existing_tangent_point(&state.project, &tangent, &conic).is_some()
+        {
+            return Vec::new();
+        }
         let Some(point) = closest_intersection_point(&state.project, &first, &second, world) else {
             return Vec::new();
         };

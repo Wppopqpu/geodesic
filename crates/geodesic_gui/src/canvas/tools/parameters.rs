@@ -176,7 +176,7 @@ pub(in crate::canvas) fn tool_hover_target(
     camera_scale: f32,
     alt: bool,
 ) -> Vec<crate::geodesic_core::Label> {
-    if state.regular_polygon_input.is_some() {
+    if state.active_tool == ActiveTool::RegularPolygon && state.tool_inputs.len() >= 2 {
         return Vec::new();
     }
     let parameter = next_parameter(state);

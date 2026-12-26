@@ -376,7 +376,10 @@ impl ActiveTool {
             ),
             Self::Line | Self::PerpendicularBisector => hint(step, FIRST_POINT),
             Self::Intersection => hint(step, FIRST_OBJECT),
-            Self::Tangent => hint(step, &["select the point", "select the conic"]),
+            Self::Tangent => hint(
+                step,
+                &["select a point or conic", "select the second object"],
+            ),
             Self::Segment | Self::Vector => hint(step, START_END),
             Self::Ray => hint(step, RAY),
             Self::Parallel | Self::Perpendicular | Self::PerpendicularFoot => {

@@ -441,11 +441,11 @@ fn regular_polygon_tool_waits_for_side_count_after_two_points() {
     apply_tool_click(&mut state, Vec2::ZERO, 0.01, false);
     apply_tool_click(&mut state, Vec2::new(10.0, 0.0), 0.01, false);
     assert_eq!(
-        state.regular_polygon_input,
-        Some((
+        state.tool_inputs,
+        vec![
             Label::parse("A").expect("label"),
             Label::parse("B").expect("label")
-        )),
+        ],
     );
     assert_eq!(state.regular_polygon_sides, 4);
     assert_eq!(state.project.construction.definitions().count(), 2);
@@ -2247,6 +2247,35 @@ fn point_tool_at_a_crossing_creates_an_intersection() {
         };
         assert!(object.is_incident_with(point));
     }
+}
+
+#[test]
+fn point_tool_uses_tangent_point_for_a_marked_tangent() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        crate::geodesic_io::load(
+            "(geodesic 19 \
+             (point O 0 0) (point A 1 0) \
+             (circle_center_point c O A) (line tangent 0 1 -1) \
+             (mark_tangency tangent c))",
+        )
+        .expect("project"),
+    );
+    state.active_tool = ActiveTool::Point;
+    apply_tool_click(&mut state, Vec2::new(0.0, 1.0), 0.01, false);
+    let label = Label::parse("point_1").expect("label");
+    assert!(matches!(
+        state.project.construction.definition(&label),
+        Some(crate::geodesic_core::ObjectDefinition::TangentPoint { .. })
+    ),);
+    assert!(
+        crate::geodesic_document::merged_marks(&state.project).contains_key(
+            &crate::geodesic_document::MarkRelation::incidence(
+                Label::parse("c").expect("conic"),
+                label,
+            )
+        ),
+    );
 }
 
 #[test]

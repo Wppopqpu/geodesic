@@ -52,8 +52,6 @@ pub(crate) struct Document {
     pub(crate) tool_inputs: Vec<Label>,
     /// First object chosen by the marking tool, awaiting its counterpart.
     pub(crate) mark_pending: Option<MarkPending>,
-    /// Two chosen vertices while the regular-polygon dialog is open.
-    pub(crate) regular_polygon_input: Option<(Label, Label)>,
     /// Monotonic revision of the formal project, bumped by every edit.
     pub(crate) edit_revision: u64,
     /// Revision last written to a document or adopted when one opened.
@@ -78,7 +76,6 @@ impl Document {
             algebra_snapshot: None,
             tool_inputs: Vec::new(),
             mark_pending: None,
-            regular_polygon_input: None,
             edit_revision: 0,
             persisted_revision: 0,
         }
@@ -332,7 +329,6 @@ impl Document {
         self.algebra_snapshot = None;
         self.preview_revision = self.preview_revision.wrapping_add(1);
         self.tool_inputs.clear();
-        self.regular_polygon_input = None;
         self.sync_lisp_draft();
     }
 

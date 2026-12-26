@@ -9,7 +9,6 @@ use super::naming::next_tool_label;
 /// Completes a generic construction once its inputs are collected.
 pub(super) fn finish_generic_tool(state: &mut GuiState, inputs: &[Label], world: Vec2) {
     if state.active_tool == ActiveTool::RegularPolygon {
-        state.regular_polygon_input = Some((inputs[0].clone(), inputs[1].clone()));
         state.regular_polygon_sides = 4;
         "4".clone_into(&mut state.regular_polygon_sides_text);
         "enter the number of vertices".clone_into(&mut state.message);

@@ -23,6 +23,7 @@ pub fn save(project: &Project) -> Result<String, ProjectError> {
     write_definitions(&mut output, project)?;
     write_intersection_states(&mut output, project);
     write_intersection_views(&mut output, project);
+    write_point_tangent_states(&mut output, project);
     write_common_tangent_states(&mut output, project);
     write_scripts(&mut output, project);
     write_styles(&mut output, project);
@@ -77,6 +78,20 @@ fn write_common_tangent_states(output: &mut String, project: &Project) {
         let _ = write!(output, " (common_tangent_state {first} {second}");
         for (anchor, group) in anchors.iter().zip(groups) {
             write_common_tangent_slot(output, *anchor, *group);
+        }
+        output.push(')');
+    }
+}
+
+fn write_point_tangent_states(output: &mut String, project: &Project) {
+    for (point, conic, anchors) in project.construction.point_tangent_branch_states() {
+        let _ = write!(output, " (point_tangent_state {point} {conic}");
+        for anchor in anchors {
+            if let Some(point) = anchor {
+                write_anchor(output, *point);
+            } else {
+                output.push_str(" none");
+            }
         }
         output.push(')');
     }

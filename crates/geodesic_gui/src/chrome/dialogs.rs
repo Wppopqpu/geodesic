@@ -47,7 +47,12 @@ pub(super) fn show_regular_polygon_dialog(
     state: &mut GuiState,
     platform: UiPlatform,
 ) {
-    let Some((first, second)) = state.regular_polygon_input.clone() else {
+    let Some((first, second)) = state
+        .tool_inputs
+        .first()
+        .zip(state.tool_inputs.get(1))
+        .map(|(first, second)| (first.clone(), second.clone()))
+    else {
         return;
     };
     let (mut submit, mut cancel) = (false, false);
@@ -67,7 +72,7 @@ pub(super) fn show_regular_polygon_dialog(
         if let Some(sides) = parse_regular_polygon_sides(&state.regular_polygon_sides_text) {
             state.regular_polygon_sides = sides;
             create_regular_polygon(state, &first, &second);
-            state.regular_polygon_input = None;
+            state.tool_inputs.clear();
         } else {
             state.message = format!(
                 "error: number of vertices must be between {REGULAR_POLYGON_MIN_SIDES} and \
@@ -75,7 +80,7 @@ pub(super) fn show_regular_polygon_dialog(
             );
         }
     } else if cancel {
-        state.regular_polygon_input = None;
+        state.tool_inputs.clear();
     }
 }
 

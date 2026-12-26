@@ -34,19 +34,14 @@ pub(super) fn apply_intersection_click(state: &mut GuiState, world: Vec2, camera
         create_closest_intersection(state, first, second, world);
         return;
     }
-    if state.tool_inputs.contains(&input) {
-        state.tool_inputs.clear();
-        "intersection selection cleared".clone_into(&mut state.message);
+    let Some((first, second)) = collect_selection_pair(
+        state,
+        input,
+        "intersection selection cleared",
+        "select a second object",
+    ) else {
         return;
-    }
-    state.tool_inputs.push(input);
-    if state.tool_inputs.len() < 2 {
-        "select a second object".clone_into(&mut state.message);
-        return;
-    }
-    let first = state.tool_inputs[0].clone();
-    let second = state.tool_inputs[1].clone();
-    state.tool_inputs.clear();
+    };
     create_all_intersections(state, first, second);
 }
 
@@ -60,6 +55,32 @@ pub(super) fn is_intersectable(snapshot: &GeometrySnapshot, label: &Label) -> bo
                 | GeometricObject::Conic(_)
         ),
     )
+}
+
+/// Collects one fixed-size pair in the GUI tool-input buffer.
+///
+/// This is selection state only. It is deliberately separate from the
+/// evaluation computation cache and from projective continuity matching.
+/// Future tools that select a fixed number of objects may reuse this buffer
+/// helper while keeping their own role validation and completion action.
+pub(super) fn collect_selection_pair(
+    state: &mut GuiState,
+    input: Label,
+    clear_message: &'static str,
+    next_message: &'static str,
+) -> Option<(Label, Label)> {
+    if state.tool_inputs.contains(&input) {
+        state.tool_inputs.clear();
+        clear_message.clone_into(&mut state.message);
+        return None;
+    }
+    state.tool_inputs.push(input);
+    if state.tool_inputs.len() < 2 {
+        next_message.clone_into(&mut state.message);
+        return None;
+    }
+    let mut inputs = std::mem::take(&mut state.tool_inputs);
+    Some((inputs.remove(0), inputs.remove(0)))
 }
 
 /// Picks the pair to intersect when a click hits at least two objects.
@@ -165,6 +186,15 @@ pub(super) fn create_closest_intersection(
     second: Label,
     world: Vec2,
 ) {
+    if let Some((tangent, conic)) = matching_tangency_mark(&state.project, &first, &second) {
+        if let Some(existing) = existing_tangent_point(&state.project, &tangent, &conic) {
+            state.select_only(existing.clone());
+            state.message = format!("selected tangent point {existing}");
+        } else {
+            create_tangent_point(state, tangent, conic);
+        }
+        return;
+    }
     let Some(point) = closest_intersection_point(&state.project, &first, &second, world) else {
         "error: intersection is not defined here".clone_into(&mut state.message);
         return;
@@ -179,6 +209,96 @@ pub(super) fn create_closest_intersection(
         create_ordinary_at(state, first, second, point);
     } else {
         create_remaining_at(state, first, second, point, excluded);
+    }
+}
+
+/// Returns the visible, non-ignored Tangency mark matching a line/conic pair.
+///
+/// `merged_marks` includes automatic and explicit relations and lets automatic
+/// `TangentPoint` marks survive reloads. Ignored explicit marks and hidden
+/// relations are intentionally excluded from the Point tool special case.
+pub(super) fn matching_tangency_mark(
+    project: &crate::geodesic_document::Project,
+    first: &Label,
+    second: &Label,
+) -> Option<(Label, Label)> {
+    let snapshot = project.construction.evaluate().ok()?;
+    let (line, conic) = match (snapshot.object(first), snapshot.object(second)) {
+        (Some(GeometricObject::Line(_)), Some(GeometricObject::Conic(_))) => (first, second),
+        (Some(GeometricObject::Conic(_)), Some(GeometricObject::Line(_))) => (second, first),
+        _ => return None,
+    };
+    if !project.is_visible(line) || !project.is_visible(conic) {
+        return None;
+    }
+    let Some(GeometricObject::Line(line_value)) = snapshot.object(line) else {
+        return None;
+    };
+    let Some(GeometricObject::Conic(conic_value)) = snapshot.object(conic) else {
+        return None;
+    };
+    if conic_value.tangent_point(line_value).is_err() {
+        return None;
+    }
+    crate::geodesic_document::merged_marks(project)
+        .into_iter()
+        .find_map(|(relation, origin)| {
+            if matches!(
+                origin,
+                crate::geodesic_document::MarkOrigin::Explicit(
+                    crate::geodesic_document::MarkKind::Ignored,
+                ),
+            ) {
+                return None;
+            }
+            matches!(
+                relation,
+                crate::geodesic_document::MarkRelation::Tangency { tangent, conic: marked_conic }
+                    if tangent == *line && marked_conic == *conic,
+            )
+            .then(|| (line.clone(), conic.clone()))
+        })
+}
+
+pub(super) fn existing_tangent_point(
+    project: &crate::geodesic_document::Project,
+    tangent: &Label,
+    conic: &Label,
+) -> Option<Label> {
+    project
+        .construction
+        .definitions()
+        .find_map(|(label, definition)| {
+            matches!(
+                definition,
+                ObjectDefinition::TangentPoint {
+                    tangent: saved_tangent,
+                    conic: saved_conic,
+                } if saved_tangent == tangent && saved_conic == conic,
+            )
+            .then(|| label.clone())
+        })
+}
+
+fn create_tangent_point(state: &mut GuiState, tangent: Label, conic: Label) {
+    let Some(label) = next_tool_label(&state.project.construction, ActiveTool::Point) else {
+        "error: unable to create an object label".clone_into(&mut state.message);
+        return;
+    };
+    match state
+        .project
+        .construction
+        .apply(GeoCommand::AddTangentPoint {
+            label: label.clone(),
+            tangent,
+            conic,
+        }) {
+        Ok(()) => {
+            state.select_only(label.clone());
+            state.message = format!("created tangent point {label}");
+            state.sync_lisp_draft();
+        }
+        Err(error) => state.message = format!("error: {error}"),
     }
 }
 

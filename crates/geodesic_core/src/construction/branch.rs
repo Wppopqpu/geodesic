@@ -1,7 +1,7 @@
 //! Stable slots for the solutions of one unordered pair of loci.
 
 use super::conic::TangentGroup;
-use crate::{ComplexCoordinate, ProjectivePoint, Renderability};
+use crate::{ComplexCoordinate, ProjectiveLine, ProjectivePoint, Renderability};
 
 /// Last unambiguous positions associated with the numbered solution slots.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -166,6 +166,48 @@ impl BranchState {
             self.update_grouped_anchors(solutions, &assigned, &assigned_groups, initial);
         }
         assigned
+    }
+
+    /// Assigns moving projective lines to persistent slots.
+    ///
+    /// Lines are compared through their homogeneous dual coordinates. Candidate
+    /// ordering is deliberately supplied by the caller; this method knows
+    /// nothing about tangent families, side classifications, or angle order.
+    /// It only performs continuity matching against anchors, including
+    /// multiplicity and repeated-root handling.
+    pub(super) fn assign_projective_lines(
+        &mut self,
+        points: &[ProjectivePoint],
+        lines: &[ProjectiveLine],
+        groups: Option<&[TangentGroup]>,
+        maximum: usize,
+    ) -> Vec<(ProjectiveLine, usize)> {
+        if points.len() != lines.len() || groups.is_some_and(|groups| groups.len() != points.len())
+        {
+            return Vec::new();
+        }
+        let assigned = match groups {
+            Some(groups) => self.assign_grouped(points, groups, maximum),
+            None => self.assign(points, maximum),
+        };
+        let mut used = vec![false; lines.len()];
+        assigned
+            .into_iter()
+            .filter_map(|point| {
+                let point = point?;
+                let index = lines.iter().enumerate().position(|(index, line)| {
+                    !used[index]
+                        && ProjectivePoint::new(
+                            line.coefficients()[0],
+                            line.coefficients()[1],
+                            line.coefficients()[2],
+                        )
+                        .is_ok_and(|candidate| candidate.is_equivalent_to(point))
+                })?;
+                used[index] = true;
+                Some((lines[index], 1))
+            })
+            .collect()
     }
 
     fn update_anchors(

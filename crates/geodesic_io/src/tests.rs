@@ -1303,6 +1303,53 @@ fn tangent_save_keeps_shared_anchors_for_ordinary_and_remaining_branches() {
 }
 
 #[test]
+fn point_tangent_slots_round_trip_and_continue_after_motion() {
+    use geodesic_core::{GeoCommand, GeometricObject, ProjectivePoint};
+    let source = "(geodesic 19 \
+        (point O 0 0) (point A 1 0) (point P 2 0) \
+        (circle_center_point c O A) \
+        (tangent t1 P c 1) (tangent t2 P c 2))";
+    let mut project = load(source).expect("project");
+    let saved = save(&project);
+    assert!(saved.contains("(point_tangent_state P c"));
+    let mut restored = load(&saved).expect("reload");
+    let move_point = |project: &mut geodesic_document::Project| {
+        project
+            .construction
+            .apply(GeoCommand::MovePoint {
+                label: Label::parse("P").expect("point"),
+                point: ProjectivePoint::real_affine(2.1, 0.0),
+            })
+            .expect("move point");
+    };
+    move_point(&mut project);
+    move_point(&mut restored);
+    for name in ["t1", "t2"] {
+        let label = Label::parse(name).expect("tangent");
+        let Some(GeometricObject::Line(expected)) = project
+            .construction
+            .evaluate()
+            .expect("project snapshot")
+            .object(&label)
+        else {
+            panic!("{name} missing from project");
+        };
+        let Some(GeometricObject::Line(actual)) = restored
+            .construction
+            .evaluate()
+            .expect("restored snapshot")
+            .object(&label)
+        else {
+            panic!("{name} missing from restored project");
+        };
+        assert!(
+            expected.is_equivalent_to(actual),
+            "{name} changed after reload",
+        );
+    }
+}
+
+#[test]
 fn coincident_circles_preserve_undefined_branch_anchors_through_reopen() {
     use geodesic_core::{GeoCommand, GeometricObject, ProjectivePoint};
     let mut project = load(

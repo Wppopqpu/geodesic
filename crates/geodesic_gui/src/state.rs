@@ -489,7 +489,6 @@ impl GuiState {
         }
         self.set_active_tool(tool);
         self.tool_inputs.clear();
-        self.regular_polygon_input = None;
         self.mark_pending = None;
         self.message = self.tool_hint().to_owned();
     }
@@ -587,7 +586,6 @@ impl GuiState {
                 self.history = History::default();
                 self.clear_canvas_interaction();
                 self.tool_inputs.clear();
-                self.regular_polygon_input = None;
                 self.lisp_draft.state = LispDraftState::Clean;
                 self.mark_edited();
                 "applied Lisp draft".clone_into(&mut self.message);
@@ -626,7 +624,7 @@ impl GuiState {
     /// Whether an application dialog is open.
     pub(crate) fn has_open_dialog(&self) -> bool {
         self.about_dialog.is_some()
-            || self.regular_polygon_input.is_some()
+            || (self.active_tool == ActiveTool::RegularPolygon && self.tool_inputs.len() >= 2)
             || self.close_prompt.is_some()
     }
 

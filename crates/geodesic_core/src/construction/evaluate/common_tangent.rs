@@ -1,7 +1,8 @@
 use super::super::{
     ComplexProjectiveConic, TangentCandidate, TangentGroup, canonical_intersection_pair,
 };
-use super::{EvaluationContext, projective_error};
+use super::EvaluationContext;
+use super::errors::projective_error;
 use crate::{EvaluationError, ProjectiveError, ProjectivePoint};
 
 pub(super) fn stable_common_tangent_candidates(
@@ -12,9 +13,19 @@ pub(super) fn stable_common_tangent_candidates(
     second: &ComplexProjectiveConic,
     context: &mut EvaluationContext,
 ) -> Result<Vec<(crate::ProjectiveLine, usize)>, EvaluationError> {
-    let candidates = first
-        .common_tangent_candidates(second)
-        .map_err(|source| projective_error(label, source))?;
+    let (key, _) = canonical_intersection_pair(first_label, second_label);
+    let candidates = if let Some(candidates) = context.cache.common_tangent_candidates.get(&key) {
+        candidates
+            .clone()
+            .map_err(|source| projective_error(label, source))?
+    } else {
+        let candidates = first.common_tangent_candidates(second);
+        context
+            .cache
+            .common_tangent_candidates
+            .insert(key.clone(), candidates.clone());
+        candidates.map_err(|source| projective_error(label, source))?
+    };
     let slots = collect_tangent_slots(label, &candidates)?;
     if slots.points.len() > 4 {
         return Err(projective_error(
@@ -22,12 +33,12 @@ pub(super) fn stable_common_tangent_candidates(
             ProjectiveError::UnsupportedConicIntersection,
         ));
     }
-    Ok(assign_tangent_slots(
-        first_label,
-        second_label,
-        &slots,
-        context,
-    ))
+    Ok(context
+        .branches
+        .common_tangents
+        .entry(key)
+        .or_default()
+        .assign_projective_lines(&slots.points, &slots.lines, Some(&slots.groups), 4))
 }
 
 struct TangentSlots {
@@ -62,37 +73,4 @@ fn collect_tangent_slots(
         }
     }
     Ok(slots)
-}
-
-fn assign_tangent_slots(
-    first_label: &crate::Label,
-    second_label: &crate::Label,
-    slots: &TangentSlots,
-    context: &mut EvaluationContext,
-) -> Vec<(crate::ProjectiveLine, usize)> {
-    let (key, _) = canonical_intersection_pair(first_label, second_label);
-    let assigned = context
-        .branches
-        .common_tangents
-        .entry(key)
-        .or_default()
-        .assign_grouped(&slots.points, &slots.groups, 4);
-    let mut used = vec![false; slots.lines.len()];
-    assigned
-        .into_iter()
-        .filter_map(|slot| {
-            let point = slot?;
-            let index = slots.lines.iter().enumerate().position(|(index, line)| {
-                !used[index]
-                    && ProjectivePoint::new(
-                        line.coefficients()[0],
-                        line.coefficients()[1],
-                        line.coefficients()[2],
-                    )
-                    .is_ok_and(|candidate| candidate.is_equivalent_to(point))
-            })?;
-            used[index] = true;
-            Some((slots.lines[index], 1))
-        })
-        .collect()
 }

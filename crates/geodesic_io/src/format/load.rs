@@ -16,6 +16,7 @@ type SavedStateForms = (
     Vec<Vec<lexpr::Value>>,
     Vec<Vec<lexpr::Value>>,
     Vec<Vec<lexpr::Value>>,
+    Vec<Vec<lexpr::Value>>,
 );
 
 /// Parses data only; it never evaluates project scripts.
@@ -40,14 +41,19 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
     project
         .construction
         .set_legacy_intersection_order(version <= 13);
-    let (intersection_states, intersection_views, common_tangent_states) =
+    let (intersection_states, intersection_views, point_tangent_states, common_tangent_states) =
         load_construction_forms(&mut project, &root[2..], version)?;
     project.construction.set_legacy_intersection_order(false);
     let restored = restore_intersection_states(&mut project, intersection_states, version)?;
     restore_intersection_views(&mut project, intersection_views, &restored, version)?;
     let restored_common =
         restore_common_tangent_states(&mut project, common_tangent_states, version)?;
-    if !restored.is_empty() || !restored_common.is_empty() || version < 17 {
+    let restored_point = restore_point_tangent_states(&mut project, point_tangent_states, version)?;
+    if !restored.is_empty()
+        || !restored_common.is_empty()
+        || !restored_point.is_empty()
+        || version < 19
+    {
         project.construction.initialize_intersection_branches();
     }
     validate_style_references(&project)?;
@@ -64,6 +70,7 @@ fn load_construction_forms(
     let mut intersection_states = Vec::new();
     let mut intersection_views = Vec::new();
     let mut common_tangent_states = Vec::new();
+    let mut point_tangent_states = Vec::new();
     for form in forms {
         let form = list(form, "project form")?;
         let head = form.first().and_then(lexpr::Value::as_symbol);
@@ -75,6 +82,7 @@ fn load_construction_forms(
                 Some(StateFormKind::IntersectionState) => intersection_states.push(form),
                 Some(StateFormKind::IntersectionViews) => intersection_views.push(form),
                 Some(StateFormKind::CommonTangentState) => common_tangent_states.push(form),
+                Some(StateFormKind::PointTangentState) => point_tangent_states.push(form),
                 None => {}
             }
             continue;
@@ -85,6 +93,7 @@ fn load_construction_forms(
     Ok((
         intersection_states,
         intersection_views,
+        point_tangent_states,
         common_tangent_states,
     ))
 }
@@ -94,6 +103,7 @@ enum StateFormKind {
     IntersectionState,
     IntersectionViews,
     CommonTangentState,
+    PointTangentState,
 }
 
 fn state_form_kind(head: Option<&str>) -> Option<StateFormKind> {
@@ -101,6 +111,7 @@ fn state_form_kind(head: Option<&str>) -> Option<StateFormKind> {
         Some("intersection_state") => Some(StateFormKind::IntersectionState),
         Some("intersection_views") => Some(StateFormKind::IntersectionViews),
         Some("common_tangent_state") => Some(StateFormKind::CommonTangentState),
+        Some("point_tangent_state") => Some(StateFormKind::PointTangentState),
         _ => None,
     }
 }
@@ -116,8 +127,42 @@ fn state_form_version(head: Option<&str>) -> Option<(i64, &'static str)> {
         Some(StateFormKind::CommonTangentState) => {
             Some((17, "common tangent state requires version 17"))
         }
+        Some(StateFormKind::PointTangentState) => {
+            Some((19, "point tangent state requires version 19"))
+        }
         None => None,
     }
+}
+
+fn restore_point_tangent_states(
+    project: &mut Project,
+    forms: Vec<Vec<lexpr::Value>>,
+    version: i64,
+) -> Result<std::collections::BTreeSet<(Label, Label)>, ProjectError> {
+    let mut seen = std::collections::BTreeSet::new();
+    for form in forms {
+        if form.len() != 5 {
+            return Err(ProjectError::Invalid(
+                "point tangent state requires exactly two slots".into(),
+            ));
+        }
+        let point = parse_label(&form, 1)?;
+        let conic = parse_label(&form, 2)?;
+        let pair = (point.clone(), conic.clone());
+        if version < 19 || !seen.insert(pair) {
+            return Err(ProjectError::Invalid(
+                "invalid point tangent state pair".into(),
+            ));
+        }
+        let anchors = form[3..]
+            .iter()
+            .map(parse_intersection_anchor)
+            .collect::<Result<Vec<_>, _>>()?;
+        project
+            .construction
+            .restore_point_tangent_branches(&point, &conic, anchors)?;
+    }
+    Ok(seen)
 }
 
 fn check_form_version(head: Option<&str>, version: i64) -> Result<(), ProjectError> {
