@@ -1,4 +1,4 @@
-use crate::{ComplexCoordinate, STANDARD_PRECISION};
+use crate::ComplexCoordinate;
 
 pub(super) type Polynomial = Vec<ComplexCoordinate>;
 
@@ -108,7 +108,7 @@ pub(super) fn polynomial_roots(coefficients: &Polynomial) -> Vec<ComplexCoordina
     while coefficients.len() > 1
         && coefficients
             .last()
-            .is_some_and(|value| value.norm() <= STANDARD_PRECISION * scale)
+            .is_some_and(|value| value.norm() <= polynomial_tolerance(scale))
     {
         coefficients.pop();
     }
@@ -148,14 +148,14 @@ fn poly_divmod(dividend: &Polynomial, divisor: &Polynomial) -> (Polynomial, Poly
     };
     // Coefficients are compared relative to the input scale: a conic
     // normalized so that its constant term is one produces quartics whose
-    // coefficients can all be far below `STANDARD_PRECISION`, and an absolute
-    // trim would discard meaningful remainder terms.
+    // coefficients can all be far below the geometric precision, and an
+    // absolute trim would discard meaningful remainder terms.
     let scale = dividend
         .iter()
         .chain(divisor)
         .map(|value| value.norm())
         .fold(0.0_f64, f64::max);
-    let tolerance = STANDARD_PRECISION * scale;
+    let tolerance = polynomial_tolerance(scale);
     let mut remainder = dividend.clone();
     let mut quotient =
         vec![ComplexCoordinate::new(0.0, 0.0); dividend.len().saturating_sub(divisor.len() - 1)];
@@ -190,7 +190,7 @@ fn polynomial_gcd(left: &Polynomial, right: &Polynomial) -> Polynomial {
             .iter()
             .map(|value| value.norm())
             .fold(0.0_f64, f64::max)
-            <= STANDARD_PRECISION * scale
+            <= polynomial_tolerance(scale)
         {
             break;
         }
@@ -203,6 +203,10 @@ fn polynomial_gcd(left: &Polynomial, right: &Polynomial) -> Polynomial {
         }
         _ => vec![ComplexCoordinate::new(1.0, 0.0)],
     }
+}
+
+fn polynomial_tolerance(scale: f64) -> f64 {
+    64.0 * f64::EPSILON * scale
 }
 
 fn durand_kerner(coefficients: &Polynomial) -> Vec<ComplexCoordinate> {

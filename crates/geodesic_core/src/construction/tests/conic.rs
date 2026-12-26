@@ -1,4 +1,5 @@
 use super::*;
+use crate::ComplexProjectiveConic;
 
 fn equivalent_lines(first: ProjectiveLine, second: ProjectiveLine) -> bool {
     let first = first.coefficients();
@@ -435,6 +436,137 @@ fn tangent_objects_select_canonical_point_candidates_and_validate_indices() {
             ..
         })
     ));
+}
+
+#[test]
+fn point_tangent_branches_continue_through_real_and_complex_previews() {
+    let mut construction = point_tangent_construction();
+    let mut previous = None;
+    let mut previous_lines: Option<[ProjectiveLine; 2]> = None;
+    for x in [1.8, 1.2, 0.8, 0.0, -0.8, -1.2, -1.8] {
+        let (preview, lines) = point_tangent_preview(&construction, previous.as_ref(), x);
+        if let Some(previous_lines) = previous_lines {
+            assert_continuous_tangent_lines(lines, previous_lines, x);
+        }
+        previous_lines = Some(lines);
+        previous = Some(preview);
+    }
+    let preview = previous.expect("preview chain");
+    construction
+        .apply_with_preview(
+            GeoCommand::MovePoint {
+                label: label("p"),
+                point: ProjectivePoint::real_affine(-1.8, 0.0),
+            },
+            &preview,
+        )
+        .expect("commit tangent preview");
+    assert!(construction.evaluate().is_ok());
+}
+
+fn point_tangent_construction() -> Construction {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "o", 0.0, 0.0);
+    add_point(&mut construction, "a", 1.0, 0.0);
+    add_point(&mut construction, "p", 2.0, 0.0);
+    add_circle(&mut construction, "circle", "o", "a");
+    for (name, index) in [("first", 1), ("second", 2)] {
+        construction
+            .apply(GeoCommand::AddTangentFromPoint {
+                label: label(name),
+                point: label("p"),
+                conic: label("circle"),
+                index,
+            })
+            .expect("tangent");
+    }
+    construction
+}
+
+fn point_tangent_preview(
+    construction: &Construction,
+    previous: Option<&Construction>,
+    x: f64,
+) -> (Construction, [ProjectiveLine; 2]) {
+    let preview = construction
+        .preview_construction(
+            GeoCommand::MovePoint {
+                label: label("p"),
+                point: ProjectivePoint::real_affine(x, 0.0),
+            },
+            previous,
+        )
+        .expect("continuous tangent preview");
+    let snapshot = preview.evaluate().expect("preview snapshot");
+    let lines = ["first", "second"].map(|name| {
+        let Some(GeometricObject::Line(line)) = snapshot.object(&label(name)) else {
+            panic!("{name} tangent missing");
+        };
+        line
+    });
+    (preview, lines)
+}
+
+fn assert_continuous_tangent_lines(
+    lines: [ProjectiveLine; 2],
+    previous: [ProjectiveLine; 2],
+    x: f64,
+) {
+    assert!(
+        line_distance(lines[0], previous[0]) <= line_distance(lines[0], previous[1]) + 1e-10,
+        "first tangent branch swapped at x={x}",
+    );
+    assert!(
+        line_distance(lines[1], previous[1]) <= line_distance(lines[1], previous[0]) + 1e-10,
+        "second tangent branch swapped at x={x}",
+    );
+}
+
+fn line_distance(first: ProjectiveLine, second: ProjectiveLine) -> f64 {
+    let dual = |line: ProjectiveLine| {
+        let [a, b, c] = line.coefficients();
+        ProjectivePoint::new(a, b, c)
+            .expect("dual line point")
+            .normalized_coordinates()
+            .expect("normalized dual line point")
+    };
+    dual(first)
+        .into_iter()
+        .zip(dual(second))
+        .map(|(first, second)| (first - second).norm_sqr())
+        .sum::<f64>()
+        .sqrt()
+}
+
+#[test]
+fn common_tangent_fixture_keeps_complex_dual_intersections() {
+    let first_center: (f64, f64) = (-0.497_187_495_231_628_4, 5.063_359_260_559_082);
+    let first_point: (f64, f64) = (3.794_245_004_653_930_7, -1.810_373_544_692_993_2);
+    let second_center: (f64, f64) = (-2.023_671_865_463_257, -1.859_843_730_926_513_7);
+    let second_point: (f64, f64) = (2.739_921_808_242_798, -2.169_609_308_242_798);
+    let first_radius = (first_center.0 - first_point.0).hypot(first_center.1 - first_point.1);
+    let second_radius = (second_center.0 - second_point.0).hypot(second_center.1 - second_point.1);
+    let first = ComplexProjectiveConic::circle(
+        first_center.0.into(),
+        first_center.1.into(),
+        (first_radius * first_radius).into(),
+    );
+    let second = ComplexProjectiveConic::circle(
+        second_center.0.into(),
+        second_center.1.into(),
+        (second_radius * second_radius).into(),
+    );
+    let candidates = first
+        .common_tangent_candidates(&second)
+        .expect("fixture common tangents");
+    assert_eq!(candidates.len(), 4);
+    assert_eq!(
+        candidates
+            .iter()
+            .filter(|candidate| candidate.renderability == crate::TangentRenderability::Renderable)
+            .count(),
+        2,
+    );
 }
 
 #[test]

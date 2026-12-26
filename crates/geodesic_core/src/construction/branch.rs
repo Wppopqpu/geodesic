@@ -295,10 +295,17 @@ struct AssignmentCost {
 
 impl AssignmentCost {
     fn better_than(self, other: Self) -> bool {
-        self.unanchored
-            .cmp(&other.unanchored)
-            .then_with(|| self.distance.total_cmp(&other.distance))
-            .is_lt()
+        match self.unanchored.cmp(&other.unanchored) {
+            std::cmp::Ordering::Less => true,
+            std::cmp::Ordering::Greater => false,
+            std::cmp::Ordering::Equal => {
+                // Near a coalescence, two complete assignments can differ only
+                // by roundoff. Keep the earlier slot order instead of making
+                // branch identity churn between adjacent evaluations.
+                let tolerance = 1e-2 * self.distance.max(other.distance).max(1.0);
+                self.distance + tolerance < other.distance
+            }
+        }
     }
 }
 

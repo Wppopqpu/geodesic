@@ -160,7 +160,8 @@ fn collect_definition_marks(
         Def::ParallelThrough { point, .. }
         | Def::PerpendicularThrough { point, .. }
         | Def::EllipseFociPoint { point, .. }
-        | Def::HyperbolaFociPoint { point, .. } => push(marks, label, point),
+        | Def::HyperbolaFociPoint { point, .. }
+        | Def::TangentFromPoint { point, .. } => push(marks, label, point),
         Def::Segment { start, end }
         | Def::Vector { start, end }
         | Def::CircularArc { start, end, .. }
@@ -224,5 +225,51 @@ fn relation_labels_exist(project: &Project, relation: &MarkRelation) -> bool {
         MarkRelation::Tangency { tangent, conic } => {
             label_exists(project, tangent) && label_exists(project, conic)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::automatic_marks;
+    use crate::Project;
+    use crate::mark::MarkRelation;
+    use geodesic_core::{GeoCommand, Label, ProjectivePoint};
+
+    fn label(value: &str) -> Label {
+        Label::parse(value).expect("label")
+    }
+
+    #[test]
+    fn point_tangent_definition_marks_external_point_and_conic_separately() {
+        let mut project = Project::default();
+        for (name, x, y) in [("O", 0.0, 0.0), ("A", 1.0, 0.0), ("P", 2.0, 0.0)] {
+            project
+                .construction
+                .apply(GeoCommand::AddPoint {
+                    label: label(name),
+                    point: ProjectivePoint::real_affine(x, y),
+                })
+                .expect("point");
+        }
+        project
+            .construction
+            .apply(GeoCommand::AddCircleCenterPoint {
+                label: label("circle"),
+                center: label("O"),
+                point: label("A"),
+            })
+            .expect("circle");
+        project
+            .construction
+            .apply(GeoCommand::AddTangentFromPoint {
+                label: label("tangent"),
+                point: label("P"),
+                conic: label("circle"),
+                index: 1,
+            })
+            .expect("tangent");
+        let marks = automatic_marks(&project.construction);
+        assert!(marks.contains(&MarkRelation::incidence(label("tangent"), label("P"))));
+        assert!(marks.contains(&MarkRelation::tangency(label("tangent"), label("circle"))));
     }
 }

@@ -2279,6 +2279,28 @@ fn point_tool_uses_tangent_point_for_a_marked_tangent() {
 }
 
 #[test]
+fn tangent_definition_marks_external_point_and_conic_separately() {
+    let project = crate::geodesic_io::load(
+        "(geodesic 19 \
+         (point O 0 0) (point A 1 0) (point P 2 0) \
+         (circle_center_point c O A) (tangent tangent P c 1))",
+    )
+    .expect("project");
+    let marks = crate::geodesic_document::merged_marks(&project);
+    let tangent = Label::parse("tangent").expect("tangent");
+    let point_relation = crate::geodesic_document::MarkRelation::incidence(
+        tangent.clone(),
+        Label::parse("P").expect("point"),
+    );
+    let conic_relation = crate::geodesic_document::MarkRelation::tangency(
+        tangent,
+        Label::parse("c").expect("conic"),
+    );
+    assert!(marks.contains_key(&point_relation));
+    assert!(marks.contains_key(&conic_relation));
+}
+
+#[test]
 fn point_tool_ignores_an_existing_point() {
     let mut state = GuiState::default();
     state.replace_project(crate::geodesic_io::load("(geodesic 8 (point A 1 1))").expect("project"));
