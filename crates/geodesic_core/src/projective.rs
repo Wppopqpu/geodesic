@@ -26,6 +26,27 @@ pub struct ProjectiveLine {
     coefficients: [ComplexCoordinate; 3],
 }
 
+/// Borrowed homogeneous coordinates shared by primal points and dual lines.
+///
+/// The coordinate array remains owned by the geometric value. Consumers that
+/// only need projective matching can borrow it without constructing a
+/// temporary [`ProjectivePoint`].
+pub(crate) trait ProjectiveCoordinates {
+    fn coordinates_ref(&self) -> &[ComplexCoordinate; 3];
+}
+
+impl ProjectiveCoordinates for ProjectivePoint {
+    fn coordinates_ref(&self) -> &[ComplexCoordinate; 3] {
+        &self.coordinates
+    }
+}
+
+impl ProjectiveCoordinates for ProjectiveLine {
+    fn coordinates_ref(&self) -> &[ComplexCoordinate; 3] {
+        &self.coefficients
+    }
+}
+
 /// A point that can be drawn in the initial real affine canvas.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RealAffinePoint {
@@ -117,14 +138,19 @@ impl ProjectivePoint {
     /// are compared using relative and subnormal rounding allowances.
     #[must_use]
     pub fn is_equivalent_to(self, other: Self) -> bool {
-        let (Ok(left), Ok(right)) = (normalized(self.coordinates), normalized(other.coordinates))
-        else {
+        Self::equivalent_coordinates(&self.coordinates, &other.coordinates)
+    }
+
+    /// Returns whether two borrowed homogeneous coordinate arrays represent
+    /// the same projective value within [`STANDARD_PRECISION`].
+    pub(crate) fn equivalent_coordinates(
+        first: &[ComplexCoordinate; 3],
+        second: &[ComplexCoordinate; 3],
+    ) -> bool {
+        let (Ok(left), Ok(right)) = (normalized(*first), normalized(*second)) else {
             return false;
         };
-        let (left_infinite, right_infinite) = (
-            self.coordinates[2].norm() == 0.0,
-            other.coordinates[2].norm() == 0.0,
-        );
+        let (left_infinite, right_infinite) = (first[2].norm() == 0.0, second[2].norm() == 0.0);
         if left_infinite != right_infinite {
             return false;
         }
@@ -134,12 +160,7 @@ impl ProjectivePoint {
             return (left[0] * right[1] - left[1] * right[0]).norm() <= STANDARD_PRECISION;
         }
         if left[2].norm() == 0.0 || right[2].norm() == 0.0 {
-            return bounded_homogeneous_equivalence(
-                self.coordinates,
-                other.coordinates,
-                left,
-                right,
-            );
+            return bounded_homogeneous_equivalence(*first, *second, left, right);
         }
         // Homogeneous error can hide a large separation in affine space.
         let left_affine = [left[0] / left[2], left[1] / left[2]];
@@ -149,12 +170,7 @@ impl ProjectivePoint {
             .chain(&right_affine)
             .any(|value| !value.re.is_finite() || !value.im.is_finite())
         {
-            return bounded_homogeneous_equivalence(
-                self.coordinates,
-                other.coordinates,
-                left,
-                right,
-            );
+            return bounded_homogeneous_equivalence(*first, *second, left, right);
         }
         left_affine.iter().zip(right_affine).all(|(left, right)| {
             let scale = left.norm().max(right.norm()).max(1.0);

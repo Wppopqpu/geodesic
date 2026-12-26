@@ -356,7 +356,10 @@ fn paint_active_pane(ui: &egui::Ui, state: &GuiState, rects: &[Option<bevy::math
     ui.painter().rect_stroke(
         rect.shrink(1.0),
         0.0,
-        egui::Stroke::new(2.0, ui.visuals().selection.stroke.color),
+        egui::Stroke::new(
+            2.0,
+            crate::presentation::egui_color(crate::geodesic_document::flandre::EMPHASIS),
+        ),
         egui::StrokeKind::Inside,
     );
 }

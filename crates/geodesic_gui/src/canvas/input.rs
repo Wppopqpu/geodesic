@@ -89,6 +89,9 @@ fn route_canvas_input(
         clear_cursor_world(&mut state.active_pane_mut().pointer);
         return;
     };
+    if overlay_blocks_canvas(state, egui_contexts, cursor) {
+        return;
+    }
     let cursor_slot = pane_at(cursor, devices.window, state, devices.platform);
     let two_finger = devices.pointer.two_finger.is_some();
     track_gesture_pane(state, two_finger, cursor_slot);
@@ -128,6 +131,24 @@ fn route_canvas_input(
     if restore {
         state.activate_pane(previous);
     }
+}
+
+fn overlay_blocks_canvas(
+    state: &mut GuiState,
+    egui_contexts: &mut EguiContexts,
+    cursor: Vec2,
+) -> bool {
+    let egui_overlay = egui_contexts
+        .ctx_mut()
+        .is_ok_and(|context| pointer_over_egui(context, cursor));
+    if !overlay_owns_pointer(egui_overlay, state.workspace.panes().gesture_slot()) {
+        return false;
+    }
+    // Pane activation happens before the per-pane focus check below. A click
+    // on a floating egui surface must stop here as well, otherwise it changes
+    // the active pane even though the canvas ignores the same pointer event.
+    clear_all_pointer_state(state);
+    true
 }
 
 /// Remembers which pane owns a touch gesture that has no press fields.
@@ -903,6 +924,11 @@ pub(super) fn pointer_over_egui(context: &egui::Context, position: Vec2) -> bool
     context
         .layer_id_at(egui::pos2(position.x, position.y))
         .is_some_and(|layer| layer != egui::LayerId::background())
+}
+
+/// Whether an egui overlay owns this pointer without an active canvas gesture.
+pub(super) fn overlay_owns_pointer(egui_overlay: bool, gesture_slot: Option<PaneSlot>) -> bool {
+    egui_overlay && gesture_slot.is_none()
 }
 
 /// Starts a selection rectangle and consumes the latched marquee intent.

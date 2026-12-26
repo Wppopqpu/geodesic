@@ -43,18 +43,24 @@ pub fn load(source: &str) -> Result<Project, ProjectError> {
         .set_legacy_intersection_order(version <= 13);
     let (intersection_states, intersection_views, point_tangent_states, common_tangent_states) =
         load_construction_forms(&mut project, &root[2..], version)?;
+    let has_saved_intersection_views = !intersection_views.is_empty();
     project.construction.set_legacy_intersection_order(false);
     let restored = restore_intersection_states(&mut project, intersection_states, version)?;
     restore_intersection_views(&mut project, intersection_views, &restored, version)?;
-    let restored_common =
-        restore_common_tangent_states(&mut project, common_tangent_states, version)?;
-    let restored_point = restore_point_tangent_states(&mut project, point_tangent_states, version)?;
-    if !restored.is_empty()
-        || !restored_common.is_empty()
-        || !restored_point.is_empty()
-        || version < 19
-    {
+    if !restored.is_empty() && has_saved_intersection_views {
+        project
+            .construction
+            .migrate_intersection_views()
+            .map_err(|error| error.to_string())
+            .map_err(ProjectError::Invalid)?;
+    }
+    restore_common_tangent_states(&mut project, common_tangent_states, version)?;
+    restore_point_tangent_states(&mut project, point_tangent_states, version)?;
+    if version < i64::from(SCHEMA_VERSION) {
         project.construction.initialize_intersection_branches();
+        if version <= 14 {
+            project.construction.initialize_legacy_remaining_views();
+        }
     }
     validate_style_references(&project)?;
     validate_marks(&project)?;
@@ -203,18 +209,24 @@ fn restore_common_tangent_states(
             ));
         }
         let mut anchors = Vec::with_capacity(4);
-        let mut groups = Vec::with_capacity(4);
         for value in &form[3..] {
             let slot = list(value, "common tangent slot")?;
-            if slot.len() != 4 || slot.first().and_then(lexpr::Value::as_symbol) != Some("slot") {
+            if slot.first().and_then(lexpr::Value::as_symbol) != Some("slot")
+                || !matches!(slot.len(), 2 | 4)
+            {
                 return Err(ProjectError::Invalid("invalid common tangent slot".into()));
             }
             anchors.push(parse_intersection_anchor(&slot[1])?);
-            groups.push(parse_tangent_group(&slot[2], &slot[3])?);
+            if slot.len() == 4 {
+                // Schema 17 persisted classification metadata. It remains
+                // accepted for migration, but runtime state now stores only
+                // the dual-line anchors.
+                let _ = parse_tangent_group(&slot[2], &slot[3])?;
+            }
         }
         project
             .construction
-            .restore_common_tangent_branches(&first, &second, anchors, groups)?;
+            .restore_common_tangent_branches(&first, &second, anchors)?;
     }
     Ok(seen)
 }
@@ -322,6 +334,12 @@ fn restore_intersection_views(
     restored: &std::collections::BTreeSet<(Label, Label)>,
     version: i64,
 ) -> Result<(), ProjectError> {
+    if forms.is_empty() {
+        if !restored.is_empty() && (15..i64::from(SCHEMA_VERSION)).contains(&version) {
+            return Err(ProjectError::Invalid("missing intersection views".into()));
+        }
+        return Ok(());
+    }
     let mut seen = std::collections::BTreeSet::new();
     for form in forms {
         if form.len() != 6 {

@@ -4,14 +4,16 @@ use super::drag::{apply_drag, drag_preview, drag_target};
 use super::hit::{
     arc_is_hit, line_is_hit, point_is_hit, selection_highlight_radius, selection_highlight_width,
 };
-use super::input::{advance_drag, delete_selection, pointer_over_egui, start_marquee};
+use super::input::{
+    advance_drag, delete_selection, overlay_owns_pointer, pointer_over_egui, start_marquee,
+};
 use super::paint::{paint_arc, paint_conic, paint_sector};
 use super::selection::{canvas_candidates, marquee_captures, select_canvas_object};
 use super::tools::apply_tool_click;
 use crate::geodesic_core::{GeometricObject, Label, ProjectiveLine, ProjectivePoint};
 use crate::path_renderer::PathPainter;
 use crate::state::{
-    ActiveTool, GuiState, PaneView, SelectionRadius, SimilaritySourceChoice, UiPlatform,
+    ActiveTool, GuiState, PaneSlot, PaneView, SelectionRadius, SimilaritySourceChoice, UiPlatform,
 };
 use bevy::prelude::Vec2;
 use bevy::render::mesh::{Indices, Mesh, VertexAttributeValues};
@@ -249,6 +251,52 @@ fn a_floating_egui_window_owns_the_pointer() {
 
     assert!(pointer_over_egui(&context, Vec2::new(30.0, 30.0)));
     assert!(!pointer_over_egui(&context, Vec2::new(600.0, 600.0)));
+}
+
+#[test]
+fn an_overlay_click_does_not_activate_the_other_pane() {
+    let mut state = GuiState::default();
+    state.set_right_pane_visible(true);
+    state.activate_pane(PaneSlot::Left);
+
+    assert!(overlay_owns_pointer(true, None));
+    assert_eq!(state.active_slot(), PaneSlot::Left);
+}
+
+#[test]
+fn a_canvas_click_can_still_activate_the_other_pane() {
+    let mut state = GuiState::default();
+    state.set_right_pane_visible(true);
+    state.activate_pane(PaneSlot::Left);
+
+    assert!(!overlay_owns_pointer(false, None));
+    state.activate_pane(PaneSlot::Right);
+    assert_eq!(state.active_slot(), PaneSlot::Right);
+}
+
+#[test]
+fn canvas_and_pane_focus_highlights_use_flandre_emphasis_purple() {
+    let expected = crate::presentation::egui_color(crate::geodesic_document::flandre::EMPHASIS);
+    let context = egui::Context::default();
+    crate::presentation::apply_theme(&context, Some(bevy::window::WindowTheme::Light));
+    assert_eq!(
+        context
+            .style_of(context.theme())
+            .visuals
+            .selection
+            .stroke
+            .color,
+        expected,
+    );
+    let actual =
+        super::paint::ring_color_for_test(&crate::geodesic_document::ObjectStyle::default(), 1)
+            .to_srgba();
+    let expected =
+        crate::presentation::bevy_color(crate::geodesic_document::flandre::EMPHASIS).to_srgba();
+    assert_eq!(
+        (actual.red, actual.green, actual.blue),
+        (expected.red, expected.green, expected.blue),
+    );
 }
 
 #[test]

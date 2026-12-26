@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write as _};
 
-use geodesic_core::Label;
+use geodesic_core::{GeometricObject, Label, ProjectivePoint};
 
 use crate::{import_ggb, load, save as save_result};
 use geodesic_document::effective_style;
@@ -550,8 +550,7 @@ fn swapped_common_tangent_input_has_canonical_state_pair() {
 #[test]
 fn common_tangent_state_normalizes_projective_anchors_before_save() {
     let mut project = load(&common_tangent_source(crate::SCHEMA_VERSION, 4.0)).expect("project");
-    let Some((first, second, anchors, groups)) =
-        project.construction.common_tangent_branch_states().next()
+    let Some((first, second, anchors)) = project.construction.common_tangent_branch_states().next()
     else {
         panic!("common tangent state");
     };
@@ -567,10 +566,9 @@ fn common_tangent_state_normalizes_projective_anchors_before_save() {
             })
         })
         .collect();
-    let groups = groups.to_vec();
     project
         .construction
-        .restore_common_tangent_branches(&first, &second, anchors, groups)
+        .restore_common_tangent_branches(&first, &second, anchors)
         .expect("restore scaled state");
     let saved = save(&project);
     let reopened = load(&saved).expect("reload");
@@ -656,6 +654,29 @@ fn schema_16_common_tangents_migrate_with_initialized_branch_state() {
 }
 
 #[test]
+fn schema_17_common_tangent_groups_are_read_but_not_saved() {
+    let mut source = common_tangent_source(17, 4.0);
+    source.pop();
+    source.push_str(
+        " (common_tangent_state first second \
+         (slot none renderable outer) \
+         (slot none not_renderable inner) \
+         (slot none not_renderable unclassified) \
+         (slot none none none)))",
+    );
+
+    let project = load(&source).expect("legacy grouped state");
+    let saved = save(&project);
+    assert!(
+        saved.contains("(common_tangent_state first second"),
+        "{saved}",
+    );
+    assert_eq!(saved.matches("(slot ").count(), 4, "{saved}");
+    assert!(!saved.contains("renderable"), "{saved}");
+    assert!(!saved.contains("outer"), "{saved}");
+}
+
+#[test]
 fn round_trips_diameter_circles_and_perpendicular_feet() {
     let source = "(geodesic 12 (point A 0 0) (point B 4 0) (point P 1 3) (line_through AB A B) (circle_diameter c A B) (perpendicular_foot F P AB))";
     let project = load(source).expect("project");
@@ -708,7 +729,7 @@ fn round_trips_intersection_branches_and_defaults_legacy_forms_to_the_first() {
 
 #[test]
 fn legacy_intersection_identity_survives_motion_save_and_reload() {
-    use geodesic_core::{GeoCommand, GeometricObject, ProjectivePoint};
+    use geodesic_core::{GeoCommand, ProjectivePoint};
     let angle = 14.0_f64.to_radians();
     let source = format!(
         "(geodesic 13 (point A 0 0) (point B {} {}) (circle_center_radius c A 2) (circle_center_radius d B 2) (intersection X c d 1))",
@@ -750,7 +771,7 @@ fn legacy_intersection_identity_survives_motion_save_and_reload() {
 
 #[test]
 fn distant_circle_branches_and_exclusions_survive_save_and_reload() {
-    use geodesic_core::{GeoCommand, GeometricObject, ProjectivePoint};
+    use geodesic_core::{GeoCommand, ProjectivePoint};
     let mut project = load(
         "(geodesic 14 (point A 1000000000 0) (point B 1000000002 0) \
          (circle_center_radius c A 2) (circle_center_radius d B 2) \
@@ -1162,7 +1183,7 @@ fn v14_existing_ordinary_anchors_do_not_change_remaining_initial_sort() {
 
 #[test]
 fn remaining_branches_keep_identity_through_motion_save_and_reload() {
-    use geodesic_core::{GeoCommand, GeometricObject, ProjectivePoint};
+    use geodesic_core::{GeoCommand, ProjectivePoint};
     let angle = 14.0_f64.to_radians();
     let mut project = load(&format!(
         "(geodesic 14 (point A 0 0) (point B {} {}) \
@@ -1173,19 +1194,10 @@ fn remaining_branches_keep_identity_through_motion_save_and_reload() {
         2.0 * angle.sin(),
     ))
     .expect("project");
-    let point = |project: &geodesic_document::Project, name: &str| {
-        let snapshot = project.construction.evaluate().expect("snapshot");
-        let Some(GeometricObject::Point(point)) =
-            snapshot.object(&Label::parse(name).expect("label"))
-        else {
-            panic!(
-                "missing {name}: {:?}",
-                snapshot.undefined().collect::<Vec<_>>(),
-            );
-        };
-        point
-    };
-    let before = [point(&project, "X"), point(&project, "Y")];
+    let before = [
+        remaining_test_point(&project, "X"),
+        remaining_test_point(&project, "Y"),
+    ];
     let angle = 16.0_f64.to_radians();
     project
         .construction
@@ -1195,7 +1207,7 @@ fn remaining_branches_keep_identity_through_motion_save_and_reload() {
         })
         .expect("move");
     for (index, name) in ["X", "Y"].into_iter().enumerate() {
-        let [x, y, z] = point(&project, name).coordinates();
+        let [x, y, z] = remaining_test_point(&project, name).coordinates();
         let [old_x, old_y, old_z] = before[index].coordinates();
         assert!(
             ((x / z - old_x / old_z).norm()).hypot((y / z - old_y / old_z).norm()) < 0.1,
@@ -1203,10 +1215,51 @@ fn remaining_branches_keep_identity_through_motion_save_and_reload() {
         );
     }
     let saved = save(&project);
-    assert!(saved.contains("(intersection_views c d"), "{saved}");
+    assert!(!saved.contains("(intersection_views"), "{saved}");
     let restored = load(&saved).expect("reload");
     for name in ["X", "Y"] {
-        assert!(point(&project, name).is_equivalent_to(point(&restored, name)));
+        let before = remaining_test_point(&project, name);
+        let after = remaining_test_point(&restored, name);
+        assert!(
+            before.is_equivalent_to(after),
+            "{name}: before={before:?} after={after:?} saved={}",
+            save(&project),
+        );
+    }
+}
+
+fn remaining_test_point(project: &geodesic_document::Project, name: &str) -> ProjectivePoint {
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Point(point)) = snapshot.object(&Label::parse(name).expect("label"))
+    else {
+        panic!(
+            "missing {name}: {:?}",
+            snapshot.undefined().collect::<Vec<_>>(),
+        );
+    };
+    point
+}
+
+#[test]
+fn legacy_intersection_views_migrate_into_branch_numbers_without_resaving_views() {
+    let source = "(geodesic 15 \
+        (point O 0 0) (circle_center_radius c O 2) (line l 0 1 0) \
+        (intersection X c l 1) (intersection Y l c 1) \
+        (intersection_remaining R c l 1) \
+        (intersection_state c l (point 2 0 0 0 1 0) (point -2 0 0 0 1 0)) \
+        (intersection_views c l (forward 2 1) (reverse 2 1) (remaining 2 1)))";
+    let legacy = load(source).expect("legacy views");
+    let legacy_snapshot = legacy.construction.evaluate().expect("legacy snapshot");
+    let saved = save(&legacy);
+    assert!(!saved.contains("(intersection_views"), "{saved}");
+    let reopened = load(&saved).expect("reopened migrated views");
+    let reopened_snapshot = reopened.construction.evaluate().expect("reopened snapshot");
+    for name in ["X", "Y", "R"] {
+        assert_eq!(
+            legacy_snapshot.object(&Label::parse(name).expect("label")),
+            reopened_snapshot.object(&Label::parse(name).expect("label")),
+            "{name} changed during view migration: {saved}",
+        );
     }
 }
 

@@ -1,9 +1,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use geodesic_core::{
-    Construction, Label, LocusParameter, ObjectDefinition, TangentRenderability, TangentSide,
-};
+use geodesic_core::{Construction, Label, LocusParameter, ObjectDefinition};
 use geodesic_document::{Project, ProjectError};
 
 use crate::SCHEMA_VERSION;
@@ -19,39 +17,31 @@ use super::transform::write_transform;
 /// be put in dependency order, because of a dependency cycle or a reference to
 /// a label which is not in the construction.
 pub fn save(project: &Project) -> Result<String, ProjectError> {
+    let mut project = project.clone();
+    let should_migrate = project
+        .construction
+        .intersection_branch_views()
+        .any(|(_, _, views)| {
+            views.into_iter().flatten().any(|order| {
+                order
+                    .iter()
+                    .enumerate()
+                    .any(|(slot, saved_slot)| slot != *saved_slot)
+            })
+        });
+    if should_migrate {
+        let _ = project.construction.migrate_intersection_views();
+    }
     let mut output = format!("(geodesic {SCHEMA_VERSION}");
-    write_definitions(&mut output, project)?;
-    write_intersection_states(&mut output, project);
-    write_intersection_views(&mut output, project);
-    write_point_tangent_states(&mut output, project);
-    write_common_tangent_states(&mut output, project);
-    write_scripts(&mut output, project);
-    write_styles(&mut output, project);
-    write_annotations(&mut output, project);
+    write_definitions(&mut output, &project)?;
+    write_intersection_states(&mut output, &project);
+    write_point_tangent_states(&mut output, &project);
+    write_common_tangent_states(&mut output, &project);
+    write_scripts(&mut output, &project);
+    write_styles(&mut output, &project);
+    write_annotations(&mut output, &project);
     output.push(')');
     Ok(pretty_document(&output))
-}
-
-fn write_intersection_views(output: &mut String, project: &Project) {
-    for (first, second, views) in project.construction.intersection_branch_views() {
-        let _ = write!(output, " (intersection_views {first} {second}");
-        for (name, view) in ["forward", "reverse", "remaining"].into_iter().zip(views) {
-            write_intersection_view(output, name, view);
-        }
-        output.push(')');
-    }
-}
-
-fn write_intersection_view(output: &mut String, name: &str, view: Option<&[usize]>) {
-    let _ = write!(output, " ({name}");
-    if let Some(order) = view {
-        for slot in order {
-            let _ = write!(output, " {}", slot + 1);
-        }
-    } else {
-        output.push_str(" none");
-    }
-    output.push(')');
 }
 
 fn write_intersection_states(output: &mut String, project: &Project) {
@@ -59,12 +49,7 @@ fn write_intersection_states(output: &mut String, project: &Project) {
         let _ = write!(output, " (intersection_state {first} {second}");
         for anchor in anchors {
             if let Some(point) = anchor {
-                let [x, y, z] = point.coordinates();
-                let _ = write!(
-                    output,
-                    " (point {} {} {} {} {} {})",
-                    x.re, x.im, y.re, y.im, z.re, z.im,
-                );
+                write_anchor(output, *point);
             } else {
                 output.push_str(" none");
             }
@@ -74,10 +59,10 @@ fn write_intersection_states(output: &mut String, project: &Project) {
 }
 
 fn write_common_tangent_states(output: &mut String, project: &Project) {
-    for (first, second, anchors, groups) in project.construction.common_tangent_branch_states() {
+    for (first, second, anchors) in project.construction.common_tangent_branch_states() {
         let _ = write!(output, " (common_tangent_state {first} {second}");
-        for (anchor, group) in anchors.iter().zip(groups) {
-            write_common_tangent_slot(output, *anchor, *group);
+        for anchor in anchors {
+            write_common_tangent_slot(output, *anchor);
         }
         output.push(')');
     }
@@ -97,31 +82,14 @@ fn write_point_tangent_states(output: &mut String, project: &Project) {
     }
 }
 
-fn write_common_tangent_slot(
-    output: &mut String,
-    anchor: Option<geodesic_core::ProjectivePoint>,
-    group: Option<geodesic_core::TangentGroup>,
-) {
+fn write_common_tangent_slot(output: &mut String, anchor: Option<geodesic_core::ProjectivePoint>) {
     output.push_str(" (slot");
     if let Some(point) = anchor {
         write_anchor(output, point);
     } else {
         output.push_str(" none");
     }
-    let Some(group) = group else {
-        output.push_str(" none none)");
-        return;
-    };
-    let renderability = match group.renderability {
-        TangentRenderability::Renderable => "renderable",
-        TangentRenderability::NotRenderable => "not_renderable",
-    };
-    let side = match group.side {
-        TangentSide::Outer => "outer",
-        TangentSide::Inner => "inner",
-        TangentSide::Unclassified => "unclassified",
-    };
-    let _ = write!(output, " {renderability} {side})");
+    output.push(')');
 }
 
 fn write_anchor(output: &mut String, point: geodesic_core::ProjectivePoint) {

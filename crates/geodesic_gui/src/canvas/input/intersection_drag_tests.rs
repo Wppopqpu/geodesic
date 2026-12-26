@@ -491,18 +491,20 @@ fn dual_line_distance(
     first: crate::geodesic_core::ProjectiveLine,
     second: crate::geodesic_core::ProjectiveLine,
 ) -> f64 {
-    let dual = |line: crate::geodesic_core::ProjectiveLine| {
-        let [a, b, c] = line.coefficients();
-        crate::geodesic_core::ProjectivePoint::new(a, b, c)
-            .expect("dual line point")
-            .normalized_coordinates()
-            .expect("normalized dual line point")
-    };
-    dual(first)
-        .into_iter()
-        .zip(dual(second))
-        .map(|(first, second)| (first - second).norm_sqr())
+    let [first_a, first_b, first_c] = first.coefficients();
+    let [second_a, second_b, second_c] = second.coefficients();
+    let first_norm = first_a.norm_sqr() + first_b.norm_sqr() + first_c.norm_sqr();
+    let second_norm = second_a.norm_sqr() + second_b.norm_sqr() + second_c.norm_sqr();
+    let minors = [
+        first_a * second_b - first_b * second_a,
+        first_a * second_c - first_c * second_a,
+        first_b * second_c - first_c * second_b,
+    ];
+    (minors
+        .iter()
+        .map(crate::geodesic_core::ComplexCoordinate::norm_sqr)
         .sum::<f64>()
+        / (first_norm * second_norm))
         .sqrt()
 }
 
@@ -519,6 +521,44 @@ fn point_tangent_drag_app() -> App {
         .expect("point tangent project"),
     );
     state.set_right_pane_visible(true);
+    state.active_pane_mut().view.scale = 0.01;
+    let mut app = App::new();
+    app.insert_resource(state);
+    app.add_systems(Update, refresh_preview_snapshots);
+    app
+}
+
+fn gui_created_point_tangent_drag_app() -> App {
+    let mut state = GuiState::default();
+    state.replace_project(
+        crate::geodesic_io::load(
+            "(geodesic 19 \
+             (point O 0 0) (point A 1 0) (point P 2 0) \
+             (circle_center_point circle O A))",
+        )
+        .expect("point tangent project"),
+    );
+    state.active_tool = crate::state::ActiveTool::Tangent;
+    super::super::tools::apply_tool_click(&mut state, Vec2::new(2.0, 0.0), 0.01, false);
+    super::super::tools::apply_tool_click(&mut state, Vec2::new(0.0, 1.0), 0.01, false);
+    assert_eq!(
+        state.tool_inputs.len(),
+        0,
+        "GUI tangent tool did not finish",
+    );
+    assert_eq!(
+        state
+            .project
+            .construction
+            .definitions()
+            .filter(|(_, definition)| matches!(
+                definition,
+                crate::geodesic_core::ObjectDefinition::TangentFromPoint { .. }
+            ))
+            .count(),
+        2,
+    );
+    state.active_tool = crate::state::ActiveTool::Move;
     state.active_pane_mut().view.scale = 0.01;
     let mut app = App::new();
     app.insert_resource(state);
@@ -593,7 +633,11 @@ fn assert_point_tangent_frame(
     assert!(
         dual_line_distance(lines[0], previous_lines[0])
             <= dual_line_distance(lines[0], previous_lines[1]) + 1e-10,
-        "tangent_1 branch changed at {world:?}",
+        "tangent_1 branch changed at {world:?}: same={} other={} current={:?} previous={:?}",
+        dual_line_distance(lines[0], previous_lines[0]),
+        dual_line_distance(lines[0], previous_lines[1]),
+        lines[0],
+        previous_lines,
     );
     assert!(
         dual_line_distance(lines[1], previous_lines[1])
@@ -646,5 +690,44 @@ fn point_tangent_drag_keeps_pane_snapshot_on_the_preview_branch_chain() {
         committed
             .object(&Label::parse("tangent_2").expect("label"))
             .is_some(),
+    );
+}
+
+#[test]
+fn gui_created_point_tangents_follow_the_real_drag_preview_and_commit() {
+    let mut app = gui_created_point_tangent_drag_app();
+    app.update();
+    let mut previous_lines = snapshot_tangent_lines(&app);
+    let mut previous_revision = point_tangent_preview_revision(&app);
+    press(&mut app, Vec2::new(2.0, 0.0));
+    assert_point_tangent_drag_target(&app);
+
+    for step in 1_u16..=72 {
+        let angle = f32::from(step) * std::f32::consts::TAU / 72.0;
+        let world = Vec2::new(2.0 * angle.cos(), 2.0 * angle.sin());
+        let (lines, revision) =
+            assert_point_tangent_frame(&mut app, world, previous_lines, previous_revision);
+        previous_lines = lines;
+        previous_revision = revision;
+    }
+    release(&mut app, Vec2::new(2.0, 0.0));
+
+    let state = app.world().resource::<GuiState>();
+    let snapshot = state
+        .project
+        .construction
+        .evaluate()
+        .expect("committed snapshot");
+    for name in ["tangent_1", "tangent_2"] {
+        assert!(
+            snapshot
+                .object(&Label::parse(name).expect("tangent label"))
+                .is_some(),
+            "{name} missing after GUI drag commit",
+        );
+    }
+    assert!(
+        state.pointer().dragging.is_none(),
+        "release must finish the GUI drag",
     );
 }

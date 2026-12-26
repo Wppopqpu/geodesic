@@ -19,11 +19,6 @@ pub(super) fn canvas_color(style: &crate::geodesic_document::ObjectStyle) -> Col
     bevy_color(&style.color).with_alpha(style.opacity.clamp(0.0, 1.0) as f32)
 }
 
-pub(super) fn selected_canvas_color(style: &crate::geodesic_document::ObjectStyle) -> Color {
-    let color = canvas_color(style);
-    color.with_alpha(color.alpha() * 0.2)
-}
-
 /// Whether an object draws its highlight halo: a confirmed tool input, a
 /// selected object in the move tool, or the object under the cursor.
 ///
@@ -56,9 +51,22 @@ pub(super) fn highlight_rings(
     clippy::cast_precision_loss,
     reason = "Ring counts are tiny compared with f32's exact integer range."
 )]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Ring counts are tiny compared with f32's exact integer range."
+)]
 fn ring_color(style: &crate::geodesic_document::ObjectStyle, ring: usize) -> Color {
-    let color = selected_canvas_color(style);
+    let color = crate::presentation::bevy_color(crate::geodesic_document::flandre::EMPHASIS)
+        .with_alpha(style.opacity.clamp(0.0, 1.0) as f32 * 0.2);
     color.with_alpha(color.alpha() / ring as f32)
+}
+
+#[cfg(test)]
+pub(crate) fn ring_color_for_test(
+    style: &crate::geodesic_document::ObjectStyle,
+    ring: usize,
+) -> Color {
+    ring_color(style, ring)
 }
 
 #[allow(

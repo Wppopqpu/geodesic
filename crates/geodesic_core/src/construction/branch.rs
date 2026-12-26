@@ -1,16 +1,35 @@
 //! Stable slots for the solutions of one unordered pair of loci.
 
 use super::conic::TangentGroup;
-use crate::{ComplexCoordinate, ProjectiveLine, ProjectivePoint, Renderability};
+use crate::{
+    ComplexCoordinate, ProjectiveCoordinates, ProjectiveLine, ProjectivePoint, Renderability,
+};
 
 /// Last unambiguous positions associated with the numbered solution slots.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct BranchState {
     pub(super) anchors: Vec<Option<ProjectivePoint>>,
     pub(super) slot_groups: Vec<Option<TangentGroup>>,
     pub(super) ordinary_forward: Option<Vec<usize>>,
     pub(super) ordinary_reverse: Option<Vec<usize>>,
     pub(super) remaining: Option<Vec<usize>>,
+}
+
+impl PartialEq for BranchState {
+    fn eq(&self, other: &Self) -> bool {
+        // Views and tangent groups are evaluation caches. Stable anchors are
+        // the construction identity that survives persistence and history.
+        self.anchors.len() == other.anchors.len()
+            && self
+                .anchors
+                .iter()
+                .zip(&other.anchors)
+                .all(|(left, right)| match (left, right) {
+                    (Some(left), Some(right)) => left.is_equivalent_to(*right),
+                    (None, None) => true,
+                    _ => false,
+                })
+    }
 }
 
 impl BranchState {
@@ -122,6 +141,7 @@ impl BranchState {
 
     /// Assigns grouped solutions without allowing an anchor from one group to
     /// match a candidate in another group.
+    #[cfg(test)]
     pub(super) fn assign_grouped(
         &mut self,
         solutions: &[ProjectivePoint],
@@ -135,7 +155,7 @@ impl BranchState {
             return assigned;
         }
         let initial = self.anchors.iter().all(Option::is_none);
-        let mut assigned_groups = vec![None; maximum];
+        let mut assigned_groups: Vec<Option<TangentGroup>> = vec![None; maximum];
         if initial {
             for (slot, ((assigned_slot, point), group)) in
                 assigned.iter_mut().zip(solutions).zip(groups).enumerate()
@@ -177,40 +197,110 @@ impl BranchState {
     /// multiplicity and repeated-root handling.
     pub(super) fn assign_projective_lines(
         &mut self,
-        points: &[ProjectivePoint],
         lines: &[ProjectiveLine],
         groups: Option<&[TangentGroup]>,
         maximum: usize,
     ) -> Vec<Option<ProjectiveLine>> {
-        if points.len() != lines.len() || groups.is_some_and(|groups| groups.len() != points.len())
+        if groups.is_some_and(|groups| groups.len() != lines.len()) {
+            return vec![None; maximum];
+        }
+        self.assign_coordinate_indices(lines, groups, maximum)
+            .into_iter()
+            .map(|index| index.map(|index| lines[index]))
+            .collect()
+    }
+
+    fn assign_coordinate_indices<T: ProjectiveCoordinates>(
+        &mut self,
+        solutions: &[T],
+        groups: Option<&[TangentGroup]>,
+        maximum: usize,
+    ) -> Vec<Option<usize>> {
+        self.anchors.resize(maximum, None);
+        if solutions.is_empty()
+            || solutions.len() > maximum
+            || groups.is_some_and(|groups| groups.len() != solutions.len())
         {
             return vec![None; maximum];
         }
-        let assigned = match groups {
-            Some(groups) => self.assign_grouped(points, groups, maximum),
-            None => self.assign(points, maximum),
-        };
-        let mut used = vec![false; lines.len()];
-        let mut result = vec![None; maximum];
-        for (slot, point) in assigned.into_iter().enumerate() {
-            let Some(point) = point else {
-                continue;
-            };
-            let Some(index) = lines.iter().enumerate().position(|(index, line)| {
-                !used[index]
-                    && ProjectivePoint::new(
-                        line.coefficients()[0],
-                        line.coefficients()[1],
-                        line.coefficients()[2],
-                    )
-                    .is_ok_and(|candidate| candidate.is_equivalent_to(point))
-            }) else {
-                continue;
-            };
-            used[index] = true;
-            result[slot] = Some(lines[index]);
+        if groups.is_some() {
+            self.slot_groups.resize(maximum, None);
         }
-        result
+        let initial = self.anchors.iter().all(Option::is_none);
+        let mut assigned = vec![None; maximum];
+        let mut assigned_groups: Vec<Option<TangentGroup>> = vec![None; maximum];
+        let indices = initial.then(|| (0..solutions.len()).collect()).or_else(|| {
+            self.coordinate_assignment(solutions, groups, matching_scale(solutions, &self.anchors))
+        });
+        if let Some(indices) = indices {
+            for (solution_index, slot) in indices.into_iter().enumerate() {
+                assigned[slot] = Some(solution_index);
+                assigned_groups[slot] = groups.map(|groups| groups[solution_index]);
+            }
+        }
+        if solutions.len() >= self.anchors.iter().flatten().count() {
+            self.update_coordinate_anchors(solutions, &assigned, &assigned_groups, initial);
+        }
+        assigned
+    }
+
+    fn coordinate_assignment<T: ProjectiveCoordinates>(
+        &self,
+        solutions: &[T],
+        groups: Option<&[TangentGroup]>,
+        scale: f64,
+    ) -> Option<Vec<usize>> {
+        let mut best = None;
+        if let Some(groups) = groups.filter(|_| self.slot_groups.iter().any(Option::is_some)) {
+            let mut search = GroupedAssignment {
+                solutions,
+                groups,
+                anchors: &self.anchors,
+                slot_groups: &self.slot_groups,
+                scale,
+                best: &mut best,
+            };
+            find_grouped_assignment(&mut search, 0, &mut Vec::new(), AssignmentCost::default());
+        } else {
+            find_assignment(
+                solutions,
+                &self.anchors,
+                0,
+                &mut Vec::new(),
+                AssignmentCost::default(),
+                scale,
+                &mut best,
+            );
+        }
+        best.map(|(_, indices)| indices)
+    }
+
+    fn update_coordinate_anchors<T: ProjectiveCoordinates>(
+        &mut self,
+        solutions: &[T],
+        assigned: &[Option<usize>],
+        assigned_groups: &[Option<TangentGroup>],
+        initial: bool,
+    ) {
+        let (anchors, slot_groups) = (&mut self.anchors, &mut self.slot_groups);
+        for slot in 0..anchors.len() {
+            let anchor = &mut anchors[slot];
+            let current = assigned[slot];
+            let assigned_group = assigned_groups[slot];
+            let Some(index) = current else {
+                continue;
+            };
+            let repeated = is_multiple_coordinate_root(solutions, &solutions[index]);
+            let same_group = assigned_group
+                .is_none_or(|group| slot_groups.get(slot).copied().flatten() == Some(group));
+            if initial || !repeated || !same_group {
+                let coordinates = solutions[index].coordinates_ref();
+                *anchor = ProjectivePoint::new(coordinates[0], coordinates[1], coordinates[2]).ok();
+            }
+            if let Some(group) = assigned_group {
+                slot_groups[slot] = Some(group);
+            }
+        }
     }
 
     fn update_anchors(
@@ -229,6 +319,7 @@ impl BranchState {
         }
     }
 
+    #[cfg(test)]
     fn update_grouped_anchors(
         &mut self,
         solutions: &[ProjectivePoint],
@@ -287,6 +378,19 @@ fn is_multiple_root(solutions: &[ProjectivePoint], point: ProjectivePoint) -> bo
         > 1
 }
 
+fn is_multiple_coordinate_root<T: ProjectiveCoordinates>(solutions: &[T], point: &T) -> bool {
+    solutions
+        .iter()
+        .filter(|other| {
+            ProjectivePoint::equivalent_coordinates(
+                point.coordinates_ref(),
+                other.coordinates_ref(),
+            )
+        })
+        .count()
+        > 1
+}
+
 #[derive(Clone, Copy, Default)]
 struct AssignmentCost {
     unanchored: usize,
@@ -299,18 +403,16 @@ impl AssignmentCost {
             std::cmp::Ordering::Less => true,
             std::cmp::Ordering::Greater => false,
             std::cmp::Ordering::Equal => {
-                // Near a coalescence, two complete assignments can differ only
-                // by roundoff. Keep the earlier slot order instead of making
-                // branch identity churn between adjacent evaluations.
-                let tolerance = 1e-2 * self.distance.max(other.distance).max(1.0);
-                self.distance + tolerance < other.distance
+                // Equal costs keep the earlier slot order; otherwise use the
+                // nearest anchored assignment directly.
+                self.distance < other.distance
             }
         }
     }
 }
 
-fn affine_coordinates(point: ProjectivePoint) -> Option<[ComplexCoordinate; 2]> {
-    let [x, y, z] = point.coordinates();
+fn affine_coordinates<T: ProjectiveCoordinates>(point: &T) -> Option<[ComplexCoordinate; 2]> {
+    let [x, y, z] = *point.coordinates_ref();
     if z.norm() == 0.0 {
         return None;
     }
@@ -321,17 +423,16 @@ fn affine_coordinates(point: ProjectivePoint) -> Option<[ComplexCoordinate; 2]> 
         .then_some(coordinates)
 }
 
-fn matching_scale(solutions: &[ProjectivePoint], anchors: &[Option<ProjectivePoint>]) -> f64 {
+fn matching_scale<T: ProjectiveCoordinates>(
+    solutions: &[T],
+    anchors: &[Option<ProjectivePoint>],
+) -> f64 {
     // Normalize by candidate separation, not distance from the affine origin.
     let mut scale = 0.0_f64;
-    for anchor in anchors
-        .iter()
-        .flatten()
-        .filter_map(|point| affine_coordinates(*point))
-    {
+    for anchor in anchors.iter().flatten().filter_map(affine_coordinates) {
         for point in solutions
             .iter()
-            .filter_map(|point| affine_coordinates(*point))
+            .filter_map(|point| affine_coordinates(point))
         {
             scale = scale.max(coordinate_difference_scale(anchor, point));
         }
@@ -364,9 +465,9 @@ fn scaled_difference(first: f64, second: f64, scale: f64) -> f64 {
     }
 }
 
-fn matching_cost(
+fn matching_cost<T: ProjectiveCoordinates>(
     anchor: Option<ProjectivePoint>,
-    point: ProjectivePoint,
+    point: &T,
     scale: f64,
 ) -> AssignmentCost {
     let Some(anchor) = anchor else {
@@ -376,7 +477,7 @@ fn matching_cost(
         };
     };
     // The projective fallback keeps chart transitions eligible for matching.
-    let distance = match (affine_coordinates(anchor), affine_coordinates(point)) {
+    let distance = match (affine_coordinates(&anchor), affine_coordinates(point)) {
         (Some(first), Some(second)) => first
             .into_iter()
             .zip(second)
@@ -385,7 +486,7 @@ fn matching_cost(
                     + scaled_difference(left.im, right.im, scale).powi(2)
             })
             .sum(),
-        _ => projective_distance(anchor, point),
+        _ => projective_distance_to(anchor, point),
     };
     AssignmentCost {
         unanchored: 0,
@@ -393,8 +494,8 @@ fn matching_cost(
     }
 }
 
-fn find_assignment(
-    solutions: &[ProjectivePoint],
+fn find_assignment<T: ProjectiveCoordinates>(
+    solutions: &[T],
     anchors: &[Option<ProjectivePoint>],
     index: usize,
     used: &mut Vec<usize>,
@@ -415,7 +516,7 @@ fn find_assignment(
         if used.contains(&slot) {
             continue;
         }
-        let added = matching_cost(*anchor, solutions[index], scale);
+        let added = matching_cost(*anchor, &solutions[index], scale);
         used.push(slot);
         find_assignment(
             solutions,
@@ -433,8 +534,8 @@ fn find_assignment(
     }
 }
 
-struct GroupedAssignment<'a> {
-    solutions: &'a [ProjectivePoint],
+struct GroupedAssignment<'a, T: ProjectiveCoordinates> {
+    solutions: &'a [T],
     groups: &'a [TangentGroup],
     anchors: &'a [Option<ProjectivePoint>],
     slot_groups: &'a [Option<TangentGroup>],
@@ -442,8 +543,8 @@ struct GroupedAssignment<'a> {
     best: &'a mut Option<(AssignmentCost, Vec<usize>)>,
 }
 
-fn find_grouped_assignment(
-    search: &mut GroupedAssignment<'_>,
+fn find_grouped_assignment<T: ProjectiveCoordinates>(
+    search: &mut GroupedAssignment<'_, T>,
     index: usize,
     used: &mut Vec<usize>,
     cost: AssignmentCost,
@@ -465,7 +566,7 @@ fn find_grouped_assignment(
         let anchor = (search.slot_groups[slot] == Some(search.groups[index]))
             .then_some(search.anchors[slot])
             .flatten();
-        let added = matching_cost(anchor, search.solutions[index], search.scale);
+        let added = matching_cost(anchor, &search.solutions[index], search.scale);
         used.push(slot);
         find_grouped_assignment(
             search,
@@ -506,12 +607,15 @@ fn real_affine_coordinates(point: ProjectivePoint) -> Option<[f64; 2]> {
 
 /// Squared chordal distance is invariant under complex homogeneous scaling.
 fn projective_distance(first: ProjectivePoint, second: ProjectivePoint) -> f64 {
+    projective_distance_to(first, &second)
+}
+
+fn projective_distance_to<T: ProjectiveCoordinates>(first: ProjectivePoint, second: &T) -> f64 {
     let first = first
         .normalized_coordinates()
         .unwrap_or(first.coordinates());
-    let second = second
-        .normalized_coordinates()
-        .unwrap_or(second.coordinates());
+    let second = second.coordinates_ref();
+    let second = crate::projective::normalized(*second).unwrap_or(*second);
     let first_norm: f64 = first.iter().map(ComplexCoordinate::norm_sqr).sum();
     let second_norm: f64 = second.iter().map(ComplexCoordinate::norm_sqr).sum();
     let minors = [
@@ -637,17 +741,13 @@ mod tests {
     fn projective_line_slots_keep_empty_positions() {
         let first = ProjectiveLine::new(1.0.into(), 0.0.into(), 0.0.into()).expect("line");
         let second = ProjectiveLine::new(0.0.into(), 1.0.into(), 0.0.into()).expect("line");
-        let dual = |line: ProjectiveLine| {
-            let [a, b, c] = line.coefficients();
-            ProjectivePoint::new(a, b, c).expect("dual point")
-        };
         let mut state = BranchState::default();
         assert_eq!(
-            state.assign_projective_lines(&[dual(first), dual(second)], &[first, second], None, 2,),
+            state.assign_projective_lines(&[first, second], None, 2),
             vec![Some(first), Some(second)],
         );
         assert_eq!(
-            state.assign_projective_lines(&[dual(second)], &[second], None, 2),
+            state.assign_projective_lines(&[second], None, 2),
             vec![None, Some(second)],
         );
     }

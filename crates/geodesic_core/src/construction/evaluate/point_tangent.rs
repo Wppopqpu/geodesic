@@ -25,14 +25,9 @@ pub(super) fn stable_point_tangent_candidates(
         context.cache.point_tangent_candidates.insert(key, cached);
         candidates.map_err(|source| super::errors::projective_error(label, source))?
     };
-    let mut points = Vec::new();
     let mut lines = Vec::new();
     for (line, multiplicity) in candidates {
-        let [a, b, c] = line.coefficients();
-        let candidate = ProjectivePoint::new(a, b, c)
-            .map_err(|source| super::errors::projective_error(label, source))?;
         for _ in 0..multiplicity {
-            points.push(candidate);
             lines.push(line);
         }
     }
@@ -41,5 +36,5 @@ pub(super) fn stable_point_tangent_candidates(
         .point_tangents
         .entry((point_label.clone(), conic_label.clone()))
         .or_default()
-        .assign_projective_lines(&points, &lines, None, 2))
+        .assign_projective_lines(&lines, None, 2))
 }

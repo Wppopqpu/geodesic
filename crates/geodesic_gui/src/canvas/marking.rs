@@ -16,7 +16,7 @@ use crate::state::{GuiState, MarkPending};
 
 use super::extent::line_extension;
 use super::hit::line_is_hit;
-use super::paint::{affine_to_screen, affine_view, canvas_color};
+use super::paint::{affine_to_screen, affine_view};
 use super::selection::canvas_candidates;
 
 /// One point-trajectory pair the marking tool can show or mark.
@@ -125,6 +125,23 @@ pub(crate) fn handle_click(state: &mut GuiState, world: Vec2, scale: f32, alt: b
         "mark: cleared".clone_into(&mut state.message);
         return;
     }
+    if !pending.is_point
+        && !is_point
+        && let Some((tangent, conic)) = line_conic_pair(&snapshot, &pending.label, &label)
+    {
+        if !is_tangent(&snapshot, &tangent, &conic) {
+            "mark: the line is not tangent to the conic".clone_into(&mut state.message);
+            return;
+        }
+        let relation = MarkRelation::tangency(tangent, conic);
+        if let Some(origin) = merged_marks(&state.project).get(&relation).copied() {
+            state.message = tangency_origin_message(origin, &relation);
+            state.mark_pending = None;
+            return;
+        }
+        record_tangency(state, relation);
+        return;
+    }
     let Some(pair) = pending_pair(state, pending, label, is_point) else {
         return;
     };
@@ -193,6 +210,47 @@ fn origin_message(origin: MarkOrigin, pair: &MarkKey) -> String {
     }
 }
 
+/// Returns a line/conic pair in the canonical tangency relation order.
+fn line_conic_pair(
+    snapshot: &GeometrySnapshot,
+    first: &Label,
+    second: &Label,
+) -> Option<(Label, Label)> {
+    match (snapshot.object(first), snapshot.object(second)) {
+        (Some(GeometricObject::Line(_)), Some(GeometricObject::Conic(_))) => {
+            Some((first.clone(), second.clone()))
+        }
+        (Some(GeometricObject::Conic(_)), Some(GeometricObject::Line(_))) => {
+            Some((second.clone(), first.clone()))
+        }
+        _ => None,
+    }
+}
+
+/// Whether the current line/conic pair has a real verified contact.
+fn is_tangent(snapshot: &GeometrySnapshot, tangent: &Label, conic: &Label) -> bool {
+    let (Some(GeometricObject::Line(line)), Some(GeometricObject::Conic(conic))) =
+        (snapshot.object(tangent), snapshot.object(conic))
+    else {
+        return false;
+    };
+    conic.tangent_point(line).is_ok()
+}
+
+fn tangency_origin_message(origin: MarkOrigin, relation: &MarkRelation) -> String {
+    let MarkRelation::Tangency { tangent, conic } = relation else {
+        return "mark: relation is already recorded".to_owned();
+    };
+    match origin {
+        MarkOrigin::Automatic => {
+            format!("mark: {tangent} tangent to {conic} is implied by the construction")
+        }
+        MarkOrigin::Explicit(_) => {
+            format!("mark: {tangent} tangent to {conic} is already recorded")
+        }
+    }
+}
+
 /// Whether the point numerically lies on the trajectory.
 fn is_incident(snapshot: &GeometrySnapshot, pair: &MarkKey) -> bool {
     snapshot
@@ -211,6 +269,23 @@ fn record_mark(state: &mut GuiState, pair: MarkKey) {
     state.message = match state.edit_mark(MarkCommand::Add {
         track: pair.track,
         point: pair.point,
+        kind,
+    }) {
+        Ok(()) => "mark: recorded".to_owned(),
+        Err(error) => format!("error: {error}"),
+    };
+    state.mark_pending = None;
+}
+
+/// Records a verified user-authored tangent relation.
+fn record_tangency(state: &mut GuiState, relation: MarkRelation) {
+    let MarkRelation::Tangency { tangent, conic } = relation else {
+        return;
+    };
+    let kind = state.mark_kind;
+    state.message = match state.edit_mark(MarkCommand::AddTangency {
+        tangent,
+        conic,
         kind,
     }) {
         Ok(()) => "mark: recorded".to_owned(),
@@ -313,7 +388,7 @@ pub(crate) fn paint_overlay(
         let Renderability::Renderable(point) = point.renderability() else {
             continue;
         };
-        let color = jittered_color(canvas_color(&state.display_style(&label)), pulse);
+        let color = mark_highlight_color(&state.display_style(&label), pulse);
         hint_disk(painter, affine_to_screen(point, origin, scale), 4.0, color);
     }
     for (label, hint) in tracks {
@@ -323,7 +398,7 @@ pub(crate) fn paint_overlay(
         let Some(object) = snapshot.object(&label) else {
             continue;
         };
-        let color = jittered_color(canvas_color(&state.display_style(&label)), pulse);
+        let color = mark_highlight_color(&state.display_style(&label), pulse);
         hint_track(painter, &object, &hint.points, half, origin, scale, color);
     }
 }
@@ -465,6 +540,16 @@ pub(super) fn jittered_color(color: Color, pulse: f32) -> Color {
     )
 }
 
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "The canvas is drawn in Bevy's f32 pixel coordinates."
+)]
+fn mark_highlight_color(style: &crate::geodesic_document::ObjectStyle, pulse: f32) -> Color {
+    let color = crate::presentation::bevy_color(crate::geodesic_document::flandre::EMPHASIS)
+        .with_alpha(style.opacity.clamp(0.0, 1.0) as f32);
+    jittered_color(color, pulse)
+}
+
 fn hint_line(painter: &mut PathPainter, start: Vec2, end: Vec2, color: Color) {
     painter.line(start, end, 1.5, color);
 }
@@ -492,8 +577,9 @@ fn hint_sector(painter: &mut PathPainter, center: Vec2, start: Vec2, end: Vec2, 
 mod tests {
     use super::{IncidenceCandidate, overlay_candidates};
     use crate::geodesic_core::Label;
-    use crate::geodesic_document::{MarkKey, MarkKind, MarkOrigin};
-    use crate::state::MarkPending;
+    use crate::geodesic_document::{MarkKey, MarkKind, MarkOrigin, MarkRelation};
+    use crate::state::{ActiveTool, GuiState, MarkPending};
+    use bevy::prelude::Vec2;
 
     fn label(value: &str) -> Label {
         Label::parse(value).expect("valid label")
@@ -574,5 +660,100 @@ mod tests {
         let kept = overlay_candidates(candidates, None);
 
         assert_eq!(keys(&kept), vec![("t1", "A"), ("t1", "B"), ("t2", "A")]);
+    }
+
+    fn manual_tangent_state() -> GuiState {
+        let mut state = GuiState::default();
+        state.replace_project(
+            crate::geodesic_io::load(
+                "(geodesic 18 \
+                 (point O 0 0) \
+                 (circle_center_radius circle O 1) \
+                 (line tangent 0 1 -1))",
+            )
+            .expect("project"),
+        );
+        state.active_tool = ActiveTool::Mark;
+        state
+    }
+
+    #[test]
+    fn mark_tool_records_a_manual_tangency() {
+        let mut state = manual_tangent_state();
+
+        super::handle_click(&mut state, Vec2::new(2.0, 1.0), 0.01, false);
+        super::handle_click(&mut state, Vec2::new(0.0, 1.0), 0.01, false);
+
+        assert!(
+            state
+                .project
+                .marks
+                .contains_key(&MarkRelation::tangency(label("tangent"), label("circle"))),
+            "{}",
+            state.message,
+        );
+        assert!(state.mark_pending.is_none());
+    }
+
+    #[test]
+    fn mark_tool_leaves_pending_state_for_a_secant() {
+        let mut state = manual_tangent_state();
+        state.replace_project(
+            crate::geodesic_io::load(
+                "(geodesic 18 \
+                 (point O 0 0) \
+                 (circle_center_radius circle O 1) \
+                 (line secant 0 1 0))",
+            )
+            .expect("project"),
+        );
+        state.active_tool = ActiveTool::Mark;
+
+        super::handle_click(&mut state, Vec2::new(2.0, 0.0), 0.01, false);
+        let pending = state.mark_pending.clone();
+        super::handle_click(&mut state, Vec2::new(0.0, 1.0), 0.01, false);
+
+        assert_eq!(state.mark_pending, pending);
+        assert!(state.project.marks.is_empty());
+        assert!(state.message.contains("not tangent"), "{}", state.message);
+    }
+
+    #[test]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "The test converts a verified finite line intercept into canvas f32 coordinates."
+    )]
+    fn mark_tool_does_not_record_an_automatic_tangency() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            crate::geodesic_io::load(
+                "(geodesic 18 \
+                 (point O 0 0) (point P 2 0) \
+                 (circle_center_radius circle O 1) \
+                 (tangent tangent P circle 1))",
+            )
+            .expect("project"),
+        );
+        state.active_tool = ActiveTool::Mark;
+        let snapshot = state.project.construction.evaluate().expect("snapshot");
+        let line = match snapshot.object(&label("tangent")) {
+            Some(crate::geodesic_core::GeometricObject::Line(line)) => line,
+            other => panic!("expected tangent line, got {other:?}"),
+        };
+        let [_, b, c] = line.coefficients();
+        let x = 0.0_f64;
+        let y = (-c / b).re as f32;
+
+        super::handle_click(&mut state, Vec2::new(x as f32, y), 0.01, false);
+        super::handle_click(&mut state, Vec2::new(0.0, 1.0), 0.01, false);
+
+        let relation = MarkRelation::tangency(label("tangent"), label("circle"));
+        assert!(!state.project.marks.contains_key(&relation));
+        assert!(
+            crate::geodesic_document::merged_marks(&state.project)
+                .get(&relation)
+                .is_some_and(|origin| *origin == MarkOrigin::Automatic),
+        );
+        assert!(state.mark_pending.is_none());
     }
 }

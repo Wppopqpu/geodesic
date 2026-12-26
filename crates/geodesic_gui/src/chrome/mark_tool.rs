@@ -38,7 +38,7 @@ pub(super) fn show_mark_window(
             if let Some(pending) = &state.mark_pending {
                 ui.label(format!("Pending: {}", pending.label));
             } else {
-                ui.weak("Click a point and a trajectory, in either order.");
+                ui.weak("Click a point and a trajectory, or a tangent line and conic.");
             }
             ui.weak("Automatic marks come from the construction.");
             if ui.button("Done").clicked() {

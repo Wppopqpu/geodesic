@@ -120,18 +120,23 @@ and broad Classic 6 tool parity are explicitly later milestones.
   only one occurrence. An undefined or nonincident mark is not selected as an
   exclusion for a newly created intersection; an existing remaining
   intersection that explicitly excludes that point remains undefined.
-- Version 16 persists canonical tangent and common-tangent definitions as
-  stateless 1-based candidate slots; tangent slots expand multiplicity and do
-  not introduce a separate branch-state system. Version 15 persists shared
-  intersection branch anchors and ordinary forward,
-  ordinary reverse, and remaining slot orderings. Version 14 ordinary anchors
-  are migrated while preserving their numbered branch mapping. Versions 1--13
-  initialize ordinary branch identities using the former order, except that
-  repeated roots now occupy multiple slots immediately. Remaining intersections
-  use the new initial ordering, validity, and multiplicity rules immediately,
-  so an old document can display a different result on load. Subsequent edits
- follow the shared slot identities instead of sorting them again. Loading
- alone does not write a file or mark it dirty.
+ - Version 16 persists canonical tangent definitions as stateless 1-based
+   candidate slots; tangent slots expand multiplicity and do not introduce a
+   separate branch-state system. Common-tangent files persist only the
+   canonical object labels and four shared dual-line anchors. Schema 17
+   renderability and outer/inner metadata remain readable for compatibility but
+   are discarded and recomputed at runtime. Version 19 persists shared
+   intersection branch anchors only; ordinary and remaining view permutations
+   are runtime state and are never written. Versions 15--18 read legacy
+   `intersection_views`, migrate their numbered definitions to stable anchor
+   slots, and do not write the views again. Version 14 ordinary anchors are
+   migrated while preserving their numbered branch mapping. Versions 1--13
+   initialize ordinary branch identities using the former order, except that
+   repeated roots now occupy multiple slots immediately. Remaining intersections
+   use the new initial ordering, validity, and multiplicity rules immediately,
+   so an old document can display a different result on load. Subsequent edits
+   follow the shared slot identities instead of sorting them again. Loading
+   alone does not write a file or mark it dirty.
 - Version 16 also accepts `(mark_tangency tangent conic [trivial|ignored])`
   alongside the existing `(mark track point [trivial|ignored])` form. Tangency
   marks use the same mark map, are keyed by the tangent line and conic, and
@@ -139,13 +144,12 @@ and broad Classic 6 tool parity are explicitly later milestones.
   regenerated only for a verified real, determinate tangent and are never
   treated as ordinary two-track intersection exclusions. Versions 1--15 reject
   the tangency form while continuing to load ordinary incidence marks.
-- Version 15 writes `(intersection_state first second slot ...)` for each
-  canonical unordered pair, followed by
-  `(intersection_views first second (forward ...) (reverse ...) (remaining ...))`.
-  Each view is `none` or a permutation of one-based slot indices. A slot is `none` or
-  `(point x_re x_im y_re y_im z_re z_im)` in homogeneous coordinates. Slot
-  counts must match the pair's geometric maximum, coordinates must be finite
-  and nonzero, and duplicate, malformed, or unreferenced states are rejected.
+ - Version 15 legacy files may contain `(intersection_views ...)`; these forms
+   are validated and migrated on load, but current files write only
+   `(intersection_state first second slot ...)`. A slot is `none` or
+   `(point x_re x_im y_re y_im z_re z_im)` in homogeneous coordinates. Slot
+   counts must match the pair's geometric maximum, coordinates must be finite
+   and nonzero, and duplicate, malformed, or unreferenced states are rejected.
   Version 14 ordered state records remain readable; if both input orders have
   saved anchors, current distinct roots are used to match them into one pool
   and keep their ordinary views. If current roots are unavailable or repeated,

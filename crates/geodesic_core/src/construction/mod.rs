@@ -48,6 +48,10 @@ fn canonical_intersection_pair(first: &Label, second: &Label) -> ((Label, Label)
     }
 }
 
+fn identity_order(length: usize) -> Vec<usize> {
+    (0..length).collect()
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct ConstructionState {
     definitions: BTreeMap<Label, ObjectDefinition>,
@@ -238,28 +242,14 @@ impl Construction {
         })
     }
 
-    /// Returns persisted common-tangent dual-line anchors and their groups.
+    /// Returns persisted common-tangent dual-line anchors.
     pub fn common_tangent_branch_states(
         &self,
-    ) -> impl Iterator<
-        Item = (
-            &Label,
-            &Label,
-            &[Option<ProjectivePoint>],
-            &[Option<TangentGroup>],
-        ),
-    > {
+    ) -> impl Iterator<Item = (&Label, &Label, &[Option<ProjectivePoint>])> {
         self.branches
             .common_tangents
             .iter()
-            .map(|((first, second), state)| {
-                (
-                    first,
-                    second,
-                    state.anchors.as_slice(),
-                    state.slot_groups.as_slice(),
-                )
-            })
+            .map(|((first, second), state)| (first, second, state.anchors.as_slice()))
     }
 
     /// Returns persisted point/conic tangent anchors.
@@ -330,9 +320,8 @@ impl Construction {
         first: &Label,
         second: &Label,
         anchors: Vec<Option<ProjectivePoint>>,
-        groups: Vec<Option<TangentGroup>>,
     ) -> Result<(), CommandError> {
-        if !self.valid_common_tangent_state(first, second, &anchors, &groups) {
+        if !self.valid_common_tangent_state(first, second, &anchors) {
             return Err(CommandError::InvalidCommonTangentState {
                 reason: "invalid pair, canonical order, slot count, or anchor".into(),
             });
@@ -348,7 +337,6 @@ impl Construction {
             .collect();
         let state = BranchState {
             anchors,
-            slot_groups: groups,
             ..BranchState::default()
         };
         self.branches
@@ -362,7 +350,6 @@ impl Construction {
         first: &Label,
         second: &Label,
         anchors: &[Option<ProjectivePoint>],
-        groups: &[Option<TangentGroup>],
     ) -> bool {
         let valid_pair = self.definitions.values().any(|definition| {
             matches!(
@@ -371,17 +358,13 @@ impl Construction {
                     if (a == first && b == second) || (a == second && b == first),
             )
         });
-        let slot_count_valid = anchors.len() == 4 && groups.len() == anchors.len();
-        let metadata_valid = anchors
-            .iter()
-            .zip(groups)
-            .all(|(anchor, group)| anchor.is_some() == group.is_some());
+        let slot_count_valid = anchors.len() == 4;
         let coordinates_valid = anchors
             .iter()
             .flatten()
             .map(|point| point.normalized_coordinates())
             .all(|coordinates| coordinates.is_some());
-        valid_pair && first <= second && slot_count_valid && metadata_valid && coordinates_valid
+        valid_pair && first <= second && slot_count_valid && coordinates_valid
     }
 
     /// Restores persisted branch anchors without changing command history.
@@ -417,16 +400,13 @@ impl Construction {
             });
         }
         let (key, reversed) = canonical_intersection_pair(first, second);
-        let order: Vec<_> = (0..anchors.len()).collect();
-        let mut state = BranchState {
+        let order = identity_order(anchors.len());
+        let state = BranchState {
             anchors,
+            ordinary_forward: (!reversed).then_some(order.clone()),
+            ordinary_reverse: reversed.then_some(order),
             ..BranchState::default()
         };
-        if reversed {
-            state.ordinary_reverse = Some(order);
-        } else {
-            state.ordinary_forward = Some(order);
-        }
         self.branches.pairs.insert(key, state);
         Ok(())
     }
@@ -498,9 +478,179 @@ impl Construction {
         Ok(())
     }
 
+    /// Migrates legacy display views into branch numbers and clears the
+    /// non-persistent view maps.
+    ///
+    /// Anchors identify the stable solution slots. Legacy views only changed
+    /// which slot a historical branch number selected, so migration rewrites
+    /// those definition numbers once and then lets new documents use identity
+    /// views.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a legacy intersection cannot be evaluated or its
+    /// exclusion is undefined.
+    pub fn migrate_intersection_views(&mut self) -> Result<(), CommandError> {
+        let snapshot = self
+            .evaluate()
+            .map_err(|error| CommandError::InvalidIntersectionState {
+                reason: error.to_string(),
+            })?;
+        let definitions: Vec<_> = self
+            .definitions
+            .iter()
+            .map(|(label, definition)| (label.clone(), definition.clone()))
+            .collect();
+        let updates: Vec<_> = definitions
+            .iter()
+            .map(|(label, definition)| {
+                self.migrate_intersection_definition(&snapshot, label, definition)
+            })
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .flatten()
+            .collect();
+        for (label, index) in updates {
+            if let Some(definition) = self.definitions.get_mut(&label) {
+                match definition {
+                    ObjectDefinition::Intersection { branch, .. } => *branch = index,
+                    ObjectDefinition::RemainingIntersection { index: saved, .. } => {
+                        *saved = index;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for state in self.branches.pairs.values_mut() {
+            let order = identity_order(state.anchors.len());
+            state.ordinary_forward = Some(order.clone());
+            state.ordinary_reverse = Some(order);
+            state.remaining = Some(identity_order(state.anchors.len()));
+        }
+        Ok(())
+    }
+
+    fn migrate_intersection_definition(
+        &self,
+        snapshot: &GeometrySnapshot,
+        label: &Label,
+        definition: &ObjectDefinition,
+    ) -> Result<Option<(Label, u32)>, CommandError> {
+        let (first, second, old_index, remaining) = match definition {
+            ObjectDefinition::Intersection {
+                first,
+                second,
+                branch,
+            } => (first, second, *branch, false),
+            ObjectDefinition::RemainingIntersection {
+                first,
+                second,
+                index,
+                ..
+            } => (first, second, *index, true),
+            _ => return Ok(None),
+        };
+        let (key, reversed) = canonical_intersection_pair(first, second);
+        let Some(state) = self.branches.pairs.get(&key) else {
+            return Ok(None);
+        };
+        let order = if remaining {
+            state
+                .remaining
+                .clone()
+                .unwrap_or_else(|| identity_order(state.anchors.len()))
+        } else if reversed {
+            state
+                .ordinary_reverse
+                .clone()
+                .unwrap_or_else(|| identity_order(state.anchors.len()))
+        } else {
+            state
+                .ordinary_forward
+                .clone()
+                .unwrap_or_else(|| identity_order(state.anchors.len()))
+        };
+        let Some(old_slot) = legacy_slot(order.as_slice(), old_index) else {
+            return Ok(None);
+        };
+        let new_index = if remaining {
+            let ObjectDefinition::RemainingIntersection { excluded, .. } = definition else {
+                unreachable!("remaining was matched from a remaining intersection");
+            };
+            self.migrate_remaining_index(snapshot, first, second, old_index, old_slot, excluded)?
+        } else {
+            u32::try_from(old_slot + 1).unwrap_or(u32::MAX)
+        };
+        Ok(Some((label.clone(), new_index)))
+    }
+
+    fn migrate_remaining_index(
+        &self,
+        snapshot: &GeometrySnapshot,
+        first: &Label,
+        second: &Label,
+        old_index: u32,
+        old_slot: usize,
+        excluded: &[Label],
+    ) -> Result<u32, CommandError> {
+        let solutions = self
+            .intersection_slots_for_migration(first, second)
+            .map_err(|error| CommandError::InvalidIntersectionState {
+                reason: error.to_string(),
+            })?;
+        let mut available: Vec<_> = identity_order(solutions.len())
+            .into_iter()
+            .filter(|slot| solutions.get(*slot).and_then(|point| *point).is_some())
+            .collect();
+        for dependency in excluded {
+            let point = snapshot
+                .object(dependency)
+                .and_then(|object| object.point_value())
+                .ok_or_else(|| CommandError::InvalidIntersectionState {
+                    reason: "legacy remaining exclusion is undefined".into(),
+                })?;
+            let Some(position) = available
+                .iter()
+                .enumerate()
+                .filter_map(|(position, slot)| {
+                    solutions
+                        .get(*slot)
+                        .and_then(|candidate| *candidate)
+                        .map(|candidate| (position, branch::exclusion_distance(point, candidate)))
+                })
+                .min_by(
+                    |(left_position, left_distance), (right_position, right_distance)| {
+                        left_distance
+                            .total_cmp(right_distance)
+                            .then_with(|| left_position.cmp(right_position))
+                    },
+                )
+                .map(|(position, _)| position)
+            else {
+                return Ok(old_index);
+            };
+            available.remove(position);
+        }
+        Ok(available
+            .iter()
+            .position(|slot| *slot == old_slot)
+            .map_or(old_index, |index| {
+                u32::try_from(index + 1).unwrap_or(u32::MAX)
+            }))
+    }
+
     /// Completes missing intersection state after project loading.
     pub fn initialize_intersection_branches(&mut self) {
         self.refresh_branches();
+        self.initialize_missing_remaining_views();
+    }
+
+    /// Rebuilds remaining views using the pre-schema-15 initial ordering.
+    pub fn initialize_legacy_remaining_views(&mut self) {
+        for state in self.branches.pairs.values_mut() {
+            state.remaining = None;
+        }
+        self.initialize_missing_remaining_views();
     }
 
     /// Returns the stored or built-in definition of a label.
@@ -522,4 +672,13 @@ impl Construction {
     pub fn is_builtin(&self, label: &Label) -> bool {
         self.builtins.contains_key(label)
     }
+}
+
+fn legacy_slot(order: &[usize], old_index: u32) -> Option<usize> {
+    old_index
+        .checked_sub(1)
+        .map(usize::try_from)
+        .and_then(Result::ok)
+        .and_then(|index| order.get(index))
+        .copied()
 }

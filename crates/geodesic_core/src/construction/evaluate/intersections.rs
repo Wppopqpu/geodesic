@@ -16,6 +16,31 @@ enum IntersectionView {
 }
 
 impl Construction {
+    pub(in crate::construction) fn initialize_missing_remaining_views(&mut self) {
+        let pairs: Vec<_> = self.branches.pairs.keys().cloned().collect();
+        for (first, second) in pairs {
+            if self
+                .branches
+                .pairs
+                .get(&(first.clone(), second.clone()))
+                .is_some_and(|state| state.remaining.is_some())
+            {
+                continue;
+            }
+            let mut context = self.evaluation_context();
+            let Ok((first_locus, second_locus, solutions)) =
+                self.intersection_solutions(&first, &first, &second, &mut context)
+            else {
+                continue;
+            };
+            let order =
+                initial_intersection_view_order(first_locus, second_locus, &solutions, None);
+            if let Some(state) = self.branches.pairs.get_mut(&(first, second)) {
+                state.remaining = Some(order);
+            }
+        }
+    }
+
     /// Evaluates an intersection definition.
     pub(super) fn evaluate_intersection(
         &self,
@@ -351,11 +376,11 @@ impl Construction {
         } else {
             None
         };
-        let order = initial_intersection_view_order(
-            first_locus,
-            second_locus,
-            solutions,
-            legacy.as_deref(),
+        let order = legacy.map_or_else(
+            || (0..solutions.len()).collect(),
+            |legacy| {
+                initial_intersection_view_order(first_locus, second_locus, solutions, Some(&legacy))
+            },
         );
         *view = Some(order.clone());
         Ok(order)

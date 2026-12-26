@@ -479,9 +479,15 @@ fn edit_menu(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
 fn view_menu(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
     glass::menu_button(ui, "View", |ui| {
         touch::scrollable_menu(ui, platform, |ui| {
-            let split = state.right_pane_visible();
-            if pane_toggle(ui, platform, split, "Show second pane") {
-                state.set_right_pane_visible(!split);
+            let mut split = state.right_pane_visible();
+            if ui
+                .add_sized(
+                    egui::vec2(ui.available_width().max(120.0), toggle_height(ui, platform)),
+                    egui::Checkbox::new(&mut split, "Show second pane"),
+                )
+                .changed()
+            {
+                state.set_right_pane_visible(split);
             }
             ui.separator();
             let mut canvas = state.project.canvas;
@@ -495,18 +501,13 @@ fn view_menu(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
     });
 }
 
-/// A toggle row that is a full finger target on touch.
-fn pane_toggle(ui: &mut egui::Ui, platform: UiPlatform, selected: bool, label: &str) -> bool {
-    let height = if platform.touch {
+/// Height of a menu checkbox row, with a full finger target on touch.
+fn toggle_height(ui: &egui::Ui, platform: UiPlatform) -> f32 {
+    if platform.touch {
         touch::icon_button_size(platform)
     } else {
         ui.spacing().interact_size.y
-    };
-    ui.add_sized(
-        egui::vec2(ui.available_width().max(120.0), height),
-        egui::Button::new(label).selected(selected),
-    )
-    .clicked()
+    }
 }
 
 /// Shows the shared export viewport next to an export entry.

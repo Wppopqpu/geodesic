@@ -140,10 +140,15 @@ pub(crate) fn clamp_label_position(
 }
 
 pub(crate) fn apply_theme(context: &egui::Context, system_theme: Option<WindowTheme>) {
-    context.set_visuals(match resolved_visuals(system_theme) {
+    let mut visuals = match resolved_visuals(system_theme) {
         egui::Theme::Light => egui::Visuals::light(),
         egui::Theme::Dark => egui::Visuals::dark(),
-    });
+    };
+    let emphasis = egui_color(crate::geodesic_document::flandre::EMPHASIS);
+    visuals.selection.bg_fill =
+        egui::Color32::from_rgba_unmultiplied(emphasis.r(), emphasis.g(), emphasis.b(), 64);
+    visuals.selection.stroke.color = emphasis;
+    context.set_visuals(visuals);
 }
 
 fn resolved_visuals(system_theme: Option<WindowTheme>) -> egui::Theme {

@@ -29,6 +29,7 @@ pub use geodesic_etc::Extraversion;
 pub use incidence::marked_line_span;
 pub use label::{Label, natural_label_cmp};
 pub use polygon::{FilledPolygon, PolygonError};
+pub(crate) use projective::ProjectiveCoordinates;
 pub use projective::{
     ComplexCoordinate, ProjectiveLine, ProjectivePoint, RealAffineLine, RealAffinePoint,
     Renderability, STANDARD_PRECISION, STANDARD_PRECISION_F32, angle_bisector, line_angle_bisector,
