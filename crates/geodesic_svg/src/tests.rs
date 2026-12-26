@@ -73,6 +73,49 @@ fn line_visibility_uses_normalized_core_classification() {
     }
 }
 
+fn rendered_tangency_line(suffix: &str) -> Option<((f64, f64), (f64, f64))> {
+    let project = geodesic_io::load(&format!(
+        "(geodesic 16 \
+         (point O 0 0) (point A 1 0) \
+         (circle_center_point circle O A) \
+         (line tangent 0 1 -1) {suffix})",
+    ))
+    .expect("project");
+    let label = Label::parse("tangent").expect("label");
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    let Some(geodesic_core::GeometricObject::Line(line)) = snapshot.object(&label) else {
+        panic!("expected tangent line");
+    };
+    super::rendered_line(
+        &snapshot,
+        &label,
+        line,
+        Some(&project),
+        &ViewSpec::default(),
+    )
+}
+
+#[test]
+fn svg_line_extent_uses_visible_tangency_marks_without_contact_points() {
+    let Some(((x1, y1), (x2, y2))) = rendered_tangency_line("(mark_tangency tangent circle)")
+    else {
+        panic!("tangency mark must provide an implicit contact point");
+    };
+    assert_eq!(y1, y2);
+    assert!((y1 - 1.0).abs() < 1e-9);
+    assert!(x1 < 0.0 && x2 > 0.0);
+
+    assert!(
+        rendered_tangency_line("").is_none(),
+        "geometric tangency without a mark must not trim or render the line",
+    );
+
+    assert!(
+        rendered_tangency_line("(hide circle) (mark_tangency tangent circle)").is_none(),
+        "a hidden conic must not make its tangency mark constrain the line",
+    );
+}
+
 #[test]
 fn renders_circular_paths_and_omits_complex_circles() {
     let project = geodesic_io::load("(geodesic 1 (point O 0 0) (point A 2 0) (point B 0 2) (point_complex C 1 1 0 0 1 0) (circle_center_point circle O A) (circle_center_point hidden O C) (circular_arc small O A B) (circular_arc large O B A) (circular_sector sector O A B))").expect("project");

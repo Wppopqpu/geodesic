@@ -1,0 +1,10 @@
+(geodesic 10
+  (point O 0 0)
+  (point A 0.5 0)
+  (circle_center_point circle O A)
+  (point P 1.1 0.8)
+  (point T1 -0.1249 0.4842)
+  (point T2 0.4221 -0.2680)
+  (segment tangent_1 P T1)
+  (segment tangent_2 P T2)
+  (hide O) (hide A) (hide P) (hide T1) (hide T2))

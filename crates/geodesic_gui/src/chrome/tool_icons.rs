@@ -55,7 +55,7 @@ const SOURCES: &[(ActiveTool, &str)] = &[
     ),
     (
         ActiveTool::Tangent,
-        include_str!("../../icons/intersection.geodesic.lisp"),
+        include_str!("../../icons/tangent.geodesic.lisp"),
     ),
     (
         ActiveTool::Segment,
@@ -713,5 +713,35 @@ mod tests {
         assert!(arc_points.first().expect("start").x > arc_points.last().expect("end").x);
         assert!(arc_points.first().expect("start").y > arc_points.last().expect("end").y);
         assert!(semicircle_points.iter().any(|point| point.y > 0.0));
+    }
+
+    #[test]
+    fn tangent_icon_is_independent_and_shows_two_tangent_segments() {
+        let tangent_source = SOURCES
+            .iter()
+            .find(|(tool, _)| *tool == ActiveTool::Tangent)
+            .expect("tangent icon source")
+            .1;
+        let intersection_source = SOURCES
+            .iter()
+            .find(|(tool, _)| *tool == ActiveTool::Intersection)
+            .expect("intersection icon source")
+            .1;
+        assert_ne!(tangent_source, intersection_source);
+
+        let primitives = tool_icon(ActiveTool::Tangent);
+        assert!(
+            primitives
+                .iter()
+                .any(|primitive| matches!(primitive, IconPrimitive::Circle { .. })),
+        );
+        assert_eq!(
+            primitives
+                .iter()
+                .filter(|primitive| matches!(primitive, IconPrimitive::Line { .. }))
+                .count(),
+            2,
+            "tangent icon must show both tangent segments",
+        );
     }
 }

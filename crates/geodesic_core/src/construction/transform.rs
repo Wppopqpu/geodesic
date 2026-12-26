@@ -292,6 +292,7 @@ impl ComplexAffineTransform {
         reason = "Row and column indices address a fixed 3x3 matrix."
     )]
     fn inverse(&self) -> Result<[[ComplexCoordinate; 3]; 3], ProjectiveError> {
+        const REMAINING: [[usize; 2]; 3] = [[1, 2], [0, 2], [0, 1]];
         let determinant = determinant3(self.matrix);
         if determinant.norm() <= STANDARD_PRECISION {
             return Err(ProjectiveError::DegenerateTransform);
@@ -300,8 +301,8 @@ impl ComplexAffineTransform {
         let mut cofactors = [[zero; 3]; 3];
         for row in 0..3 {
             for column in 0..3 {
-                let rows = [(row + 1) % 3, (row + 2) % 3];
-                let columns = [(column + 1) % 3, (column + 2) % 3];
+                let rows = REMAINING[row];
+                let columns = REMAINING[column];
                 let minor = self.matrix[rows[0]][columns[0]] * self.matrix[rows[1]][columns[1]]
                     - self.matrix[rows[0]][columns[1]] * self.matrix[rows[1]][columns[0]];
                 let sign = if (row + column) % 2 == 0 { 1.0 } else { -1.0 };
@@ -616,6 +617,52 @@ mod tests {
         let image = mapped(&transform, point(1.0, 0.0));
         assert!(image.is_equivalent_to(point(0.0, 1.0)), "{image:?}");
         assert!(mapped(&transform, point(2.0, 2.0)).is_equivalent_to(point(2.0, 2.0)));
+    }
+
+    #[test]
+    fn reflection_maps_a_line_across_a_horizontal_axis() {
+        let axis = ProjectiveLine::new(0.0.into(), 1.0.into(), (-1.0).into()).expect("axis");
+        let source = ProjectiveLine::new(0.0.into(), 1.0.into(), (-2.0).into()).expect("line");
+        let transform = ComplexAffineTransform::reflection(axis).expect("reflection");
+        let GeometricObject::Line(image) = transform
+            .apply(&GeometricObject::Line(source))
+            .expect("line image")
+        else {
+            panic!("line");
+        };
+        let expected = ProjectiveLine::new(0.0.into(), 1.0.into(), 0.0.into()).expect("line");
+        assert!(image.is_equivalent_to(expected), "{image:?}");
+    }
+
+    #[test]
+    fn reflection_maps_a_line_across_a_slanted_non_origin_axis() {
+        // Axis y = x + 1; source y = 2 becomes x = 1.
+        let axis = ProjectiveLine::new((-1.0).into(), 1.0.into(), (-1.0).into()).expect("axis");
+        let source = ProjectiveLine::new(0.0.into(), 1.0.into(), (-2.0).into()).expect("line");
+        let transform = ComplexAffineTransform::reflection(axis).expect("reflection");
+        let GeometricObject::Line(image) = transform
+            .apply(&GeometricObject::Line(source))
+            .expect("line image")
+        else {
+            panic!("line");
+        };
+        let expected = ProjectiveLine::new(1.0.into(), 0.0.into(), (-1.0).into()).expect("line");
+        assert!(image.is_equivalent_to(expected), "{image:?}");
+    }
+
+    #[test]
+    fn reflection_maps_a_line_across_a_vertical_non_origin_axis() {
+        let axis = ProjectiveLine::new(1.0.into(), 0.0.into(), (-2.0).into()).expect("axis");
+        let source = ProjectiveLine::new(1.0.into(), 0.0.into(), 0.0.into()).expect("line");
+        let transform = ComplexAffineTransform::reflection(axis).expect("reflection");
+        let GeometricObject::Line(image) = transform
+            .apply(&GeometricObject::Line(source))
+            .expect("line image")
+        else {
+            panic!("line");
+        };
+        let expected = ProjectiveLine::new(1.0.into(), 0.0.into(), (-4.0).into()).expect("line");
+        assert!(image.is_equivalent_to(expected), "{image:?}");
     }
 
     #[test]

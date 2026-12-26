@@ -1369,6 +1369,48 @@ fn unmarked_lines_are_fully_hidden_but_revealable() {
     assert!((f32::max(start.x, end.x) - 100.0).abs() < 1e-4);
 }
 
+fn tangency_line_extent(suffix: &str) -> super::extent::LineExtent {
+    let project = crate::geodesic_io::load(&format!(
+        "(geodesic 16 \
+         (point O 0 0) (point A 1 0) \
+         (circle_center_point circle O A) \
+         (line tangent 0 1 -1) {suffix})",
+    ))
+    .expect("project");
+    let label = Label::parse("tangent").expect("label");
+    let snapshot = project.construction.evaluate().expect("snapshot");
+    let Some(GeometricObject::Line(line)) = snapshot.object(&label) else {
+        panic!("expected tangent line");
+    };
+    super::extent::line_extent(
+        &project,
+        &snapshot,
+        &label,
+        line,
+        super::extent::line_extension(1.0),
+    )
+}
+
+#[test]
+fn tangency_marks_trim_lines_at_implicit_contacts_only_for_visible_conics() {
+    let extent = tangency_line_extent("(mark_tangency tangent circle)");
+    let super::extent::LineExtent::Span(start, end) = extent else {
+        panic!("tangency mark must provide an implicit contact point");
+    };
+    assert_eq!(start.y, end.y);
+    assert!((start.y - 1.0).abs() < 1e-9);
+
+    assert_eq!(
+        tangency_line_extent(""),
+        super::extent::LineExtent::Unmarked,
+    );
+
+    assert_eq!(
+        tangency_line_extent("(hide circle) (mark_tangency tangent circle)"),
+        super::extent::LineExtent::Unmarked,
+    );
+}
+
 #[test]
 fn reveal_opacity_fades_between_fixed_limits() {
     assert!((super::extent::reveal_opacity(0.0) - 0.1).abs() < 1e-6);
