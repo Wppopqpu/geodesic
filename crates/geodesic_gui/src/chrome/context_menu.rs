@@ -207,18 +207,11 @@ fn show_delete_entry(ui: &mut egui::Ui, state: &mut GuiState, menu: &CanvasConte
 
 /// Removes the target and its dependents, syncing the draft on success.
 fn delete_object(state: &mut GuiState, target: &Label) {
-    state.message = crate::geodesic_document::apply_command(
-        &mut state.project,
-        crate::geodesic_core::GeoCommand::Remove {
-            label: target.clone(),
-        },
-    )
-    .map_or_else(
+    state.message = state.remove_object(target.clone()).map_or_else(
         |error| format!("error: {error}"),
         |()| format!("deleted {target} and dependents"),
     );
     if !state.message.starts_with("error:") {
         state.clear_selection();
-        state.sync_lisp_draft();
     }
 }

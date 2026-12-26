@@ -189,6 +189,7 @@ mod tests {
         "unmark",
         "hide",
         "show",
+        "remove",
         "undo",
         "redo",
     ];
@@ -411,7 +412,7 @@ mod tests {
     fn command_hints_describe_the_expected_arguments() {
         assert_eq!(
             command_hint(":"),
-            "commands: :export | :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :reflect_line | :reflect_point | :translate | :rotate | :rotate_pairs | :dilate | :circle_center_point | :circle_diameter | :circle_center_radius | :circle_three_points | :conic_five_points | :ellipse | :hyperbola | :parabola | :center | :pole | :polar | :tangent_point | :tangent | :common_tangent | :circular_arc | :circular_sector | :semicircle | :midpoint | :etc_center | :triangle_center | :perpendicular_bisector | :perpendicular | :perpendicular_foot | :parallel | :intersection | :intersection_remaining | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :caption | :mark | :unmark | :hide | :show | :undo | :redo",
+            "commands: :export | :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :reflect_line | :reflect_point | :translate | :rotate | :rotate_pairs | :dilate | :circle_center_point | :circle_diameter | :circle_center_radius | :circle_three_points | :conic_five_points | :ellipse | :hyperbola | :parabola | :center | :pole | :polar | :tangent_point | :tangent | :common_tangent | :circular_arc | :circular_sector | :semicircle | :midpoint | :etc_center | :triangle_center | :perpendicular_bisector | :perpendicular | :perpendicular_foot | :parallel | :intersection | :intersection_remaining | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :caption | :mark | :unmark | :hide | :show | :remove | :undo | :redo",
         );
         assert_eq!(
             command_hint(":line diagonal"),
@@ -1023,6 +1024,66 @@ mod tests {
         );
         execute_project_command(&mut state, ":caption A").expect("clear");
         assert!(state.project.captions.is_empty());
+    }
+
+    #[test]
+    fn ex_remove_cleans_dependents_metadata_and_undoes_as_one_unit() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            crate::geodesic_io::load(
+                "(geodesic 6 (point A 0 0) (point B 1 0) (line_through AB A B))",
+            )
+            .expect("project"),
+        );
+        let a = Label::parse("A").expect("label");
+        let ab = Label::parse("AB").expect("label");
+        state.project.object_styles.insert(
+            ab.clone(),
+            crate::geodesic_document::StyleBinding::Concrete(
+                crate::geodesic_document::ObjectStyle::default(),
+            ),
+        );
+        state.project.captions.insert(ab.clone(), "line".to_owned());
+        state.project.hidden.insert(ab.clone());
+        state.project.marks.insert(
+            crate::geodesic_document::MarkRelation::incidence(ab.clone(), a.clone()),
+            crate::geodesic_document::MarkKind::Ignored,
+        );
+
+        execute_project_command(&mut state, ":remove A").expect("remove");
+
+        assert!(!state.project.construction.contains_label(&a));
+        assert!(!state.project.construction.contains_label(&ab));
+        assert!(state.project.object_styles.is_empty());
+        assert!(state.project.captions.is_empty());
+        assert!(state.project.hidden.is_empty());
+        assert!(state.project.marks.is_empty());
+
+        assert!(state.undo_last(), "remove is one undo unit");
+        assert!(state.project.construction.contains_label(&a));
+        assert!(state.project.construction.contains_label(&ab));
+        assert!(state.project.object_styles.contains_key(&ab));
+        assert_eq!(state.project.captions.get(&ab), Some(&"line".to_owned()));
+        assert!(state.project.hidden.contains(&ab));
+        assert_eq!(state.project.marks.len(), 1);
+    }
+
+    #[test]
+    fn ex_remove_reports_domain_and_arity_errors() {
+        let mut state = GuiState::default();
+        execute_project_command(&mut state, ":point A 0 0").expect("point");
+        for (source, expected) in [
+            (":remove", "usage: :remove label"),
+            (":remove A extra", "usage: :remove label"),
+            (":remove missing", "object label `missing` does not exist"),
+            (
+                ":remove builtin::I",
+                "object label `builtin::I` is reserved for a built-in object",
+            ),
+        ] {
+            let error = execute_project_command(&mut state, source).expect_err(source);
+            assert_eq!(error, expected, "{source}");
+        }
     }
 
     #[test]

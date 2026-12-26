@@ -252,6 +252,10 @@ pub(crate) enum Operation {
         label: String,
         parameter: f64,
     },
+    /// Removes an object and all objects depending on it.
+    Remove {
+        label: String,
+    },
     Undo,
     Redo,
 }

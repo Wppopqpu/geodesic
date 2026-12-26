@@ -8,6 +8,7 @@ use crate::geodesic_document::{MarkKind, MarkRelation, Project, StyleBinding, St
 /// Project document maps captured for one undo unit.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct DocumentSnapshot {
+    construction: Construction,
     object_styles: BTreeMap<Label, StyleBinding>,
     style_presets: BTreeMap<Label, StyleBinding>,
     category_presets: BTreeMap<StyleCategory, Label>,
@@ -19,6 +20,7 @@ pub(crate) struct DocumentSnapshot {
 impl DocumentSnapshot {
     pub(crate) fn capture(project: &Project) -> Self {
         Self {
+            construction: project.construction.clone(),
             object_styles: project.object_styles.clone(),
             style_presets: project.style_presets.clone(),
             category_presets: project.category_presets.clone(),
@@ -29,6 +31,7 @@ impl DocumentSnapshot {
     }
 
     fn restore(self, project: &mut Project) {
+        project.construction = self.construction;
         project.object_styles = self.object_styles;
         project.style_presets = self.style_presets;
         project.category_presets = self.category_presets;
@@ -44,6 +47,11 @@ enum HistoryEntry {
     Construction,
     /// A document edit with the maps before and after it.
     DocumentEdit {
+        before: Box<DocumentSnapshot>,
+        after: Box<DocumentSnapshot>,
+    },
+    /// A construction command which also changed document metadata.
+    ConstructionDocumentEdit {
         before: Box<DocumentSnapshot>,
         after: Box<DocumentSnapshot>,
     },
@@ -70,7 +78,12 @@ impl History {
     fn tracked_construction(&self) -> usize {
         self.entries[..self.position]
             .iter()
-            .filter(|entry| matches!(entry, HistoryEntry::Construction))
+            .filter(|entry| {
+                matches!(
+                    entry,
+                    HistoryEntry::Construction | HistoryEntry::ConstructionDocumentEdit { .. },
+                )
+            })
             .count()
     }
 
@@ -117,6 +130,40 @@ impl History {
         self.open = coalesce;
     }
 
+    /// Records one construction command together with its document metadata.
+    ///
+    /// The construction has already been mutated when this method is called.
+    /// Synchronizing only to the pre-command depth keeps the command and its
+    /// metadata in one shared undo unit.
+    pub(crate) fn record_construction_document(
+        &mut self,
+        construction: &mut Construction,
+        before: DocumentSnapshot,
+    ) {
+        let previous_depth = before.construction.undo_len();
+        self.sync_to_depth(construction, previous_depth);
+        self.entries.truncate(self.position);
+        construction.discard_redo();
+        self.entries.push(HistoryEntry::ConstructionDocumentEdit {
+            before: Box::new(before.clone()),
+            after: Box::new(before),
+        });
+        self.position = self.entries.len();
+        self.open = false;
+    }
+
+    fn sync_to_depth(&mut self, construction: &mut Construction, depth: usize) {
+        let tracked = self.tracked_construction();
+        if depth > tracked {
+            self.entries.truncate(self.position);
+            for _ in tracked..depth {
+                self.entries.push(HistoryEntry::Construction);
+            }
+            self.position = self.entries.len();
+            construction.discard_redo();
+        }
+    }
+
     pub(crate) fn finish_interaction(&mut self) {
         self.open = false;
     }
@@ -132,7 +179,8 @@ impl History {
                     return false;
                 }
             }
-            HistoryEntry::DocumentEdit { before, after } => {
+            HistoryEntry::DocumentEdit { before, after }
+            | HistoryEntry::ConstructionDocumentEdit { before, after } => {
                 **after = DocumentSnapshot::capture(project);
                 before.as_ref().clone().restore(project);
             }
@@ -153,7 +201,10 @@ impl History {
                     return false;
                 }
             }
-            HistoryEntry::DocumentEdit { after, .. } => after.as_ref().clone().restore(project),
+            HistoryEntry::DocumentEdit { after, .. }
+            | HistoryEntry::ConstructionDocumentEdit { after, .. } => {
+                after.as_ref().clone().restore(project);
+            }
         }
         self.position += 1;
         true

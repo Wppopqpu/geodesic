@@ -45,7 +45,7 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Applies one point-line construction command and prints the updated document.
+    /// Applies one construction command and prints the updated document.
     Apply {
         project: String,
         #[arg(long)]
@@ -237,6 +237,12 @@ fn apply_operation(
 ) -> Result<(), String> {
     match operation {
         Operation::MoveLine { label, x, y } => move_free_line(project, &label, x, y),
+        Operation::Remove { label } => apply_relation(
+            project,
+            GeoCommand::Remove {
+                label: parse_label(&label)?,
+            },
+        ),
         Operation::Undo => project
             .construction
             .undo()

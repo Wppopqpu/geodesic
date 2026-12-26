@@ -481,6 +481,22 @@ impl Document {
         Ok(())
     }
 
+    /// Removes an object and its dependents through the document command boundary.
+    pub(crate) fn remove_object(
+        &mut self,
+        label: Label,
+    ) -> Result<(), crate::geodesic_core::CommandError> {
+        let before = DocumentSnapshot::capture(&self.project);
+        crate::geodesic_document::apply_command(
+            &mut self.project,
+            crate::geodesic_core::GeoCommand::Remove { label },
+        )?;
+        self.history
+            .record_construction_document(&mut self.project.construction, before);
+        self.sync_lisp_draft();
+        Ok(())
+    }
+
     /// Ends the current style interaction so the next change is a new unit.
     pub(crate) fn finish_style_edit(&mut self) {
         self.history.finish_interaction();

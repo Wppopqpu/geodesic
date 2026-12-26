@@ -95,11 +95,28 @@ fn execute_project_level_command(
 ) -> Option<Result<String, String>> {
     match command {
         "hide" | "show" => Some(toggle_object_visibility(state, command, remainder)),
+        "remove" => Some(remove_object(state, remainder)),
         "intersection_remaining" => Some(execute_remaining_intersection(state, remainder)),
         "mark" | "unmark" => Some(edit_mark_command(state, command, remainder)),
         "caption" => Some(set_caption(state, remainder)),
         _ => None,
     }
+}
+
+/// Removes one object and all objects depending on it.
+fn remove_object(state: &mut GuiState, remainder: &str) -> Result<String, String> {
+    let usage = "usage: :remove label";
+    let mut fields = remainder.split_whitespace();
+    let Some(label) = fields.next() else {
+        return Err(usage.to_owned());
+    };
+    ensure_no_more_arguments(&mut fields, usage)?;
+    let label = parse_label(label)?;
+    state
+        .remove_object(label.clone())
+        .map_err(|error| error.to_string())?;
+    state.clear_selection();
+    Ok(format!("deleted {label} and dependents"))
 }
 
 /// Shows or hides one existing object.

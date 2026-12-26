@@ -558,6 +558,12 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         variadic: false,
     },
     CommandSpec {
+        name: "remove",
+        usage: "usage: :remove label",
+        arguments: &[ArgKind::AnyObject],
+        variadic: false,
+    },
+    CommandSpec {
         name: "undo",
         usage: "usage: :undo",
         arguments: &[],
