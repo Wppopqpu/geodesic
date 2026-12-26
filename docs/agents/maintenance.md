@@ -68,11 +68,13 @@ bash scripts/release.sh NEW_DIRECTORY
 
 The script derives the version from the workspace, verifies that Android's
 `versionName` matches it, creates
-`geodesic-VERSION-linux-x86_64.tar.gz`, builds the arm64 APK through
-`scripts/android.sh`, and writes `SHA256SUMS` plus `RELEASE-MANIFEST.txt`.
-The Android artifact is explicitly named `android-arm64-debug.apk` because
-release signing is not configured; this script does not claim to produce a
-production-signed APK. The destination must not already exist.
+`geodesic-VERSION-linux-x86_64.tar.gz`, builds and signs the arm64 release APK,
+and writes `SHA256SUMS` plus `RELEASE-MANIFEST.txt`. The default keystore path
+is `~/.android/geodesic-release.jks`; set `ANDROID_KEYSTORE` to override it and
+provide `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, and
+`ANDROID_KEY_PASSWORD` through the environment. Use
+`bash scripts/release.sh --debug-android NEW_DIRECTORY` only when a debug APK
+is intentionally required. The destination must not already exist.
 
 ## Dylint
 

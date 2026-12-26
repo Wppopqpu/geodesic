@@ -78,8 +78,9 @@ To create Linux and Android distribution artifacts together:
 bash scripts/release.sh dist/geodesic-release
 ```
 
-The Android artifact is currently debug-signed; release signing is a separate
-configuration step.
+The release script uses `~/.android/geodesic-release.jks` by default. Set
+`ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, and `ANDROID_KEY_PASSWORD`
+without putting them in the repository.
 
 See `docs/agents/maintenance.md` for toolchain paths, environment variables
 and the manual commands.
