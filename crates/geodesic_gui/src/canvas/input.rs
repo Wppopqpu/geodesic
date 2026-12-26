@@ -730,12 +730,12 @@ fn continue_primary_drag(
         pointer.preview = drag_preview(&state.project.construction, &target, frame.world);
         if let (Some(gesture), Some(preview)) =
             (pointer.dragging.as_mut(), pointer.preview.as_ref())
-        {
-            gesture.preview_construction = state
+            && let Ok(next_preview) = state
                 .project
                 .construction
                 .preview_construction(preview.command(), gesture.preview_construction.as_ref())
-                .ok();
+        {
+            gesture.preview_construction = Some(next_preview);
         }
     } else if let Some(previous) = pointer.pan_cursor {
         let delta = frame.cursor - previous;

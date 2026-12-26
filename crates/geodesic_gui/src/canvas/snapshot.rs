@@ -33,13 +33,21 @@ pub(crate) fn preview_snapshot(state: &GuiState) -> Option<crate::geodesic_core:
 /// A document shown in both panes is evaluated once. The snapshot is cached
 /// per document revision and drag preview; unchanged previews reuse the result.
 pub(crate) fn refresh_preview_snapshots(mut state: ResMut<GuiState>) {
+    for request in preview_requests(&state) {
+        refresh_document_snapshot(&mut state, request);
+    }
+}
+
+type PreviewRequest = (
+    DocumentId,
+    Option<DragPreview>,
+    Option<crate::geodesic_core::Construction>,
+);
+
+fn preview_requests(state: &GuiState) -> Vec<PreviewRequest> {
     // One request per document; a drag preview from either pane wins so the
     // document is evaluated once and both panes show it.
-    let mut requests: Vec<(
-        DocumentId,
-        Option<DragPreview>,
-        Option<crate::geodesic_core::Construction>,
-    )> = Vec::new();
+    let mut requests: Vec<PreviewRequest> = Vec::new();
     for slot in state.workspace.panes().visible_slots() {
         let pane = state.pane(slot);
         let preview_construction = pane
@@ -62,29 +70,43 @@ pub(crate) fn refresh_preview_snapshots(mut state: ResMut<GuiState>) {
             ));
         }
     }
-    for (id, preview, preview_construction) in requests {
-        let revision = state
-            .workspace
-            .document(id)
-            .map_or(0, |document| document.edit_revision);
-        let key = (revision, preview);
-        let cached_for_revision = state
-            .workspace
-            .document(id)
-            .is_some_and(|document| document.preview_source.as_ref() == Some(&key));
-        if cached_for_revision {
-            continue;
-        }
-        if let Some(document) = state.workspace.document_mut(id) {
-            let snapshot = preview_construction
-                .as_ref()
-                .and_then(evaluate_construction)
-                .or_else(|| preview_snapshot_from(document, key.1.as_ref()));
-            document.preview_snapshot = snapshot;
-            document.preview_source = Some(key);
-            document.preview_revision = document.preview_revision.wrapping_add(1);
-        }
+    requests
+}
+
+fn refresh_document_snapshot(state: &mut GuiState, request: PreviewRequest) {
+    let (id, preview, preview_construction) = request;
+    let Some(document) = state.workspace.document_mut(id) else {
+        return;
+    };
+    let key = (document.edit_revision, preview);
+    // A drag construction carries branch anchors that are not represented by
+    // DragPreview, so active drag frames must bypass the coordinate cache.
+    if preview_construction.is_none() && document.preview_source.as_ref() == Some(&key) {
+        return;
     }
+    document.preview_snapshot =
+        snapshot_for_request(document, key.1.as_ref(), preview_construction.as_ref());
+    document.preview_source = Some(key);
+    document.preview_revision = document.preview_revision.wrapping_add(1);
+}
+
+fn snapshot_for_request(
+    document: &crate::state::Document,
+    preview: Option<&DragPreview>,
+    preview_construction: Option<&crate::geodesic_core::Construction>,
+) -> Option<crate::geodesic_core::GeometrySnapshot> {
+    if let Some(construction) = preview_construction {
+        return evaluate_construction(construction);
+    }
+    if preview.is_some() {
+        // Keep the last branch-carrying frame if a transient preview
+        // construction error left no replacement construction.
+        return document
+            .preview_snapshot
+            .clone()
+            .or_else(|| preview_snapshot_from(document, preview));
+    }
+    preview_snapshot_from(document, preview)
 }
 
 fn evaluate_construction(

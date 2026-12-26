@@ -472,3 +472,179 @@ fn radius_control_point_drag_preserves_both_shared_intersections() {
     app.update();
     assert_eq!(radius_positions(&app), after);
 }
+
+fn tangent_line(
+    snapshot: &crate::geodesic_core::GeometrySnapshot,
+    name: &str,
+) -> crate::geodesic_core::ProjectiveLine {
+    let Some(GeometricObject::Line(line)) = snapshot.object(&Label::parse(name).expect("label"))
+    else {
+        panic!(
+            "{name} tangent missing: {:?}",
+            snapshot.undefined().collect::<Vec<_>>(),
+        );
+    };
+    line
+}
+
+fn dual_line_distance(
+    first: crate::geodesic_core::ProjectiveLine,
+    second: crate::geodesic_core::ProjectiveLine,
+) -> f64 {
+    let dual = |line: crate::geodesic_core::ProjectiveLine| {
+        let [a, b, c] = line.coefficients();
+        crate::geodesic_core::ProjectivePoint::new(a, b, c)
+            .expect("dual line point")
+            .normalized_coordinates()
+            .expect("normalized dual line point")
+    };
+    dual(first)
+        .into_iter()
+        .zip(dual(second))
+        .map(|(first, second)| (first - second).norm_sqr())
+        .sum::<f64>()
+        .sqrt()
+}
+
+fn point_tangent_drag_app() -> App {
+    let mut state = GuiState::default();
+    state.replace_project(
+        crate::geodesic_io::load(
+            "(geodesic 19 \
+             (point O 0 0) (point A 1 0) (point P 2 0) \
+             (circle_center_point circle O A) \
+             (tangent tangent_1 P circle 1) \
+             (tangent tangent_2 P circle 2))",
+        )
+        .expect("point tangent project"),
+    );
+    state.set_right_pane_visible(true);
+    state.active_pane_mut().view.scale = 0.01;
+    let mut app = App::new();
+    app.insert_resource(state);
+    app.add_systems(Update, refresh_preview_snapshots);
+    app
+}
+
+fn assert_point_tangent_drag_target(app: &App) {
+    assert!(matches!(
+        app.world()
+            .resource::<GuiState>()
+            .pointer()
+            .dragging
+            .as_ref()
+            .map(|gesture| &gesture.target),
+        Some(crate::state::DragTarget::Point(label)) if label.as_str() == "P"
+    ));
+}
+
+fn snapshot_tangent_lines(app: &App) -> [crate::geodesic_core::ProjectiveLine; 2] {
+    let state = app.world().resource::<GuiState>();
+    ["tangent_1", "tangent_2"].map(|name| {
+        tangent_line(
+            state.preview_snapshot.as_ref().expect("initial snapshot"),
+            name,
+        )
+    })
+}
+
+fn point_tangent_preview_revision(app: &App) -> u64 {
+    let state = app.world().resource::<GuiState>();
+    state
+        .workspace
+        .document(state.workspace.active_id())
+        .expect("active document")
+        .preview_revision
+}
+
+fn assert_point_tangent_frame(
+    app: &mut App,
+    world: Vec2,
+    previous_lines: [crate::geodesic_core::ProjectiveLine; 2],
+    previous_revision: u64,
+) -> ([crate::geodesic_core::ProjectiveLine; 2], u64) {
+    move_pointer(app, world);
+    let state = app.world().resource::<GuiState>();
+    let revision = state
+        .workspace
+        .document(state.workspace.active_id())
+        .expect("active document")
+        .preview_revision;
+    assert_ne!(
+        revision, previous_revision,
+        "drag snapshot cache did not advance for a preview construction",
+    );
+    let snapshot = state.preview_snapshot.as_ref().expect("drag snapshot");
+    let lines = ["tangent_1", "tangent_2"].map(|name| tangent_line(snapshot, name));
+    let preview = state
+        .pointer()
+        .dragging
+        .as_ref()
+        .expect("drag gesture")
+        .preview_construction
+        .as_ref()
+        .expect("preview construction");
+    let preview_snapshot = preview.evaluate().expect("preview construction snapshot");
+    assert_eq!(
+        snapshot.object(&Label::parse("tangent_1").expect("label")),
+        preview_snapshot.object(&Label::parse("tangent_1").expect("label")),
+        "pane snapshot fell back from the preview construction",
+    );
+    assert!(
+        dual_line_distance(lines[0], previous_lines[0])
+            <= dual_line_distance(lines[0], previous_lines[1]) + 1e-10,
+        "tangent_1 branch changed at {world:?}",
+    );
+    assert!(
+        dual_line_distance(lines[1], previous_lines[1])
+            <= dual_line_distance(lines[1], previous_lines[0]) + 1e-10,
+        "tangent_2 branch changed at {world:?}",
+    );
+    (lines, revision)
+}
+
+fn run_point_tangent_drag_path(app: &mut App) {
+    let mut previous_lines = snapshot_tangent_lines(app);
+    let mut previous_revision = point_tangent_preview_revision(app);
+    for world in [
+        Vec2::new(1.8, 0.0),
+        Vec2::new(1.2, 0.0),
+        Vec2::new(0.8, 0.0),
+        Vec2::new(0.0, 0.0),
+        Vec2::new(-0.8, 0.0),
+        Vec2::new(-1.2, 0.0),
+        Vec2::new(-1.8, 0.0),
+        Vec2::new(1.2, 0.0),
+    ] {
+        let (lines, revision) =
+            assert_point_tangent_frame(app, world, previous_lines, previous_revision);
+        previous_lines = lines;
+        previous_revision = revision;
+    }
+}
+
+#[test]
+fn point_tangent_drag_keeps_pane_snapshot_on_the_preview_branch_chain() {
+    let mut app = point_tangent_drag_app();
+    app.update();
+    press(&mut app, Vec2::new(2.0, 0.0));
+    assert_point_tangent_drag_target(&app);
+    run_point_tangent_drag_path(&mut app);
+    release(&mut app, Vec2::new(-1.8, 0.0));
+    let state = app.world().resource::<GuiState>();
+    let committed = state
+        .project
+        .construction
+        .evaluate()
+        .expect("committed snapshot");
+    assert!(
+        committed
+            .object(&Label::parse("tangent_1").expect("label"))
+            .is_some(),
+    );
+    assert!(
+        committed
+            .object(&Label::parse("tangent_2").expect("label"))
+            .is_some(),
+    );
+}
