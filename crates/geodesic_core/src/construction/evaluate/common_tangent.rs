@@ -12,7 +12,7 @@ pub(super) fn stable_common_tangent_candidates(
     first: &ComplexProjectiveConic,
     second: &ComplexProjectiveConic,
     context: &mut EvaluationContext,
-) -> Result<Vec<(crate::ProjectiveLine, usize)>, EvaluationError> {
+) -> Result<Vec<Option<crate::ProjectiveLine>>, EvaluationError> {
     let (key, _) = canonical_intersection_pair(first_label, second_label);
     let candidates = if let Some(candidates) = context.cache.common_tangent_candidates.get(&key) {
         candidates

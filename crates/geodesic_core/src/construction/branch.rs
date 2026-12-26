@@ -181,33 +181,36 @@ impl BranchState {
         lines: &[ProjectiveLine],
         groups: Option<&[TangentGroup]>,
         maximum: usize,
-    ) -> Vec<(ProjectiveLine, usize)> {
+    ) -> Vec<Option<ProjectiveLine>> {
         if points.len() != lines.len() || groups.is_some_and(|groups| groups.len() != points.len())
         {
-            return Vec::new();
+            return vec![None; maximum];
         }
         let assigned = match groups {
             Some(groups) => self.assign_grouped(points, groups, maximum),
             None => self.assign(points, maximum),
         };
         let mut used = vec![false; lines.len()];
-        assigned
-            .into_iter()
-            .filter_map(|point| {
-                let point = point?;
-                let index = lines.iter().enumerate().position(|(index, line)| {
-                    !used[index]
-                        && ProjectivePoint::new(
-                            line.coefficients()[0],
-                            line.coefficients()[1],
-                            line.coefficients()[2],
-                        )
-                        .is_ok_and(|candidate| candidate.is_equivalent_to(point))
-                })?;
-                used[index] = true;
-                Some((lines[index], 1))
-            })
-            .collect()
+        let mut result = vec![None; maximum];
+        for (slot, point) in assigned.into_iter().enumerate() {
+            let Some(point) = point else {
+                continue;
+            };
+            let Some(index) = lines.iter().enumerate().position(|(index, line)| {
+                !used[index]
+                    && ProjectivePoint::new(
+                        line.coefficients()[0],
+                        line.coefficients()[1],
+                        line.coefficients()[2],
+                    )
+                    .is_ok_and(|candidate| candidate.is_equivalent_to(point))
+            }) else {
+                continue;
+            };
+            used[index] = true;
+            result[slot] = Some(lines[index]);
+        }
+        result
     }
 
     fn update_anchors(
@@ -517,7 +520,8 @@ fn projective_distance(first: ProjectivePoint, second: ProjectivePoint) -> f64 {
 mod tests {
     use super::{BranchState, exclusion_distance, projective_distance};
     use crate::{
-        ComplexCoordinate, ProjectivePoint, TangentGroup, TangentRenderability, TangentSide,
+        ComplexCoordinate, ProjectiveLine, ProjectivePoint, TangentGroup, TangentRenderability,
+        TangentSide,
     };
 
     fn group(side: TangentSide) -> TangentGroup {
@@ -619,6 +623,25 @@ mod tests {
         assert_eq!(
             state.assign_grouped(&[right, left], &[inner, inner], 4),
             vec![Some(right), Some(left), None, None],
+        );
+    }
+
+    #[test]
+    fn projective_line_slots_keep_empty_positions() {
+        let first = ProjectiveLine::new(1.0.into(), 0.0.into(), 0.0.into()).expect("line");
+        let second = ProjectiveLine::new(0.0.into(), 1.0.into(), 0.0.into()).expect("line");
+        let dual = |line: ProjectiveLine| {
+            let [a, b, c] = line.coefficients();
+            ProjectivePoint::new(a, b, c).expect("dual point")
+        };
+        let mut state = BranchState::default();
+        assert_eq!(
+            state.assign_projective_lines(&[dual(first), dual(second)], &[first, second], None, 2,),
+            vec![Some(first), Some(second)],
+        );
+        assert_eq!(
+            state.assign_projective_lines(&[dual(second)], &[second], None, 2),
+            vec![None, Some(second)],
         );
     }
 

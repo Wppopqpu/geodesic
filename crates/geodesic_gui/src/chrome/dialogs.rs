@@ -47,12 +47,7 @@ pub(super) fn show_regular_polygon_dialog(
     state: &mut GuiState,
     platform: UiPlatform,
 ) {
-    let Some((first, second)) = state
-        .tool_inputs
-        .first()
-        .zip(state.tool_inputs.get(1))
-        .map(|(first, second)| (first.clone(), second.clone()))
-    else {
+    let Some((first, second)) = regular_polygon_dialog_inputs(state) else {
         return;
     };
     let (mut submit, mut cancel) = (false, false);
@@ -82,6 +77,13 @@ pub(super) fn show_regular_polygon_dialog(
     } else if cancel {
         state.tool_inputs.clear();
     }
+}
+
+fn regular_polygon_dialog_inputs(
+    state: &GuiState,
+) -> Option<(crate::geodesic_core::Label, crate::geodesic_core::Label)> {
+    (state.active_tool == ActiveTool::RegularPolygon && state.tool_inputs.len() == 2)
+        .then(|| (state.tool_inputs[0].clone(), state.tool_inputs[1].clone()))
 }
 
 fn regular_polygon_dialog_controls(
@@ -171,8 +173,36 @@ fn create_regular_polygon(
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_regular_polygon_sides, regular_polygon_slider};
+    use super::{
+        parse_regular_polygon_sides, regular_polygon_dialog_inputs, regular_polygon_slider,
+    };
+    use crate::geodesic_core::Label;
+    use crate::state::{ActiveTool, GuiState};
     use bevy_egui::egui;
+
+    fn label(name: &str) -> Label {
+        Label::parse(name).expect("label")
+    }
+
+    #[test]
+    fn regular_polygon_dialog_requires_exactly_two_inputs_for_the_active_tool() {
+        let mut state = GuiState {
+            active_tool: ActiveTool::RegularPolygon,
+            ..GuiState::default()
+        };
+        state.workspace.active_mut().tool_inputs = vec![label("A"), label("B")];
+        assert_eq!(
+            regular_polygon_dialog_inputs(&state),
+            Some((label("A"), label("B"))),
+        );
+
+        state.tool_inputs.push(label("C"));
+        assert_eq!(regular_polygon_dialog_inputs(&state), None);
+
+        state.tool_inputs = vec![label("A"), label("B")];
+        state.active_tool = ActiveTool::CircleThreePoints;
+        assert_eq!(regular_polygon_dialog_inputs(&state), None);
+    }
 
     #[test]
     fn regular_polygon_side_count_parser_enforces_decimal_range() {

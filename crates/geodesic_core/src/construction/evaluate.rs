@@ -1039,17 +1039,18 @@ impl Construction {
 
 fn select_tangent_candidate(
     label: &Label,
-    candidates: &[(crate::ProjectiveLine, usize)],
+    candidates: &[Option<crate::ProjectiveLine>],
     index: u32,
 ) -> Result<crate::ProjectiveLine, EvaluationError> {
-    let mut slot = 0_u32;
-    for (line, multiplicity) in candidates {
-        let multiplicity = u32::try_from(*multiplicity).unwrap_or(u32::MAX);
-        let end = slot.saturating_add(multiplicity);
-        if index > slot && index <= end {
-            return Ok(*line);
-        }
-        slot = end;
+    let slot = usize::try_from(index)
+        .ok()
+        .and_then(|index| index.checked_sub(1));
+    if let Some(line) = slot
+        .and_then(|slot| candidates.get(slot))
+        .copied()
+        .flatten()
+    {
+        return Ok(line);
     }
     Err(projective_error(
         label,

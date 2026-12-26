@@ -13,7 +13,7 @@ pub(super) fn stable_point_tangent_candidates(
     point: ProjectivePoint,
     conic: &ComplexProjectiveConic,
     context: &mut EvaluationContext,
-) -> Result<Vec<(ProjectiveLine, usize)>, EvaluationError> {
+) -> Result<Vec<Option<ProjectiveLine>>, EvaluationError> {
     let key = (point_label.clone(), conic_label.clone());
     let candidates = if let Some(candidates) = context.cache.point_tangent_candidates.get(&key) {
         candidates

@@ -624,7 +624,7 @@ impl GuiState {
     /// Whether an application dialog is open.
     pub(crate) fn has_open_dialog(&self) -> bool {
         self.about_dialog.is_some()
-            || (self.active_tool == ActiveTool::RegularPolygon && self.tool_inputs.len() >= 2)
+            || (self.active_tool == ActiveTool::RegularPolygon && self.tool_inputs.len() == 2)
             || self.close_prompt.is_some()
     }
 
