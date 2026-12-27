@@ -206,8 +206,10 @@ Notes:
   `cache/recovery.workspace.json` and `cache/recovery.geodesic.lisp` remain
   separate migration sources. Every write is synced and atomically renamed;
   unreadable and dismissed copies remain on disk, while a discard marker
-  prevents them from reappearing. Recovery does not persist undo/redo history or
-  platform file identities; explicit saves ask for a destination. A bounded
+  prevents them from reappearing. Recovery does not persist undo/redo history,
+  but retains each recovered document's desktop path or Android URI: ordinary
+  Save writes directly to that bound location, while documents without a
+  retained location (including legacy copies) ask for a destination. A bounded
   lifecycle wait is best effort: process death before a GUI update, force-stop,
   and power loss can still lose edits. Device behavior remains unverified.
 

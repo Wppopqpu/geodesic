@@ -34,17 +34,23 @@ decision, and update this file when one changes.
 - The active pane drives the chrome: one toolbar, algebra panel, style panel,
   command bar, tool HUD, and dialog set operate on the active pane's document.
   Clicking a pane makes it active.
-- On touch platforms, lifecycle protection snapshots all open documents and the
-  pane assignments and views. Dirty work is also snapshotted periodically. It
-  does not write the original documents. A recovery prompt offers the newest
-  snapshot on the next start. Undo/redo history and transient pointer and tool
-  interactions do not survive a restart; forced termination and power loss can
-  still predate the last successful snapshot.
+- On touch platforms, lifecycle protection snapshots only the documents that
+  need recovery: those with unsaved project edits or a pending/invalid Lisp
+  draft, together with their bound locations, pane assignments, and views.
+  Clean documents are omitted; if a pane referred to an omitted document, it
+  falls back to the first recovered document while keeping its view. Dirty
+  work is also snapshotted periodically. It does not write the original
+  documents. A recovery prompt offers the newest snapshot on the next start.
+  Undo/redo history and transient pointer and tool interactions do not survive
+  a restart; forced termination and power loss can still predate the last
+  successful snapshot.
 - Save writes directly to the location bound to that `DocumentId` when the
-  document was opened or successfully saved. Save As always asks for a new
+  document was opened or successfully saved, including a desktop path or
+  Android URI retained in a recovery copy. Save As always asks for a new
   destination. A new document, or a recovered document whose recovery copy has
-  no original location, asks for a destination on ordinary Save; cancellation
-  or failure never replaces the previous bound location.
+  no original location (including legacy copies), asks for a destination on
+  ordinary Save; cancellation or failure never replaces the previous bound
+  location.
 
 ## Initial geometric capability
 

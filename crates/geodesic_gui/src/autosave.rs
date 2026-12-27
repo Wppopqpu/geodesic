@@ -2,16 +2,21 @@
 
 use bevy::prelude::{Res, ResMut, Resource, Vec2};
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crate::document;
-use crate::file_service::FileService;
+use crate::file_service::{FileLocation, FileService};
 use crate::geodesic_document::Project;
 use crate::pane::{PaneSlot, PaneView};
 use crate::state::{GuiState, UiPlatform};
 use crate::workspace::{LispDraftState, Workspace};
 
 const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(5);
+/// Version written by [`Snapshot::capture`]; version 1 remains readable.
+const SNAPSHOT_VERSION: u32 = 2;
+/// Deterministic pane target when a pane referenced an omitted clean document.
+const RECOVERY_PANE_FALLBACK: usize = 0;
 
 #[derive(Resource)]
 pub(crate) struct AutosaveState {
@@ -43,6 +48,22 @@ impl AutosaveState {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StoredSnapshot {
+    Current(Snapshot),
+    Legacy(LegacySnapshot),
+}
+
+impl StoredSnapshot {
+    fn into_workspace(self) -> Result<Workspace, String> {
+        match self {
+            Self::Current(snapshot) => snapshot.into_workspace(),
+            Self::Legacy(legacy) => legacy.into_workspace(),
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Snapshot {
@@ -53,14 +74,55 @@ struct Snapshot {
     active_right: bool,
 }
 
+/// Version 1 stored every open document, had no bound locations, and collapsed
+/// pending and invalid drafts into one boolean.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacySnapshot {
+    version: u32,
+    documents: Vec<LegacySnapshotDocument>,
+    panes: [SnapshotPane; 2],
+    right_visible: bool,
+    active_right: bool,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SnapshotDocument {
+    /// Tab index in the workspace at capture time, so pane targets can be
+    /// remapped when clean documents are omitted.
+    source_index: usize,
+    project: String,
+    name: Option<String>,
+    file_location: Option<SnapshotFileLocation>,
+    draft: String,
+    draft_state: SnapshotDraftState,
+    selection: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LegacySnapshotDocument {
     project: String,
     name: Option<String>,
     draft: String,
     draft_pending: bool,
     selection: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum SnapshotFileLocation {
+    Path(PathBuf),
+    Uri(String),
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum SnapshotDraftState {
+    Clean,
+    Pending,
+    Invalid(String),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -71,18 +133,71 @@ struct SnapshotPane {
     scale: f32,
 }
 
+impl SnapshotFileLocation {
+    fn from_location(location: FileLocation) -> Self {
+        match location {
+            FileLocation::Path(path) => Self::Path(path),
+            FileLocation::Uri(uri) => Self::Uri(uri),
+        }
+    }
+
+    fn into_location(self) -> FileLocation {
+        match self {
+            Self::Path(path) => FileLocation::Path(path),
+            Self::Uri(uri) => FileLocation::Uri(uri),
+        }
+    }
+}
+
+impl SnapshotDraftState {
+    fn from_draft(state: &LispDraftState) -> Self {
+        match state {
+            LispDraftState::Clean => Self::Clean,
+            LispDraftState::Pending { .. } => Self::Pending,
+            LispDraftState::Invalid(error) => Self::Invalid(error.clone()),
+        }
+    }
+
+    fn into_draft(self) -> LispDraftState {
+        match self {
+            Self::Clean => LispDraftState::Clean,
+            Self::Pending => LispDraftState::Pending {
+                changed_at_seconds: 0.0,
+            },
+            Self::Invalid(error) => LispDraftState::Invalid(error),
+        }
+    }
+}
+
+fn validate_pane_view(pane: &SnapshotPane) -> Result<(), String> {
+    if !pane.scale.is_finite()
+        || pane.scale <= 0.0
+        || !pane.translation.iter().all(|value| value.is_finite())
+    {
+        return Err("invalid pane in workspace snapshot".to_owned());
+    }
+    Ok(())
+}
+
 impl Snapshot {
     fn capture(state: &GuiState) -> Result<Self, String> {
         let documents: Vec<_> = state.workspace.documents().collect();
         let saved = documents
             .iter()
-            .map(|document| {
+            .enumerate()
+            .filter(|(_, document)| document.is_dirty() || !document.project_is_editable())
+            .map(|(source_index, document)| {
                 Ok(SnapshotDocument {
+                    source_index,
                     project: crate::geodesic_io::save(&document.project)
                         .map_err(|error| error.to_string())?,
                     name: document.document_name.clone(),
+                    file_location: document
+                        .file_location
+                        .clone()
+                        .map(SnapshotFileLocation::from_location),
                     draft: document.lisp_draft.source.clone(),
-                    draft_pending: !matches!(document.lisp_draft.state, LispDraftState::Clean),
+                    draft_state: SnapshotDraftState::from_draft(&document.lisp_draft.state),
                     selection: document
                         .selected
                         .iter()
@@ -92,6 +207,9 @@ impl Snapshot {
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
+        if saved.is_empty() {
+            return Err("no recoverable documents in workspace".to_owned());
+        }
         let pane = |slot| -> Result<SnapshotPane, String> {
             let pane = state.workspace.pane(slot);
             let document = documents
@@ -105,7 +223,7 @@ impl Snapshot {
             })
         };
         Ok(Self {
-            version: 1,
+            version: SNAPSHOT_VERSION,
             documents: saved,
             panes: [pane(PaneSlot::Left)?, pane(PaneSlot::Right)?],
             right_visible: state.workspace.panes().right_visible(),
@@ -114,21 +232,21 @@ impl Snapshot {
     }
 
     fn into_workspace(self) -> Result<Workspace, String> {
-        if self.version != 1 || self.documents.is_empty() {
+        if self.version != SNAPSHOT_VERSION || self.documents.is_empty() {
             return Err("unsupported or empty workspace snapshot".to_owned());
         }
         if self.active_right && !self.right_visible {
             return Err("hidden right pane cannot be active".to_owned());
         }
         for pane in &self.panes {
-            if pane.document >= self.documents.len()
-                || !pane.scale.is_finite()
-                || pane.scale <= 0.0
-                || !pane.translation.iter().all(|value| value.is_finite())
-            {
-                return Err("invalid pane in workspace snapshot".to_owned());
-            }
+            validate_pane_view(pane)?;
         }
+        let pane_targets: [usize; 2] = self.panes.each_ref().map(|pane| {
+            self.documents
+                .iter()
+                .position(|document| document.source_index == pane.document)
+                .unwrap_or(RECOVERY_PANE_FALLBACK)
+        });
         let mut workspace = Workspace::default();
         let mut ids = Vec::new();
         for (index, saved) in self.documents.into_iter().enumerate() {
@@ -138,9 +256,9 @@ impl Snapshot {
             restore_document(&mut workspace, saved)?;
             ids.push(workspace.active_id());
         }
-        for (slot, saved) in PaneSlot::ALL.into_iter().zip(self.panes) {
+        for ((slot, target), saved) in PaneSlot::ALL.into_iter().zip(pane_targets).zip(self.panes) {
             let panes = workspace.panes_mut();
-            panes.assign(slot, ids[saved.document]);
+            panes.assign(slot, ids[target]);
             panes.pane_mut(slot).view = PaneView {
                 translation: Vec2::from_array(saved.translation),
                 scale: saved.scale,
@@ -156,20 +274,60 @@ impl Snapshot {
     }
 }
 
+impl LegacySnapshot {
+    /// Migrates a version 1 copy into the current shape with all documents
+    /// restored and every pane index unchanged.
+    fn into_workspace(self) -> Result<Workspace, String> {
+        if self.version != 1 {
+            return Err("unsupported workspace snapshot version".to_owned());
+        }
+        if self.active_right && !self.right_visible {
+            return Err("hidden right pane cannot be active".to_owned());
+        }
+        for pane in &self.panes {
+            if pane.document >= self.documents.len() {
+                return Err("invalid pane in workspace snapshot".to_owned());
+            }
+            validate_pane_view(pane)?;
+        }
+        let documents = self
+            .documents
+            .into_iter()
+            .enumerate()
+            .map(|(source_index, saved)| SnapshotDocument {
+                source_index,
+                project: saved.project,
+                name: saved.name,
+                file_location: None,
+                draft: saved.draft,
+                draft_state: if saved.draft_pending {
+                    SnapshotDraftState::Pending
+                } else {
+                    SnapshotDraftState::Clean
+                },
+                selection: saved.selection,
+            })
+            .collect();
+        Snapshot {
+            version: SNAPSHOT_VERSION,
+            documents,
+            panes: self.panes,
+            right_visible: self.right_visible,
+            active_right: self.active_right,
+        }
+        .into_workspace()
+    }
+}
+
 fn restore_document(workspace: &mut Workspace, saved: SnapshotDocument) -> Result<(), String> {
     let project = crate::geodesic_io::load(&saved.project)
         .map_err(|error| format!("invalid recovered project: {error}"))?;
     let document = workspace.active_mut();
     document.replace_project(project);
     document.document_name = saved.name;
+    document.file_location = saved.file_location.map(SnapshotFileLocation::into_location);
     document.lisp_draft.source = saved.draft;
-    document.lisp_draft.state = if saved.draft_pending {
-        LispDraftState::Pending {
-            changed_at_seconds: 0.0,
-        }
-    } else {
-        LispDraftState::Clean
-    };
+    document.lisp_draft.state = saved.draft_state.into_draft();
     let selection = saved
         .selection
         .iter()
@@ -177,7 +335,8 @@ fn restore_document(workspace: &mut Workspace, saved: SnapshotDocument) -> Resul
         .map(|result| result.map_err(|error| error.to_string()))
         .collect::<Result<Vec<_>, _>>()?;
     document.select_many(selection);
-    // Locations are not persisted: every recovered document needs Save As.
+    // Recovered work has not been written to its bound location yet; keep it
+    // dirty so ordinary Save writes it back instead of forcing Save As.
     document.mark_edited();
     Ok(())
 }
@@ -230,7 +389,7 @@ pub(crate) fn apply_recovery_choice(
             if let Some(workspace) = prompt.workspace.take() {
                 state.workspace = workspace;
                 state.clear_canvas_interaction();
-                "restored workspace; save documents to choose their locations"
+                "restored workspace; save documents to persist recovered changes"
                     .clone_into(&mut state.message);
                 prompt.blocked = false;
             }
@@ -267,7 +426,7 @@ pub(crate) fn load_recovery(
         }
     };
     prompt.blocked = true;
-    let workspace = match serde_json::from_slice::<Snapshot>(&bytes) {
+    let workspace = match serde_json::from_slice::<StoredSnapshot>(&bytes) {
         Ok(snapshot) => snapshot.into_workspace(),
         Err(json_error) => document::load_project("recovery.geodesic.lisp", &bytes)
             .map(|(project, _)| {
@@ -331,249 +490,5 @@ pub(crate) fn drive_autosave(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::file_service::{FileBackend, FileOutcome, FileRequest};
-    use std::path::PathBuf;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-
-    struct Scratch {
-        directory: PathBuf,
-    }
-
-    impl Scratch {
-        fn new() -> Self {
-            let directory = PathBuf::from("/tmp/opencode").join(format!(
-                "geodesic-recovery-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed),
-            ));
-            std::fs::create_dir(&directory).expect("create scratch directory");
-            Self { directory }
-        }
-
-        fn current(&self) -> PathBuf {
-            self.directory.join("workspace.json")
-        }
-
-        fn legacy(&self) -> PathBuf {
-            self.directory.join("legacy.lisp")
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_file(self.current());
-            let _ = std::fs::remove_file(self.legacy());
-            let _ = std::fs::remove_dir(&self.directory);
-        }
-    }
-
-    struct DiskBackend {
-        current: PathBuf,
-        legacy: PathBuf,
-        requests: Arc<AtomicUsize>,
-    }
-
-    impl FileBackend for DiskBackend {
-        fn start(&self, _request: FileRequest) {
-            self.requests.fetch_add(1, Ordering::Relaxed);
-        }
-
-        fn poll(&self) -> Option<FileOutcome> {
-            None
-        }
-
-        fn read_recovery(&self) -> Result<Option<Vec<u8>>, String> {
-            crate::read_recovery_files(&self.current, &self.legacy)
-        }
-
-        fn write_recovery(&self, contents: &[u8]) -> Result<(), String> {
-            crate::write_recovery_atomically(&self.current, contents)
-        }
-
-        fn discard_recovery(&self) -> Result<(), String> {
-            let _ = std::fs::remove_file(&self.current);
-            let _ = std::fs::remove_file(&self.legacy);
-            Ok(())
-        }
-    }
-
-    fn app(scratch: &Scratch, requests: Arc<AtomicUsize>) -> bevy::prelude::App {
-        let mut app = bevy::prelude::App::new();
-        app.insert_resource(GuiState::default())
-            .insert_resource(FileService::new(Box::new(DiskBackend {
-                current: scratch.current(),
-                legacy: scratch.legacy(),
-                requests,
-            })))
-            .insert_resource(UiPlatform { touch: true })
-            .init_resource::<AutosaveState>()
-            .init_resource::<RecoveryPrompt>()
-            .add_systems(bevy::prelude::Startup, load_recovery)
-            .add_systems(bevy::prelude::Update, drive_autosave);
-        app
-    }
-
-    fn restore(app: &mut bevy::prelude::App) {
-        app.world_mut()
-            .resource_scope(|world, mut prompt: bevy::prelude::Mut<RecoveryPrompt>| {
-                world.resource_scope(|world, mut state: bevy::prelude::Mut<GuiState>| {
-                    let files = world.resource::<FileService>();
-                    apply_recovery_choice(RecoveryChoice::Restore, &mut prompt, &mut state, files);
-                });
-            });
-    }
-
-    fn assert_recovered_workspace(state: &GuiState) {
-        let documents: Vec<_> = state.workspace.documents().collect();
-        assert_eq!(documents.len(), 2);
-        assert!(documents[0].project.canvas.grid);
-        assert_eq!(documents[0].document_name, documents[1].document_name);
-        assert_eq!(documents[1].lisp_draft.source, "(incomplete");
-        assert!(documents.iter().all(|document| document.is_dirty()));
-        assert_eq!(state.active_slot(), PaneSlot::Right);
-        assert_eq!(
-            state.workspace.pane(PaneSlot::Left).document,
-            documents[0].id,
-        );
-        assert_eq!(
-            state.workspace.pane(PaneSlot::Right).document,
-            documents[1].id,
-        );
-        assert_eq!(state.view().scale, 2.0);
-    }
-
-    #[test]
-    fn snapshots_all_tabs_and_panes_across_repeated_restart() {
-        let scratch = Scratch::new();
-        let requests = Arc::new(AtomicUsize::new(0));
-        let mut writer = app(&scratch, Arc::clone(&requests));
-        writer.update();
-        {
-            let mut state = writer.world_mut().resource_mut::<GuiState>();
-            let first = state.workspace.active_id();
-            state.project.canvas.grid = true;
-            state.document_name = Some("same.geodesic.lisp".to_owned());
-            state.mark_edited();
-            let second = state.workspace.new_untitled();
-            state.document_name = Some("same.geodesic.lisp".to_owned());
-            state.lisp_draft.source = "(incomplete".to_owned();
-            state.edit_lisp_draft(1.0);
-            state.set_right_pane_visible(true);
-            state.workspace.panes_mut().assign(PaneSlot::Left, first);
-            state.workspace.panes_mut().assign(PaneSlot::Right, second);
-            state
-                .workspace
-                .panes_mut()
-                .pane_mut(PaneSlot::Right)
-                .view
-                .scale = 2.0;
-            state.activate_pane(PaneSlot::Right);
-        }
-        writer.world_mut().resource_mut::<AutosaveState>().trigger();
-        writer.update();
-        assert_eq!(requests.load(Ordering::Relaxed), 0, "no document save");
-        assert!(scratch.current().exists());
-        drop(writer);
-
-        for _ in 0..2 {
-            let mut reader = app(&scratch, Arc::clone(&requests));
-            reader.update();
-            assert!(reader.world().resource::<RecoveryPrompt>().is_open());
-            restore(&mut reader);
-            {
-                assert_recovered_workspace(reader.world().resource::<GuiState>());
-            }
-            reader.world_mut().resource_mut::<AutosaveState>().trigger();
-            reader.update();
-        }
-    }
-
-    #[test]
-    fn foreground_edits_are_snapshotted_on_the_periodic_update() {
-        let scratch = Scratch::new();
-        let mut writer = app(&scratch, Arc::new(AtomicUsize::new(0)));
-        writer.update();
-        {
-            let mut state = writer.world_mut().resource_mut::<GuiState>();
-            state.project.canvas.grid = true;
-            state.mark_edited();
-        }
-        writer
-            .world_mut()
-            .resource_mut::<AutosaveState>()
-            .last_attempt = Instant::now()
-            .checked_sub(SNAPSHOT_INTERVAL)
-            .unwrap_or_else(Instant::now);
-        writer.update();
-        drop(writer);
-        let mut reader = app(&scratch, Arc::new(AtomicUsize::new(0)));
-        reader.update();
-        restore(&mut reader);
-        assert!(reader.world().resource::<GuiState>().project.canvas.grid);
-    }
-
-    #[test]
-    fn legacy_is_retained_and_corruption_blocks_overwrite() {
-        let scratch = Scratch::new();
-        let legacy = document::save_project(&Project::default()).expect("legacy project");
-        std::fs::write(scratch.legacy(), &legacy).expect("legacy write");
-        let requests = Arc::new(AtomicUsize::new(0));
-        let mut reader = app(&scratch, Arc::clone(&requests));
-        reader.update();
-        assert!(reader.world().resource::<RecoveryPrompt>().is_open());
-        restore(&mut reader);
-        reader.world_mut().resource_mut::<AutosaveState>().trigger();
-        reader.update();
-        assert_eq!(
-            std::fs::read(scratch.legacy()).expect("legacy retained"),
-            legacy,
-        );
-        drop(reader);
-
-        std::fs::write(scratch.current(), b"damaged").expect("corrupt snapshot");
-        let mut reader = app(&scratch, requests);
-        reader.update();
-        assert!(
-            reader
-                .world()
-                .resource::<GuiState>()
-                .message
-                .contains("retained"),
-        );
-        reader.world_mut().resource_mut::<AutosaveState>().trigger();
-        reader.update();
-        assert_eq!(
-            std::fs::read(scratch.current()).expect("snapshot retained"),
-            b"damaged",
-        );
-        assert_eq!(
-            std::fs::read(scratch.legacy()).expect("legacy retained"),
-            legacy,
-        );
-    }
-
-    #[test]
-    fn dismissed_recovery_remains_protected() {
-        let scratch = Scratch::new();
-        let original = document::save_project(&Project::default()).expect("legacy project");
-        std::fs::write(scratch.legacy(), &original).expect("legacy write");
-        let mut reader = app(&scratch, Arc::new(AtomicUsize::new(0)));
-        reader.update();
-        reader
-            .world_mut()
-            .resource_mut::<RecoveryPrompt>()
-            .dismiss();
-        reader.world_mut().resource_mut::<AutosaveState>().trigger();
-        reader.update();
-        assert!(!scratch.current().exists());
-        assert_eq!(
-            std::fs::read(scratch.legacy()).expect("legacy retained"),
-            original,
-        );
-    }
-}
+#[path = "autosave_tests.rs"]
+mod tests;

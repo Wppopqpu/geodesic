@@ -47,7 +47,7 @@ errors.
 | `CommonTangent` | A dependent line selected by a 1-based common-tangent candidate slot of two non-degenerate conics. Candidate slots expand algebraic multiplicity; the construction stores four shared unordered-pair dual-line anchors so identities continue through sufficiently small edits and persisted project reloads. Renderability and outer/inner classification are recomputed at runtime and are not persisted. |
 | `PerpendicularFoot` | The orthogonal projection of a point onto the supporting line of a line, segment, or ray; on a bounded track the foot may lie outside it. |
 | `AffineConic` | The supported real affine locus of a projective conic: a circle, ellipse, hyperbola, or parabola, with parametric sampling used by renderers. |
-| `RecoveryCopy` | A workspace snapshot written to an application-private persistent session file; dirty work is periodically and at lifecycle boundaries offered on the next start. Legacy copies contain one project, and undo/redo history is not part of a copy. |
+| `RecoveryCopy` | A versioned workspace snapshot written to an application-private persistent session file; it contains only documents with unsaved project edits or a pending/invalid `LispDraft`, their bound desktop paths or Android URIs, and the pane assignments and views. A pane referencing an omitted clean document falls back to the first recovered document. Legacy copies contain one project without bound locations, and undo/redo history is not part of a copy. |
 
 Avoid overloaded terms such as "entity", "node", or "element" when one of
 the domain terms above is more precise.

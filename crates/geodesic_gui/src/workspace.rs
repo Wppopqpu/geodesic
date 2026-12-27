@@ -591,6 +591,34 @@ mod tests {
     }
 
     #[test]
+    fn bound_location_and_draft_state_survive_revision_changes() {
+        let mut workspace = Workspace::default();
+        let id = workspace.active_id();
+        let location = FileLocation::Uri("content://provider/document/42".to_owned());
+        {
+            let document = workspace.active_mut();
+            document.file_location = Some(location.clone());
+            document.document_name = Some("diagram.geodesic.lisp".to_owned());
+            document.lisp_draft.source = "(incomplete".to_owned();
+            document.edit_lisp_draft(1.0);
+            document.mark_edited();
+            assert!(document.is_dirty());
+            assert!(!document.project_is_editable());
+            document.mark_clean();
+            assert!(!document.is_dirty());
+            assert!(!document.project_is_editable());
+            assert_eq!(document.file_location, Some(location));
+            assert_eq!(
+                document.lisp_draft.state,
+                super::LispDraftState::Pending {
+                    changed_at_seconds: 1.0,
+                },
+            );
+        }
+        assert_eq!(workspace.dirty_ids(), vec![id]);
+    }
+
+    #[test]
     fn activating_a_tab_switches_the_active_document() {
         let mut workspace = Workspace::default();
         let first = workspace.active_id();

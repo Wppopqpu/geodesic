@@ -583,6 +583,59 @@ fn failed_save_keeps_the_previous_document_location() {
 }
 
 #[test]
+fn bound_uri_and_desktop_path_save_without_opening_a_picker() {
+    let (mut state, id) = dirty_document();
+    let uri = "content://provider/document/42".to_owned();
+    state
+        .workspace
+        .document_mut(id)
+        .expect("document")
+        .file_location = Some(FileLocation::Uri(uri.clone()));
+    let (mut files, backend) = service();
+    assert!(super::save_document(&mut state, &mut files, id, false));
+    assert!(matches!(
+        backend.requests().as_slice(),
+        [FileRequest::Save {
+            target: FileTarget::Bound(FileLocation::Uri(location)),
+            ..
+        }] if location == &uri
+    ));
+
+    let directory = std::path::PathBuf::from("/tmp/opencode")
+        .join(format!("geodesic-service-bound-{}", std::process::id()));
+    std::fs::create_dir(&directory).expect("scratch directory");
+    let path = directory.join("recovered.geodesic.lisp");
+    let expected =
+        crate::geodesic_io::save(&state.workspace.document(id).expect("document").project)
+            .expect("project serializes");
+    state
+        .workspace
+        .document_mut(id)
+        .expect("document")
+        .file_location = Some(FileLocation::Path(path.clone()));
+    let mut desktop_files =
+        FileService::new(Box::new(crate::file_desktop::DesktopFileBackend::default()));
+    assert!(super::save_document(
+        &mut state,
+        &mut desktop_files,
+        id,
+        false
+    ));
+    let completion = desktop_files
+        .poll()
+        .expect("desktop save completes without picker");
+    assert!(matches!(completion.outcome, FileOutcome::Saved { .. }));
+    apply_outcome(&mut state, completion);
+    assert_eq!(
+        std::fs::read(&path).expect("bound file"),
+        expected.as_bytes(),
+    );
+    assert!(!state.workspace.document(id).expect("document").is_dirty());
+    std::fs::remove_file(path).expect("remove bound file");
+    std::fs::remove_dir(directory).expect("remove scratch directory");
+}
+
+#[test]
 fn same_named_documents_keep_distinct_bound_locations() {
     let (mut state, first, second) = two_documents();
     let first_location = test_location("/tmp/opencode/first/same.geodesic.lisp");
