@@ -97,9 +97,9 @@ impl MarkOrigin {
 /// One row of the merged automatic and explicit mark view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MarkRow {
-    /// The marked incidence pair.
-    pub key: MarkKey,
-    /// The source shadowing any other source for this pair.
+    /// The marked geometric relation.
+    pub relation: MarkRelation,
+    /// The source shadowing any other source for this relation.
     pub origin: MarkOrigin,
 }
 

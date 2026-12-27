@@ -872,7 +872,7 @@ mod tests {
                 .definitions()
                 .any(|(_, definition)| {
                     matches!(definition, ObjectDefinition::TangentAtPoint { .. })
-                })
+                }),
         );
     }
 }

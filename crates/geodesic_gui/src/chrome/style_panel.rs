@@ -628,12 +628,12 @@ fn show_marks_section(
     ui.label("Marks");
     let rows = crate::geodesic_document::mark_rows(&state.project, &target.label);
     if rows.is_empty() {
-        ui.weak("No incidences involve this object.");
+        ui.weak("No marks involve this object.");
         return;
     }
     let mut pending = None;
     for row in rows {
-        if let Some(command) = show_mark_row(ui, target, &row, platform) {
+        if let Some(command) = show_mark_row(ui, &target.label, &row, platform) {
             pending = Some(command);
         }
     }
@@ -645,21 +645,16 @@ fn show_marks_section(
     }
 }
 
-/// One mark row: the counterpart label and its origin controls.
+/// One mark row: the relation and its origin controls.
 fn show_mark_row(
     ui: &mut egui::Ui,
-    target: &StyleEditTarget,
+    target: &Label,
     row: &crate::geodesic_document::MarkRow,
     platform: UiPlatform,
 ) -> Option<crate::geodesic_document::MarkCommand> {
-    let counterpart = if row.key.track == target.label {
-        &row.key.point
-    } else {
-        &row.key.track
-    };
     let mut command = None;
     responsive_row(ui, platform, |ui| {
-        ui.label(counterpart.to_string());
+        ui.label(mark_relation_text(&row.relation, target));
         command = match row.origin {
             crate::geodesic_document::MarkOrigin::Automatic => {
                 ui.weak("construction");
@@ -673,6 +668,25 @@ fn show_mark_row(
     command
 }
 
+fn mark_relation_text(relation: &crate::geodesic_document::MarkRelation, target: &Label) -> String {
+    match relation {
+        crate::geodesic_document::MarkRelation::Incidence(key) => {
+            if &key.track == target {
+                key.point.to_string()
+            } else {
+                key.track.to_string()
+            }
+        }
+        crate::geodesic_document::MarkRelation::Tangency { tangent, conic } => {
+            if tangent == target {
+                format!("{tangent} to {conic}")
+            } else {
+                format!("{tangent} tangent")
+            }
+        }
+    }
+}
+
 /// Kind picker and remove button for a user-authored mark.
 fn show_explicit_mark_controls(
     ui: &mut egui::Ui,
@@ -680,20 +694,24 @@ fn show_explicit_mark_controls(
     kind: crate::geodesic_document::MarkKind,
     platform: UiPlatform,
 ) -> Option<crate::geodesic_document::MarkCommand> {
-    use crate::geodesic_document::{MarkCommand, MarkKind};
+    use crate::geodesic_document::MarkKind;
     let mut chosen = kind;
-    egui::ComboBox::from_id_salt(("mark_kind", &row.key.track, &row.key.point))
+    let combo_id = match &row.relation {
+        crate::geodesic_document::MarkRelation::Incidence(key) => {
+            ("mark_kind_incidence", &key.track, &key.point)
+        }
+        crate::geodesic_document::MarkRelation::Tangency { tangent, conic } => {
+            ("mark_kind_tangency", tangent, conic)
+        }
+    };
+    egui::ComboBox::from_id_salt(combo_id)
         .selected_text(mark_kind_name(chosen))
         .show_ui(ui, |ui| {
             for candidate in [MarkKind::Ordinary, MarkKind::Trivial, MarkKind::Ignored] {
                 ui.selectable_value(&mut chosen, candidate, mark_kind_name(candidate));
             }
         });
-    let mut pending = (chosen != kind).then(|| MarkCommand::SetKind {
-        track: row.key.track.clone(),
-        point: row.key.point.clone(),
-        kind: chosen,
-    });
+    let mut pending = (chosen != kind).then(|| mark_kind_command(&row.relation, chosen));
     // `small_button` skips egui's interact size, so touch uses a full button.
     let remove = if platform.touch {
         ui.button("Remove")
@@ -701,12 +719,50 @@ fn show_explicit_mark_controls(
         ui.small_button("Remove")
     };
     if remove.clicked() {
-        pending = Some(MarkCommand::Remove {
-            track: row.key.track.clone(),
-            point: row.key.point.clone(),
-        });
+        pending = Some(remove_mark_command(&row.relation));
     }
     pending
+}
+
+fn mark_kind_command(
+    relation: &crate::geodesic_document::MarkRelation,
+    kind: crate::geodesic_document::MarkKind,
+) -> crate::geodesic_document::MarkCommand {
+    match relation {
+        crate::geodesic_document::MarkRelation::Incidence(key) => {
+            crate::geodesic_document::MarkCommand::SetKind {
+                track: key.track.clone(),
+                point: key.point.clone(),
+                kind,
+            }
+        }
+        crate::geodesic_document::MarkRelation::Tangency { tangent, conic } => {
+            crate::geodesic_document::MarkCommand::SetTangencyKind {
+                tangent: tangent.clone(),
+                conic: conic.clone(),
+                kind,
+            }
+        }
+    }
+}
+
+fn remove_mark_command(
+    relation: &crate::geodesic_document::MarkRelation,
+) -> crate::geodesic_document::MarkCommand {
+    match relation {
+        crate::geodesic_document::MarkRelation::Incidence(key) => {
+            crate::geodesic_document::MarkCommand::Remove {
+                track: key.track.clone(),
+                point: key.point.clone(),
+            }
+        }
+        crate::geodesic_document::MarkRelation::Tangency { tangent, conic } => {
+            crate::geodesic_document::MarkCommand::RemoveTangency {
+                tangent: tangent.clone(),
+                conic: conic.clone(),
+            }
+        }
+    }
 }
 
 fn commit_style_changes(
@@ -753,8 +809,11 @@ fn finish_style_interaction(ui: &egui::Ui, state: &mut GuiState) {
 
 #[cfg(test)]
 mod tests {
-    use super::delete_action_enabled;
+    use super::{
+        delete_action_enabled, mark_kind_command, mark_relation_text, remove_mark_command,
+    };
     use crate::geodesic_core::Label;
+    use crate::geodesic_document::{MarkCommand, MarkKind, MarkRelation};
     use crate::state::GuiState;
 
     #[test]
@@ -765,5 +824,87 @@ mod tests {
         assert!(delete_action_enabled(&state));
         state.clear_selection();
         assert!(!delete_action_enabled(&state));
+    }
+
+    #[test]
+    fn tangency_rows_use_tangency_commands() {
+        let relation = MarkRelation::tangency(label("tangent"), label("circle"));
+        assert_eq!(
+            mark_relation_text(&relation, &label("tangent")),
+            "tangent to circle",
+        );
+        assert_eq!(
+            mark_relation_text(&relation, &label("circle")),
+            "tangent tangent",
+        );
+        assert_eq!(
+            mark_kind_command(&relation, MarkKind::Ignored),
+            MarkCommand::SetTangencyKind {
+                tangent: label("tangent"),
+                conic: label("circle"),
+                kind: MarkKind::Ignored,
+            },
+        );
+        assert_eq!(
+            remove_mark_command(&relation),
+            MarkCommand::RemoveTangency {
+                tangent: label("tangent"),
+                conic: label("circle"),
+            },
+        );
+    }
+
+    #[test]
+    fn incidence_rows_show_the_counterpart_label() {
+        let relation = MarkRelation::incidence(label("line"), label("point"));
+        assert_eq!(mark_relation_text(&relation, &label("line")), "point");
+        assert_eq!(mark_relation_text(&relation, &label("point")), "line");
+    }
+
+    #[test]
+    fn tangency_mark_edits_join_history() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            crate::geodesic_io::load(
+                "(geodesic 6 (point O 0 0) (point A 1 0) (circle_center_point circle O A) (line tangent 0 1 -1))",
+            )
+            .expect("project"),
+        );
+        let tangent = label("tangent");
+        let conic = label("circle");
+        state
+            .edit_mark(MarkCommand::AddTangency {
+                tangent: tangent.clone(),
+                conic: conic.clone(),
+                kind: MarkKind::Trivial,
+            })
+            .expect("add tangency");
+        state
+            .edit_mark(MarkCommand::SetTangencyKind {
+                tangent: tangent.clone(),
+                conic: conic.clone(),
+                kind: MarkKind::Ignored,
+            })
+            .expect("set tangency kind");
+        state
+            .edit_mark(MarkCommand::RemoveTangency { tangent, conic })
+            .expect("remove tangency");
+        assert!(state.project.marks.is_empty());
+        assert!(state.undo_last());
+        assert_eq!(
+            state.project.marks.values().next(),
+            Some(&MarkKind::Ignored),
+        );
+        assert!(state.undo_last());
+        assert_eq!(
+            state.project.marks.values().next(),
+            Some(&MarkKind::Trivial),
+        );
+        assert!(state.undo_last());
+        assert!(state.project.marks.is_empty());
+    }
+
+    fn label(value: &str) -> Label {
+        Label::parse(value).expect("label")
     }
 }
