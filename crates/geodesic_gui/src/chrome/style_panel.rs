@@ -631,18 +631,40 @@ fn show_marks_section(
         ui.weak("No marks involve this object.");
         return;
     }
-    let mut pending = None;
-    for row in rows {
-        if let Some(command) = show_mark_row(ui, &target.label, &row, platform) {
-            pending = Some(command);
-        }
-    }
+    let (_, pending) = show_marks_rows(ui, &target.label, &rows, platform);
     if let Some(command) = pending {
         state.message = match state.edit_mark(command) {
             Ok(()) => "updated marks".to_owned(),
             Err(error) => format!("error: {error}"),
         };
     }
+}
+
+/// Scrolls mark rows horizontally without affecting the editor's outer
+/// vertical scroll area.
+fn show_marks_rows(
+    ui: &mut egui::Ui,
+    target: &Label,
+    rows: &[crate::geodesic_document::MarkRow],
+    platform: UiPlatform,
+) -> (
+    egui::scroll_area::ScrollAreaOutput<()>,
+    Option<crate::geodesic_document::MarkCommand>,
+) {
+    let mut pending = None;
+    let scroll = egui::ScrollArea::horizontal()
+        .id_salt("style_marks_scroll")
+        .auto_shrink([false, false])
+        .vscroll(false)
+        .max_width(ui.available_width())
+        .show(ui, |ui| {
+            for row in rows {
+                if let Some(command) = show_mark_row(ui, target, row, platform) {
+                    pending = Some(command);
+                }
+            }
+        });
+    (scroll, pending)
 }
 
 /// One mark row: the relation and its origin controls.
@@ -653,7 +675,7 @@ fn show_mark_row(
     platform: UiPlatform,
 ) -> Option<crate::geodesic_document::MarkCommand> {
     let mut command = None;
-    responsive_row(ui, platform, |ui| {
+    ui.horizontal(|ui| {
         ui.label(mark_relation_text(&row.relation, target));
         command = match row.origin {
             crate::geodesic_document::MarkOrigin::Automatic => {
@@ -811,10 +833,12 @@ fn finish_style_interaction(ui: &egui::Ui, state: &mut GuiState) {
 mod tests {
     use super::{
         delete_action_enabled, mark_kind_command, mark_relation_text, remove_mark_command,
+        show_marks_rows,
     };
     use crate::geodesic_core::Label;
-    use crate::geodesic_document::{MarkCommand, MarkKind, MarkRelation};
-    use crate::state::GuiState;
+    use crate::geodesic_document::{MarkCommand, MarkKind, MarkOrigin, MarkRelation, MarkRow};
+    use crate::state::{GuiState, UiPlatform};
+    use bevy_egui::egui;
 
     #[test]
     fn delete_action_follows_the_selection() {
@@ -902,6 +926,42 @@ mod tests {
         );
         assert!(state.undo_last());
         assert!(state.project.marks.is_empty());
+    }
+
+    #[test]
+    fn marks_rows_keep_a_horizontal_scroll_range_in_a_narrow_panel() {
+        let context = egui::Context::default();
+        let target = label("VeryLongTangentLabelVeryLongTangentLabel");
+        let rows = [MarkRow {
+            relation: MarkRelation::tangency(
+                target.clone(),
+                label("VeryLongConicLabelVeryLongConicLabel"),
+            ),
+            origin: MarkOrigin::Automatic,
+        }];
+        let mut content_width = 0.0;
+        let mut viewport_width = 0.0;
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(140.0, 120.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                let (scroll, pending) =
+                    show_marks_rows(ui, &target, &rows, UiPlatform { touch: false });
+                assert!(pending.is_none(), "automatic marks must remain read-only");
+                content_width = scroll.content_size.x;
+                viewport_width = scroll.inner_rect.width();
+            },
+        );
+        output.textures_delta.clear();
+        assert!(
+            content_width > viewport_width + 1.0,
+            "marks content must overflow horizontally: content={content_width}, viewport={viewport_width}",
+        );
     }
 
     fn label(value: &str) -> Label {

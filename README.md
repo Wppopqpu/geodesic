@@ -13,21 +13,30 @@ not been verified for release.
 
 ## Features
 
-- **Projective kernel, real-affine canvas.** Geometry is stored in homogeneous
-  complex coordinates. The canvas renders the real affine chart; valid complex
-  objects stay visible in the algebra inspector instead of being dropped.
+- **Complex projective plane, real affine chart.** Geometry is stored in
+  homogeneous complex coordinates. The canvas renders the real affine chart;
+  valid complex objects stay visible in the algebra inspector instead of being
+  dropped.
 - **Automatic line trimming.** Infinite lines are drawn only over their visible
   span, clipped to the canvas, and hit-testing follows the trimmed span. The
   trimmed-away continuation can still be revealed on demand.
+- **Mark system.** Automatic and explicit incidence and tangency marks are
+  visible and editable in the Style panel, with persisted kinds and undo.
 - **Full 2D construction set.** Points, lines, segments, rays, vectors, circles,
   arcs, sectors, conics, polygons, intersections, midpoints, parallels,
   perpendiculars, bisectors, reflections, rotations, translations, dilations and
   incidence marks.
-- **Two drivers, one core.** The desktop interface (toolbar, algebra panel,
-  style presets, LaTeX captions, Ex command bar, context menus) and the headless
-  CLI both apply the same validated commands.
-- **CLI automation.** `validate`, `import`, `render-svg` and structured `eval`,
-  with human-readable or JSON output.
+- **CLI and JSON automation.** `validate`, `import`, `render-svg` and
+  structured `eval` share the same validated command surface and support
+  human-readable or JSON output.
+- **ETC triangle-center points.** ETC definitions can be evaluated as dependent
+  points, including central and supported extraversion modes.
+- **Remaining intersections and remaining tangents.** Stable remaining
+  intersection slots and tangent candidates can be constructed and persisted.
+- **Split-pane workspace and multi-tab documents.** Two panes can show open
+  documents independently, with document tabs and per-document editing state.
+- **Frosted-glass UI.** The canvas remains visible beneath the desktop chrome,
+  including the toolbar and side panels.
 - **Deterministic SVG.** The renderer works from an immutable `GeometrySnapshot`
   and is shared by the canvas preview, the CLI and export.
 - **MCP/JSON-RPC adapter** over the same command surface.
