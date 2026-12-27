@@ -1,5 +1,5 @@
 use crate::geodesic_core::{
-    Construction, GeoCommand, GeometricObject, LocusParameter, ProjectivePoint,
+    Construction, GeoCommand, GeometricObject, LocusParameter, PolarConicMode, ProjectivePoint,
     TransformDefinition, parallel_through,
 };
 
@@ -443,9 +443,8 @@ fn dispatch_conic_loci(
             },
             "center",
         ),
-        "pole" | "polar" | "tangent_point" | "tangent_at_point" | "tangent" | "common_tangent" => {
-            dispatch_conic_relation(construction, command, fields)?
-        }
+        "pole" | "polar" | "polar_conic" | "tangent_point" | "tangent_at_point" | "tangent"
+        | "common_tangent" => dispatch_conic_relation(construction, command, fields)?,
         _ => return Ok(None),
     };
     Ok(Some(result?))
@@ -456,6 +455,9 @@ fn dispatch_conic_relation(
     command: &str,
     fields: &[&str],
 ) -> Result<Result<String, String>, String> {
+    if command == "polar_conic" {
+        return Ok(dispatch_polar_conic(construction, fields));
+    }
     let result = match command {
         "pole" if fields.len() == 4 => apply_relation(
             construction,
@@ -499,6 +501,27 @@ fn dispatch_conic_relation(
         _ => return Ok(Err("invalid conic command arguments".to_owned())),
     };
     Ok(result)
+}
+
+fn dispatch_polar_conic(
+    construction: &mut Construction,
+    fields: &[&str],
+) -> Result<String, String> {
+    if fields.len() != 5 {
+        return Err("invalid conic command arguments".to_owned());
+    }
+    let mode = PolarConicMode::parse(fields[4])
+        .ok_or_else(|| "mode must be polar_lines or pole_locus".to_owned())?;
+    apply_relation(
+        construction,
+        GeoCommand::AddPolarConic {
+            label: parse_label(fields[1])?,
+            reference: parse_label(fields[2])?,
+            target: parse_label(fields[3])?,
+            mode,
+        },
+        "polar conic",
+    )
 }
 
 fn dispatch_tangent_relation(

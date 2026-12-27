@@ -11,6 +11,7 @@ mod dialogs;
 pub(crate) mod etc_browser;
 pub(crate) mod glass;
 mod mark_tool;
+mod polar_tool;
 mod recovery_prompt;
 mod similarity_tool;
 mod style_panel;
@@ -188,10 +189,7 @@ pub(crate) fn application_chrome(
     // and only on touch so desktop keeps egui's defaults.
     touch::apply_touch_style(context, *platform);
     let view = current_view(&windows, system_theme, &state);
-    dialogs::show_regular_polygon_dialog(context, &mut state, *platform);
-    mark_tool::show_mark_window(context, &mut state, *platform);
-    similarity_tool::show_similarity_window(context, &mut state, *platform);
-    tool_hud::show_tool_hud(context, &mut state, *platform);
+    show_chrome_dialogs(context, &mut state, *platform);
     let mut viewport_ui = viewport_ui(context);
     paint_canvas_backdrop(context, &viewport_ui, &glass);
     show_canvas_captions(&viewport_ui, &state, &math, &windows, *platform);
@@ -234,6 +232,14 @@ pub(crate) fn application_chrome(
     // Every panel has been drawn: hide the IME if no text input kept focus.
     crate::soft_keyboard::finish_text_input_pass(context, *platform);
     Ok(())
+}
+
+fn show_chrome_dialogs(context: &egui::Context, state: &mut GuiState, platform: UiPlatform) {
+    dialogs::show_regular_polygon_dialog(context, state, platform);
+    mark_tool::show_mark_window(context, state, platform);
+    polar_tool::show_polar_window(context, state, platform);
+    similarity_tool::show_similarity_window(context, state, platform);
+    tool_hud::show_tool_hud(context, state, platform);
 }
 
 /// Publishes the backdrop textures and paints the sharp canvas under the chrome.

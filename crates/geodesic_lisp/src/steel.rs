@@ -31,6 +31,7 @@ fn register_primitive_commands(engine: &mut Engine) {
     engine.register_fn("geo::pole_from_line", geo_relation);
     engine.register_fn("geo::polar", geo_relation);
     engine.register_fn("geo::polar_from_point", geo_relation);
+    engine.register_fn("geo::polar_conic", geo_polar_conic);
     engine.register_fn("geo::tangent_point", geo_relation);
     engine.register_fn("geo::tangent_at_point", geo_relation);
     engine.register_fn("geo::parallel_through", geo_relation);
@@ -94,6 +95,7 @@ fn steel_error(error: &SteelErr) -> ScriptError {
 fn geo_point(_: String, _: f64, _: f64) {}
 fn geo_point_complex(_: String, _: f64, _: f64, _: f64, _: f64, _: f64, _: f64) {}
 fn geo_relation(_: String, _: String, _: String) {}
+fn geo_polar_conic(_: String, _: String, _: String, _: String) {}
 fn geo_relation_indexed(_: String, _: String, _: String, _: isize) {}
 fn geo_polygon_area(_: String, _: String) {}
 fn geo_translated_polygon(_: String, _: String, _: f64, _: f64) {}

@@ -22,6 +22,8 @@ pub(super) enum NextParameter {
     PointOrConic,
     /// A conic.
     Conic,
+    /// A point, supporting line, or conic accepted as the first polar input.
+    PolarSource,
     /// A filled polygon.
     FilledPolygon,
     /// An object the transform tools can map.
@@ -49,7 +51,8 @@ pub(super) fn next_parameter(state: &GuiState) -> NextParameter {
             NextParameter::Locus
         }
         ActiveTool::Tangent if state.tool_inputs.is_empty() => NextParameter::Point,
-        ActiveTool::Tangent => NextParameter::Conic,
+        ActiveTool::Polar if state.tool_inputs.is_empty() => NextParameter::PolarSource,
+        ActiveTool::Tangent | ActiveTool::Polar => NextParameter::Conic,
         ActiveTool::PolygonArea => NextParameter::FilledPolygon,
         tool if tool.is_transform() && state.tool_inputs.is_empty() => NextParameter::Transformable,
         ActiveTool::ReflectLine => NextParameter::SupportingLocus,
@@ -134,6 +137,16 @@ pub(super) fn accepts_parameter(
             ) || (alt && object.map(GeometricObject::point_value).is_some())
         }
         NextParameter::Conic => matches!(object, Some(GeometricObject::Conic(_))),
+        NextParameter::PolarSource => matches!(
+            object,
+            Some(
+                GeometricObject::Point(_)
+                    | GeometricObject::Line(_)
+                    | GeometricObject::Segment(_)
+                    | GeometricObject::Ray(_)
+                    | GeometricObject::Conic(_)
+            ),
+        ),
         NextParameter::FilledPolygon => is_area_target(state, label),
         NextParameter::Transformable => object.is_some_and(is_transformable_object),
         NextParameter::Any => true,

@@ -36,6 +36,7 @@ pub(super) fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Lab
         | ObjectDefinition::ConicCenter { .. }
         | ObjectDefinition::PoleFromLine { .. }
         | ObjectDefinition::PolarFromPoint { .. }
+        | ObjectDefinition::PolarConic { .. }
         | ObjectDefinition::TangentAtPoint { .. }
         | ObjectDefinition::TangentPoint { .. }
         | ObjectDefinition::TangentFromPoint { .. }
@@ -139,6 +140,9 @@ fn conic_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
         ObjectDefinition::PolarFromPoint { point, conic }
         | ObjectDefinition::TangentAtPoint { point, conic }
         | ObjectDefinition::TangentFromPoint { point, conic, .. } => vec![point, conic],
+        ObjectDefinition::PolarConic {
+            reference, target, ..
+        } => vec![reference, target],
         _ => unreachable!("definition_dependencies routes only conics here"),
     }
 }
@@ -213,7 +217,8 @@ pub(super) fn is_conic(definition: &ObjectDefinition) -> bool {
             | ObjectDefinition::ConicFivePoints { .. }
             | ObjectDefinition::EllipseFociPoint { .. }
             | ObjectDefinition::HyperbolaFociPoint { .. }
-            | ObjectDefinition::ParabolaFocusDirectrix { .. },
+            | ObjectDefinition::ParabolaFocusDirectrix { .. }
+            | ObjectDefinition::PolarConic { .. },
     )
 }
 

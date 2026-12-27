@@ -58,6 +58,10 @@ const SOURCES: &[(ActiveTool, &str)] = &[
         include_str!("../../icons/tangent.geodesic.lisp"),
     ),
     (
+        ActiveTool::Polar,
+        include_str!("../../icons/polar.geodesic.lisp"),
+    ),
+    (
         ActiveTool::Segment,
         include_str!("../../icons/segment.geodesic.lisp"),
     ),

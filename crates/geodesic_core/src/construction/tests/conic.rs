@@ -12,6 +12,146 @@ fn equivalent_lines(first: ProjectiveLine, second: ProjectiveLine) -> bool {
 }
 
 #[test]
+fn conic_to_conic_polarity_produces_ordinary_conics() {
+    let mut construction = polarity_construction();
+    construction
+        .apply(GeoCommand::AddPoint {
+            label: label("on_lines"),
+            point: ProjectivePoint::real_affine(0.25, 0.0),
+        })
+        .expect("point");
+    construction
+        .apply(GeoCommand::AddPoint {
+            label: label("on_poles"),
+            point: ProjectivePoint::real_affine(4.0, 0.0),
+        })
+        .expect("point");
+    construction
+        .apply(GeoCommand::AddTangentAtPoint {
+            label: label("line_on_lines"),
+            point: label("on_lines"),
+            conic: label("lines"),
+        })
+        .expect("tangent");
+    construction
+        .apply(GeoCommand::AddTangentAtPoint {
+            label: label("line_on_poles"),
+            point: label("on_poles"),
+            conic: label("poles"),
+        })
+        .expect("tangent");
+    let snapshot = construction.evaluate().expect("evaluation");
+    for name in ["lines", "poles"] {
+        assert!(matches!(
+            snapshot.object(&label(name)),
+            Some(GeometricObject::Conic(_))
+        ));
+    }
+    let Some(GeometricObject::Conic(lines)) = snapshot.object(&label("lines")) else {
+        panic!("polar lines conic");
+    };
+    let Some(GeometricObject::Conic(poles)) = snapshot.object(&label("poles")) else {
+        panic!("pole locus conic");
+    };
+    assert!(lines.is_incident_with(ProjectivePoint::real_affine(0.25, 0.0)));
+    assert!(poles.is_incident_with(ProjectivePoint::real_affine(4.0, 0.0)));
+    assert!(matches!(
+        snapshot.object(&label("line_on_lines")),
+        Some(GeometricObject::Line(_))
+    ));
+    assert!(matches!(
+        snapshot.object(&label("line_on_poles")),
+        Some(GeometricObject::Line(_))
+    ));
+}
+
+fn polarity_construction() -> Construction {
+    let mut construction = Construction::new();
+    for (name, x, y) in [("o", 0.0, 0.0), ("r", 2.0, 0.0), ("t", 1.0, 0.0)] {
+        construction
+            .apply(GeoCommand::AddPoint {
+                label: label(name),
+                point: ProjectivePoint::real_affine(x, y),
+            })
+            .expect("point");
+    }
+    construction
+        .apply(GeoCommand::AddCircleCenterPoint {
+            label: label("reference"),
+            center: label("o"),
+            point: label("r"),
+        })
+        .expect("reference");
+    construction
+        .apply(GeoCommand::AddCircleCenterPoint {
+            label: label("target"),
+            center: label("o"),
+            point: label("t"),
+        })
+        .expect("target");
+    for (name, mode) in [
+        ("lines", crate::PolarConicMode::PolarLines),
+        ("poles", crate::PolarConicMode::PoleLocus),
+    ] {
+        construction
+            .apply(GeoCommand::AddPolarConic {
+                label: label(name),
+                reference: label("reference"),
+                target: label("target"),
+                mode,
+            })
+            .expect("polar conic");
+    }
+    construction
+}
+
+#[test]
+fn conic_to_conic_polarity_rejects_degenerate_inputs() {
+    let mut construction = Construction::new();
+    for (name, x) in [("a", 0.0), ("b", 1.0), ("c", 2.0), ("d", 3.0), ("e", 4.0)] {
+        construction
+            .apply(GeoCommand::AddPoint {
+                label: label(name),
+                point: ProjectivePoint::real_affine(x, 0.0),
+            })
+            .expect("point");
+    }
+    construction
+        .apply(GeoCommand::AddConicFivePoints {
+            label: label("degenerate"),
+            first: label("a"),
+            second: label("b"),
+            third: label("c"),
+            fourth: label("d"),
+            fifth: label("e"),
+        })
+        .expect("definition is accepted before evaluation");
+    construction
+        .apply(GeoCommand::AddCircleCenterRadius {
+            label: label("reference"),
+            center: label("a"),
+            radius: 1.0,
+        })
+        .expect("reference");
+    construction
+        .apply(GeoCommand::AddPolarConic {
+            label: label("result"),
+            reference: label("reference"),
+            target: label("degenerate"),
+            mode: crate::PolarConicMode::PolarLines,
+        })
+        .expect("command validation");
+    assert!(construction.evaluate().is_ok());
+    assert!(
+        construction
+            .evaluate()
+            .expect("evaluation")
+            .undefined()
+            .any(|(candidate, _)| candidate == &label("result")),
+    );
+}
+
+#[test]
 fn constructs_circles_with_complex_projective_invariants() {
     let mut construction = Construction::new();
     for (name, x, y) in [

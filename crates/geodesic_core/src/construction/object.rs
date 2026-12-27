@@ -384,6 +384,36 @@ impl LocusParameter {
     }
 }
 
+/// Selects which conic locus is produced by a conic-to-conic polarity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PolarConicMode {
+    /// The locus of polars of points on the target conic.
+    PolarLines,
+    /// The locus of poles of tangents to the target conic.
+    PoleLocus,
+}
+
+impl PolarConicMode {
+    /// Stable English spelling used by command and document adapters.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::PolarLines => "polar_lines",
+            Self::PoleLocus => "pole_locus",
+        }
+    }
+
+    /// Parses the stable command and document spelling.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "polar_lines" => Some(Self::PolarLines),
+            "pole_locus" => Some(Self::PoleLocus),
+            _ => None,
+        }
+    }
+}
+
 /// A declared construction rule for a geometric object.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ObjectDefinition {
@@ -463,6 +493,12 @@ pub enum ObjectDefinition {
     PoleFromLine { line: Label, conic: Label },
     /// The polar line of a point with respect to a non-degenerate conic.
     PolarFromPoint { point: Label, conic: Label },
+    /// A conic-to-conic polarity derived from a reference and target conic.
+    PolarConic {
+        reference: Label,
+        target: Label,
+        mode: PolarConicMode,
+    },
     /// The tangent line at a point incident with a non-degenerate conic.
     TangentAtPoint { point: Label, conic: Label },
     /// The contact point of a marked or explicit tangent line and conic.

@@ -1,6 +1,6 @@
 use std::ops::{Deref, DerefMut};
 
-use crate::geodesic_core::Label;
+use crate::geodesic_core::{Label, PolarConicMode};
 use crate::geodesic_document::{MarkKind, Project};
 use bevy::prelude::{Resource, Vec2};
 
@@ -309,6 +309,10 @@ pub(crate) struct GuiState {
     pub(crate) regular_polygon_sides_text: String,
     /// How the rotation tools derive their transform from clicked points.
     pub(crate) similarity_source: SimilaritySourceChoice,
+    /// Inputs held while the unified polar tool asks for a conic mode.
+    pub(crate) polar_conic_pending: Option<(Label, Label)>,
+    /// Mode selected by the conic-to-conic polar dialog.
+    pub(crate) polar_conic_mode: PolarConicMode,
     /// Deferred zoom or reset requested by the toolbar.
     pub(crate) view_request: Option<ViewRequest>,
     /// Pane owning a touch gesture that has no mouse-style press state.
@@ -353,6 +357,8 @@ impl Default for GuiState {
             regular_polygon_sides: 0,
             regular_polygon_sides_text: String::new(),
             similarity_source: SimilaritySourceChoice::default(),
+            polar_conic_pending: None,
+            polar_conic_mode: PolarConicMode::PolarLines,
             view_request: None,
             gesture_pane: None,
             close_prompt: None,
@@ -490,6 +496,7 @@ impl GuiState {
         self.set_active_tool(tool);
         self.tool_inputs.clear();
         self.mark_pending = None;
+        self.polar_conic_pending = None;
         self.message = self.tool_hint().to_owned();
     }
 
@@ -625,6 +632,7 @@ impl GuiState {
     pub(crate) fn has_open_dialog(&self) -> bool {
         self.about_dialog.is_some()
             || (self.active_tool == ActiveTool::RegularPolygon && self.tool_inputs.len() == 2)
+            || (self.active_tool == ActiveTool::Polar && self.polar_conic_pending.is_some())
             || self.close_prompt.is_some()
     }
 

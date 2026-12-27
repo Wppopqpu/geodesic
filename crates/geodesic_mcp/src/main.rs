@@ -206,6 +206,7 @@ fn operation_command(
             point: json_label(command, "point")?,
             conic: json_label(command, "conic")?,
         }),
+        "add_polar_conic" => polar_conic_command(command),
         "add_tangent_at_point" => tangent_at_point_command(command),
         "add_tangent_point" => Ok(GeoCommand::AddTangentPoint {
             label: json_label(command, "label")?,
@@ -214,6 +215,22 @@ fn operation_command(
         }),
         operation => line_command(operation, command),
     }
+}
+
+fn polar_conic_command(
+    command: &serde_json::Map<String, serde_json::Value>,
+) -> Result<GeoCommand, String> {
+    let mode = command
+        .get("mode")
+        .and_then(serde_json::Value::as_str)
+        .and_then(geodesic_core::PolarConicMode::parse)
+        .ok_or_else(|| "mode must be polar_lines or pole_locus".to_owned())?;
+    Ok(GeoCommand::AddPolarConic {
+        label: json_label(command, "label")?,
+        reference: json_label(command, "reference")?,
+        target: json_label(command, "target")?,
+        mode,
+    })
 }
 
 fn tangent_at_point_command(

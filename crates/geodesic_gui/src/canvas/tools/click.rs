@@ -12,7 +12,8 @@ use super::intersection::{
 use super::locus::{locus_parameter, select_canvas_point_path, select_canvas_supporting_locus};
 use super::naming::{next_prefixed_labels, next_tool_label};
 use super::parameters::{
-    NextParameter, is_area_target, next_parameter, required_inputs, select_transformable_object,
+    NextParameter, accepts_parameter, is_area_target, next_parameter, required_inputs,
+    select_transformable_object,
 };
 use super::tangent::apply_tangent_click;
 
@@ -88,6 +89,8 @@ fn select_tool_input(
 ) -> Option<Label> {
     if state.active_tool == ActiveTool::PointOnLocus {
         select_canvas_point_path(&state.project, world, camera_scale, state.selection_radius)
+    } else if parameter == NextParameter::PolarSource {
+        select_polar_source(state, world, camera_scale)
     } else if parameter == NextParameter::SupportingLocus {
         select_canvas_supporting_locus(&state.project, world, camera_scale, state.selection_radius)
     } else if parameter == NextParameter::Conic {
@@ -102,6 +105,14 @@ fn select_tool_input(
             alt && state.active_tool != ActiveTool::EtcCenter,
         )
     }
+}
+
+/// Selects the first input of the unified polar tool without requiring Alt.
+fn select_polar_source(state: &GuiState, world: Vec2, camera_scale: f32) -> Option<Label> {
+    let snapshot = state.project.construction.evaluate().ok()?;
+    canvas_candidates(&state.project, world, camera_scale, state.selection_radius)
+        .into_iter()
+        .find(|label| accepts_parameter(state, &snapshot, label, NextParameter::PolarSource, false))
 }
 
 /// Collects one vertex of a filled polygon, closing it at the first vertex.
@@ -286,6 +297,43 @@ pub(super) fn create_conic_center(state: &mut GuiState, conic: Label) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn polar_state() -> GuiState {
+        let mut state = GuiState::default();
+        state.replace_project(
+            crate::geodesic_io::load(
+                "(geodesic 21 \
+                  (point P 0 0) \
+                  (point L1 1 0) (point L2 1 2) (line_through axis L1 L2) \
+                  (point O 4 0) (point A 5 0) (circle_center_point C O A) \
+                  (hide L1) (hide L2) (hide O) (hide A))",
+            )
+            .expect("polar project"),
+        );
+        state.select_tool(ActiveTool::Polar);
+        state
+    }
+
+    #[test]
+    fn polar_tool_selects_a_point_as_its_first_input() {
+        let mut state = polar_state();
+        apply_tool_click(&mut state, Vec2::ZERO, 0.01, false);
+        assert_eq!(state.tool_inputs, [Label::parse("P").expect("label")]);
+    }
+
+    #[test]
+    fn polar_tool_selects_a_line_as_its_first_input_without_alt() {
+        let mut state = polar_state();
+        apply_tool_click(&mut state, Vec2::new(1.0, 1.0), 0.01, false);
+        assert_eq!(state.tool_inputs, [Label::parse("axis").expect("label")]);
+    }
+
+    #[test]
+    fn polar_tool_selects_a_conic_as_its_first_input() {
+        let mut state = polar_state();
+        apply_tool_click(&mut state, Vec2::new(5.0, 0.0), 0.01, false);
+        assert_eq!(state.tool_inputs, [Label::parse("C").expect("label")]);
+    }
 
     #[test]
     fn etc_tool_opens_browser_after_three_canvas_points() {

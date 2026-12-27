@@ -295,6 +295,7 @@ fn definition_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
         | ObjectDefinition::ConicCenter { .. }
         | ObjectDefinition::PoleFromLine { .. }
         | ObjectDefinition::PolarFromPoint { .. }
+        | ObjectDefinition::PolarConic { .. }
         | ObjectDefinition::TangentAtPoint { .. }
         | ObjectDefinition::TangentPoint { .. }
         | ObjectDefinition::TangentFromPoint { .. }
@@ -400,6 +401,9 @@ fn conic_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
         ObjectDefinition::PolarFromPoint { point, conic }
         | ObjectDefinition::TangentAtPoint { point, conic }
         | ObjectDefinition::TangentFromPoint { point, conic, .. } => label_set(&[point, conic]),
+        ObjectDefinition::PolarConic {
+            reference, target, ..
+        } => label_set(&[reference, target]),
         _ => unreachable!("definition_dependencies routes only conics here"),
     }
 }
@@ -472,6 +476,7 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
         | ObjectDefinition::ConicCenter { .. }
         | ObjectDefinition::PoleFromLine { .. }
         | ObjectDefinition::PolarFromPoint { .. }
+        | ObjectDefinition::PolarConic { .. }
         | ObjectDefinition::TangentAtPoint { .. }
         | ObjectDefinition::TangentPoint { .. } => write_conic(output, label, definition),
         ObjectDefinition::CircularArc { .. }
@@ -709,6 +714,7 @@ fn write_conic(output: &mut String, label: &Label, definition: &ObjectDefinition
         }
         ObjectDefinition::PoleFromLine { .. }
         | ObjectDefinition::PolarFromPoint { .. }
+        | ObjectDefinition::PolarConic { .. }
         | ObjectDefinition::TangentAtPoint { .. }
         | ObjectDefinition::TangentPoint { .. } => write_duality(output, label, definition),
         _ => unreachable!("write_definition routes only conics here"),
@@ -722,6 +728,17 @@ fn write_duality(output: &mut String, label: &Label, definition: &ObjectDefiniti
         }
         ObjectDefinition::PolarFromPoint { point, conic } => {
             let _ = write!(output, " (polar {label} {point} {conic})");
+        }
+        ObjectDefinition::PolarConic {
+            reference,
+            target,
+            mode,
+        } => {
+            let _ = write!(
+                output,
+                " (polar_conic {label} {reference} {target} {})",
+                mode.as_str(),
+            );
         }
         ObjectDefinition::TangentAtPoint { point, conic } => {
             let _ = write!(output, " (tangent_at_point {label} {point} {conic})");

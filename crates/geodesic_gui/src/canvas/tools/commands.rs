@@ -1,4 +1,6 @@
-use crate::geodesic_core::{GeoCommand, Label, LocusParameter, TransformDefinition};
+use crate::geodesic_core::{
+    GeoCommand, GeometricObject, Label, LocusParameter, TransformDefinition,
+};
 use bevy::prelude::*;
 
 use crate::state::{ActiveTool, GuiState, SimilaritySourceChoice};
@@ -14,6 +16,20 @@ pub(super) fn finish_generic_tool(state: &mut GuiState, inputs: &[Label], world:
         "enter the number of vertices".clone_into(&mut state.message);
         return;
     }
+    if state.active_tool == ActiveTool::Polar
+        && state
+            .project
+            .construction
+            .evaluate()
+            .ok()
+            .and_then(|snapshot| snapshot.object(&inputs[0]))
+            .is_some_and(|object| matches!(object, GeometricObject::Conic(_)))
+    {
+        state.polar_conic_pending = Some((inputs[0].clone(), inputs[1].clone()));
+        state.polar_conic_mode = crate::geodesic_core::PolarConicMode::PolarLines;
+        "choose the conic polarity mode".clone_into(&mut state.message);
+        return;
+    }
     let Some(label) = next_tool_label(&state.project.construction, state.active_tool) else {
         "error: unable to create an object label".clone_into(&mut state.message);
         return;
@@ -26,6 +42,8 @@ pub(super) fn finish_generic_tool(state: &mut GuiState, inputs: &[Label], world:
         command
     } else if let Some(command) = conic_tool_command(state.active_tool, &label, inputs) {
         command
+    } else if let Some(command) = polar_tool_command(state, &label, inputs) {
+        command
     } else if let Some(command) = transform_tool_command(state, &label, inputs) {
         command
     } else if let Some(command) = locus_tool_command(state, &label, inputs, world) {
@@ -34,6 +52,33 @@ pub(super) fn finish_generic_tool(state: &mut GuiState, inputs: &[Label], world:
         return;
     };
     commit_tool_command(state, &label, command);
+}
+
+fn polar_tool_command(state: &GuiState, label: &Label, inputs: &[Label]) -> Option<GeoCommand> {
+    if state.active_tool != ActiveTool::Polar {
+        return None;
+    }
+    let object = state
+        .project
+        .construction
+        .evaluate()
+        .ok()?
+        .object(&inputs[0])?;
+    Some(match object {
+        GeometricObject::Point(_) => GeoCommand::AddPolarFromPoint {
+            label: label.clone(),
+            point: inputs[0].clone(),
+            conic: inputs[1].clone(),
+        },
+        GeometricObject::Line(_) | GeometricObject::Segment(_) | GeometricObject::Ray(_) => {
+            GeoCommand::AddPoleFromLine {
+                label: label.clone(),
+                line: inputs[0].clone(),
+                conic: inputs[1].clone(),
+            }
+        }
+        _ => return None,
+    })
 }
 
 /// Commands for tools that build a straight object from two inputs.

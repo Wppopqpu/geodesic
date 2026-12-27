@@ -103,6 +103,7 @@ impl StyleCategory {
             | ObjectDefinition::EllipseFociPoint { .. }
             | ObjectDefinition::HyperbolaFociPoint { .. }
             | ObjectDefinition::ParabolaFocusDirectrix { .. }
+            | ObjectDefinition::PolarConic { .. }
             | ObjectDefinition::CircularArc { .. }
             | ObjectDefinition::CircularSector { .. }
             | ObjectDefinition::Semicircle { .. } => Self::Conic,

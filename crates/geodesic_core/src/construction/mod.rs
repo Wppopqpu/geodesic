@@ -24,7 +24,7 @@ pub use conic::{
 pub use object::{
     AffineCircle, AffineCircularArc, AffineCircularSector, AffineRay, AffineSegment, AffineVector,
     ComplexProjectiveConic, ConicRenderability, GeometricObject, LineAngleBisectorBranch,
-    LocusParameter, ObjectDefinition,
+    LocusParameter, ObjectDefinition, PolarConicMode,
 };
 pub use transform::{ComplexAffineTransform, TransformDefinition, TransformError};
 

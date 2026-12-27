@@ -13,6 +13,7 @@ mod common_tangent;
 mod errors;
 mod intersections;
 mod point_tangent;
+mod polar_conic;
 mod snapshot;
 use super::supporting_locus::SupportingLocus;
 use super::transform::{ComplexAffineTransform, TransformDefinition, TransformError};
@@ -201,6 +202,7 @@ impl Construction {
             | ObjectDefinition::ConicCenter { .. }
             | ObjectDefinition::PoleFromLine { .. }
             | ObjectDefinition::PolarFromPoint { .. }
+            | ObjectDefinition::PolarConic { .. }
             | ObjectDefinition::TangentPoint { .. }
             | ObjectDefinition::TangentFromPoint { .. }
             | ObjectDefinition::TangentAtPoint { .. }

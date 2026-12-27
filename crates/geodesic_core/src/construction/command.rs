@@ -163,6 +163,13 @@ pub enum GeoCommand {
         point: Label,
         conic: Label,
     },
+    /// Adds a conic-to-conic polarity with an explicit output mode.
+    AddPolarConic {
+        label: Label,
+        reference: Label,
+        target: Label,
+        mode: crate::PolarConicMode,
+    },
     /// Adds the tangent line at a point incident with a conic.
     AddTangentAtPoint {
         label: Label,

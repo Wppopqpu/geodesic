@@ -164,6 +164,7 @@ mod tests {
         "center",
         "pole",
         "polar",
+        "polar_conic",
         "tangent_point",
         "tangent_at_point",
         "tangent",
@@ -206,6 +207,7 @@ mod tests {
                 "parabola",
                 "pole",
                 "polar",
+                "polar_conic",
                 "perpendicular_bisector",
                 "perpendicular",
                 "perpendicular_foot",
@@ -413,7 +415,7 @@ mod tests {
     fn command_hints_describe_the_expected_arguments() {
         assert_eq!(
             command_hint(":"),
-            "commands: :export | :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :reflect_line | :reflect_point | :translate | :rotate | :rotate_pairs | :dilate | :circle_center_point | :circle_diameter | :circle_center_radius | :circle_three_points | :conic_five_points | :ellipse | :hyperbola | :parabola | :center | :pole | :polar | :tangent_point | :tangent_at_point | :tangent | :common_tangent | :circular_arc | :circular_sector | :semicircle | :midpoint | :etc_center | :triangle_center | :perpendicular_bisector | :perpendicular | :perpendicular_foot | :parallel | :intersection | :intersection_remaining | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :caption | :mark | :unmark | :hide | :show | :remove | :undo | :redo",
+            "commands: :export | :point | :line | :segment | :ray | :vector | :filled_polygon | :regular_polygon | :polygon_area | :translate_filled_polygon | :translated_polygon | :reflect_line | :reflect_point | :translate | :rotate | :rotate_pairs | :dilate | :circle_center_point | :circle_diameter | :circle_center_radius | :circle_three_points | :conic_five_points | :ellipse | :hyperbola | :parabola | :center | :pole | :polar | :polar_conic | :tangent_point | :tangent_at_point | :tangent | :common_tangent | :circular_arc | :circular_sector | :semicircle | :midpoint | :etc_center | :triangle_center | :perpendicular_bisector | :perpendicular | :perpendicular_foot | :parallel | :intersection | :intersection_remaining | :angle_bisector | :line_angle_bisectors | :point_on_locus | :move_point_on_locus | :move | :caption | :mark | :unmark | :hide | :show | :remove | :undo | :redo",
         );
         assert_eq!(
             command_hint(":line diagonal"),
@@ -1306,6 +1308,41 @@ mod tests {
         ));
         assert!(matches!(
             snapshot.object(&Label::parse("C").expect("label")),
+            Some(GeometricObject::Point(_))
+        ));
+    }
+
+    #[test]
+    fn ex_polar_command_dispatches_all_three_polar_shapes() {
+        let mut construction = Construction::new();
+        for command in [
+            ":point O 0 0",
+            ":point A 2 0",
+            ":point B 1 0",
+            ":point P 3 0",
+            ":point Q 3 1",
+            ":circle_center_point R O A",
+            ":circle_center_point T O B",
+            ":polar polar_line P R",
+            ":polar_conic lines R T polar_lines",
+            ":polar_conic poles R T pole_locus",
+            ":line tangent P Q",
+            ":pole pole tangent R",
+        ] {
+            execute_command(&mut construction, command)
+                .unwrap_or_else(|error| panic!("{command}: {error}"));
+        }
+        let snapshot = construction.evaluate().expect("snapshot");
+        assert!(matches!(
+            snapshot.object(&Label::parse("lines").expect("label")),
+            Some(GeometricObject::Conic(_))
+        ));
+        assert!(matches!(
+            snapshot.object(&Label::parse("poles").expect("label")),
+            Some(GeometricObject::Conic(_))
+        ));
+        assert!(matches!(
+            snapshot.object(&Label::parse("pole").expect("label")),
             Some(GeometricObject::Point(_))
         ));
     }

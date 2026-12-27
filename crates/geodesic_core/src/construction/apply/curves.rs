@@ -137,6 +137,12 @@ impl Construction {
                 point,
                 conic,
             } => self.apply_polar(label, point, conic),
+            GeoCommand::AddPolarConic {
+                label,
+                reference,
+                target,
+                mode,
+            } => self.apply_polar_conic(label, reference, target, mode),
             GeoCommand::AddTangentAtPoint {
                 label,
                 point,
@@ -197,6 +203,25 @@ impl Construction {
         self.require_point(&point)?;
         self.require_conic(&conic)?;
         self.insert(label, ObjectDefinition::PolarFromPoint { point, conic })
+    }
+
+    fn apply_polar_conic(
+        &mut self,
+        label: Label,
+        reference: Label,
+        target: Label,
+        mode: crate::PolarConicMode,
+    ) -> Result<(), CommandError> {
+        self.require_conic(&reference)?;
+        self.require_conic(&target)?;
+        self.insert(
+            label,
+            ObjectDefinition::PolarConic {
+                reference,
+                target,
+                mode,
+            },
+        )
     }
 
     fn apply_tangent_at_point(

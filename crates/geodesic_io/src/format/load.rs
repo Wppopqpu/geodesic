@@ -1,6 +1,6 @@
 use geodesic_core::{
-    GeoCommand, Label, LocusParameter, ProjectiveLine, ProjectivePoint, TangentGroup,
-    TangentRenderability, TangentSide,
+    GeoCommand, Label, LocusParameter, PolarConicMode, ProjectiveLine, ProjectivePoint,
+    TangentGroup, TangentRenderability, TangentSide,
 };
 use geodesic_document::{
     Project, ProjectError, validate_marks, validate_style_references, validate_visibility,
@@ -181,6 +181,7 @@ fn check_form_version(head: Option<&str>, version: i64) -> Result<(), ProjectErr
             "pole, polar, and tangent point forms require schema version 18",
         ),
         Some("tangent_at_point") => (20, "tangent-at-point forms require schema version 20"),
+        Some("polar_conic") => (21, "polar conic forms require schema version 21"),
         _ => return Ok(()),
     };
     if version < minimum {
@@ -442,7 +443,7 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
         | "circle_diameter"
         | "circle_center_radius"
         | "circle_three_points" => load_locus_or_circle(project, name, form),
-        "conic_five_points" | "ellipse" | "hyperbola" | "parabola" | "center" => {
+        "conic_five_points" | "ellipse" | "hyperbola" | "parabola" | "center" | "polar_conic" => {
             load_conic(project, name, form)
         }
         "tangent" | "tangent_from_point" | "common_tangent" => load_tangent(project, name, form),
@@ -780,6 +781,22 @@ fn load_conic(
             label: parse_label(form, 1)?,
             conic: parse_label(form, 2)?,
         },
+        "polar_conic" => {
+            if form.len() != 5 {
+                return Err(ProjectError::Invalid(
+                    "polar_conic requires exactly four arguments".into(),
+                ));
+            }
+            let mode = PolarConicMode::parse(symbol(&form[4])?).ok_or_else(|| {
+                ProjectError::Invalid("polar_conic mode must be polar_lines or pole_locus".into())
+            })?;
+            GeoCommand::AddPolarConic {
+                label: parse_label(form, 1)?,
+                reference: parse_label(form, 2)?,
+                target: parse_label(form, 3)?,
+                mode,
+            }
+        }
         _ => return Err(unknown_form(name)),
     };
     apply(project, command)

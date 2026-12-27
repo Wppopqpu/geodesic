@@ -52,6 +52,7 @@ impl Construction {
             | GeoCommand::AddConicCenter { .. }
             | GeoCommand::AddPoleFromLine { .. }
             | GeoCommand::AddPolarFromPoint { .. }
+            | GeoCommand::AddPolarConic { .. }
             | GeoCommand::AddTangentAtPoint { .. }
             | GeoCommand::AddTangentPoint { .. }
             | GeoCommand::AddTangentFromPoint { .. }

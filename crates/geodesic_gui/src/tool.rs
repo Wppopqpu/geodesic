@@ -20,6 +20,8 @@ pub(crate) enum ActiveTool {
     Intersection,
     /// Create tangent lines from a point to a conic.
     Tangent,
+    /// Create a polar line, pole point, or conic-to-conic polarity.
+    Polar,
     /// Select two points to create a segment.
     Segment,
     /// Select an origin and a direction point.
@@ -176,7 +178,7 @@ const fn rotate_hint(similarity: SimilaritySourceChoice, step: usize) -> &'stati
 }
 
 impl ActiveTool {
-    pub(crate) const ALL: [Self; 36] = [
+    pub(crate) const ALL: [Self; 37] = [
         Self::Move,
         Self::Point,
         Self::PointOnLocus,
@@ -184,6 +186,7 @@ impl ActiveTool {
         Self::Line,
         Self::Intersection,
         Self::Tangent,
+        Self::Polar,
         Self::Segment,
         Self::Ray,
         Self::Vector,
@@ -224,6 +227,7 @@ impl ActiveTool {
             Self::Line => "Line",
             Self::Intersection => "Intersect",
             Self::Tangent => "Tangent",
+            Self::Polar => "Polar",
             Self::Segment => "Segment",
             Self::Ray => "Ray",
             Self::Vector => "Vector",
@@ -266,6 +270,7 @@ impl ActiveTool {
             Self::Line => "Draw an infinite line through two points.",
             Self::Intersection => "Intersect two lines, segments, rays, or conics.",
             Self::Tangent => "Draw tangent lines from a point to a conic.",
+            Self::Polar => "Create a polar line, pole point, or conic-to-conic polarity.",
             Self::Segment => "Join two points with a bounded segment.",
             Self::Ray => "Draw a ray from an origin through another point.",
             Self::Vector => "Draw a vector from a start to an end point.",
@@ -309,6 +314,7 @@ impl ActiveTool {
             Self::Line
             | Self::Intersection
             | Self::Tangent
+            | Self::Polar
             | Self::Segment
             | Self::Ray
             | Self::Vector
@@ -380,6 +386,13 @@ impl ActiveTool {
                 step,
                 &["select a point or conic", "select the second object"],
             ),
+            Self::Polar => hint(
+                step,
+                &[
+                    "select a point, line, segment, ray, or conic",
+                    "select a conic",
+                ],
+            ),
             Self::Segment | Self::Vector => hint(step, START_END),
             Self::Ray => hint(step, RAY),
             Self::Parallel | Self::Perpendicular | Self::PerpendicularFoot => {
@@ -416,6 +429,7 @@ impl ActiveTool {
             Self::Line => "line",
             Self::Intersection => "intersection",
             Self::Tangent => "tangent",
+            Self::Polar => "polar",
             Self::Segment => "segment",
             Self::Ray => "ray",
             Self::Vector => "vector",

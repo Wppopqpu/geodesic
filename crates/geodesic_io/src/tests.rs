@@ -413,6 +413,53 @@ fn pole_polar_and_tangent_point_forms_require_schema_18() {
 }
 
 #[test]
+fn polar_conic_forms_round_trip_with_stable_modes() {
+    let source = format!(
+        "(geodesic {} \
+          (point O 0 0) (point R 2 0) (point T 1 0) \
+          (circle_center_point reference O R) \
+          (circle_center_point target O T) \
+          (polar_conic lines reference target polar_lines) \
+          (polar_conic poles reference target pole_locus))",
+        crate::SCHEMA_VERSION,
+    );
+    let project = load(&source).expect("polar conic project");
+    let saved = save(&project);
+    assert!(
+        saved.contains("(polar_conic lines reference target polar_lines)"),
+        "{saved}",
+    );
+    assert!(
+        saved.contains("(polar_conic poles reference target pole_locus)"),
+        "{saved}",
+    );
+    assert_eq!(save(&load(&saved).expect("reload")), saved);
+    assert!(matches!(
+        project
+            .construction
+            .evaluate()
+            .expect("evaluation")
+            .object(&geodesic_core::Label::parse("lines").expect("label")),
+        Some(geodesic_core::GeometricObject::Conic(_))
+    ));
+}
+
+#[test]
+fn polar_conic_forms_require_schema_21_and_valid_modes() {
+    let old = "(geodesic 20 (point O 0 0) (point R 2 0) (point T 1 0) \
+        (circle_center_point reference O R) (circle_center_point target O T) \
+        (polar_conic lines reference target polar_lines))";
+    assert!(load(old).is_err());
+    let invalid = format!(
+        "(geodesic {} (point O 0 0) (point R 2 0) (point T 1 0) \
+        (circle_center_point reference O R) (circle_center_point target O T) \
+        (polar_conic lines reference target invalid))",
+        crate::SCHEMA_VERSION,
+    );
+    assert!(load(&invalid).is_err());
+}
+
+#[test]
 fn common_tangent_forms_validate_schema_and_indices() {
     let source = format!(
         "(geodesic {} (point O1 0 0) (point O2 4 0) \
@@ -1486,7 +1533,7 @@ fn tangent_at_point_round_trips_as_a_distinct_definition() {
         (tangent_at_point t P c))";
     let project = load(source).expect("project");
     let saved = save(&project);
-    assert!(saved.starts_with("(geodesic 20"));
+    assert!(saved.starts_with("(geodesic 21"));
     assert!(saved.contains("(tangent_at_point t P c)"));
     let reopened = load(&saved).expect("reload");
     assert_eq!(save(&reopened), saved);

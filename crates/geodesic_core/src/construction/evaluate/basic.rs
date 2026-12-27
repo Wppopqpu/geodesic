@@ -79,6 +79,9 @@ impl Construction {
             | ObjectDefinition::TangentPoint { .. } => {
                 self.evaluate_conic_points(label, definition, context)
             }
+            ObjectDefinition::PolarConic { .. } => {
+                self.evaluate_polar_conic(label, definition, context)
+            }
             ObjectDefinition::TangentAtPoint { .. } => {
                 self.evaluate_dual_conic_point(label, definition, context)
             }

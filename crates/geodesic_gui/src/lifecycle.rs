@@ -204,6 +204,11 @@ fn close_open_dialog(state: &mut GuiState, recovery: &mut RecoveryPrompt) {
         state.tool_inputs.clear();
         return;
     }
+    if state.active_tool == crate::state::ActiveTool::Polar && state.polar_conic_pending.is_some() {
+        state.polar_conic_pending = None;
+        state.select_tool(crate::state::ActiveTool::Move);
+        return;
+    }
     if state.etc_browser.open {
         state.etc_browser.open = false;
         state.tool_inputs.clear();

@@ -352,6 +352,17 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         variadic: false,
     },
     CommandSpec {
+        name: "polar_conic",
+        usage: "usage: :polar_conic label reference target polar_lines|pole_locus",
+        arguments: &[
+            ArgKind::NewLabel,
+            ArgKind::Conic,
+            ArgKind::Conic,
+            ArgKind::Text,
+        ],
+        variadic: false,
+    },
+    CommandSpec {
         name: "tangent_point",
         usage: "usage: :tangent_point label tangent conic",
         arguments: &[ArgKind::NewLabel, ArgKind::StraightLocus, ArgKind::Conic],
@@ -630,6 +641,7 @@ pub(crate) fn commands_for_tool(tool: ActiveTool) -> &'static [&'static str] {
         ActiveTool::CircleDiameter => &["circle_diameter"],
         ActiveTool::CircleThreePoints => &["circle_three_points"],
         ActiveTool::ConicFivePoints => &["conic_five_points"],
+        ActiveTool::Polar => &["pole", "polar", "polar_conic"],
         ActiveTool::Ellipse => &["ellipse"],
         ActiveTool::Hyperbola => &["hyperbola"],
         ActiveTool::Parabola => &["parabola"],

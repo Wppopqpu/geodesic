@@ -20,6 +20,7 @@ errors.
 | `DualConic` | The projective conic in line coordinates defined by the adjugate of a non-degenerate primal conic matrix. |
 | `PolarLine` | The line `Qp` associated with a point `p` under a non-degenerate conic `Q`; on the conic it is the tangent. |
 | `PolePoint` | The point `adj(Q)l` associated with a line `l`; for a dual-conic line it is the tangent contact point. |
+| `PolarConic` | A normal `Conic` derived from a non-degenerate reference conic `R` and target conic `T`. `PolarLines` uses `R^-1 T R^-1` and is the locus of polars of points on `T`; `PoleLocus` uses `R T^-1 R` and is the locus of poles of tangents to `T`. Both formulas are evaluated projectively with adjugates, and the reference is always the first selected conic. |
 | `AffineSegment` | A closed bounded straight locus between two distinct real finite `ProjectivePoint` values. |
 | `AffineRay` | A one-sided straight locus starting at one real finite `ProjectivePoint` and passing through another. |
 | `AffineVector` | A directed real-affine displacement represented by distinct start and end points. |

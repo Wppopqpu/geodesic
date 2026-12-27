@@ -117,6 +117,13 @@ pub(crate) enum Operation {
         point: String,
         conic: String,
     },
+    AddPolarConic {
+        label: String,
+        reference: String,
+        target: String,
+        /// The mode names are polar lines and pole locus.
+        mode: String,
+    },
     AddTangentAtPoint {
         label: String,
         point: String,

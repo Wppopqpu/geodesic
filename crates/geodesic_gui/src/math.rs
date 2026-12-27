@@ -350,7 +350,8 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
         | Def::TangentAtPoint { .. }
         | Def::TangentPoint { .. }
         | Def::TangentFromPoint { .. }
-        | Def::CommonTangent { .. } => conic_latex(definition),
+        | Def::CommonTangent { .. }
+        | Def::PolarConic { .. } => conic_latex(definition),
         Def::FilledPolygon { .. }
         | Def::PolygonArea { .. }
         | Def::RegularPolygon { .. }
@@ -475,7 +476,8 @@ fn conic_latex(definition: &ObjectDefinition) -> String {
         | ObjectDefinition::TangentAtPoint { .. }
         | ObjectDefinition::TangentPoint { .. }
         | ObjectDefinition::TangentFromPoint { .. }
-        | ObjectDefinition::CommonTangent { .. } => tangent_latex(definition),
+        | ObjectDefinition::CommonTangent { .. }
+        | ObjectDefinition::PolarConic { .. } => tangent_latex(definition),
         _ => unreachable!("conic_latex receives only conic definitions"),
     }
 }
@@ -484,6 +486,16 @@ fn tangent_latex(definition: &ObjectDefinition) -> String {
     match definition {
         ObjectDefinition::PoleFromLine { line, conic } => call("Pole", &[line, conic]),
         ObjectDefinition::PolarFromPoint { point, conic } => call("Polar", &[point, conic]),
+        ObjectDefinition::PolarConic {
+            reference,
+            target,
+            mode,
+        } => format!(
+            r"= \mathrm{{PolarConic}}\left({},\ {},\ \mathrm{{{}}}\right)",
+            label_latex(reference),
+            label_latex(target),
+            mode.as_str(),
+        ),
         ObjectDefinition::TangentAtPoint { point, conic } => {
             call("TangentAtPoint", &[point, conic])
         }

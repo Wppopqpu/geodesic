@@ -7,7 +7,7 @@ use geodesic_desktop_shared::{geodesic_core, geodesic_document, geodesic_io, geo
 use operation::Operation;
 use std::fs;
 use std::process::ExitCode;
-use tangent_operation::apply_tangent_at_point;
+use tangent_operation::{apply_polar, apply_tangent_at_point};
 
 /// Project math face passed to the PNG rasterizer for any SVG text.
 const MATH_FONT: &[u8] = include_bytes!("../../../assets/fonts/texgyredejavu-math.otf");
@@ -624,6 +624,12 @@ fn apply_conic_operation(
             point,
             conic,
         } => apply_polar(project, &label, &point, &conic),
+        Operation::AddPolarConic {
+            label,
+            reference,
+            target,
+            mode,
+        } => tangent_operation::apply_polar_conic(project, &label, &reference, &target, &mode),
         Operation::AddTangentAtPoint {
             label,
             point,
@@ -685,22 +691,6 @@ fn apply_pole(
         GeoCommand::AddPoleFromLine {
             label: parse_label(label)?,
             line: parse_label(line)?,
-            conic: parse_label(conic)?,
-        },
-    )
-}
-
-fn apply_polar(
-    project: &mut geodesic_document::Project,
-    label: &str,
-    point: &str,
-    conic: &str,
-) -> Result<(), String> {
-    apply_relation(
-        project,
-        GeoCommand::AddPolarFromPoint {
-            label: parse_label(label)?,
-            point: parse_label(point)?,
             conic: parse_label(conic)?,
         },
     )
