@@ -3281,7 +3281,7 @@ dependencies = [
 
 [[package]]
 name = "geodesic_android"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bevy",
  "geodesic_gui",
@@ -3294,7 +3294,7 @@ dependencies = [
 
 [[package]]
 name = "geodesic_cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "geodesic_desktop_shared",
@@ -3304,7 +3304,7 @@ dependencies = [
 
 [[package]]
 name = "geodesic_core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "geodesic_etc",
  "num-complex",
@@ -3313,7 +3313,7 @@ dependencies = [
 
 [[package]]
 name = "geodesic_desktop_shared"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "geodesic_core",
  "geodesic_document",
@@ -3325,7 +3325,7 @@ dependencies = [
 
 [[package]]
 name = "geodesic_document"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "geodesic_core",
  "thiserror 2.0.21",
@@ -3333,7 +3333,7 @@ dependencies = [
 
 [[package]]
 name = "geodesic_etc"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",
@@ -3342,7 +3342,7 @@ dependencies = [
 
 [[package]]
 name = "geodesic_gui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bevy",
  "bevy_egui",
@@ -3364,7 +3364,7 @@ dependencies = [
 
 [[package]]
 name = "geodesic_io"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "geodesic_core",
  "geodesic_document",
@@ -3377,7 +3377,7 @@ dependencies = [
 
 [[package]]
 name = "geodesic_lisp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "geodesic_core",
  "geodesic_document",
@@ -3388,7 +3388,7 @@ dependencies = [
 
 [[package]]
 name = "geodesic_mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "geodesic_desktop_shared",
  "num-complex",
@@ -3397,11 +3397,11 @@ dependencies = [
 
 [[package]]
 name = "geodesic_presentation"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "geodesic_svg"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "geodesic_core",
  "geodesic_document",

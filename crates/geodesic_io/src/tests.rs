@@ -1587,7 +1587,7 @@ fn tangent_at_point_round_trips_as_a_distinct_definition() {
         (tangent_at_point t P c))";
     let project = load(source).expect("project");
     let saved = save(&project);
-    assert!(saved.starts_with("(geodesic 21"));
+    assert!(saved.starts_with(&format!("(geodesic {}", crate::SCHEMA_VERSION)));
     assert!(saved.contains("(tangent_at_point t P c)"));
     let reopened = load(&saved).expect("reload");
     assert_eq!(save(&reopened), saved);
