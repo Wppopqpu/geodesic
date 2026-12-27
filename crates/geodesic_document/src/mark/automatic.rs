@@ -56,10 +56,8 @@ pub fn automatic_tangency_marks(construction: &Construction) -> BTreeSet<MarkRel
             | ObjectDefinition::RemainingTangentFromPoint { conic, .. } => {
                 vec![(label, conic)]
             }
-            ObjectDefinition::CommonTangent { first, second, .. } => {
-                vec![(label, first), (label, second)]
-            }
-            ObjectDefinition::RemainingCommonTangent { first, second, .. } => {
+            ObjectDefinition::CommonTangent { first, second, .. }
+            | ObjectDefinition::RemainingCommonTangent { first, second, .. } => {
                 vec![(label, first), (label, second)]
             }
             _ => continue,

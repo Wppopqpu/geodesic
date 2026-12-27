@@ -1,3 +1,11 @@
+#![cfg_attr(
+    dylint_lib = "perfectionist",
+    expect(
+        perfectionist::overly_long_file,
+        reason = "Evaluation routing and shared helpers form one construction boundary."
+    )
+)]
+
 use crate::projective::{
     angle_bisector, line_angle_bisector, line_through, midpoint, parallel_through,
     perpendicular_bisector, perpendicular_foot, perpendicular_through, real_affine_point,
@@ -86,6 +94,13 @@ impl Construction {
         ))
     }
 
+    #[cfg_attr(
+        dylint_lib = "perfectionist",
+        expect(
+            perfectionist::overly_long_function,
+            reason = "Branch cache invalidation keeps all construction families synchronized."
+        )
+    )]
     pub(super) fn refresh_branches(&mut self) {
         if self.definitions.values().any(|definition| {
             matches!(
@@ -183,6 +198,13 @@ impl Construction {
         }
     }
 
+    #[cfg_attr(
+        dylint_lib = "perfectionist",
+        expect(
+            perfectionist::overly_long_function,
+            reason = "The exhaustive definition router preserves one evaluation entry point."
+        )
+    )]
     fn evaluate_dependent_definition(
         &self,
         label: &Label,
@@ -550,6 +572,13 @@ impl Construction {
     }
 
     /// Evaluates a canonical tangent candidate as a line.
+    #[cfg_attr(
+        dylint_lib = "perfectionist",
+        expect(
+            perfectionist::overly_long_function,
+            reason = "Ordinary and remaining tangent definitions share one stable-slot evaluator."
+        )
+    )]
     fn evaluate_tangent(
         &self,
         label: &Label,

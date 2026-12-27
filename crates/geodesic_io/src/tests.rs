@@ -522,7 +522,7 @@ fn remaining_tangent_forms_round_trip_with_exclusions() {
             &format!("(geodesic {}", crate::SCHEMA_VERSION),
             "(geodesic 21"
         ))
-        .is_err()
+        .is_err(),
     );
 
     let common_source = format!(

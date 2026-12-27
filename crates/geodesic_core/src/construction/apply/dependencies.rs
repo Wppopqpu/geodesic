@@ -166,6 +166,12 @@ fn compound_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
             second,
             excluded,
             ..
+        }
+        | ObjectDefinition::RemainingCommonTangent {
+            first,
+            second,
+            excluded,
+            ..
         } => {
             let mut dependencies = vec![first, second];
             dependencies.extend(excluded);
@@ -178,16 +184,6 @@ fn compound_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
             ..
         } => {
             let mut dependencies = vec![point, conic];
-            dependencies.extend(excluded);
-            dependencies
-        }
-        ObjectDefinition::RemainingCommonTangent {
-            first,
-            second,
-            excluded,
-            ..
-        } => {
-            let mut dependencies = vec![first, second];
             dependencies.extend(excluded);
             dependencies
         }

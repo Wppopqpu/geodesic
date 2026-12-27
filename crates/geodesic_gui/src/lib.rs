@@ -1,5 +1,7 @@
 //! Native Bevy canvas and `egui` application chrome.
 #![forbid(unsafe_code)]
+#![cfg_attr(dylint_lib = "perfectionist", feature(register_tool))]
+#![cfg_attr(dylint_lib = "perfectionist", register_tool(perfectionist))]
 
 #[cfg(target_os = "android")]
 pub(crate) use geodesic_core;

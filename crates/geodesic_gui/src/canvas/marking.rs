@@ -429,6 +429,20 @@ fn overlay_tangency_candidates(
 
 /// Draws a pulsing color hint around points and trajectories that still have
 /// an unmarked incidence.
+#[cfg_attr(
+    dylint_lib = "perfectionist",
+    expect(
+        perfectionist::overly_long_function,
+        reason = "Incidence and tangency hints share one ordered overlay pass."
+    )
+)]
+#[cfg_attr(
+    dylint_lib = "perfectionist",
+    expect(
+        perfectionist::excessive_cognitive_complexity,
+        reason = "The overlay coordinates two independent candidate families in draw order."
+    )
+)]
 pub(crate) fn paint_overlay(
     painter: &mut PathPainter,
     state: &crate::state::CanvasScene<'_>,

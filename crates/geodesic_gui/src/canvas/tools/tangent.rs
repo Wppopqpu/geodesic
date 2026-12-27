@@ -135,7 +135,7 @@ fn create_tangent_pair(state: &mut GuiState, first: &Label, second: &Label) {
 pub(super) fn create_all_tangents(state: &mut GuiState, point: &Label, conic: &Label) {
     let exclusions = marked_tangent_exclusions(&state.project, point, conic);
     if !exclusions.is_empty() {
-        create_all_remaining_tangents(state, point, conic, exclusions);
+        create_all_remaining_tangents(state, point, conic, &exclusions);
         return;
     }
     let Ok(snapshot) = state.project.construction.evaluate() else {
@@ -175,12 +175,12 @@ fn create_all_remaining_tangents(
     state: &mut GuiState,
     point: &Label,
     conic: &Label,
-    excluded: Vec<Label>,
+    excluded: &[Label],
 ) {
     let slots = match state
         .project
         .construction
-        .remaining_tangent_candidates(point, conic, &excluded)
+        .remaining_tangent_candidates(point, conic, excluded)
     {
         Ok(slots) => slots,
         Err(error) => {
@@ -205,7 +205,7 @@ fn create_all_remaining_tangents(
             label: label.clone(),
             point: point.clone(),
             conic: conic.clone(),
-            excluded: excluded.clone(),
+            excluded: excluded.to_vec(),
             index,
         }
     });
@@ -230,7 +230,7 @@ fn create_all_remaining_tangents(
 pub(super) fn create_all_common_tangents(state: &mut GuiState, first: &Label, second: &Label) {
     let exclusions = marked_common_tangent_exclusions(&state.project, first, second);
     if !exclusions.is_empty() {
-        create_all_remaining_common_tangents(state, first, second, exclusions);
+        create_all_remaining_common_tangents(state, first, second, &exclusions);
         return;
     }
     let Ok(snapshot) = state.project.construction.evaluate() else {
@@ -270,12 +270,12 @@ fn create_all_remaining_common_tangents(
     state: &mut GuiState,
     first: &Label,
     second: &Label,
-    excluded: Vec<Label>,
+    excluded: &[Label],
 ) {
     let slots = match state
         .project
         .construction
-        .remaining_common_tangent_candidates(first, second, &excluded)
+        .remaining_common_tangent_candidates(first, second, excluded)
     {
         Ok(slots) => slots,
         Err(error) => {
@@ -301,7 +301,7 @@ fn create_all_remaining_common_tangents(
                 label: label.clone(),
                 first: first.clone(),
                 second: second.clone(),
-                excluded: excluded.clone(),
+                excluded: excluded.to_vec(),
                 index,
             },
         );

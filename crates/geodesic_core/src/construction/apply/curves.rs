@@ -121,6 +121,13 @@ impl Construction {
     }
 
     /// Applies a command that builds a conic from a focus pair or a center.
+    #[cfg_attr(
+        dylint_lib = "perfectionist",
+        expect(
+            perfectionist::overly_long_function,
+            reason = "The conic command family stays in one exhaustive dispatch."
+        )
+    )]
     pub(super) fn apply_conic_loci(&mut self, command: GeoCommand) -> Result<(), CommandError> {
         match command {
             GeoCommand::AddParabolaFocusDirectrix {

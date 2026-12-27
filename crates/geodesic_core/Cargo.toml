@@ -11,6 +11,10 @@ thiserror = "2.0.17"
 
 [lints.rust]
 unsafe_code = "warn"
+unexpected_cfgs = {
+    level = "warn",
+    check-cfg = ['cfg(dylint_lib, values("perfectionist"))'],
+}
 
 [lints.clippy]
 all = "warn"

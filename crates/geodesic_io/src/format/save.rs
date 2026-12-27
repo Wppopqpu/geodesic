@@ -602,6 +602,13 @@ fn write_polygon(output: &mut String, label: &Label, definition: &ObjectDefiniti
     }
 }
 
+#[cfg_attr(
+    dylint_lib = "perfectionist",
+    expect(
+        perfectionist::overly_long_function,
+        reason = "Special forms share one deterministic serializer dispatch."
+    )
+)]
 fn write_special(output: &mut String, label: &Label, definition: &ObjectDefinition) {
     match definition {
         ObjectDefinition::Transformed { object, transform } => {

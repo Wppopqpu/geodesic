@@ -3,6 +3,8 @@
 //! The document model itself lives in `geodesic_document`; this crate only
 //! turns documents into text and back, and imports foreign archives.
 #![forbid(unsafe_code)]
+#![cfg_attr(dylint_lib = "perfectionist", feature(register_tool))]
+#![cfg_attr(dylint_lib = "perfectionist", register_tool(perfectionist))]
 
 mod format;
 mod ggb;

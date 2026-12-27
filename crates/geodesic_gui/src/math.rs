@@ -1,4 +1,11 @@
 //! LaTeX typesetting shared by the algebra panel and canvas captions.
+#![cfg_attr(
+    dylint_lib = "perfectionist",
+    expect(
+        perfectionist::overly_long_file,
+        reason = "Algebra and canvas notation intentionally share one formatting module."
+    )
+)]
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -486,6 +493,13 @@ fn conic_latex(definition: &ObjectDefinition) -> String {
     }
 }
 
+#[cfg_attr(
+    dylint_lib = "perfectionist",
+    expect(
+        perfectionist::overly_long_function,
+        reason = "All dual and tangent notation stays in one exhaustive formatter."
+    )
+)]
 fn tangent_latex(definition: &ObjectDefinition) -> String {
     match definition {
         ObjectDefinition::PoleFromLine { line, conic } => call("Pole", &[line, conic]),

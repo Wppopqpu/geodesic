@@ -879,7 +879,7 @@ fn remaining_point_tangent_definition_consumes_an_excluded_line() {
     construction
         .apply(GeoCommand::AddLine {
             label: label("marked"),
-            line: ProjectiveLine::new(0.5.into(), 0.8660254037844386.into(), (-1.0).into())
+            line: ProjectiveLine::new(0.5.into(), 0.866_025_403_784_438_6.into(), (-1.0).into())
                 .expect("marked tangent"),
         })
         .expect("marked line");
