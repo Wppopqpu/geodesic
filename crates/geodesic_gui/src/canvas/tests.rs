@@ -2834,6 +2834,56 @@ fn point_preview_snaps_to_the_actual_definition() {
 }
 
 #[test]
+fn point_preview_on_a_negative_direction_line_matches_the_clicked_point() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        crate::geodesic_io::load("(geodesic 8 (line l 0 -1 0))").expect("project"),
+    );
+    state.active_tool = ActiveTool::Point;
+    let cursor = Vec2::new(3.0, 0.0);
+    let preview = super::tools::tool_point_preview(&state.scene(), cursor, 0.01);
+    assert_eq!(preview, [ProjectivePoint::real_affine(3.0, 0.0)]);
+
+    apply_tool_click(&mut state, cursor, 0.01, false);
+    let label = Label::parse("point_on_locus_1").expect("label");
+    let Some(GeometricObject::Point(actual)) = state
+        .project
+        .construction
+        .evaluate()
+        .expect("snapshot")
+        .object(&label)
+    else {
+        panic!("expected a constrained point: {}", state.message);
+    };
+    assert_eq!(actual, preview[0]);
+}
+
+#[test]
+fn point_on_locus_preview_on_a_negative_direction_line_matches_the_clicked_point() {
+    let mut state = GuiState::default();
+    state.replace_project(
+        crate::geodesic_io::load("(geodesic 8 (line l 0 -1 0))").expect("project"),
+    );
+    state.active_tool = ActiveTool::PointOnLocus;
+    let cursor = Vec2::new(3.0, 0.0);
+    let preview = super::tools::tool_point_preview(&state.scene(), cursor, 0.01);
+    assert_eq!(preview, [ProjectivePoint::real_affine(3.0, 0.0)]);
+
+    apply_tool_click(&mut state, cursor, 0.01, false);
+    let label = Label::parse("point_on_locus_1").expect("label");
+    let Some(GeometricObject::Point(actual)) = state
+        .project
+        .construction
+        .evaluate()
+        .expect("snapshot")
+        .object(&label)
+    else {
+        panic!("expected a constrained point: {}", state.message);
+    };
+    assert_eq!(actual, preview[0]);
+}
+
+#[test]
 fn point_preview_is_empty_on_an_existing_point() {
     let mut state = GuiState::default();
     state.replace_project(crate::geodesic_io::load("(geodesic 8 (point A 1 1))").expect("project"));

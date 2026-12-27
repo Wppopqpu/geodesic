@@ -389,7 +389,7 @@ impl ProjectiveLine {
     ///
     /// Returns [`ProjectiveError::NonRealAffineLine`] when the line has no
     /// stable real affine direction.
-    pub(crate) fn affine_point_at(
+    pub fn affine_point_at(
         &self,
         parameter: ComplexCoordinate,
     ) -> Result<ProjectivePoint, ProjectiveError> {

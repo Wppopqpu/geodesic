@@ -1,6 +1,6 @@
 use crate::geodesic_core::{
     GeometricObject, LocusParameter, ProjectiveLine, ProjectivePoint, RealAffinePoint,
-    Renderability, line_through, perpendicular_foot,
+    line_through, perpendicular_foot,
 };
 use bevy::prelude::*;
 
@@ -302,15 +302,7 @@ fn intersection_tool_preview(
 /// Evaluates a locus parameter on an evaluated supporting object.
 fn locus_point(object: &GeometricObject, parameter: f64) -> Option<ProjectivePoint> {
     match object {
-        GeometricObject::Line(line) => {
-            let Renderability::Renderable(line) = line.renderability() else {
-                return None;
-            };
-            Some(ProjectivePoint::real_affine(
-                -line.a * line.c + parameter * line.b,
-                -line.b * line.c - parameter * line.a,
-            ))
-        }
+        GeometricObject::Line(line) => line.affine_point_at(parameter.into()).ok(),
         GeometricObject::Segment(segment) => Some(
             RealAffinePoint {
                 x: segment.start.x + parameter * (segment.end.x - segment.start.x),
