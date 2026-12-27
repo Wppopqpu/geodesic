@@ -87,6 +87,8 @@ impl StyleCategory {
             | ObjectDefinition::TangentAtPoint { .. }
             | ObjectDefinition::TangentFromPoint { .. }
             | ObjectDefinition::CommonTangent { .. }
+            | ObjectDefinition::RemainingTangentFromPoint { .. }
+            | ObjectDefinition::RemainingCommonTangent { .. }
             | ObjectDefinition::ParallelThrough { .. }
             | ObjectDefinition::PerpendicularThrough { .. }
             | ObjectDefinition::Segment { .. }

@@ -351,6 +351,8 @@ pub(crate) fn algebra_latex(label: &Label, definition: &ObjectDefinition) -> Str
         | Def::TangentPoint { .. }
         | Def::TangentFromPoint { .. }
         | Def::CommonTangent { .. }
+        | Def::RemainingTangentFromPoint { .. }
+        | Def::RemainingCommonTangent { .. }
         | Def::PolarConic { .. } => conic_latex(definition),
         Def::FilledPolygon { .. }
         | Def::PolygonArea { .. }
@@ -477,6 +479,8 @@ fn conic_latex(definition: &ObjectDefinition) -> String {
         | ObjectDefinition::TangentPoint { .. }
         | ObjectDefinition::TangentFromPoint { .. }
         | ObjectDefinition::CommonTangent { .. }
+        | ObjectDefinition::RemainingTangentFromPoint { .. }
+        | ObjectDefinition::RemainingCommonTangent { .. }
         | ObjectDefinition::PolarConic { .. } => tangent_latex(definition),
         _ => unreachable!("conic_latex receives only conic definitions"),
     }
@@ -522,8 +526,41 @@ fn tangent_latex(definition: &ObjectDefinition) -> String {
             label_latex(second),
             index,
         ),
+        ObjectDefinition::RemainingTangentFromPoint {
+            point,
+            conic,
+            excluded,
+            index,
+        } => remaining_tangent_latex("RemainingTangent", point, conic, excluded, *index),
+        ObjectDefinition::RemainingCommonTangent {
+            first,
+            second,
+            excluded,
+            index,
+        } => remaining_tangent_latex("RemainingCommonTangent", first, second, excluded, *index),
         _ => unreachable!("tangent_latex receives only tangent definitions"),
     }
+}
+
+fn remaining_tangent_latex(
+    name: &str,
+    first: &Label,
+    second: &Label,
+    excluded: &[Label],
+    index: u32,
+) -> String {
+    let excluded = excluded
+        .iter()
+        .map(label_latex)
+        .collect::<Vec<_>>()
+        .join(r",\ ");
+    format!(
+        r"= \mathrm{{{name}}}\left({},\ {},\ {}; [{}]\right)",
+        label_latex(first),
+        label_latex(second),
+        index,
+        excluded,
+    )
 }
 
 fn polygon_latex(definition: &ObjectDefinition) -> String {

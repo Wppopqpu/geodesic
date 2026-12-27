@@ -48,6 +48,16 @@ impl Construction {
         Ok(())
     }
 
+    pub(super) fn require_supporting_lines<'a>(
+        &self,
+        labels: impl IntoIterator<Item = &'a Label>,
+    ) -> Result<(), CommandError> {
+        for label in labels {
+            self.require_supporting_line(label)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn insert(
         &mut self,
         label: Label,

@@ -56,7 +56,9 @@ impl Construction {
             | GeoCommand::AddTangentAtPoint { .. }
             | GeoCommand::AddTangentPoint { .. }
             | GeoCommand::AddTangentFromPoint { .. }
-            | GeoCommand::AddCommonTangent { .. } => self.apply_conic_loci(command),
+            | GeoCommand::AddCommonTangent { .. }
+            | GeoCommand::AddRemainingTangentFromPoint { .. }
+            | GeoCommand::AddRemainingCommonTangent { .. } => self.apply_conic_loci(command),
             GeoCommand::AddCircularArc { .. }
             | GeoCommand::AddCircularSector { .. }
             | GeoCommand::AddSemicircle { .. } => self.apply_curve(command),

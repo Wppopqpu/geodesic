@@ -166,6 +166,14 @@ pub enum CommandError {
         index: u32,
         maximum: u32,
     },
+    /// A remaining tangent candidate index is zero or beyond the pair's
+    /// maximum.
+    #[error("remaining tangent `{label}` requires an index between 1 and {maximum}")]
+    InvalidRemainingTangentIndex {
+        label: Label,
+        index: u32,
+        maximum: u32,
+    },
     /// A tangent-at-point command references a point outside its conic.
     #[error("point `{point}` is not incident with conic `{conic}`")]
     PointNotOnConic { point: Label, conic: Label },

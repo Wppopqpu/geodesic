@@ -165,6 +165,20 @@ impl Construction {
                 second,
                 index,
             } => self.apply_common_tangent(label, first, second, index),
+            GeoCommand::AddRemainingTangentFromPoint {
+                label,
+                point,
+                conic,
+                excluded,
+                index,
+            } => self.apply_remaining_tangent_from_point(label, point, conic, excluded, index),
+            GeoCommand::AddRemainingCommonTangent {
+                label,
+                first,
+                second,
+                excluded,
+                index,
+            } => self.apply_remaining_common_tangent(label, first, second, excluded, index),
             _ => unreachable!("apply_conic_loci receives only locus-defined conic commands"),
         }
     }
@@ -300,6 +314,67 @@ impl Construction {
                 index,
             },
         )
+    }
+
+    fn apply_remaining_tangent_from_point(
+        &mut self,
+        label: Label,
+        point: Label,
+        conic: Label,
+        excluded: Vec<Label>,
+        index: u32,
+    ) -> Result<(), CommandError> {
+        self.require_point(&point)?;
+        self.require_conic(&conic)?;
+        self.require_supporting_lines(&excluded)?;
+        Self::require_remaining_tangent_index(&label, index, 2)?;
+        self.insert(
+            label,
+            ObjectDefinition::RemainingTangentFromPoint {
+                point,
+                conic,
+                excluded,
+                index,
+            },
+        )
+    }
+
+    fn apply_remaining_common_tangent(
+        &mut self,
+        label: Label,
+        first: Label,
+        second: Label,
+        excluded: Vec<Label>,
+        index: u32,
+    ) -> Result<(), CommandError> {
+        self.require_conic(&first)?;
+        self.require_conic(&second)?;
+        self.require_supporting_lines(&excluded)?;
+        Self::require_remaining_tangent_index(&label, index, 4)?;
+        self.insert(
+            label,
+            ObjectDefinition::RemainingCommonTangent {
+                first,
+                second,
+                excluded,
+                index,
+            },
+        )
+    }
+
+    fn require_remaining_tangent_index(
+        label: &Label,
+        index: u32,
+        maximum: u32,
+    ) -> Result<(), CommandError> {
+        if index == 0 || index > maximum {
+            return Err(CommandError::InvalidRemainingTangentIndex {
+                label: label.clone(),
+                index,
+                maximum,
+            });
+        }
+        Ok(())
     }
 
     fn require_tangent_index(label: &Label, index: u32, maximum: u32) -> Result<(), CommandError> {

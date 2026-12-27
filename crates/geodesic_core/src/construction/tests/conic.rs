@@ -870,6 +870,78 @@ fn common_tangent_objects_expose_four_canonical_circle_candidates() {
 }
 
 #[test]
+fn remaining_point_tangent_definition_consumes_an_excluded_line() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "o", 0.0, 0.0);
+    add_point(&mut construction, "a", 1.0, 0.0);
+    add_point(&mut construction, "p", 2.0, 0.0);
+    add_circle(&mut construction, "circle", "o", "a");
+    construction
+        .apply(GeoCommand::AddLine {
+            label: label("marked"),
+            line: ProjectiveLine::new(0.5.into(), 0.8660254037844386.into(), (-1.0).into())
+                .expect("marked tangent"),
+        })
+        .expect("marked line");
+    let excluded = [label("marked")];
+    let remaining = construction
+        .remaining_tangent_candidates(&label("p"), &label("circle"), &excluded)
+        .expect("remaining tangent");
+    assert_eq!(remaining.len(), 1);
+    construction
+        .apply(GeoCommand::AddRemainingTangentFromPoint {
+            label: label("remaining"),
+            point: label("p"),
+            conic: label("circle"),
+            excluded: excluded.to_vec(),
+            index: 1,
+        })
+        .expect("remaining tangent definition");
+    let snapshot = construction.evaluate().expect("evaluation");
+    let Some(GeometricObject::Line(line)) = snapshot.object(&label("remaining")) else {
+        panic!("remaining tangent line");
+    };
+    assert!(equivalent_lines(line, remaining[0].1));
+}
+
+#[test]
+fn remaining_common_tangent_definition_consumes_an_excluded_line() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "o1", -3.0, 0.0);
+    add_point(&mut construction, "a1", -2.0, 0.0);
+    add_point(&mut construction, "o2", 3.0, 0.0);
+    add_point(&mut construction, "a2", 4.0, 0.0);
+    add_circle(&mut construction, "first", "o1", "a1");
+    add_circle(&mut construction, "second", "o2", "a2");
+    construction
+        .apply(GeoCommand::AddLine {
+            label: label("marked"),
+            line: ProjectiveLine::new(0.0.into(), 1.0.into(), (-1.0).into())
+                .expect("marked common tangent"),
+        })
+        .expect("marked line");
+    let excluded = [label("marked")];
+    let remaining = construction
+        .remaining_common_tangent_candidates(&label("first"), &label("second"), &excluded)
+        .expect("remaining common tangent");
+    assert_eq!(remaining.len(), 3);
+    construction
+        .apply(GeoCommand::AddRemainingCommonTangent {
+            label: label("remaining"),
+            first: label("first"),
+            second: label("second"),
+            excluded: excluded.to_vec(),
+            index: 1,
+        })
+        .expect("remaining common tangent definition");
+    let snapshot = construction.evaluate().expect("evaluation");
+    let Some(GeometricObject::Line(line)) = snapshot.object(&label("remaining")) else {
+        panic!("remaining common tangent line");
+    };
+    assert!(equivalent_lines(line, remaining[0].1));
+}
+
+#[test]
 fn common_tangent_branches_keep_outer_inner_identity_through_complex_state() {
     let mut construction = common_fixed_circle_tangents();
     let candidates = common_tangent_candidates(&construction);

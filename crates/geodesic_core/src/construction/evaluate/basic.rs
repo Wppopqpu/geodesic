@@ -85,7 +85,10 @@ impl Construction {
             ObjectDefinition::TangentAtPoint { .. } => {
                 self.evaluate_dual_conic_point(label, definition, context)
             }
-            ObjectDefinition::TangentFromPoint { .. } | ObjectDefinition::CommonTangent { .. } => {
+            ObjectDefinition::TangentFromPoint { .. }
+            | ObjectDefinition::CommonTangent { .. }
+            | ObjectDefinition::RemainingTangentFromPoint { .. }
+            | ObjectDefinition::RemainingCommonTangent { .. } => {
                 self.evaluate_tangent(label, definition, context)
             }
             _ => unreachable!("evaluate_conic_or_tangent routes only conic definitions"),

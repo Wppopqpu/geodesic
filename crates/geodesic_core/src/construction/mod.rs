@@ -284,6 +284,11 @@ impl Construction {
                     point: saved_point,
                     conic: saved_conic,
                     ..
+                }
+                | ObjectDefinition::RemainingTangentFromPoint {
+                    point: saved_point,
+                    conic: saved_conic,
+                    ..
                 } if saved_point == point && saved_conic == conic,
             )
         });
@@ -355,6 +360,7 @@ impl Construction {
             matches!(
                 definition,
                 ObjectDefinition::CommonTangent { first: a, second: b, .. }
+                    | ObjectDefinition::RemainingCommonTangent { first: a, second: b, .. }
                     if (a == first && b == second) || (a == second && b == first),
             )
         });

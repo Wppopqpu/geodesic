@@ -196,6 +196,24 @@ pub enum GeoCommand {
         second: Label,
         index: u32,
     },
+    /// Adds the n-th point/conic tangent after consuming excluded tangent
+    /// lines by nearest stable candidate occurrence.
+    AddRemainingTangentFromPoint {
+        label: Label,
+        point: Label,
+        conic: Label,
+        excluded: Vec<Label>,
+        index: u32,
+    },
+    /// Adds the n-th common tangent after consuming excluded tangent lines by
+    /// nearest stable candidate occurrence.
+    AddRemainingCommonTangent {
+        label: Label,
+        first: Label,
+        second: Label,
+        excluded: Vec<Label>,
+        index: u32,
+    },
     /// Adds a real-affine circular arc, traversed counterclockwise.
     AddCircularArc {
         label: Label,

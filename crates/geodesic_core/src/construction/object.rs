@@ -515,6 +515,20 @@ pub enum ObjectDefinition {
         second: Label,
         index: u32,
     },
+    /// The n-th point/conic tangent after consuming excluded tangent lines.
+    RemainingTangentFromPoint {
+        point: Label,
+        conic: Label,
+        excluded: Vec<Label>,
+        index: u32,
+    },
+    /// The n-th common tangent after consuming excluded tangent lines.
+    RemainingCommonTangent {
+        first: Label,
+        second: Label,
+        excluded: Vec<Label>,
+        index: u32,
+    },
     /// A real circular arc with center, start and end points.
     CircularArc {
         center: Label,

@@ -3,7 +3,10 @@ use crate::projective::{
     perpendicular_bisector, perpendicular_foot, perpendicular_through, real_affine_point,
     triangle_center,
 };
-use crate::{EvaluationError, Label, ProjectiveError, ProjectivePoint, STANDARD_PRECISION};
+use crate::{
+    ComplexCoordinate, EvaluationError, Label, ProjectiveError, ProjectiveLine, ProjectivePoint,
+    STANDARD_PRECISION,
+};
 use std::collections::BTreeMap;
 
 mod basic;
@@ -90,7 +93,9 @@ impl Construction {
                 ObjectDefinition::Intersection { .. }
                     | ObjectDefinition::RemainingIntersection { .. }
                     | ObjectDefinition::TangentFromPoint { .. }
-                    | ObjectDefinition::CommonTangent { .. },
+                    | ObjectDefinition::CommonTangent { .. }
+                    | ObjectDefinition::RemainingTangentFromPoint { .. }
+                    | ObjectDefinition::RemainingCommonTangent { .. },
             )
         }) && let Ok((_, branches)) = self.evaluate_with_branches()
         {
@@ -114,6 +119,11 @@ impl Construction {
                         first: a,
                         second: b,
                         ..
+                    }
+                    | ObjectDefinition::RemainingCommonTangent {
+                        first: a,
+                        second: b,
+                        ..
                     } if (a == first && b == second) || (a == second && b == first),
                 )
             })
@@ -123,6 +133,11 @@ impl Construction {
                 matches!(
                     definition,
                     ObjectDefinition::TangentFromPoint {
+                        point: saved_point,
+                        conic: saved_conic,
+                        ..
+                    }
+                    | ObjectDefinition::RemainingTangentFromPoint {
                         point: saved_point,
                         conic: saved_conic,
                         ..
@@ -206,7 +221,9 @@ impl Construction {
             | ObjectDefinition::TangentPoint { .. }
             | ObjectDefinition::TangentFromPoint { .. }
             | ObjectDefinition::TangentAtPoint { .. }
-            | ObjectDefinition::CommonTangent { .. } => {
+            | ObjectDefinition::CommonTangent { .. }
+            | ObjectDefinition::RemainingTangentFromPoint { .. }
+            | ObjectDefinition::RemainingCommonTangent { .. } => {
                 self.evaluate_conic_or_tangent(label, definition, context)
             }
             ObjectDefinition::CircularArc { .. }
@@ -580,9 +597,165 @@ impl Construction {
                     *index,
                 )
             }
+            ObjectDefinition::RemainingTangentFromPoint {
+                point,
+                conic,
+                excluded,
+                index,
+            } => {
+                let point_label = point;
+                let conic_label = conic;
+                let point = self.point_dependency(label, point_label, context)?;
+                let conic = self.conic_dependency(label, conic_label, context)?;
+                let candidates = point_tangent::stable_point_tangent_candidates(
+                    label,
+                    point_label,
+                    conic_label,
+                    point,
+                    &conic,
+                    context,
+                )?;
+                (
+                    self.remaining_tangent_slots(label, candidates, excluded, context)?
+                        .into_iter()
+                        .map(Some)
+                        .collect(),
+                    *index,
+                )
+            }
+            ObjectDefinition::RemainingCommonTangent {
+                first: first_label,
+                second: second_label,
+                excluded,
+                index,
+            } => {
+                let first = self.conic_dependency(label, first_label, context)?;
+                let second = self.conic_dependency(label, second_label, context)?;
+                let candidates = common_tangent::stable_common_tangent_candidates(
+                    label,
+                    first_label,
+                    second_label,
+                    &first,
+                    &second,
+                    context,
+                )?;
+                (
+                    self.remaining_tangent_slots(label, candidates, excluded, context)?
+                        .into_iter()
+                        .map(Some)
+                        .collect(),
+                    *index,
+                )
+            }
             _ => unreachable!("evaluate_tangent receives only tangent definitions"),
         };
         select_tangent_candidate(label, &candidates, index).map(GeometricObject::Line)
+    }
+
+    /// Returns point/conic tangent slots after consuming excluded tangent
+    /// lines by nearest stable candidate occurrence.
+    ///
+    /// The returned indices are one-based positions in the remaining view.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvaluationError`] when a dependency is undefined, is not a
+    /// supporting line, or an exclusion has no remaining candidate.
+    pub fn remaining_tangent_candidates(
+        &self,
+        point: &Label,
+        conic: &Label,
+        excluded: &[Label],
+    ) -> Result<Vec<(u32, ProjectiveLine)>, EvaluationError> {
+        let mut context = self.evaluation_context();
+        let point_value = self.point_dependency(point, point, &mut context)?;
+        let conic_value = self.conic_dependency(point, conic, &mut context)?;
+        let candidates = point_tangent::stable_point_tangent_candidates(
+            point,
+            point,
+            conic,
+            point_value,
+            &conic_value,
+            &mut context,
+        )?;
+        self.remaining_tangent_slots(point, candidates, excluded, &mut context)
+            .map(|slots| {
+                slots
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, line)| (u32::try_from(index + 1).unwrap_or(u32::MAX), line))
+                    .collect()
+            })
+    }
+
+    /// Returns common-tangent slots after consuming excluded tangent lines by
+    /// nearest stable candidate occurrence.
+    ///
+    /// The returned indices are one-based positions in the remaining view.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EvaluationError`] when a dependency is undefined, is not a
+    /// supporting line, or an exclusion has no remaining candidate.
+    pub fn remaining_common_tangent_candidates(
+        &self,
+        first: &Label,
+        second: &Label,
+        excluded: &[Label],
+    ) -> Result<Vec<(u32, ProjectiveLine)>, EvaluationError> {
+        let mut context = self.evaluation_context();
+        let first_value = self.conic_dependency(first, first, &mut context)?;
+        let second_value = self.conic_dependency(first, second, &mut context)?;
+        let candidates = common_tangent::stable_common_tangent_candidates(
+            first,
+            first,
+            second,
+            &first_value,
+            &second_value,
+            &mut context,
+        )?;
+        self.remaining_tangent_slots(first, candidates, excluded, &mut context)
+            .map(|slots| {
+                slots
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, line)| (u32::try_from(index + 1).unwrap_or(u32::MAX), line))
+                    .collect()
+            })
+    }
+
+    /// Removes the nearest stable tangent occurrence for each excluded line.
+    fn remaining_tangent_slots(
+        &self,
+        label: &Label,
+        candidates: Vec<Option<ProjectiveLine>>,
+        excluded: &[Label],
+        context: &mut EvaluationContext,
+    ) -> Result<Vec<ProjectiveLine>, EvaluationError> {
+        let mut remaining: Vec<_> = candidates.into_iter().flatten().collect();
+        for dependency in excluded {
+            let line = self
+                .supporting_locus_dependency(label, dependency, context)?
+                .line()
+                .map_err(|source| projective_error(label, source))?;
+            let Some(index) = remaining
+                .iter()
+                .enumerate()
+                .min_by(|(left_index, left), (right_index, right)| {
+                    tangent_distance(line, **left)
+                        .total_cmp(&tangent_distance(line, **right))
+                        .then_with(|| left_index.cmp(right_index))
+                })
+                .map(|(index, _)| index)
+            else {
+                return Err(projective_error(
+                    label,
+                    ProjectiveError::IntersectionBranchMissing,
+                ));
+            };
+            remaining.remove(index);
+        }
+        Ok(remaining)
     }
 
     /// Evaluates the conic through two foci and a point.
@@ -1068,6 +1241,30 @@ fn select_tangent_candidate(
         label,
         ProjectiveError::IntersectionBranchMissing,
     ))
+}
+
+/// Returns the phase-invariant distance between two projective dual lines.
+fn tangent_distance(first: ProjectiveLine, second: ProjectiveLine) -> f64 {
+    let Some(first) = normalized_line_coordinates(first) else {
+        return f64::INFINITY;
+    };
+    let Some(second) = normalized_line_coordinates(second) else {
+        return f64::INFINITY;
+    };
+    let first_norm: f64 = first.iter().map(ComplexCoordinate::norm_sqr).sum();
+    let second_norm: f64 = second.iter().map(ComplexCoordinate::norm_sqr).sum();
+    let minors = [
+        first[0] * second[1] - first[1] * second[0],
+        first[0] * second[2] - first[2] * second[0],
+        first[1] * second[2] - first[2] * second[1],
+    ];
+    (minors.iter().map(ComplexCoordinate::norm_sqr).sum::<f64>() / (first_norm * second_norm))
+        .clamp(0.0, 1.0)
+}
+
+fn normalized_line_coordinates(line: ProjectiveLine) -> Option<[ComplexCoordinate; 3]> {
+    let [a, b, c] = line.coefficients();
+    ProjectivePoint::new(a, b, c).ok()?.normalized_coordinates()
 }
 
 fn dependency_error(label: &Label, dependency: &Label, error: EvaluationError) -> EvaluationError {

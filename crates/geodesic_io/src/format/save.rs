@@ -303,9 +303,10 @@ fn definition_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
         ObjectDefinition::CircularArc { .. }
         | ObjectDefinition::CircularSector { .. }
         | ObjectDefinition::Semicircle { .. } => curve_dependencies(definition),
-        ObjectDefinition::RemainingIntersection { .. } | ObjectDefinition::Transformed { .. } => {
-            compound_dependencies(definition)
-        }
+        ObjectDefinition::RemainingIntersection { .. }
+        | ObjectDefinition::RemainingTangentFromPoint { .. }
+        | ObjectDefinition::RemainingCommonTangent { .. }
+        | ObjectDefinition::Transformed { .. } => compound_dependencies(definition),
     }
 }
 
@@ -426,8 +427,24 @@ fn compound_dependencies(definition: &ObjectDefinition) -> BTreeSet<Label> {
             second,
             excluded,
             ..
+        }
+        | ObjectDefinition::RemainingCommonTangent {
+            first,
+            second,
+            excluded,
+            ..
         } => {
             let mut dependencies = label_set(&[first, second]);
+            dependencies.extend(excluded.iter().cloned());
+            dependencies
+        }
+        ObjectDefinition::RemainingTangentFromPoint {
+            point,
+            conic,
+            excluded,
+            ..
+        } => {
+            let mut dependencies = label_set(&[point, conic]);
             dependencies.extend(excluded.iter().cloned());
             dependencies
         }
@@ -461,6 +478,8 @@ fn write_definition(output: &mut String, label: &Label, definition: &ObjectDefin
         }
         ObjectDefinition::Transformed { .. }
         | ObjectDefinition::RemainingIntersection { .. }
+        | ObjectDefinition::RemainingTangentFromPoint { .. }
+        | ObjectDefinition::RemainingCommonTangent { .. }
         | ObjectDefinition::PointOnLocus { .. }
         | ObjectDefinition::LineAngleBisector { .. } => {
             write_special(output, label, definition);
@@ -599,6 +618,36 @@ fn write_special(output: &mut String, label: &Label, definition: &ObjectDefiniti
             let _ = write!(
                 output,
                 " (intersection_remaining {label} {first} {second} {index}",
+            );
+            for excluded in excluded {
+                let _ = write!(output, " {excluded}");
+            }
+            output.push(')');
+        }
+        ObjectDefinition::RemainingTangentFromPoint {
+            point,
+            conic,
+            excluded,
+            index,
+        } => {
+            let _ = write!(
+                output,
+                " (tangent_remaining {label} {point} {conic} {index}",
+            );
+            for excluded in excluded {
+                let _ = write!(output, " {excluded}");
+            }
+            output.push(')');
+        }
+        ObjectDefinition::RemainingCommonTangent {
+            first,
+            second,
+            excluded,
+            index,
+        } => {
+            let _ = write!(
+                output,
+                " (common_tangent_remaining {label} {first} {second} {index}",
             );
             for excluded in excluded {
                 let _ = write!(output, " {excluded}");

@@ -44,9 +44,10 @@ pub(super) fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Lab
         ObjectDefinition::CircularArc { .. }
         | ObjectDefinition::CircularSector { .. }
         | ObjectDefinition::Semicircle { .. } => curve_dependencies(definition),
-        ObjectDefinition::RemainingIntersection { .. } | ObjectDefinition::Transformed { .. } => {
-            compound_dependencies(definition)
-        }
+        ObjectDefinition::RemainingIntersection { .. }
+        | ObjectDefinition::RemainingTangentFromPoint { .. }
+        | ObjectDefinition::RemainingCommonTangent { .. }
+        | ObjectDefinition::Transformed { .. } => compound_dependencies(definition),
     }
 }
 
@@ -170,6 +171,26 @@ fn compound_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
             dependencies.extend(excluded);
             dependencies
         }
+        ObjectDefinition::RemainingTangentFromPoint {
+            point,
+            conic,
+            excluded,
+            ..
+        } => {
+            let mut dependencies = vec![point, conic];
+            dependencies.extend(excluded);
+            dependencies
+        }
+        ObjectDefinition::RemainingCommonTangent {
+            first,
+            second,
+            excluded,
+            ..
+        } => {
+            let mut dependencies = vec![first, second];
+            dependencies.extend(excluded);
+            dependencies
+        }
         ObjectDefinition::Transformed { object, transform } => {
             let mut dependencies = vec![object];
             dependencies.extend(transform.dependencies());
@@ -202,6 +223,8 @@ pub(super) fn is_supporting_line(definition: &ObjectDefinition) -> bool {
             | ObjectDefinition::TangentAtPoint { .. }
             | ObjectDefinition::TangentFromPoint { .. }
             | ObjectDefinition::CommonTangent { .. }
+            | ObjectDefinition::RemainingTangentFromPoint { .. }
+            | ObjectDefinition::RemainingCommonTangent { .. }
             | ObjectDefinition::Segment { .. }
             | ObjectDefinition::Ray { .. },
     )

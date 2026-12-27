@@ -176,6 +176,9 @@ fn check_form_version(head: Option<&str>, version: i64) -> Result<(), ProjectErr
         Some("tangent" | "tangent_from_point" | "common_tangent" | "mark_tangency") => {
             (16, "tangent forms require schema version 16")
         }
+        Some("tangent_remaining" | "common_tangent_remaining") => {
+            (22, "remaining tangent forms require schema version 22")
+        }
         Some("pole" | "polar" | "tangent_point") => (
             18,
             "pole, polar, and tangent point forms require schema version 18",
@@ -437,6 +440,9 @@ fn load_form(project: &mut Project, form: &[lexpr::Value]) -> Result<(), Project
         | "line_angle_bisectors" => load_through_or_bisector(project, name, form),
         "intersection" => load_intersection(project, form),
         "intersection_remaining" => load_remaining_intersection(project, form),
+        "tangent_remaining" | "common_tangent_remaining" => {
+            load_remaining_tangent(project, name, form)
+        }
         "point_on_locus"
         | "point_on_locus_complex"
         | "circle_center_point"
@@ -702,6 +708,46 @@ fn load_remaining_intersection(
             index,
         },
     )
+}
+
+fn load_remaining_tangent(
+    project: &mut Project,
+    name: &str,
+    form: &[lexpr::Value],
+) -> Result<(), ProjectError> {
+    if form.len() < 5 {
+        return Err(ProjectError::Invalid(format!(
+            "{name} requires at least four arguments",
+        )));
+    }
+    let index = u32::try_from(integer(&form[4])?)
+        .map_err(|_| ProjectError::Invalid(format!("{name} index must be a positive integer")))?;
+    let excluded = form[5..]
+        .iter()
+        .map(|value| {
+            Label::parse(symbol(value)?)
+                .map_err(|error| error.to_string())
+                .map_err(ProjectError::Invalid)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let command = match name {
+        "tangent_remaining" => GeoCommand::AddRemainingTangentFromPoint {
+            label: parse_label(form, 1)?,
+            point: parse_label(form, 2)?,
+            conic: parse_label(form, 3)?,
+            excluded,
+            index,
+        },
+        "common_tangent_remaining" => GeoCommand::AddRemainingCommonTangent {
+            label: parse_label(form, 1)?,
+            first: parse_label(form, 2)?,
+            second: parse_label(form, 3)?,
+            excluded,
+            index,
+        },
+        _ => return Err(unknown_form(name)),
+    };
+    apply(project, command)
 }
 
 fn load_locus_or_circle(

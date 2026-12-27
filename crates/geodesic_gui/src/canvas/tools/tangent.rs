@@ -133,6 +133,11 @@ fn create_tangent_pair(state: &mut GuiState, first: &Label, second: &Label) {
 
 /// Creates every unmarked canonical tangent slot, retaining complex slots.
 pub(super) fn create_all_tangents(state: &mut GuiState, point: &Label, conic: &Label) {
+    let exclusions = marked_tangent_exclusions(&state.project, point, conic);
+    if !exclusions.is_empty() {
+        create_all_remaining_tangents(state, point, conic, exclusions);
+        return;
+    }
     let Ok(snapshot) = state.project.construction.evaluate() else {
         "error: unable to evaluate the construction".clone_into(&mut state.message);
         return;
@@ -165,8 +170,69 @@ pub(super) fn create_all_tangents(state: &mut GuiState, point: &Label, conic: &L
     apply_tangent_slots(state, &labels, slots, point, conic);
 }
 
+/// Creates every tangent slot after consuming the marked point/conic tangents.
+fn create_all_remaining_tangents(
+    state: &mut GuiState,
+    point: &Label,
+    conic: &Label,
+    excluded: Vec<Label>,
+) {
+    let slots = match state
+        .project
+        .construction
+        .remaining_tangent_candidates(point, conic, &excluded)
+    {
+        Ok(slots) => slots,
+        Err(error) => {
+            state.message = format!("error: {error}");
+            return;
+        }
+    };
+    if slots.is_empty() {
+        "all tangents already exist".clone_into(&mut state.message);
+        return;
+    }
+    let Some(labels) = next_tool_labels(
+        &state.project.construction,
+        ActiveTool::Tangent,
+        u32::try_from(slots.len()).unwrap_or(u32::MAX),
+    ) else {
+        "error: unable to create object labels".clone_into(&mut state.message);
+        return;
+    };
+    let commands = labels.iter().zip(slots).map(|(label, (index, _))| {
+        GeoCommand::AddRemainingTangentFromPoint {
+            label: label.clone(),
+            point: point.clone(),
+            conic: conic.clone(),
+            excluded: excluded.clone(),
+            index,
+        }
+    });
+    match state.project.construction.apply_batch(commands) {
+        Ok(()) => {
+            state.select_many(labels.iter().cloned());
+            state.message = format!(
+                "created tangents {}",
+                labels
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+            state.sync_lisp_draft();
+        }
+        Err(error) => state.message = format!("error: {error}"),
+    }
+}
+
 /// Creates every missing canonical common-tangent slot.
 pub(super) fn create_all_common_tangents(state: &mut GuiState, first: &Label, second: &Label) {
+    let exclusions = marked_common_tangent_exclusions(&state.project, first, second);
+    if !exclusions.is_empty() {
+        create_all_remaining_common_tangents(state, first, second, exclusions);
+        return;
+    }
     let Ok(snapshot) = state.project.construction.evaluate() else {
         "error: unable to evaluate the construction".clone_into(&mut state.message);
         return;
@@ -197,6 +263,63 @@ pub(super) fn create_all_common_tangents(state: &mut GuiState, first: &Label, se
         return;
     };
     apply_common_tangent_slots(state, &labels, slots, first, second);
+}
+
+/// Creates every common tangent after consuming lines marked on both conics.
+fn create_all_remaining_common_tangents(
+    state: &mut GuiState,
+    first: &Label,
+    second: &Label,
+    excluded: Vec<Label>,
+) {
+    let slots = match state
+        .project
+        .construction
+        .remaining_common_tangent_candidates(first, second, &excluded)
+    {
+        Ok(slots) => slots,
+        Err(error) => {
+            state.message = format!("error: {error}");
+            return;
+        }
+    };
+    if slots.is_empty() {
+        "all common tangents already exist".clone_into(&mut state.message);
+        return;
+    }
+    let Some(labels) = next_tool_labels(
+        &state.project.construction,
+        ActiveTool::Tangent,
+        u32::try_from(slots.len()).unwrap_or(u32::MAX),
+    ) else {
+        "error: unable to create object labels".clone_into(&mut state.message);
+        return;
+    };
+    let commands =
+        labels.iter().zip(slots).map(
+            |(label, (index, _))| GeoCommand::AddRemainingCommonTangent {
+                label: label.clone(),
+                first: first.clone(),
+                second: second.clone(),
+                excluded: excluded.clone(),
+                index,
+            },
+        );
+    match state.project.construction.apply_batch(commands) {
+        Ok(()) => {
+            state.select_many(labels.iter().cloned());
+            state.message = format!(
+                "created tangents {}",
+                labels
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+            state.sync_lisp_draft();
+        }
+        Err(error) => state.message = format!("error: {error}"),
+    }
 }
 
 fn apply_common_tangent_slots(
@@ -240,9 +363,23 @@ pub(super) fn remove_marked_common_tangent_slots(
     first: &Label,
     second: &Label,
 ) -> Result<(), String> {
+    let marked_lines = marked_common_tangent_exclusions(project, first, second)
+        .into_iter()
+        .filter_map(|tangent| match snapshot.object(&tangent) {
+            Some(GeometricObject::Line(line)) => Some(line),
+            _ => None,
+        });
+    consume_marked_tangent_occurrences(slots, marked_lines)
+}
+
+pub(super) fn marked_common_tangent_exclusions(
+    project: &crate::geodesic_document::Project,
+    first: &Label,
+    second: &Label,
+) -> Vec<Label> {
     let marks = crate::geodesic_document::merged_marks(project);
     let mut seen = std::collections::BTreeSet::new();
-    let marked_lines = marks
+    marks
         .keys()
         .filter_map(|relation| {
             let crate::geodesic_document::MarkRelation::Tangency { tangent, conic } = relation
@@ -255,13 +392,10 @@ pub(super) fn remove_marked_common_tangent_slots(
             let other = if conic == first { second } else { first };
             let counterpart =
                 crate::geodesic_document::MarkRelation::tangency(tangent.clone(), other.clone());
-            (marks.contains_key(&counterpart) && seen.insert(tangent.clone())).then_some(tangent)
+            (marks.contains_key(&counterpart) && seen.insert(tangent.clone()))
+                .then_some(tangent.clone())
         })
-        .filter_map(|tangent| match snapshot.object(tangent) {
-            Some(GeometricObject::Line(line)) => Some(line),
-            _ => None,
-        });
-    consume_marked_tangent_occurrences(slots, marked_lines)
+        .collect()
 }
 
 pub(super) fn point_has_conic_incidence_mark(
@@ -361,29 +495,39 @@ pub(super) fn remove_marked_tangent_slots(
     point: &Label,
     conic: &Label,
 ) -> Result<(), String> {
-    let marks = crate::geodesic_document::merged_marks(project);
-    let marked_lines = marks.keys().filter_map(|relation| {
-        let crate::geodesic_document::MarkRelation::Tangency {
-            tangent,
-            conic: marked_conic,
-        } = relation
-        else {
-            return None;
-        };
-        if marked_conic != conic {
-            return None;
-        }
-        let incidence =
-            crate::geodesic_document::MarkRelation::incidence(tangent.clone(), point.clone());
-        if !marks.contains_key(&incidence) {
-            return None;
-        }
-        match snapshot.object(tangent) {
+    let marked_lines = marked_tangent_exclusions(project, point, conic)
+        .into_iter()
+        .filter_map(|tangent| match snapshot.object(&tangent) {
             Some(GeometricObject::Line(line)) => Some(line),
             _ => None,
-        }
-    });
+        });
     consume_marked_tangent_occurrences(slots, marked_lines)
+}
+
+pub(super) fn marked_tangent_exclusions(
+    project: &crate::geodesic_document::Project,
+    point: &Label,
+    conic: &Label,
+) -> Vec<Label> {
+    let marks = crate::geodesic_document::merged_marks(project);
+    marks
+        .keys()
+        .filter_map(|relation| {
+            let crate::geodesic_document::MarkRelation::Tangency {
+                tangent,
+                conic: marked_conic,
+            } = relation
+            else {
+                return None;
+            };
+            if marked_conic != conic {
+                return None;
+            }
+            let incidence =
+                crate::geodesic_document::MarkRelation::incidence(tangent.clone(), point.clone());
+            marks.contains_key(&incidence).then_some(tangent.clone())
+        })
+        .collect()
 }
 
 fn consume_marked_tangent_occurrences(
@@ -668,7 +812,7 @@ mod tests {
                 .definitions()
                 .filter(|(_, definition)| matches!(
                     definition,
-                    ObjectDefinition::TangentFromPoint { .. }
+                    ObjectDefinition::RemainingTangentFromPoint { .. }
                 ))
                 .count(),
             1,
@@ -704,6 +848,41 @@ mod tests {
                 ))
                 .count(),
             4,
+        );
+    }
+
+    #[test]
+    fn tangent_tool_dispatches_common_marks_to_remaining_definitions() {
+        let mut state = GuiState::default();
+        state.replace_project(
+            crate::geodesic_io::load(
+                "(geodesic 22 \
+                 (point O1 -3 0) (point A1 -2 0) \
+                 (point O2 3 0) (point A2 4 0) \
+                 (circle_center_point c1 O1 A1) \
+                 (circle_center_point c2 O2 A2) \
+                 (line marked 0 1 -1) \
+                 (mark_tangency marked c1 ignored) \
+                 (mark_tangency marked c2 ignored))",
+            )
+            .expect("project"),
+        );
+        let first = Label::parse("c1").expect("first conic");
+        let second = Label::parse("c2").expect("second conic");
+
+        create_all_common_tangents(&mut state, &first, &second);
+
+        assert_eq!(
+            state
+                .project
+                .construction
+                .definitions()
+                .filter(|(_, definition)| matches!(
+                    definition,
+                    ObjectDefinition::RemainingCommonTangent { .. }
+                ))
+                .count(),
+            3,
         );
     }
 

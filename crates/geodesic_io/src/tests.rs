@@ -495,6 +495,60 @@ fn common_tangent_forms_validate_schema_and_indices() {
     );
 }
 
+#[test]
+fn remaining_tangent_forms_round_trip_with_exclusions() {
+    let source = format!(
+        "(geodesic {} \
+          (point O 0 0) (point A 1 0) (point P 2 0) \
+          (circle_center_point circle O A) \
+          (line marked 0.5 0.8660254037844386 -1) \
+          (tangent_remaining remaining P circle 1 marked))",
+        crate::SCHEMA_VERSION,
+    );
+    let project = load(&source).expect("remaining tangent project");
+    assert!(matches!(
+        project
+            .construction
+            .evaluate()
+            .expect("evaluation")
+            .object(&Label::parse("remaining").expect("label")),
+        Some(geodesic_core::GeometricObject::Line(_))
+    ));
+    let saved = save(&project);
+    assert!(saved.contains("(tangent_remaining remaining P circle 1 marked)"));
+    assert!(load(&saved).is_ok());
+    assert!(
+        load(&source.replace(
+            &format!("(geodesic {}", crate::SCHEMA_VERSION),
+            "(geodesic 21"
+        ))
+        .is_err()
+    );
+
+    let common_source = format!(
+        "(geodesic {} \
+          (point O1 -3 0) (point A1 -2 0) \
+          (point O2 3 0) (point A2 4 0) \
+          (circle_center_point first O1 A1) \
+          (circle_center_point second O2 A2) \
+          (line marked 0 1 -1) \
+          (common_tangent_remaining remaining first second 1 marked))",
+        crate::SCHEMA_VERSION,
+    );
+    let common = load(&common_source).expect("remaining common tangent project");
+    assert!(matches!(
+        common
+            .construction
+            .evaluate()
+            .expect("evaluation")
+            .object(&Label::parse("remaining").expect("label")),
+        Some(geodesic_core::GeometricObject::Line(_))
+    ));
+    let saved = save(&common);
+    assert!(saved.contains("(common_tangent_remaining remaining first second 1 marked)"));
+    assert!(load(&saved).is_ok());
+}
+
 fn common_tangent_source(version: u32, second_x: f64) -> String {
     format!(
         "(geodesic {version} \
