@@ -27,6 +27,10 @@ opt-level = 3
 [workspace.lints.rust]
 unsafe_code = "warn"
 unreachable_pub = "warn"
+unexpected_cfgs = {
+    level = "warn",
+    check-cfg = ['cfg(dylint_lib, values("perfectionist"))'],
+}
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

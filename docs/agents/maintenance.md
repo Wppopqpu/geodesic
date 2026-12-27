@@ -97,6 +97,49 @@ once:
 cargo install cargo-dylint dylint-link
 ```
 
+### Perfectionist suppressions
+
+The `perfectionist` lint namespace is registered only when Dylint builds the
+crate with its nightly driver. Stable `rustc` must therefore see these
+attributes through `cfg_attr`; registering the tool unconditionally would fail
+ordinary Cargo checks.
+
+Every crate root that uses a `perfectionist` attribute must declare the tool
+under the same condition:
+
+```rust
+#![cfg_attr(dylint_lib = "perfectionist", feature(register_tool))]
+#![cfg_attr(dylint_lib = "perfectionist", register_tool(perfectionist))]
+```
+
+Use `expect` for a known, intentional finding that should become visible again
+if the code no longer triggers the lint:
+
+```rust
+#[cfg_attr(
+    dylint_lib = "perfectionist",
+    expect(perfectionist::some_lint, reason = "project convention")
+)]
+fn example() {}
+```
+
+Use `allow` when the exception is deliberately broader or conditional and the
+lint is not expected to become stale:
+
+```rust
+#[cfg_attr(
+    dylint_lib = "perfectionist",
+    allow(perfectionist::some_lint, reason = "project convention")
+)]
+fn example() {}
+```
+
+The workspace `unexpected_cfgs` check-cfg declaration recognizes
+`dylint_lib = "perfectionist"` during stable checks. Prefer the narrowest
+attribute and state the concrete project convention in its `reason`. Disable a
+rule globally in `dylint.toml` only when it is unsuitable throughout the
+workspace; global disables require a comment describing that convention.
+
 ## Unified quality gate
 
 Run the complete host-side Rust and Android cross-check gate serially from any
