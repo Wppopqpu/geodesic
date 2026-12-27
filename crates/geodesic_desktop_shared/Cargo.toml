@@ -1,6 +1,6 @@
 [package]
 name = "geodesic_desktop_shared"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Desktop Rust dylib containing the shared Geodesic application crates"
 
