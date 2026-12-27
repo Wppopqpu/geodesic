@@ -1,0 +1,7 @@
+# Quiet workspace checks for local iteration.
+[alias]
+qfmt = ["fmt", "--quiet", "--all", "--check"]
+qcheck = ["check", "--quiet", "--workspace", "--all-targets"]
+qtest = ["test", "--quiet", "--workspace"]
+qclippy = ["clippy", "--quiet", "--workspace", "--all-targets"]
+qdylint = ["dylint", "--quiet", "--all", "--", "--all-targets"]

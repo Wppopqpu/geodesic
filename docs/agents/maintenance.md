@@ -27,15 +27,24 @@ export JAVA_HOME=/usr/lib/jvm/java-21-openjdk
 ## Desktop commands
 
 ```bash
-cargo fmt --check
-cargo clippy --workspace --all-targets
-cargo test --workspace
+cargo qfmt
+cargo qcheck
+cargo qclippy
+cargo qtest
+cargo qdylint
 cargo run -p geodesic_gui
 cargo run -p geodesic_cli -- --help
 ```
 
 GUI tests run headless. `render_tests::capture_canvas_paths` is ignored because
 it needs a display and GPU.
+
+The project-local `.cargo/config.toml` defines the `q*` aliases above. They are
+the required commands for ordinary agent iteration: successful Cargo progress
+stays quiet and failures remain visible. `qtest` may still print the test
+harness summary because Cargo aliases cannot redirect process output. Use the
+underlying command only when a package-specific filter or diagnostic output is
+required.
 
 ## Linux desktop directory
 
@@ -78,7 +87,7 @@ is intentionally required. The destination must not already exist.
 
 ## Dylint
 
-`cargo dylint --all -- --all-targets` runs the perfectionist lints configured in
+`cargo qdylint` runs the perfectionist lints configured in
 `dylint.toml`. It uses a pinned nightly rustc driver rather than the stable
 toolchain, so its artifacts live in a separate Cargo cache and the first run
 compiles the workspace again; later runs are incremental. Install the tools
@@ -100,8 +109,10 @@ scripts/quality-gate.sh
 The script runs Rust formatting, Clippy, workspace tests, Dylint, Android Java
 debug unit tests (including Java compilation), and the arm64/API 26
 `cargo ndk check`. It keeps the default `rustc-wrapper` and network settings,
-and does not use offline mode. By default it prints phase summaries and all
-warnings or errors; set `QUALITY_GATE_VERBOSE=1` to show raw command output.
+and does not use offline mode. It deliberately invokes the underlying Cargo
+commands instead of the quiet `q*` aliases so warnings can be counted and
+reported. By default it prints phase summaries and all warnings or errors; set
+`QUALITY_GATE_VERBOSE=1` to show raw command output.
 Any Clippy or Dylint warning makes the gate fail and prints an explicit warning
 cleanup instruction, even when the underlying command exits zero. Failures
 print the complete log for the failed phase.

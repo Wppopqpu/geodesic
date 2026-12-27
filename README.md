@@ -93,9 +93,15 @@ Requires a stable Rust toolchain (edition 2024).
 ```bash
 cargo run -p geodesic_gui      # desktop application
 cargo run -p geodesic_cli -- --help
-cargo test --workspace
-cargo dylint --all -- --all-targets   # extra lints (dylint + perfectionist)
+cargo qtest
+cargo qclippy
+cargo qdylint                       # extra lints (dylint + perfectionist)
 ```
+
+For ordinary local checks, use the project-local aliases `qfmt`, `qcheck`,
+`qclippy`, `qtest`, and `qdylint`; `qtest` reduces Cargo progress output but
+retains the test summary. The complete quality gate uses the underlying
+commands to preserve warning and error capture.
 
 ### Android
 

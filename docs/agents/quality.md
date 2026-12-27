@@ -23,9 +23,11 @@
   complete gate. Clippy and Dylint warnings are gate failures: clean every
   warning and rerun the gate instead of treating exit code zero as clean.
   Add relevant integration and golden tests as required.
-- Delegate work with targeted checks while iterating (`cargo check -p <crate>`,
-  `cargo test -p <crate>`, formatting of touched files) and the full gate suite
-  once at the end of each delegated task, never repeatedly on every iteration.
+- Delegate work with the quiet workspace aliases (`cargo qcheck`, `cargo qtest`,
+  `cargo qclippy`, `cargo qdylint`, and `cargo qfmt`) while iterating. Use an
+  underlying command only when a package-specific filter or diagnostic output
+  is required. Run the full gate suite once at the end of each delegated task,
+  never repeatedly on every iteration.
 - Keep `dylint.toml` honest: a disabled perfectionist rule needs a comment
   stating the project convention it conflicts with.
 

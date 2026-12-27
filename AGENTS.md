@@ -51,16 +51,24 @@ to change:
 ## Quick Commands
 
 ```bash
-cargo fmt --check
-cargo clippy --workspace --all-targets
-cargo test --workspace
+cargo qfmt
+cargo qcheck
+cargo qclippy
+cargo qtest
+cargo qdylint
 cargo run -p geodesic_gui      # desktop application
 scripts/android.sh build      # Android APK
 scripts/android.sh run        # install and launch on the tablet
 ```
 
-See [docs/agents/maintenance.md](docs/agents/maintenance.md) for the environment
-variables and Android toolchain details behind these commands.
+Use the project-local Cargo aliases for normal agent iteration. They suppress
+successful Cargo progress while preserving failures; `qtest` may still show the
+test harness summary. The complete quality gate intentionally invokes the
+underlying commands so it can capture and report every warning and error.
+
+See [docs/agents/maintenance.md](docs/agents/maintenance.md) for the alias
+definitions, environment variables, and Android toolchain details behind these
+commands.
 
 ## Agent Rules
 
