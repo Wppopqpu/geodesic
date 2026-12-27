@@ -27,6 +27,15 @@ pub(crate) struct IncidenceCandidate {
     pub(crate) origin: Option<MarkOrigin>,
 }
 
+/// One line/conic pair the marking tool can show or mark.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TangencyCandidate {
+    pub(crate) tangent: Label,
+    pub(crate) conic: Label,
+    /// `None` means the numeric tangency exists but has no mark yet.
+    pub(crate) origin: Option<MarkOrigin>,
+}
+
 /// Whether a label evaluates to a filled polygon.
 ///
 /// Polygons are excluded from the Mark tool in either role, while other
@@ -75,6 +84,40 @@ pub(crate) fn incidence_candidates(
         .collect()
 }
 
+/// Every recorded mark plus every numerically tangent visible line/conic pair.
+pub(crate) fn tangency_candidates(
+    project: &Project,
+    snapshot: &GeometrySnapshot,
+) -> Vec<TangencyCandidate> {
+    let mut candidates = explicit_tangency_candidates(project, snapshot);
+    for (tangent_label, tangent) in snapshot.iter() {
+        if !matches!(tangent, GeometricObject::Line(_))
+            || !usable_mark_label(project, snapshot, tangent_label)
+        {
+            continue;
+        }
+        for (conic_label, conic) in snapshot.iter() {
+            if !matches!(conic, GeometricObject::Conic(_))
+                || !usable_mark_label(project, snapshot, conic_label)
+                || !is_tangent(snapshot, tangent_label, conic_label)
+            {
+                continue;
+            }
+            candidates
+                .entry((tangent_label.clone(), conic_label.clone()))
+                .or_insert(None);
+        }
+    }
+    candidates
+        .into_iter()
+        .map(|((tangent, conic), origin)| TangencyCandidate {
+            tangent,
+            conic,
+            origin,
+        })
+        .collect()
+}
+
 fn explicit_incidence_candidates(
     project: &Project,
     snapshot: &GeometrySnapshot,
@@ -92,6 +135,28 @@ fn explicit_incidence_candidates(
             } else {
                 None
             }
+        })
+        .collect()
+}
+
+fn explicit_tangency_candidates(
+    project: &Project,
+    snapshot: &GeometrySnapshot,
+) -> BTreeMap<(Label, Label), Option<MarkOrigin>> {
+    merged_marks(project)
+        .into_iter()
+        .filter_map(|(relation, origin)| {
+            let MarkRelation::Tangency { tangent, conic } = relation else {
+                return None;
+            };
+            if !usable_mark_label(project, snapshot, &tangent)
+                || !usable_mark_label(project, snapshot, &conic)
+                || !matches!(snapshot.object(&tangent), Some(GeometricObject::Line(_)))
+                || !matches!(snapshot.object(&conic), Some(GeometricObject::Conic(_)))
+            {
+                return None;
+            }
+            Some(((tangent, conic), Some(origin)))
         })
         .collect()
 }
@@ -346,6 +411,22 @@ fn overlay_candidates(
         .collect()
 }
 
+/// Keeps only unmarked tangencies relevant to the pending line or conic.
+fn overlay_tangency_candidates(
+    candidates: Vec<TangencyCandidate>,
+    pending: Option<&MarkPending>,
+) -> Vec<TangencyCandidate> {
+    candidates
+        .into_iter()
+        .filter(|candidate| {
+            candidate.origin.is_none()
+                && pending.is_none_or(|pending| {
+                    candidate.tangent == pending.label || candidate.conic == pending.label
+                })
+        })
+        .collect()
+}
+
 /// Draws a pulsing color hint around points and trajectories that still have
 /// an unmarked incidence.
 pub(crate) fn paint_overlay(
@@ -400,6 +481,30 @@ pub(crate) fn paint_overlay(
         };
         let color = mark_highlight_color(&state.display_style(&label), pulse);
         hint_track(painter, &object, &hint.points, half, origin, scale, color);
+    }
+    let tangencies = overlay_tangency_candidates(
+        tangency_candidates(&state.project, snapshot),
+        state.mark_pending.as_ref(),
+    );
+    let mut tangent_labels = BTreeSet::new();
+    let mut conic_labels = BTreeSet::new();
+    for candidate in tangencies {
+        tangent_labels.insert(candidate.tangent);
+        conic_labels.insert(candidate.conic);
+    }
+    for label in tangent_labels {
+        let Some(GeometricObject::Line(line)) = snapshot.object(&label) else {
+            continue;
+        };
+        let color = mark_highlight_color(&state.display_style(&label), pulse);
+        hint_full_line(painter, line, half, origin, scale, color);
+    }
+    for label in conic_labels {
+        let Some(object) = snapshot.object(&label) else {
+            continue;
+        };
+        let color = mark_highlight_color(&state.display_style(&label), pulse);
+        hint_track(painter, &object, &[], half, origin, scale, color);
     }
 }
 
@@ -470,6 +575,42 @@ fn hint_marked_line(
         affine_to_screen(end, origin, scale),
         color,
     );
+}
+
+/// Hints the visible viewport span of an unbounded line without a marked point.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "The canvas is drawn in Bevy's f32 pixel coordinates."
+)]
+fn hint_full_line(
+    painter: &mut PathPainter,
+    line: crate::geodesic_core::ProjectiveLine,
+    half: Vec2,
+    origin: Vec2,
+    scale: f32,
+    color: Color,
+) {
+    if !matches!(line.renderability(), Renderability::Renderable(_))
+        || !scale.is_finite()
+        || scale <= 0.0
+    {
+        return;
+    }
+    let [a, b, c] = line.coefficients();
+    let scale = f64::from(scale);
+    let screen_c = (a.re * f64::from(origin.x) + b.re * f64::from(origin.y) + c.re) / scale;
+    let Some((start, end)) = super::view::clipped_line(
+        a.re as f32,
+        b.re as f32,
+        screen_c as f32,
+        -half.x,
+        half.x,
+        -half.y,
+        half.y,
+    ) else {
+        return;
+    };
+    hint_line(painter, start, end, color);
 }
 
 /// Hints the visible part of a ray.
@@ -580,7 +721,9 @@ fn hint_sector(painter: &mut PathPainter, center: Vec2, start: Vec2, end: Vec2, 
 
 #[cfg(test)]
 mod tests {
-    use super::{IncidenceCandidate, overlay_candidates};
+    use super::{
+        IncidenceCandidate, TangencyCandidate, overlay_candidates, overlay_tangency_candidates,
+    };
     use crate::geodesic_core::Label;
     use crate::geodesic_document::{MarkKey, MarkKind, MarkOrigin, MarkRelation};
     use crate::path_renderer::PathPainter;
@@ -598,6 +741,14 @@ mod tests {
                 track: label(track),
                 point: label(point),
             },
+            origin: marked.then_some(MarkOrigin::Explicit(MarkKind::Ordinary)),
+        }
+    }
+
+    fn tangency_candidate(tangent: &str, conic: &str, marked: bool) -> TangencyCandidate {
+        TangencyCandidate {
+            tangent: label(tangent),
+            conic: label(conic),
             origin: marked.then_some(MarkOrigin::Explicit(MarkKind::Ordinary)),
         }
     }
@@ -667,6 +818,43 @@ mod tests {
         let kept = overlay_candidates(candidates, None);
 
         assert_eq!(keys(&kept), vec![("t1", "A"), ("t1", "B"), ("t2", "A")]);
+    }
+
+    fn tangency_keys(candidates: &[TangencyCandidate]) -> Vec<(&str, &str)> {
+        candidates
+            .iter()
+            .map(|candidate| (candidate.tangent.as_str(), candidate.conic.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn tangency_overlay_keeps_only_unmarked_pairs() {
+        let candidates = vec![
+            tangency_candidate("t1", "c1", false),
+            tangency_candidate("t2", "c1", true),
+            tangency_candidate("t1", "c2", false),
+        ];
+        let pending = MarkPending {
+            label: label("c1"),
+            is_point: false,
+        };
+
+        let kept = overlay_tangency_candidates(candidates, Some(&pending));
+
+        assert_eq!(tangency_keys(&kept), vec![("t1", "c1")]);
+    }
+
+    #[test]
+    fn tangency_overlay_without_pending_keeps_all_unmarked_pairs() {
+        let candidates = vec![
+            tangency_candidate("t1", "c1", false),
+            tangency_candidate("t2", "c1", true),
+            tangency_candidate("t1", "c2", false),
+        ];
+
+        let kept = overlay_tangency_candidates(candidates, None);
+
+        assert_eq!(tangency_keys(&kept), vec![("t1", "c1"), ("t1", "c2")]);
     }
 
     #[test]
