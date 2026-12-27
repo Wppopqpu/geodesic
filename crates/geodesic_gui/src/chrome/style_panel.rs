@@ -679,9 +679,9 @@ fn mark_relation_text(relation: &crate::geodesic_document::MarkRelation, target:
         }
         crate::geodesic_document::MarkRelation::Tangency { tangent, conic } => {
             if tangent == target {
-                format!("{tangent} to {conic}")
+                format!("tangent to {conic}")
             } else {
-                format!("{tangent} tangent")
+                format!("tangent {tangent}")
             }
         }
     }
