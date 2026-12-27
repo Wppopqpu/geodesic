@@ -142,7 +142,11 @@ pub(crate) fn clamp_label_position(
 pub(crate) fn apply_theme(context: &egui::Context, system_theme: Option<WindowTheme>) {
     let mut visuals = match resolved_visuals(system_theme) {
         egui::Theme::Light => egui::Visuals::light(),
-        egui::Theme::Dark => egui::Visuals::dark(),
+        egui::Theme::Dark => {
+            let mut visuals = egui::Visuals::dark();
+            visuals.weak_text_color = Some(egui::Color32::from_gray(215));
+            visuals
+        }
     };
     let emphasis = egui_color(crate::geodesic_document::flandre::EMPHASIS);
     visuals.selection.bg_fill =
@@ -352,8 +356,8 @@ pub(crate) fn rgb(color: &str) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::{
-        canvas_palette, resolve_system_theme, resolved_visuals, set_system_theme_hint,
-        store_system_theme_hint, system_theme_hint, theme_from_desktop,
+        apply_theme, canvas_palette, egui_color, resolve_system_theme, resolved_visuals,
+        set_system_theme_hint, store_system_theme_hint, system_theme_hint, theme_from_desktop,
     };
     use bevy::window::WindowTheme;
     use bevy_egui::egui;
@@ -473,5 +477,34 @@ mod tests {
             egui::Theme::Light,
         );
         assert_eq!(resolved_visuals(None), egui::Theme::Light);
+    }
+
+    #[test]
+    fn dark_theme_uses_high_contrast_weak_text_and_keeps_selection_emphasis() {
+        let context = egui::Context::default();
+
+        apply_theme(&context, Some(WindowTheme::Dark));
+
+        let visuals = context.style_of(context.theme()).visuals.clone();
+        let emphasis = egui_color(crate::geodesic_document::flandre::EMPHASIS);
+        assert_eq!(visuals.weak_text_color, Some(egui::Color32::from_gray(215)));
+        assert_eq!(
+            visuals.selection.bg_fill,
+            egui::Color32::from_rgba_unmultiplied(emphasis.r(), emphasis.g(), emphasis.b(), 112),
+        );
+        assert_eq!(visuals.selection.stroke, egui::Stroke::new(1.5, emphasis));
+    }
+
+    #[test]
+    fn light_theme_keeps_the_default_weak_text_color() {
+        let context = egui::Context::default();
+        let expected = egui::Visuals::light().weak_text_color;
+
+        apply_theme(&context, Some(WindowTheme::Light));
+
+        assert_eq!(
+            context.style_of(context.theme()).visuals.weak_text_color,
+            expected,
+        );
     }
 }
