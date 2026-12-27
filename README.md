@@ -6,10 +6,23 @@ an egui interface, and targets desktop and Android tablets.
 
 ## Status
 
-Early development (`0.1.0`). The desktop application is usable; the Android
-tablet port is under active development. Recent host-side behavior is covered by
-regression tests, but GPU completion and Android physical-device behavior have
-not been verified for release.
+First release (`0.1.0`). The desktop application is usable and the Android
+tablet build passes the host-side Rust and Java checks. The release quality gate
+passes, but physical-device behavior and GPU completion remain outside the
+automated checks.
+
+## Release verification
+
+The first release passed `scripts/quality-gate.sh`:
+
+- Rust formatting, Clippy and Dylint checks passed.
+- 38 Rust test suites passed: `915 passed, 0 failed, 8 ignored`.
+- Android Java debug unit tests passed.
+- Android Rust arm64/API 26 cross-compilation passed.
+
+These checks do not replace Android physical-device testing, GPU visual
+verification, release APK signing verification, or confirmation of the
+redistribution rights for the embedded ETC archive.
 
 ## Features
 
@@ -48,6 +61,10 @@ not been verified for release.
   restore ordinary Save to the retained location. Clean documents are omitted.
 - **Conic tangency.** `TangentAtPoint` creates the polar tangent for a verified
   incident point; Tangency marks are persisted and editable in the style panel.
+- **Unified polar construction.** A reference conic and target conic can produce
+  an ordinary derived conic from polar lines or the corresponding pole locus.
+  The result remains available to the normal conic, tangent, pole and
+  intersection operations.
 - **Canvas and theme polish.** Dark-theme weak text has higher contrast, and
   selection/tool halos are painted beneath the base object.
 - **Android tablet port.** Touch canvas, two-finger pan and pinch, long-press
