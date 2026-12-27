@@ -7,7 +7,9 @@ an egui interface, and targets desktop and Android tablets.
 ## Status
 
 Early development (`0.1.0`). The desktop application is usable; the Android
-tablet port is under active development.
+tablet port is under active development. Recent host-side behavior is covered by
+regression tests, but GPU completion and Android physical-device behavior have
+not been verified for release.
 
 ## Features
 
@@ -32,6 +34,13 @@ tablet port is under active development.
 - **Versioned project documents.** S-expression format
   (`.geodesic.lisp`) with read-only `.ggb` import and a compatibility report.
 - **Embedded Steel scripting**, restricted to registered geometry primitives.
+- **Recovery v2.** Recovery snapshots include only documents with unsaved project
+  edits or pending/invalid Lisp drafts, retain desktop paths or Android URIs, and
+  restore ordinary Save to the retained location. Clean documents are omitted.
+- **Conic tangency.** `TangentAtPoint` creates the polar tangent for a verified
+  incident point; Tangency marks are persisted and editable in the style panel.
+- **Canvas and theme polish.** Dark-theme weak text has higher contrast, and
+  selection/tool halos are painted beneath the base object.
 - **Android tablet port.** Touch canvas, two-finger pan and pinch, long-press
   context menu, touch tool HUD, Storage Access Framework file access, and
   system dark mode.
@@ -84,6 +93,10 @@ without putting them in the repository.
 
 See `docs/agents/maintenance.md` for toolchain paths, environment variables
 and the manual commands.
+
+The embedded ETC archive is included as derived data, but its redistribution
+rights are not yet confirmed. The release workflow must not be treated as
+redistribution approval.
 
 ## Documentation
 

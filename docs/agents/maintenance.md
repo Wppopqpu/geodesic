@@ -121,6 +121,22 @@ This gate does not verify a physical device, SAF provider behavior, APK
 installation, release signing, or release packaging. Those remain separate
 device and release checks.
 
+## Release verification status
+
+The recent host-side changes have regression coverage for:
+
+- Recovery v2: snapshots filter clean documents and retain dirty, pending, or
+  invalid work, including bound desktop paths and Android URIs.
+- `TangentAtPoint` construction and persisted `Tangency` marks.
+- Higher-contrast dark-theme weak text.
+- Selection and tool halos being painted beneath their base objects.
+
+These checks do not verify GPU completion or rendering on an Android physical
+device. Android touch, IME, SAF, lifecycle, and real-device GPU behavior remain
+unverified for release, even when the host-side quality gate passes. The
+embedded ETC archive's redistribution rights also remain unconfirmed; a
+successful build or package is not redistribution approval.
+
 ## Performance
 
 The reproducible Linux measurement inputs, stage probes, quiet-window runner,
