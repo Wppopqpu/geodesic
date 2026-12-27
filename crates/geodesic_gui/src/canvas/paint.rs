@@ -361,10 +361,10 @@ pub(super) fn paint_filled_polygon(
         .map(|point| affine_to_screen(*point, origin, scale))
         .collect();
     let width = line_width_pixels(style.line_width);
-    painter.polygon(&vertices, color.with_alpha(color.alpha() * 0.25));
     for ring in (1..=highlight_rings(state, label)).rev() {
         painter.polygon_outline(&vertices, ring_width(width, ring), ring_color(&style, ring));
     }
+    painter.polygon(&vertices, color.with_alpha(color.alpha() * 0.25));
 }
 
 pub(super) fn paint_bounded_line(
@@ -380,14 +380,6 @@ pub(super) fn paint_bounded_line(
     let end = affine_to_screen(end, origin, scale);
     let style = state.display_style(label);
     let width = line_width_pixels(style.line_width);
-    paint_styled_line(
-        painter,
-        start,
-        end,
-        width,
-        canvas_color(&style),
-        style.line_pattern,
-    );
     for ring in (1..=highlight_rings(state, label)).rev() {
         painter.line(
             start,
@@ -396,6 +388,14 @@ pub(super) fn paint_bounded_line(
             ring_color(&style, ring),
         );
     }
+    paint_styled_line(
+        painter,
+        start,
+        end,
+        width,
+        canvas_color(&style),
+        style.line_pattern,
+    );
 }
 
 pub(super) fn paint_styled_line(
@@ -695,16 +695,17 @@ fn paint_conic_polyline(
         return;
     };
     if points.len() == 1 {
+        for ring in (1..=highlight_rings(state, label)).rev() {
+            painter.circle(
+                first,
+                width,
+                ring_width(width, ring),
+                ring_color(style, ring),
+            );
+        }
         painter.circle(first, width, width, canvas_color(style));
         return;
     }
-    paint_styled_stroke(
-        painter,
-        points,
-        width,
-        canvas_color(style),
-        style.line_pattern,
-    );
     for ring in (1..=highlight_rings(state, label)).rev() {
         paint_styled_stroke(
             painter,
@@ -714,6 +715,13 @@ fn paint_conic_polyline(
             style.line_pattern,
         );
     }
+    paint_styled_stroke(
+        painter,
+        points,
+        width,
+        canvas_color(style),
+        style.line_pattern,
+    );
 }
 
 /// Paints a circular conic, whose locus is a plain circle.
@@ -736,6 +744,14 @@ fn paint_conic_circle(
         return;
     }
     let width = line_width_pixels(style.line_width);
+    for ring in (1..=highlight_rings(state, label)).rev() {
+        painter.circle(
+            center,
+            radius,
+            ring_width(width, ring),
+            ring_color(style, ring),
+        );
+    }
     match style.line_pattern {
         LinePattern::Solid => painter.circle(
             center,
@@ -750,14 +766,6 @@ fn paint_conic_circle(
             canvas_color(style),
             style.line_pattern,
         ),
-    }
-    for ring in (1..=highlight_rings(state, label)).rev() {
-        painter.circle(
-            center,
-            radius,
-            ring_width(width, ring),
-            ring_color(style, ring),
-        );
     }
 }
 
@@ -774,6 +782,15 @@ pub(super) fn paint_arc(
     let start = affine_to_screen(arc.start, origin, scale);
     let end = affine_to_screen(arc.end, origin, scale);
     let width = line_width_pixels(style.line_width);
+    for ring in (1..=highlight_rings(state, label)).rev() {
+        painter.arc(
+            center,
+            start,
+            end,
+            ring_width(width, ring),
+            ring_color(&style, ring),
+        );
+    }
     match style.line_pattern {
         LinePattern::Solid => painter.arc(
             center,
@@ -790,15 +807,6 @@ pub(super) fn paint_arc(
             style.line_pattern,
         ),
     }
-    for ring in (1..=highlight_rings(state, label)).rev() {
-        painter.arc(
-            center,
-            start,
-            end,
-            ring_width(width, ring),
-            ring_color(&style, ring),
-        );
-    }
 }
 
 pub(super) fn paint_sector(
@@ -814,9 +822,9 @@ pub(super) fn paint_sector(
     let start = affine_to_screen(sector.start, origin, scale);
     let end = affine_to_screen(sector.end, origin, scale);
     let color = canvas_color(&style);
+    paint_sector_rings(painter, state, label, &style, center, start, end);
     painter.sector(center, start, end, color.with_alpha(color.alpha() * 0.25));
     paint_sector_outline(painter, &style, center, start, end, color);
-    paint_sector_rings(painter, state, label, &style, center, start, end);
 }
 
 /// Paints the highlight rings around a sector's arc and radii.
@@ -930,7 +938,6 @@ pub(super) fn paint_point(
     let style = state.display_style(label);
     let color = canvas_color(&style);
     let rings = highlight_rings(state, label);
-    paint_point_marker(painter, center, radius, color, style.point_shape);
     for ring in (1..=rings).rev() {
         painter.disk(center, ring_radius(radius, ring), ring_color(&style, ring));
     }
@@ -1003,14 +1010,6 @@ pub(super) fn paint_line(
     let style = state.display_style(label);
     let width = line_width_pixels(style.line_width);
     if let Some((start, end)) = visible {
-        paint_styled_line(
-            painter,
-            start,
-            end,
-            width,
-            canvas_color(&style),
-            style.line_pattern,
-        );
         for ring in (1..=highlight_rings(state, label)).rev() {
             painter.line(
                 start,
@@ -1019,6 +1018,14 @@ pub(super) fn paint_line(
                 ring_color(&style, ring),
             );
         }
+        paint_styled_line(
+            painter,
+            start,
+            end,
+            width,
+            canvas_color(&style),
+            style.line_pattern,
+        );
     }
     let segments = super::extent::hidden_line_segments(
         &state.project,

@@ -7,7 +7,9 @@ use super::hit::{
 use super::input::{
     advance_drag, delete_selection, overlay_owns_pointer, pointer_over_egui, start_marquee,
 };
-use super::paint::{paint_arc, paint_conic, paint_sector};
+use super::paint::{
+    paint_arc, paint_bounded_line, paint_conic, paint_filled_polygon, paint_sector,
+};
 use super::selection::{canvas_candidates, marquee_captures, select_canvas_object};
 use super::tools::apply_tool_click;
 use crate::geodesic_core::{GeometricObject, Label, ProjectiveLine, ProjectivePoint};
@@ -337,7 +339,7 @@ fn emphasis_has_canvas_contrast_in_both_themes() {
 }
 
 #[test]
-fn selected_point_highlight_is_appended_after_its_base_marker() {
+fn selected_point_highlight_is_painted_before_its_base_marker() {
     let label = Label::parse("A").expect("label");
     let mut state = GuiState::default();
     state.replace_project(crate::geodesic_io::load("(geodesic 5 (point A 0 0))").expect("project"));
@@ -367,18 +369,26 @@ fn selected_point_highlight_is_appended_after_its_base_marker() {
     let emphasis = crate::presentation::bevy_color(crate::geodesic_document::flandre::EMPHASIS)
         .to_linear()
         .to_f32_array();
-    assert_eq!(&colors[0][..3], &base[..3]);
+    let Some(Indices::U32(indices)) = mesh.indices() else {
+        panic!("indices");
+    };
     assert!(
-        colors
-            .iter()
-            .skip(1)
-            .any(|color| color[..3] == emphasis[..3]),
-        "highlight vertices must be appended after the base marker",
+        indices
+            .first_chunk::<3>()
+            .map(|triangle| triangle.iter())
+            .is_some_and(|mut triangle| {
+                triangle.all(|index| colors[*index as usize][..3] == emphasis[..3])
+            }),
+        "the first point primitive must be the emphasis halo",
+    );
+    assert!(
+        colors.iter().any(|color| color[..3] == base[..3]),
+        "the base marker must follow the emphasis halo",
     );
 }
 
 #[test]
-fn tool_highlights_are_emitted_after_the_base_stroke_in_the_canvas_mesh() {
+fn tool_highlights_are_painted_before_the_base_stroke_in_the_canvas_mesh() {
     let label = Label::parse("l").expect("label");
     let project = crate::geodesic_io::load(
         "(geodesic 5 (point A 0 -10) (point B 0 10) (line_through l A B))",
@@ -444,17 +454,28 @@ fn assert_highlight_mesh(name: &str, base_mesh: &Mesh, highlighted: &Mesh) {
     let emphasis = crate::presentation::bevy_color(crate::geodesic_document::flandre::EMPHASIS)
         .to_linear()
         .to_f32_array();
+    let Some(Indices::U32(base_indices)) = base_mesh.indices() else {
+        panic!("base indices");
+    };
+    let Some(Indices::U32(indices)) = highlighted.indices() else {
+        panic!("{name}: indices");
+    };
     assert_eq!(
-        &colors[0][..3],
-        &base_colors[0][..3],
-        "{name}: base color moved",
+        indices
+            .first_chunk::<3>()
+            .map(|triangle| { triangle.map(|index| colors[index as usize][..3] == emphasis[..3]) }),
+        Some([true, true, true]),
+        "{name}: first triangle must be the emphasis halo",
     );
     assert!(
-        colors
+        indices
+            .as_chunks::<3>()
+            .0
             .iter()
             .skip(1)
-            .any(|color| color[..3] == emphasis[..3]),
-        "{name}: emphasis halo missing from the mesh",
+            .any(|triangle| colors[triangle[0] as usize][..3]
+                == base_colors[base_indices[0] as usize][..3]),
+        "{name}: base stroke must follow the emphasis halo",
     );
     let Some(VertexAttributeValues::Float32x3(base_positions)) =
         base_mesh.attribute(Mesh::ATTRIBUTE_POSITION)
@@ -469,6 +490,230 @@ fn assert_highlight_mesh(name: &str, base_mesh: &Mesh, highlighted: &Mesh) {
     assert!(
         positions.len() > base_positions.len(),
         "{name}: halo did not add mesh geometry",
+    );
+}
+
+fn assert_halo_precedes_base(name: &str, mesh: &Mesh, base: [f32; 4]) {
+    let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+    else {
+        panic!("{name}: color attribute");
+    };
+    let Some(Indices::U32(indices)) = mesh.indices() else {
+        panic!("{name}: indices");
+    };
+    let emphasis = crate::presentation::bevy_color(crate::geodesic_document::flandre::EMPHASIS)
+        .to_linear()
+        .to_f32_array();
+    assert!(
+        indices
+            .first_chunk::<3>()
+            .map(|triangle| triangle.iter())
+            .is_some_and(|mut triangle| {
+                triangle.all(|index| colors[*index as usize][..3] == emphasis[..3])
+            }),
+        "{name}: first triangle must be the emphasis halo",
+    );
+    assert!(
+        indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .skip(1)
+            .any(|triangle| colors[triangle[0] as usize][..3] == base[..3]),
+        "{name}: a base primitive must follow the emphasis halo",
+    );
+}
+
+fn highlighted_object_state(source: &str, name: &str) -> (GuiState, Label) {
+    let mut state = GuiState::default();
+    state.replace_project(crate::geodesic_io::load(source).expect("project"));
+    state.active_tool = ActiveTool::Move;
+    let label = Label::parse(name).expect("label");
+    state.select_only(label.clone());
+    state.preview_snapshot = state.project.construction.evaluate().ok();
+    (state, label)
+}
+
+fn object_base_color(state: &GuiState, label: &Label) -> [f32; 4] {
+    crate::presentation::bevy_color(
+        &crate::geodesic_document::effective_style(&state.project, label).color,
+    )
+    .to_linear()
+    .to_f32_array()
+}
+
+#[test]
+fn highlighted_point_line_and_conic_primitives_start_with_the_halo() {
+    assert_point_halo_order();
+    assert_segment_halo_order();
+    assert_circle_halo_order();
+}
+
+fn assert_point_halo_order() {
+    let (point_state, point_label) = highlighted_object_state("(geodesic 1 (point A 0 0))", "A");
+    assert_halo_precedes_base(
+        "point",
+        &paint_test_scene(&point_state),
+        object_base_color(&point_state, &point_label),
+    );
+}
+
+fn assert_segment_halo_order() {
+    let (segment_state, segment_label) = highlighted_object_state(
+        "(geodesic 1 (point A 0 0) (point B 10 0) (segment s A B))",
+        "s",
+    );
+    let segment = segment_state
+        .preview_snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.object(&segment_label))
+        .and_then(|object| match object {
+            GeometricObject::Segment(segment) => Some(segment),
+            _ => None,
+        })
+        .expect("segment");
+    let mut painter = PathPainter::default();
+    paint_bounded_line(
+        &mut painter,
+        &segment_state.scene(),
+        &segment_label,
+        segment.start,
+        segment.end,
+        Vec2::ZERO,
+        1.0,
+    );
+    assert_halo_precedes_base(
+        "bounded line",
+        &painter.mesh(),
+        object_base_color(&segment_state, &segment_label),
+    );
+}
+
+fn assert_circle_halo_order() {
+    let (circle_state, circle_label) = highlighted_object_state(
+        "(geodesic 1 (point O 0 0) (point A 10 0) (circle_center_point c O A))",
+        "c",
+    );
+    let circle = circle_state
+        .preview_snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.object(&circle_label))
+        .and_then(|object| match object {
+            GeometricObject::Conic(conic) => Some(conic),
+            _ => None,
+        })
+        .expect("circle");
+    let mut painter = PathPainter::default();
+    paint_conic(
+        &mut painter,
+        &circle_state.scene(),
+        &circle_label,
+        circle,
+        Vec2::splat(100.0),
+        Vec2::ZERO,
+        1.0,
+    );
+    assert_halo_precedes_base(
+        "conic circle",
+        &painter.mesh(),
+        object_base_color(&circle_state, &circle_label),
+    );
+}
+
+#[test]
+fn highlighted_arc_sector_and_polygon_primitives_start_with_the_halo() {
+    assert_arc_halo_order();
+    assert_sector_halo_order();
+    assert_polygon_halo_order();
+}
+
+fn assert_arc_halo_order() {
+    let (arc_state, arc_label) = highlighted_object_state(
+        "(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10) (circular_arc arc O A B))",
+        "arc",
+    );
+    let arc = arc_state
+        .preview_snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.object(&arc_label))
+        .and_then(|object| match object {
+            GeometricObject::CircularArc(arc) => Some(arc),
+            _ => None,
+        })
+        .expect("arc");
+    let mut painter = PathPainter::default();
+    paint_arc(
+        &mut painter,
+        &arc_state.scene(),
+        &arc_label,
+        arc,
+        Vec2::ZERO,
+        1.0,
+    );
+    assert_halo_precedes_base(
+        "arc",
+        &painter.mesh(),
+        object_base_color(&arc_state, &arc_label),
+    );
+}
+
+fn assert_sector_halo_order() {
+    let (sector_state, sector_label) = highlighted_object_state(
+        "(geodesic 1 (point O 0 0) (point A 10 0) (point B 0 10) (circular_sector sector O A B))",
+        "sector",
+    );
+    let sector = sector_state
+        .preview_snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.object(&sector_label))
+        .and_then(|object| match object {
+            GeometricObject::CircularSector(sector) => Some(sector),
+            _ => None,
+        })
+        .expect("sector");
+    let mut painter = PathPainter::default();
+    paint_sector(
+        &mut painter,
+        &sector_state.scene(),
+        &sector_label,
+        sector,
+        Vec2::ZERO,
+        1.0,
+    );
+    assert_halo_precedes_base(
+        "sector",
+        &painter.mesh(),
+        object_base_color(&sector_state, &sector_label),
+    );
+}
+
+fn assert_polygon_halo_order() {
+    let (polygon_state, polygon_label) = highlighted_object_state(
+        "(geodesic 1 (point A 0 0) (point B 10 0) (point C 0 10) (filled_polygon P A B C))",
+        "P",
+    );
+    let polygon = polygon_state
+        .preview_snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.object(&polygon_label))
+        .and_then(|object| match object {
+            GeometricObject::FilledPolygon(polygon) => Some(polygon),
+            _ => None,
+        })
+        .expect("polygon");
+    let mut painter = PathPainter::default();
+    paint_filled_polygon(
+        &mut painter,
+        &polygon_state.scene(),
+        &polygon_label,
+        &polygon,
+        Vec2::ZERO,
+        1.0,
+    );
+    assert_halo_precedes_base(
+        "filled polygon",
+        &painter.mesh(),
+        object_base_color(&polygon_state, &polygon_label),
     );
 }
 
