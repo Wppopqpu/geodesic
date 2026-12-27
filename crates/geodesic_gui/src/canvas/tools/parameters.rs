@@ -1,4 +1,4 @@
-use crate::geodesic_core::{GeometricObject, GeometrySnapshot, Label, ObjectDefinition};
+use crate::geodesic_core::{GeometricObject, GeometrySnapshot, Label};
 use bevy::prelude::*;
 
 use crate::state::{ActiveTool, GuiState, SimilaritySourceChoice};
@@ -24,8 +24,6 @@ pub(super) enum NextParameter {
     Conic,
     /// A point, supporting line, or conic accepted as the first polar input.
     PolarSource,
-    /// A filled polygon.
-    FilledPolygon,
     /// An object the transform tools can map.
     Transformable,
     /// Any object.
@@ -53,7 +51,6 @@ pub(super) fn next_parameter(state: &GuiState) -> NextParameter {
         ActiveTool::Tangent if state.tool_inputs.is_empty() => NextParameter::Point,
         ActiveTool::Polar if state.tool_inputs.is_empty() => NextParameter::PolarSource,
         ActiveTool::Tangent | ActiveTool::Polar => NextParameter::Conic,
-        ActiveTool::PolygonArea => NextParameter::FilledPolygon,
         tool if tool.is_transform() && state.tool_inputs.is_empty() => NextParameter::Transformable,
         ActiveTool::ReflectLine => NextParameter::SupportingLocus,
         ActiveTool::Midpoint if state.tool_inputs.is_empty() => NextParameter::PointOrConic,
@@ -147,7 +144,6 @@ pub(super) fn accepts_parameter(
                     | GeometricObject::Conic(_)
             ),
         ),
-        NextParameter::FilledPolygon => is_area_target(state, label),
         NextParameter::Transformable => object.is_some_and(is_transformable_object),
         NextParameter::Any => true,
     }
@@ -217,20 +213,4 @@ pub(in crate::canvas) fn tool_hover_target(
         .find(|label| accepts_parameter(state, &snapshot, label, parameter, alt))
         .into_iter()
         .collect()
-}
-
-/// Whether a label names a filled polygon the area tool can measure.
-pub(super) fn is_area_target(state: &GuiState, label: &crate::geodesic_core::Label) -> bool {
-    state
-        .project
-        .construction
-        .definitions()
-        .any(|(candidate, definition)| {
-            candidate == label
-                && matches!(
-                    definition,
-                    ObjectDefinition::FilledPolygon { .. }
-                        | ObjectDefinition::RegularPolygon { .. },
-                )
-        })
 }

@@ -962,38 +962,6 @@ fn polygon_drag_previews_and_commits_one_undo_unit() {
     );
 }
 
-#[test]
-fn area_tool_selects_filled_region_and_creates_measurement() {
-    let mut state = GuiState::default();
-    state.replace_project(
-        crate::geodesic_io::load(
-            "(geodesic 2 (point A 0 0) (point B 10 0) (point C 0 10) (filled_polygon P A B C))",
-        )
-        .expect("project"),
-    );
-    state.active_tool = ActiveTool::PolygonArea;
-    apply_tool_click(&mut state, Vec2::new(2.0, 2.0), 0.01, false);
-    assert_eq!(
-        state
-            .project
-            .construction
-            .evaluate()
-            .expect("snapshot")
-            .object(&Label::parse("area_1").expect("label")),
-        Some(GeometricObject::Measurement(50.0)),
-    );
-    state.project.construction.undo().expect("undo");
-    assert!(
-        state
-            .project
-            .construction
-            .evaluate()
-            .expect("snapshot")
-            .object(&Label::parse("area_1").expect("label"))
-            .is_none(),
-    );
-}
-
 fn stroke_area(mesh: &Mesh, opacity: f32) -> f32 {
     let Some(VertexAttributeValues::Float32x3(positions)) =
         mesh.attribute(Mesh::ATTRIBUTE_POSITION)

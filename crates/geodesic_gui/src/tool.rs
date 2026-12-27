@@ -74,8 +74,6 @@ pub(crate) enum ActiveTool {
     Rotate,
     /// Scale an object around a center.
     Dilate,
-    /// Measure the area of a filled polygon.
-    PolygonArea,
     /// Record point-trajectory incidences on the canvas.
     Mark,
     /// Show or hide objects by clicking them.
@@ -178,7 +176,7 @@ const fn rotate_hint(similarity: SimilaritySourceChoice, step: usize) -> &'stati
 }
 
 impl ActiveTool {
-    pub(crate) const ALL: [Self; 37] = [
+    pub(crate) const ALL: [Self; 36] = [
         Self::Move,
         Self::Point,
         Self::PointOnLocus,
@@ -213,7 +211,6 @@ impl ActiveTool {
         Self::Translate,
         Self::Rotate,
         Self::Dilate,
-        Self::PolygonArea,
         Self::Mark,
         Self::Visibility,
     ];
@@ -254,7 +251,6 @@ impl ActiveTool {
             Self::Translate => "Translate",
             Self::Rotate => "Rotate",
             Self::Dilate => "Dilate",
-            Self::PolygonArea => "Area",
             Self::Mark => "Mark",
             Self::Visibility => "Show/Hide",
         }
@@ -297,7 +293,6 @@ impl ActiveTool {
             Self::Translate => "Translate an object from one point to another.",
             Self::Rotate => "Rotate an object around a center or between two point pairs.",
             Self::Dilate => "Scale an object around a center from one point to its image.",
-            Self::PolygonArea => "Measure the area of a filled polygon.",
             Self::Mark => "Mark the incidences between a point and a trajectory.",
             Self::Visibility => "Show or hide objects by clicking them.",
         }
@@ -310,7 +305,7 @@ impl ActiveTool {
     pub(crate) const fn input_count(self) -> usize {
         match self {
             Self::Move | Self::Point | Self::FilledPolygon | Self::Mark | Self::Visibility => 0,
-            Self::PointOnLocus | Self::PolygonArea => 1,
+            Self::PointOnLocus => 1,
             Self::Line
             | Self::Intersection
             | Self::Tangent
@@ -416,7 +411,6 @@ impl ActiveTool {
             Self::Translate => hint(step, TRANSLATE),
             Self::Rotate => rotate_hint(similarity, step),
             Self::Dilate => hint(step, DILATE),
-            Self::PolygonArea => "select a filled polygon",
             Self::Mark => "click a point and a trajectory to mark their incidence",
             Self::Visibility => "click objects to show or hide them",
         }
@@ -456,7 +450,6 @@ impl ActiveTool {
             Self::Translate => "translated",
             Self::Rotate => "rotated",
             Self::Dilate => "dilated",
-            Self::PolygonArea => "area",
             Self::Mark => "mark",
             Self::Visibility => "visibility",
         }

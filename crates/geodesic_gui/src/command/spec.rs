@@ -621,7 +621,6 @@ pub(crate) fn commands_for_tool(tool: ActiveTool) -> &'static [&'static str] {
         ActiveTool::Mark => &["mark", "unmark"],
         ActiveTool::FilledPolygon => &["filled_polygon"],
         ActiveTool::RegularPolygon => &["regular_polygon"],
-        ActiveTool::PolygonArea => &["polygon_area"],
         ActiveTool::Point => &["point"],
         ActiveTool::PointOnLocus => &["point_on_locus"],
         ActiveTool::EtcCenter => &["etc_center"],

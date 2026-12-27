@@ -146,10 +146,6 @@ const SOURCES: &[(ActiveTool, &str)] = &[
         include_str!("../../icons/regular_polygon.geodesic.lisp"),
     ),
     (
-        ActiveTool::PolygonArea,
-        include_str!("../../icons/polygon_area.geodesic.lisp"),
-    ),
-    (
         ActiveTool::Mark,
         include_str!("../../icons/mark.geodesic.lisp"),
     ),

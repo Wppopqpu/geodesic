@@ -12,8 +12,7 @@ use super::intersection::{
 use super::locus::{locus_parameter, select_canvas_point_path, select_canvas_supporting_locus};
 use super::naming::{next_prefixed_labels, next_tool_label};
 use super::parameters::{
-    NextParameter, accepts_parameter, is_area_target, next_parameter, required_inputs,
-    select_transformable_object,
+    NextParameter, accepts_parameter, next_parameter, required_inputs, select_transformable_object,
 };
 use super::tangent::apply_tangent_click;
 
@@ -27,10 +26,6 @@ pub(in crate::canvas) fn apply_tool_click(
         return;
     }
     if state.active_tool == ActiveTool::EtcCenter && state.etc_browser.open {
-        return;
-    }
-    if state.active_tool == ActiveTool::PolygonArea {
-        apply_polygon_area_click(state, world, camera_scale);
         return;
     }
     if state.active_tool == ActiveTool::Point {
@@ -64,19 +59,6 @@ pub(in crate::canvas) fn apply_tool_click(
         return;
     }
     collect_tool_input(state, input, world);
-}
-
-/// The Polygon area tool: measures the filled polygon under the cursor.
-fn apply_polygon_area_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
-    let Some(polygon) =
-        canvas_candidates(&state.project, world, camera_scale, state.selection_radius)
-            .into_iter()
-            .find(|label| is_area_target(state, label))
-    else {
-        "select a filled polygon".clone_into(&mut state.message);
-        return;
-    };
-    create_polygon_area(state, polygon);
 }
 
 /// The next tool input under the cursor, according to what the tool expects.
@@ -242,28 +224,6 @@ fn create_point_on_locus(state: &mut GuiState, locus: Label, world: Vec2) {
         Ok(()) => {
             state.select_only(label.clone());
             state.message = format!("created point on object {label}");
-            state.sync_lisp_draft();
-        }
-        Err(error) => state.message = format!("error: {error}"),
-    }
-}
-
-/// Creates a filled-polygon area measurement.
-pub(super) fn create_polygon_area(state: &mut GuiState, polygon: Label) {
-    let Some(label) = next_tool_label(&state.project.construction, ActiveTool::PolygonArea) else {
-        "error: unable to create an object label".clone_into(&mut state.message);
-        return;
-    };
-    match state
-        .project
-        .construction
-        .apply(GeoCommand::AddPolygonArea {
-            label: label.clone(),
-            polygon,
-        }) {
-        Ok(()) => {
-            state.select_only(label.clone());
-            state.message = format!("created area {label}");
             state.sync_lisp_draft();
         }
         Err(error) => state.message = format!("error: {error}"),

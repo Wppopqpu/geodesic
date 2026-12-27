@@ -5,11 +5,10 @@ use crate::file_service::{FileService, FileTarget, export_document, save_all, sa
 use crate::state::{AboutDialog, ActiveTool, GuiState, UiPlatform};
 use bevy_egui::egui;
 
-pub(super) const TOOL_STACKS: [&[ActiveTool]; 10] = [
+pub(super) const TOOL_STACKS: [&[ActiveTool]; 9] = [
     &[ActiveTool::Move],
     &[ActiveTool::Visibility],
     &[ActiveTool::FilledPolygon, ActiveTool::RegularPolygon],
-    &[ActiveTool::PolygonArea],
     &[
         ActiveTool::Point,
         ActiveTool::PointOnLocus,

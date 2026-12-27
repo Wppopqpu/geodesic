@@ -3,9 +3,9 @@ use bevy::prelude::*;
 
 use crate::state::{ActiveTool, GuiState};
 
-use super::click::{collect_tool_input, create_conic_center, create_polygon_area};
+use super::click::{collect_tool_input, create_conic_center};
 use super::intersection::{collect_selection_pair, create_all_intersections, is_intersectable};
-use super::parameters::{NextParameter, accepts_parameter, is_area_target, next_parameter};
+use super::parameters::{NextParameter, accepts_parameter, next_parameter};
 use super::tangent::apply_tangent_label;
 
 /// Applies an object chosen from the algebra panel as the tool's next input.
@@ -23,11 +23,6 @@ pub(crate) fn apply_tool_label(state: &mut GuiState, label: Label, alt: bool) {
         ActiveTool::Tangent => apply_tangent_label(state, &snapshot, label),
         ActiveTool::Midpoint if state.tool_inputs.is_empty() => {
             apply_midpoint_label(state, &snapshot, label, alt);
-        }
-        ActiveTool::PolygonArea => {
-            if is_area_target(state, &label) {
-                create_polygon_area(state, label);
-            }
         }
         ActiveTool::FilledPolygon => apply_filled_polygon_label(state, &snapshot, label, alt),
         _ => apply_generic_label(state, &snapshot, label, alt),
