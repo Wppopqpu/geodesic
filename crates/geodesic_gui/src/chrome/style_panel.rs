@@ -386,14 +386,7 @@ fn show_preset_name_editor(
         if ui.button("Create").clicked()
             && let Some(name) = draft_name.clone()
         {
-            let style = crate::geodesic_document::effective_style(&state.project, &target.label);
-            state.record_style_edit(false);
-            state.project.style_presets.insert(
-                name,
-                crate::geodesic_document::StyleBinding::Concrete(style),
-            );
-            state.style_preset_name.clear();
-            state.sync_lisp_draft();
+            create_preset(state, &target.label, name);
         }
         if ui.button("Rename").clicked()
             && let Some(preset) = &target.edited_preset
@@ -416,6 +409,23 @@ fn show_preset_name_editor(
             state.sync_lisp_draft();
         }
     });
+}
+
+fn create_preset(state: &mut GuiState, label: &Label, name: Label) {
+    use crate::geodesic_document::{StyleBinding, effective_style};
+
+    let style = effective_style(&state.project, label);
+    state.record_style_edit(false);
+    state
+        .project
+        .style_presets
+        .insert(name.clone(), StyleBinding::Concrete(style));
+    state
+        .project
+        .object_styles
+        .insert(label.clone(), StyleBinding::Fallback(name));
+    state.style_preset_name.clear();
+    state.sync_lisp_draft();
 }
 
 /// Draws every style control and returns whether the style changed.
@@ -832,13 +842,49 @@ fn finish_style_interaction(ui: &egui::Ui, state: &mut GuiState) {
 #[cfg(test)]
 mod tests {
     use super::{
-        delete_action_enabled, mark_kind_command, mark_relation_text, remove_mark_command,
-        show_marks_rows,
+        create_preset, delete_action_enabled, mark_kind_command, mark_relation_text,
+        remove_mark_command, show_marks_rows,
     };
     use crate::geodesic_core::Label;
     use crate::geodesic_document::{MarkCommand, MarkKind, MarkOrigin, MarkRelation, MarkRow};
     use crate::state::{GuiState, UiPlatform};
     use bevy_egui::egui;
+
+    #[test]
+    fn creating_a_preset_binds_the_object_and_undoes_as_one_edit() {
+        use crate::geodesic_document::{ObjectStyle, StyleBinding, effective_style};
+
+        let mut state = GuiState::default();
+        let object = label("A");
+        let preset = label("new_preset");
+        let style = ObjectStyle {
+            opacity: 0.5,
+            ..ObjectStyle::default()
+        };
+        state
+            .project
+            .object_styles
+            .insert(object.clone(), StyleBinding::Concrete(style.clone()));
+        let before = effective_style(&state.project, &object);
+        create_preset(&mut state, &object, preset.clone());
+        assert_eq!(
+            state.project.object_styles.get(&object),
+            Some(&StyleBinding::Fallback(preset.clone())),
+        );
+        assert_eq!(effective_style(&state.project, &object), before);
+        assert!(state.undo_last());
+        assert!(!state.project.style_presets.contains_key(&preset));
+        assert_eq!(
+            state.project.object_styles.get(&object),
+            Some(&StyleBinding::Concrete(style)),
+        );
+        assert!(state.redo_last());
+        assert_eq!(
+            state.project.object_styles.get(&object),
+            Some(&StyleBinding::Fallback(preset)),
+        );
+        assert_eq!(effective_style(&state.project, &object), before);
+    }
 
     #[test]
     fn delete_action_follows_the_selection() {
