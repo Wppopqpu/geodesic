@@ -707,6 +707,249 @@ fn point_tangent_construction() -> Construction {
     construction
 }
 
+#[test]
+fn points_on_tangents_follow_rotating_input_without_jumping() {
+    let mut construction = point_tangent_construction();
+    for (name, tangent) in [("on_first", "first"), ("on_second", "second")] {
+        construction
+            .apply(GeoCommand::AddPointOnLocus {
+                label: label(name),
+                locus: label(tangent),
+                parameter: LocusParameter::real(2.0),
+            })
+            .expect("point on tangent");
+    }
+    let mut previous = None;
+    for step in 0..=360 {
+        let angle = f64::from(step) * std::f64::consts::TAU / 360.0;
+        construction
+            .apply(GeoCommand::MovePoint {
+                label: label("p"),
+                point: ProjectivePoint::real_affine(2.0 * angle.cos(), 2.0 * angle.sin()),
+            })
+            .expect("move tangent input");
+        let current = ["on_first", "on_second"].map(|name| {
+            let Renderability::Renderable(point) = point_at(&construction, name).renderability()
+            else {
+                panic!("real point on tangent");
+            };
+            point
+        });
+        if let Some(previous) = previous {
+            let previous: [crate::RealAffinePoint; 2] = previous;
+            for (before, after) in previous.into_iter().zip(current) {
+                assert!(
+                    before.distance_to(after) < 0.1,
+                    "point on tangent jumped at angle {angle}: {before:?} -> {after:?}",
+                );
+            }
+        }
+        previous = Some(current);
+    }
+}
+
+#[test]
+fn point_on_tangent_at_moving_contact_does_not_jump() {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "o", 0.0, 0.0);
+    add_point(&mut construction, "a", 1.0, 0.0);
+    add_circle(&mut construction, "circle", "o", "a");
+    construction
+        .apply(GeoCommand::AddPointOnLocus {
+            label: label("contact"),
+            locus: label("circle"),
+            parameter: LocusParameter::real(0.0),
+        })
+        .expect("point on circle");
+    construction
+        .apply(GeoCommand::AddTangentAtPoint {
+            label: label("tangent"),
+            point: label("contact"),
+            conic: label("circle"),
+        })
+        .expect("tangent");
+    construction
+        .apply(GeoCommand::AddPointOnLocus {
+            label: label("on_tangent"),
+            locus: label("tangent"),
+            parameter: LocusParameter::real(2.0),
+        })
+        .expect("point on tangent");
+    let mut previous = None;
+    for step in 0..=360 {
+        let angle = f64::from(step) * std::f64::consts::TAU / 360.0;
+        construction
+            .apply(GeoCommand::MovePointOnLocus {
+                label: label("contact"),
+                parameter: LocusParameter::real(angle),
+            })
+            .expect("move contact");
+        let Renderability::Renderable(point) =
+            point_at(&construction, "on_tangent").renderability()
+        else {
+            panic!("real point on tangent");
+        };
+        if let Some(previous) = previous {
+            let previous: crate::RealAffinePoint = previous;
+            assert!(
+                previous.distance_to(point) < 0.1,
+                "point on tangent jumped at angle {angle}: {previous:?} -> {point:?}",
+            );
+        }
+        previous = Some(point);
+    }
+}
+
+#[test]
+fn points_on_common_tangents_follow_rotating_circle_without_jumping() {
+    let mut construction = rotating_common_tangent_construction();
+    let mut previous = None;
+    for step in 0..=360 {
+        let angle = f64::from(step) * std::f64::consts::TAU / 360.0;
+        construction
+            .apply(GeoCommand::MovePoint {
+                label: label("o2"),
+                point: ProjectivePoint::real_affine(4.0 * angle.cos(), 4.0 * angle.sin()),
+            })
+            .expect("move circle");
+        let current = [1, 2, 3, 4].map(|index| {
+            let Renderability::Renderable(point) =
+                point_at(&construction, &format!("on_{index}")).renderability()
+            else {
+                panic!("real point on tangent");
+            };
+            point
+        });
+        if let Some(previous) = previous {
+            let previous: [crate::RealAffinePoint; 4] = previous;
+            for (before, after) in previous.into_iter().zip(current) {
+                assert!(
+                    before.distance_to(after) < 0.2,
+                    "point on common tangent jumped at angle {angle}: {before:?} -> {after:?}",
+                );
+            }
+        }
+        previous = Some(current);
+    }
+}
+
+fn rotating_common_tangent_construction() -> Construction {
+    let mut construction = Construction::new();
+    add_point(&mut construction, "o1", 0.0, 0.0);
+    add_point(&mut construction, "a1", 1.0, 0.0);
+    add_point(&mut construction, "o2", 4.0, 0.0);
+    add_circle(&mut construction, "c1", "o1", "a1");
+    construction
+        .apply(GeoCommand::AddCircleCenterRadius {
+            label: label("c2"),
+            center: label("o2"),
+            radius: 1.0,
+        })
+        .expect("circle");
+    for index in 1..=4 {
+        let tangent = format!("tangent_{index}");
+        construction
+            .apply(GeoCommand::AddCommonTangent {
+                label: label(&tangent),
+                first: label("c1"),
+                second: label("c2"),
+                index,
+            })
+            .expect("common tangent");
+        construction
+            .apply(GeoCommand::AddPointOnLocus {
+                label: label(&format!("on_{index}")),
+                locus: label(&tangent),
+                parameter: LocusParameter::real(2.0),
+            })
+            .expect("point on tangent");
+    }
+    construction
+}
+
+#[test]
+fn attached_points_follow_diameter_circle_tangents_continuously() {
+    let mut construction = diameter_tangent_construction();
+    let mut previous = None;
+    for step in 0..=720 {
+        let angle = f64::from(step) * std::f64::consts::TAU / 720.0;
+        construction
+            .apply(GeoCommand::MovePoint {
+                label: label("b"),
+                point: ProjectivePoint::real_affine(
+                    -2.726 + 2.6 * angle.cos(),
+                    -1.151 + 2.6 * angle.sin(),
+                ),
+            })
+            .expect("move diameter endpoint");
+        let current = ["on_tangent", "on_remaining"].map(|name| {
+            let Renderability::Renderable(point) = point_at(&construction, name).renderability()
+            else {
+                panic!("real point");
+            };
+            point
+        });
+        if let Some(previous) = previous {
+            let previous: [crate::RealAffinePoint; 2] = previous;
+            for (before, after) in previous.into_iter().zip(current) {
+                assert!(
+                    before.distance_to(after) < 0.8,
+                    "point jumped at angle {angle}: {before:?} -> {after:?}",
+                );
+            }
+        }
+        previous = Some(current);
+    }
+}
+
+fn diameter_tangent_construction() -> Construction {
+    let mut construction = Construction::new();
+    for (name, x, y) in [
+        ("a", -2.725_999_593_734_741, -1.150_937_438_011_169_4),
+        ("b", -0.110_999_755_561_351_78, -1.196_937_203_407_287_6),
+    ] {
+        add_point(&mut construction, name, x, y);
+    }
+    construction
+        .apply(GeoCommand::AddCircleDiameter {
+            label: label("circle"),
+            first: label("a"),
+            second: label("b"),
+        })
+        .expect("diameter circle");
+    construction
+        .apply(GeoCommand::AddTangentAtPoint {
+            label: label("tangent"),
+            point: label("b"),
+            conic: label("circle"),
+        })
+        .expect("tangent");
+    construction
+        .apply(GeoCommand::AddPointOnLocus {
+            label: label("on_tangent"),
+            locus: label("tangent"),
+            parameter: LocusParameter::real(-1.342_959_173_513_455_4),
+        })
+        .expect("point");
+    construction
+        .apply(GeoCommand::AddRemainingTangentFromPoint {
+            label: label("remaining"),
+            point: label("on_tangent"),
+            conic: label("circle"),
+            excluded: vec![label("tangent")],
+            index: 1,
+        })
+        .expect("remaining tangent");
+    construction
+        .apply(GeoCommand::AddPointOnLocus {
+            label: label("on_remaining"),
+            locus: label("remaining"),
+            parameter: LocusParameter::real(4.426_408_753_850_497),
+        })
+        .expect("point");
+    construction
+}
+
 fn point_tangent_preview(
     construction: &Construction,
     previous: Option<&Construction>,
@@ -1087,6 +1330,12 @@ fn common_tangent_swapped_arguments_keep_the_same_slots() {
             panic!("reverse tangent {index}");
         };
         assert!(equivalent_lines(forward, reverse), "slot {index}");
+        let forward_point = forward.affine_point_at(2.0.into()).expect("forward point");
+        let reverse_point = reverse.affine_point_at(2.0.into()).expect("reverse point");
+        assert!(
+            forward_point.is_equivalent_to(reverse_point),
+            "slot {index} changed orientation",
+        );
     }
 }
 

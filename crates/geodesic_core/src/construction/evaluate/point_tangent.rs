@@ -28,7 +28,7 @@ pub(super) fn stable_point_tangent_candidates(
     let mut lines = Vec::new();
     for (line, multiplicity) in candidates {
         for _ in 0..multiplicity {
-            lines.push(line);
+            lines.push(super::orient_tangent(conic, line));
         }
     }
     Ok(context

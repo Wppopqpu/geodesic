@@ -62,6 +62,12 @@ Rules:
   finite and real, then contact-angle order with normalized dual-point order as
   a tie-breaker. A missing or infinite center uses dual-point order directly;
   persistent branch identity remains a construction-state concern.
+  Construction evaluation orients real tangent candidates with finite real
+  contacts using the polar of the contact on the associated conic. Common
+  tangents use the lexicographically first input label so exchanging inputs
+  does not change the direction. Candidates without a usable finite real
+  contact retain their solver representative. This changes the meaning of
+  existing point-on-tangent parameters and can move such points in older files.
 - Keep platform-specific code at adapter edges. `geodesic_gui` keeps
   `#![forbid(unsafe_code)]`; Android entry points, JNI and other unsafe
   integration belong in `geodesic_android`.

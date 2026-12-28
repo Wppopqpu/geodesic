@@ -615,6 +615,51 @@ fn common_tangent_branch_state_round_trips_without_swapping_slots() {
 }
 
 #[test]
+fn point_on_remaining_tangent_survives_preview_history_and_reload() {
+    use geodesic_core::GeoCommand;
+
+    let source = format!(
+        "(geodesic {} \
+         (point a -2.726 -1.151) (point b -0.111 -1.197) \
+         (circle_diameter circle a b) \
+         (tangent_at_point tangent b circle) \
+         (point_on_locus contact tangent -1.3429591735134554) \
+         (tangent_remaining remaining contact circle 1 tangent) \
+         (point_on_locus attached remaining 4.426408753850497))",
+        crate::SCHEMA_VERSION,
+    );
+    let mut project = load(&source).expect("project");
+    let attached = Label::parse("attached").expect("label");
+    let position = |project: &geodesic_document::Project| {
+        let snapshot = project.construction.evaluate().expect("snapshot");
+        let Some(GeometricObject::Point(point)) = snapshot.object(&attached) else {
+            panic!("attached point");
+        };
+        point
+    };
+    let before = position(&project);
+    let command = GeoCommand::MovePoint {
+        label: Label::parse("b").expect("label"),
+        point: ProjectivePoint::real_affine(-1.1, 0.9),
+    };
+    let preview = project
+        .construction
+        .preview_construction(command.clone(), None)
+        .expect("preview");
+    project
+        .construction
+        .apply_with_preview(command, &preview)
+        .expect("commit");
+    let after = position(&project);
+    let restored = load(&save(&project)).expect("reload");
+    assert!(after.is_equivalent_to(position(&restored)));
+    project.construction.undo().expect("undo");
+    assert!(before.is_equivalent_to(position(&project)));
+    project.construction.redo().expect("redo");
+    assert!(after.is_equivalent_to(position(&project)));
+}
+
+#[test]
 fn repeated_common_tangent_slots_round_trip_with_multiplicity() {
     let project = load(&common_tangent_source(crate::SCHEMA_VERSION, 2.0)).expect("project");
     let saved = save(&project);

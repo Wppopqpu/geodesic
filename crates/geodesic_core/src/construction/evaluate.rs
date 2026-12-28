@@ -26,6 +26,7 @@ mod intersections;
 mod point_tangent;
 mod polar_conic;
 mod snapshot;
+
 use super::supporting_locus::SupportingLocus;
 use super::transform::{ComplexAffineTransform, TransformDefinition, TransformError};
 use super::{
@@ -33,6 +34,19 @@ use super::{
     ComplexProjectiveConic, Construction, GeometricObject, GeometrySnapshot, ObjectDefinition,
 };
 use errors::{is_recoverably_undefined, projective_error};
+
+/// Uses the finite contact's polar as a continuous representative of a tangent.
+fn orient_tangent(conic: &ComplexProjectiveConic, line: ProjectiveLine) -> ProjectiveLine {
+    let Some(contact) = conic
+        .tangent_point(line)
+        .ok()
+        .map(real_affine_point)
+        .and_then(Result::ok)
+    else {
+        return line;
+    };
+    conic.polar_line(contact.projective()).unwrap_or(line)
+}
 
 /// State shared by one evaluation pass.
 ///

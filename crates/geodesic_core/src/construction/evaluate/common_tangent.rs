@@ -24,7 +24,12 @@ pub(super) fn stable_common_tangent_candidates(
             .insert(key.clone(), candidates.clone());
         candidates.map_err(|source| projective_error(label, source))?
     };
-    let slots = collect_tangent_slots(label, &candidates)?;
+    let orientation_conic = if first_label <= second_label {
+        first
+    } else {
+        second
+    };
+    let slots = collect_tangent_slots(label, &candidates, orientation_conic)?;
     if slots.lines.len() > 4 {
         return Err(projective_error(
             label,
@@ -46,6 +51,7 @@ struct TangentSlots {
 fn collect_tangent_slots(
     label: &crate::Label,
     candidates: &[TangentCandidate],
+    conic: &ComplexProjectiveConic,
 ) -> Result<TangentSlots, EvaluationError> {
     let mut slots = TangentSlots { lines: Vec::new() };
     for candidate in candidates {
@@ -56,7 +62,9 @@ fn collect_tangent_slots(
             ));
         }
         for _ in 0..candidate.multiplicity {
-            slots.lines.push(candidate.line);
+            slots
+                .lines
+                .push(super::orient_tangent(conic, candidate.line));
         }
     }
     Ok(slots)
