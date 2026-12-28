@@ -191,6 +191,18 @@ impl Workspace {
         self.documents.iter()
     }
 
+    /// Moves a document to its final tab index without changing pane assignments.
+    pub(crate) fn reorder(&mut self, id: DocumentId, index: usize) {
+        let Some(from) = self.documents.iter().position(|document| document.id == id) else {
+            return;
+        };
+        let index = index.min(self.documents.len() - 1);
+        if from != index {
+            let document = self.documents.remove(from);
+            self.documents.insert(index, document);
+        }
+    }
+
     pub(crate) fn document(&self, id: DocumentId) -> Option<&Document> {
         self.documents.iter().find(|document| document.id == id)
     }
@@ -540,6 +552,32 @@ mod tests {
     use crate::geodesic_core::Label;
     use crate::pane::{PaneSlot, PaneView};
     use bevy::prelude::Vec2;
+
+    #[test]
+    fn reordering_preserves_pane_assignments_and_document_state() {
+        let mut workspace = Workspace::default();
+        let first = workspace.active_id();
+        workspace.active_mut().mark_edited();
+        let second = workspace.new_untitled();
+        let third = workspace.new_untitled();
+        workspace.panes_mut().assign(PaneSlot::Left, first);
+        workspace.panes_mut().assign(PaneSlot::Right, second);
+        workspace.activate_pane(PaneSlot::Right);
+        workspace.reorder(first, 2);
+        assert_eq!(
+            workspace.documents().map(|doc| doc.id).collect::<Vec<_>>(),
+            [second, third, first],
+        );
+        assert_eq!(workspace.pane(PaneSlot::Left).document, first);
+        assert_eq!(workspace.active_id(), second);
+        assert!(workspace.document(first).expect("first").is_dirty());
+        workspace.reorder(third, 0);
+        workspace.reorder(DocumentId(u64::MAX), 0);
+        assert_eq!(
+            workspace.documents().map(|doc| doc.id).collect::<Vec<_>>(),
+            [third, second, first],
+        );
+    }
 
     #[test]
     fn algebra_cache_is_reused_only_for_its_document_revision() {

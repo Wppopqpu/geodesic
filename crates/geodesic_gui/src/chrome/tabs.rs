@@ -1,5 +1,7 @@
 //! Global document tab strip and the dirty-close prompt.
 
+pub(crate) mod tab_drag;
+
 use std::sync::Arc;
 
 use bevy_egui::egui;
@@ -8,6 +10,7 @@ use super::glass::{self, GlassSurface};
 use super::touch;
 use crate::file_service::{CloseChoice, FileService, apply_close_choice, request_close};
 use crate::state::{DocumentId, GuiState, TOUCH_TARGET, UiPlatform};
+use tab_drag::{TabDrag, scroll_during_tab_drag, update_tab_drag};
 
 /// Horizontal padding inside one tab, between its edge and its title.
 const TAB_PADDING_X: f32 = 8.0;
@@ -60,6 +63,7 @@ struct TabRowOutput {
     activate: Option<DocumentId>,
     close: Option<DocumentId>,
     active_rect: Option<egui::Rect>,
+    reorder: Option<(DocumentId, usize)>,
 }
 
 /// Shows one tab per open document and applies the clicked tab or close button.
@@ -101,6 +105,9 @@ pub(super) fn show_tab_strip(ui: &mut egui::Ui, state: &mut GuiState, platform: 
     if let Some(id) = output.close {
         request_close(state, id);
     }
+    if let Some((id, index)) = output.reorder {
+        state.workspace.reorder(id, index);
+    }
 }
 
 /// Lays out the strip: touch arrows, the scrolling rows, and the scroll state.
@@ -137,6 +144,7 @@ fn tab_strip_contents(
         let mut scroll = show_tab_scroll(ui, tabs, state, platform, height, arrow_width);
         output = std::mem::take(&mut scroll.inner);
         update_tab_scroll(state, &scroll, output.active_rect, active_changed);
+        scroll_during_tab_drag(ui.ctx(), state, scroll.inner_rect);
         if show_arrows {
             show_tab_arrow(ui, state, height, arrow_width, step, TabArrowSide::Right);
         }
@@ -220,7 +228,7 @@ fn tab_arrow_button(
 fn show_tab_scroll(
     ui: &mut egui::Ui,
     tabs: &[Tab],
-    state: &GuiState,
+    state: &mut GuiState,
     platform: UiPlatform,
     height: f32,
     arrow_space: f32,
@@ -241,7 +249,9 @@ fn show_tab_scroll(
         })
         .scroll_source(egui::scroll_area::ScrollSource {
             scroll_bar: !touch,
-            drag: if touch {
+            drag: if state.tab_drag.as_ref().is_some_and(TabDrag::is_dragging) {
+                egui::scroll_area::DragScroll::Never
+            } else if touch {
                 egui::scroll_area::DragScroll::Always
             } else {
                 egui::scroll_area::DragScroll::OnTouch
@@ -249,7 +259,7 @@ fn show_tab_scroll(
             mouse_wheel: false,
         })
         .horizontal_scroll_offset(state.tab_scroll_offset)
-        .show(ui, |ui| tab_row(ui, tabs, platform, height))
+        .show(ui, |ui| tab_row(ui, tabs, state, platform, height))
 }
 
 /// Stores the strip offset after a frame, revealing a newly active tab.
@@ -287,7 +297,13 @@ fn tab_content_coordinate(screen_x: f32, viewport_left: f32, offset: f32) -> f32
 }
 
 /// Draws the tabs; returns the tab to activate and the tab to close.
-fn tab_row(ui: &mut egui::Ui, tabs: &[Tab], platform: UiPlatform, height: f32) -> TabRowOutput {
+fn tab_row(
+    ui: &mut egui::Ui,
+    tabs: &[Tab],
+    state: &mut GuiState,
+    platform: UiPlatform,
+    height: f32,
+) -> TabRowOutput {
     let mut output = TabRowOutput::default();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
@@ -303,18 +319,23 @@ fn tab_row(ui: &mut egui::Ui, tabs: &[Tab], platform: UiPlatform, height: f32) -
         for slot in slots.iter().filter(|slot| slot.active) {
             paint_tab(ui, slot);
         }
-        for slot in &slots {
-            if slot.active {
-                output.active_rect = Some(slot.rect);
-            }
-            if slot.close.clicked() {
-                output.close = Some(slot.id);
-            } else if slot.body.clicked() {
-                output.activate = Some(slot.id);
-            }
+        let dragging = update_tab_drag(ui, &slots, state, platform, &mut output);
+        output.active_rect = slots.iter().find(|slot| slot.active).map(|slot| slot.rect);
+        if !dragging {
+            collect_tab_clicks(&slots, &mut output);
         }
     });
     output
+}
+
+fn collect_tab_clicks(slots: &[TabSlot], output: &mut TabRowOutput) {
+    for slot in slots {
+        if slot.close.clicked() {
+            output.close = Some(slot.id);
+        } else if slot.body.clicked() {
+            output.activate = Some(slot.id);
+        }
+    }
 }
 
 /// Allocates one tab and its close button, measuring the title first.
@@ -690,6 +711,9 @@ mod tests {
             if let Some(id) = output.close {
                 state.workspace.close(id);
             }
+            if let Some((id, index)) = output.reorder {
+                state.workspace.reorder(id, index);
+            }
         });
         frame.textures_delta.clear();
         measured
@@ -705,6 +729,61 @@ mod tests {
                 modifiers: egui::Modifiers::NONE,
             },
         ]
+    }
+
+    fn reorder_gesture(run: &mut impl FnMut(Vec<egui::Event>) -> f32, touch: bool) {
+        let start = egui::pos2(110.0, 68.0);
+        let end = egui::pos2(390.0, 68.0);
+        let touch_event = |pos, phase| egui::Event::Touch {
+            device_id: egui::TouchDeviceId(0),
+            id: egui::TouchId(1),
+            phase,
+            pos,
+            force: None,
+        };
+        let mut press = click_events(start, true);
+        if touch {
+            press.insert(0, touch_event(start, egui::TouchPhase::Start));
+        }
+        run(press);
+        if touch {
+            for _ in 0..40 {
+                run(vec![]);
+            }
+        }
+        let mut movement = vec![egui::Event::PointerMoved(end)];
+        if touch {
+            movement.insert(0, touch_event(end, egui::TouchPhase::Move));
+        }
+        run(movement);
+        let mut release = click_events(end, false);
+        if touch {
+            release.insert(0, touch_event(end, egui::TouchPhase::End));
+        }
+        run(release);
+    }
+
+    #[test]
+    fn desktop_drag_and_touch_long_press_reorder_tabs() {
+        for touch in [false, true] {
+            let context = egui::Context::default();
+            let mut state = GuiState::default();
+            let first = state.workspace.active_id();
+            let second = state.workspace.new_untitled();
+            let third = state.workspace.new_untitled();
+            state.workspace.activate(first);
+            let platform = UiPlatform { touch };
+            let titles = [("First", false), ("Second", false), ("Third", false)];
+            let rect = egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(500.0, 80.0));
+            let mut run =
+                |events| strip_frame(&context, &mut state, &titles, rect, platform, events);
+            run(vec![]);
+            run(vec![]);
+            reorder_gesture(&mut run, touch);
+            let ids: Vec<_> = state.workspace.documents().map(|doc| doc.id).collect();
+            assert_eq!(ids, [second, third, first], "touch={touch}");
+            assert_eq!(state.workspace.active_id(), first);
+        }
     }
 
     fn touch_drag(run: &mut impl FnMut(Vec<egui::Event>) -> f32) {
@@ -835,6 +914,11 @@ mod tests {
         run(vec![]);
         run(vec![]);
         touch_drag(&mut run);
+        assert_eq!(
+            state.workspace.documents().next().map(|doc| doc.id),
+            Some(first),
+            "a swipe must not reorder tabs",
+        );
         assert!(
             state.tab_scroll_offset > 0.0,
             "touch drag must scroll the visible tab",

@@ -21,6 +21,9 @@ decision, and update this file when one changes.
   strip shows every open document with its name and a dirty marker.
 - New File adds a fresh untitled document. Open reuses a pristine untitled tab
   and otherwise adds a tab. Save All saves every dirty document in tab order.
+- Tabs can be reordered by mouse drag, or by long press followed by drag on
+  touch. A normal touch swipe scrolls the strip. Reordering preserves document
+  identities and pane assignments.
 - Closing a clean tab closes it immediately. Closing a dirty tab asks Save,
   Discard, or Cancel; Save closes it only after the write succeeds and the
   document has no newer edits.

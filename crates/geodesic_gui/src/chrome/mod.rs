@@ -15,7 +15,7 @@ mod polar_tool;
 mod recovery_prompt;
 mod similarity_tool;
 mod style_panel;
-mod tabs;
+pub(crate) mod tabs;
 mod tool_hud;
 mod tool_icons;
 mod toolbar;

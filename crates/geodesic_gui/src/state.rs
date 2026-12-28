@@ -292,6 +292,8 @@ pub(crate) struct GuiState {
     pub(crate) tab_scroll_limit: f32,
     /// Document whose tab was last kept in view.
     pub(crate) tab_scroll_target: Option<DocumentId>,
+    /// Pointer gesture currently tracking a document tab.
+    pub(crate) tab_drag: Option<crate::chrome::tabs::tab_drag::TabDrag>,
     /// Horizontal position of the toolbar's overflow viewport in logical pixels.
     pub(crate) toolbar_scroll_offset: f32,
     /// Whether the toolbar's content exceeded its viewport in the previous frame.
@@ -347,6 +349,7 @@ impl Default for GuiState {
             tab_scroll_offset: 0.0,
             tab_scroll_limit: 0.0,
             tab_scroll_target: None,
+            tab_drag: None,
             toolbar_scroll_offset: 0.0,
             toolbar_overflows: false,
             about_dialog: None,
