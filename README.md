@@ -6,7 +6,7 @@ an egui interface, and targets desktop and Android tablets.
 
 ## Status
 
-The workspace is at version `0.1.1`. The desktop application is usable, and an
+The workspace is at version `0.1.2`. The desktop application is usable, and an
 Android tablet build is available. The quality gate covers host-side Rust and
 Android build checks; it does not replace physical-device testing or GPU visual
 verification.
@@ -46,7 +46,9 @@ redistribution rights for the embedded ETC archive.
 - **Remaining intersections and remaining tangents.** Stable remaining
   intersection slots and tangent candidates can be constructed and persisted.
 - **Split-pane workspace and multi-tab documents.** Two panes can show open
-  documents independently, with document tabs and per-document editing state.
+  documents independently, with per-document editing state. Reorder tabs by
+  dragging with a mouse or by long-pressing and dragging in touch mode; swiping
+  the touch tab strip still scrolls it.
 - **Frosted-glass UI.** The canvas remains visible beneath the desktop chrome,
   including the toolbar and side panels.
 - **SVG and PNG export.** Deterministic SVG rendering works from an immutable
@@ -55,11 +57,11 @@ redistribution rights for the embedded ETC archive.
 - **Versioned project documents.** S-expression format
   (`.geodesic.lisp`) with read-only `.ggb` import and a compatibility report.
 - **Embedded Steel scripting**, restricted to registered geometry primitives.
-- **Touch workspace recovery.** Snapshots include only documents with unsaved
-  project edits or pending/invalid Lisp drafts and retain their file locations.
-  Clean documents and undo/redo history are not included. Recovery is best
-  effort and cannot guarantee preservation after process termination or power
-  loss.
+- **Workspace recovery.** Supported file backends retain snapshots of
+  documents with unsaved project edits or pending/invalid Lisp drafts and
+  retain their file locations. Clean documents and undo/redo history are not
+  included. Recovery is best effort and cannot guarantee preservation after
+  process termination or power loss.
 - **Conic tangency.** `TangentAtPoint` creates the polar tangent for a verified
   incident point; Tangency marks are persisted and editable in the style panel.
 - **Unified polar construction.** A reference conic and target conic can produce
@@ -71,6 +73,9 @@ redistribution rights for the embedded ETC archive.
 - **Android tablet port.** Touch canvas, two-finger pan and pinch, long-press
   context menu, touch tool HUD, Storage Access Framework file access, and
   system dark mode.
+- **Optional touch-first UI.** The GUI's `mobile` feature selects touch-first
+  layout and gestures independently of platform file, lifecycle, and IME
+  adapters. Android enables it; desktop builds can enable it for testing.
 
 Point-on-tangent parameters use the tangent's current orientation. Older
 projects containing points attached to tangents may show those points at
@@ -100,6 +105,7 @@ Requires a stable Rust toolchain (edition 2024).
 
 ```bash
 cargo run -p geodesic_gui      # desktop application
+cargo run -p geodesic_gui --features mobile # touch-first UI on desktop
 cargo run -p geodesic_cli -- --help
 cargo qfmt
 cargo qcheck
@@ -149,6 +155,7 @@ redistribution approval.
 - `docs/agents/architecture.md` - crate boundaries and implementation order
 - `docs/agents/quality.md` - quality gates
 - `docs/agents/maintenance.md` - build, test, Android and release workflows
+- `docs/releases/v0.1.2.md` - release notes and known limitations
 
 ## License and attribution
 

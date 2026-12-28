@@ -185,6 +185,10 @@ The recent host-side changes have regression coverage for:
 - `TangentAtPoint` construction and persisted `Tangency` marks.
 - Higher-contrast dark-theme weak text.
 - Selection and tool halos being painted beneath their base objects.
+- Touch-mode command completion, document tab reordering, and mobile feature
+  selection independently of platform file and lifecycle adapters.
+- Rotation and dilation center validation, deletion dependencies, and
+  dependency-ordered project serialization.
 
 These checks do not verify GPU completion or rendering on an Android physical
 device. Android touch, IME, SAF, lifecycle, and real-device GPU behavior remain
@@ -294,8 +298,8 @@ adb exec-out screencap -p > /tmp/opencode/shot.png
 ```
 
 The app id is `org.geodesic.app` and the activity is
-`org.geodesic.app/.MainActivity`. The current APK uses the debug signing key;
-release signing is not configured yet.
+`org.geodesic.app/.MainActivity`. The tablet commands above use a debug-signed
+APK; the release workflow requires the signing configuration described above.
 
 The compressed-JNI packaging build produced a debug APK of 45,527,150 bytes
 from the 174,083,570-byte baseline. The native entries are deflated:
