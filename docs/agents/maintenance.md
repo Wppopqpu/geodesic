@@ -33,6 +33,7 @@ cargo qclippy
 cargo qtest
 cargo qdylint
 cargo run -p geodesic_gui
+cargo run -p geodesic_gui --features mobile
 cargo run -p geodesic_cli -- --help
 ```
 

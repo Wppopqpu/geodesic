@@ -10,11 +10,11 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
-use bevy::prelude::{Res, ResMut};
+use bevy::prelude::ResMut;
 
 use crate::autosave::{AutosaveState, RecoveryPrompt};
 use crate::soft_keyboard::request_soft_keyboard;
-use crate::state::{GuiState, UiPlatform};
+use crate::state::GuiState;
 
 /// Platform handler which sends the activity to the background.
 static LEAVE_HANDLER: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
@@ -228,11 +228,7 @@ pub(crate) fn handle_platform_requests(
     mut state: ResMut<GuiState>,
     mut autosave: ResMut<AutosaveState>,
     mut recovery: ResMut<RecoveryPrompt>,
-    platform: Res<UiPlatform>,
 ) {
-    if !platform.touch {
-        return;
-    }
     if take_autosave_request() {
         let sequence = AUTOSAVE_SEQUENCE.load(Ordering::Acquire);
         state.reconcile_lisp_draft(f64::INFINITY);

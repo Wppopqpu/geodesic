@@ -141,6 +141,10 @@ impl AndroidFileBackend {
 }
 
 impl FileBackend for AndroidFileBackend {
+    fn supports_recovery(&self) -> bool {
+        true
+    }
+
     fn start(&self, request: FileRequest) {
         let kind = request.kind();
         let request_id = NEXT_REQUEST_ID.fetch_add(1, Ordering::Relaxed);

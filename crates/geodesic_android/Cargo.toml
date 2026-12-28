@@ -22,6 +22,7 @@ resvg = "0.51.0"
 # The JNI types describe the theme callback exported to `MainActivity`; the
 # crate is already in the dependency graph through android-activity.
 [target.'cfg(target_os = "android")'.dependencies]
+geodesic_gui = { path = "../geodesic_gui", features = ["mobile"] }
 bevy = { version = "0.20.0", default-features = false, features = ["android-game-activity"] }
 jni = "0.22.4"
 

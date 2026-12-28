@@ -34,7 +34,7 @@ decision, and update this file when one changes.
 - The active pane drives the chrome: one toolbar, algebra panel, style panel,
   command bar, tool HUD, and dialog set operate on the active pane's document.
   Clicking a pane makes it active.
-- On touch platforms, lifecycle protection snapshots only the documents that
+- On platforms with recovery storage, lifecycle protection snapshots only the documents that
   need recovery: those with unsaved project edits or a pending/invalid Lisp
   draft, together with their bound locations, pane assignments, and views.
   Clean documents are omitted; if a pane referred to an omitted document, it
@@ -239,8 +239,8 @@ and broad Classic 6 tool parity are explicitly later milestones.
 
 ## Touch layout
 
-- Every interactive chrome control has at least a 36-point hit target on
-  touch-first platforms. One egui style pass, gated by `UiPlatform::touch`,
+- Every interactive chrome control has at least a 36-point hit target in the
+  `mobile` build. One egui style pass, gated by `UiPlatform::touch`,
   sets the target size, padding, spacing, menu margins, scroll-bar width, and
   text sizes; desktop keeps egui's defaults exactly.
 - Hand-painted controls (toolbar icons, stack entries, view buttons, algebra

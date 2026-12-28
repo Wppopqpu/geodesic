@@ -386,6 +386,7 @@ struct TouchChanges {
 )]
 pub(crate) fn track_canvas_pointer(
     mut touches: MessageReader<TouchInput>,
+    platform: Res<crate::state::UiPlatform>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mouse_buttons: Res<ButtonInput<MouseButton>>,
     time: Res<Time>,
@@ -393,7 +394,11 @@ pub(crate) fn track_canvas_pointer(
     mut pointer: ResMut<CanvasPointer>,
 ) {
     let events: Vec<_> = touches.read().copied().collect();
-    let touch = touch_pointer.update(&events, time.delta());
+    let touch = if platform.touch {
+        touch_pointer.update(&events, time.delta())
+    } else {
+        TouchFrame::default()
+    };
     let mouse_position = windows.single().ok().and_then(Window::cursor_position);
     *pointer = CanvasPointer::resolve(
         touch,

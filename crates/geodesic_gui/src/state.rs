@@ -157,10 +157,10 @@ impl Default for SelectionRadius {
 }
 
 impl UiPlatform {
-    /// Platform UI mode for the current build target.
+    /// UI mode selected for this build.
     pub(crate) const fn from_target() -> Self {
         Self {
-            touch: cfg!(target_os = "android"),
+            touch: cfg!(feature = "mobile"),
         }
     }
 

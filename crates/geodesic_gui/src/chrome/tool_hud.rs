@@ -141,8 +141,8 @@ mod tests {
         assert!(!UiPlatform { touch: false }.shows_tool_hud());
         assert_eq!(
             UiPlatform::from_target().touch,
-            cfg!(target_os = "android"),
-            "the startup mode follows the build target",
+            cfg!(feature = "mobile"),
+            "the startup mode follows the mobile feature",
         );
     }
 

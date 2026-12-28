@@ -9,7 +9,7 @@ use crate::document;
 use crate::file_service::{FileLocation, FileService};
 use crate::geodesic_document::Project;
 use crate::pane::{PaneSlot, PaneView};
-use crate::state::{GuiState, UiPlatform};
+use crate::state::GuiState;
 use crate::workspace::{LispDraftState, Workspace};
 
 const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(5);
@@ -454,9 +454,8 @@ pub(crate) fn drive_autosave(
     files: Res<FileService>,
     mut autosave: ResMut<AutosaveState>,
     prompt: Res<RecoveryPrompt>,
-    platform: Res<UiPlatform>,
 ) {
-    if !platform.touch {
+    if !files.supports_recovery() {
         return;
     }
     let requested = autosave.requested;

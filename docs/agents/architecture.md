@@ -71,6 +71,12 @@ Rules:
 - Keep platform-specific code at adapter edges. `geodesic_gui` keeps
   `#![forbid(unsafe_code)]`; Android entry points, JNI and other unsafe
   integration belong in `geodesic_android`.
+- The GUI `mobile` Cargo feature selects touch-first interaction and layout,
+  including canvas gestures and hit tolerances. Android enables it through
+  its target-specific GUI dependency; desktop can select it independently.
+  File backends, platform lifecycle requests and Android's IME bridge remain
+  platform capabilities rather than consequences of that UI mode. Periodic
+  recovery requires a backend that explicitly supports recovery storage.
 - Desktop GUI and CLI resolve their common domain, document, IO, presentation,
   ETC, and SVG implementations through `geodesic_desktop_shared`, a Rust
   library that re-exports those unchanged APIs. Workspace tests may link its

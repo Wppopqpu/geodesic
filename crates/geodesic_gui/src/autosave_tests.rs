@@ -46,6 +46,10 @@ struct DiskBackend {
 }
 
 impl FileBackend for DiskBackend {
+    fn supports_recovery(&self) -> bool {
+        true
+    }
+
     fn start(&self, _request: FileRequest) {
         self.requests.fetch_add(1, Ordering::Relaxed);
     }
@@ -77,7 +81,6 @@ fn app(scratch: &Scratch, requests: Arc<AtomicUsize>) -> bevy::prelude::App {
             legacy: scratch.legacy(),
             requests,
         })))
-        .insert_resource(UiPlatform { touch: true })
         .init_resource::<AutosaveState>()
         .init_resource::<RecoveryPrompt>()
         .add_systems(bevy::prelude::Startup, load_recovery)
@@ -300,6 +303,10 @@ impl RecordingBackend {
 }
 
 impl FileBackend for RecordingBackend {
+    fn supports_recovery(&self) -> bool {
+        true
+    }
+
     fn start(&self, request: FileRequest) {
         self.requests
             .lock()

@@ -17,6 +17,10 @@ struct ScratchRecovery {
 }
 
 impl FileBackend for ScratchRecovery {
+    fn supports_recovery(&self) -> bool {
+        true
+    }
+
     fn start(&self, _request: FileRequest) {}
 
     fn poll(&self) -> Option<FileOutcome> {

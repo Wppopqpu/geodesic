@@ -3,6 +3,9 @@ name = "geodesic_gui"
 version = "0.1.1"
 edition = "2024"
 
+[features]
+mobile = []
+
 [dependencies]
 # Only 2D rendering: egui draws the interface, and 3D/audio pull in large,
 # unused dependency trees (audio also needs AAudio at link time).

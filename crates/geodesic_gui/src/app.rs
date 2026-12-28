@@ -79,7 +79,7 @@ pub(crate) fn build_app_with_winit(backend: Box<dyn FileBackend>, run_on_any_thr
 
 /// Registers the per-frame systems once the application resources exist.
 fn add_runtime_systems(app: &mut App) {
-    if app.world().resource::<UiPlatform>().touch {
+    if cfg!(target_os = "android") {
         // The Android command bar drives the IME through its own JNI bridge;
         // bevy_egui's winit path cannot deliver text there and would hide the
         // keyboard whenever egui focus briefly moves.
@@ -95,7 +95,7 @@ fn add_runtime_systems(app: &mut App) {
         PreUpdate,
         crate::soft_keyboard::forward_command_input
             .before(EguiPreUpdateSet::ProcessInput)
-            .run_if(|platform: Res<UiPlatform>| platform.touch),
+            .run_if(|| cfg!(target_os = "android")),
     )
     .add_systems(
         Update,

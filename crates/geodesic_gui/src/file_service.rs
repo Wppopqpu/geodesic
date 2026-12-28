@@ -190,6 +190,11 @@ pub trait FileBackend: Send + Sync {
         Err("recovery copies are not supported on this platform".to_owned())
     }
 
+    /// Whether the backend provides storage for periodic recovery snapshots.
+    fn supports_recovery(&self) -> bool {
+        false
+    }
+
     /// Whether each process writes separately from any copy offered at startup.
     fn recovery_isolated(&self) -> bool {
         false
@@ -405,6 +410,10 @@ impl FileService {
 
     pub(crate) fn recovery_isolated(&self) -> bool {
         self.backend.recovery_isolated()
+    }
+
+    pub(crate) fn supports_recovery(&self) -> bool {
+        self.backend.supports_recovery()
     }
 
     /// Deletes the recovery copy, if one exists.

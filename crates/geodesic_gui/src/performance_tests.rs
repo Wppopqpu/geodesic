@@ -15,6 +15,10 @@ pub(crate) static TOTAL_TYPESET_MISSES: std::sync::atomic::AtomicUsize =
 struct MemoryRecovery(Vec<u8>);
 
 impl FileBackend for MemoryRecovery {
+    fn supports_recovery(&self) -> bool {
+        true
+    }
+
     fn start(&self, _request: FileRequest) {}
 
     fn poll(&self) -> Option<FileOutcome> {
