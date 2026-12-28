@@ -4,8 +4,7 @@ use crate::{CommandError, Label};
 
 use super::super::{Construction, GeometricObject, ObjectDefinition, TransformDefinition};
 use super::dependencies::{
-    IntersectableKind, definition_dependencies, is_conic, is_directional_definition,
-    is_point_definition, is_supporting_line,
+    IntersectableKind, is_conic, is_directional_definition, is_point_definition, is_supporting_line,
 };
 
 impl Construction {
@@ -257,7 +256,8 @@ impl Construction {
                 }
                 let grouped_with_removed = matches!(definition, ObjectDefinition::LineAngleBisector { group, .. } if removed.iter().any(|removed_label| matches!(self.definitions.get(removed_label), Some(ObjectDefinition::LineAngleBisector { group: removed_group, .. }) if group == removed_group)));
                 if grouped_with_removed
-                    || definition_dependencies(definition)
+                    || definition
+                        .dependencies()
                         .iter()
                         .any(|dependency| removed.contains(*dependency))
                 {

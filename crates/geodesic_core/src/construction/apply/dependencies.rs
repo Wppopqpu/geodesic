@@ -2,6 +2,17 @@ use crate::Label;
 
 use super::super::ObjectDefinition;
 
+impl ObjectDefinition {
+    /// Returns the construction objects this definition reads.
+    ///
+    /// Labels may be repeated and their order is not guaranteed. Group and
+    /// peer metadata do not represent evaluation dependencies.
+    #[must_use]
+    pub fn dependencies(&self) -> Vec<&Label> {
+        definition_dependencies(self)
+    }
+}
+
 pub(super) fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
     match definition {
         ObjectDefinition::FreePoint(_) | ObjectDefinition::FreeLine(_) => Vec::new(),

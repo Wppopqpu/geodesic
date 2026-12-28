@@ -1,5 +1,5 @@
 use super::*;
-use crate::{EvaluationError, ProjectiveError, TransformDefinition};
+use crate::{EvaluationError, ObjectDefinition, ProjectiveError, TransformDefinition};
 
 fn transform(object: &str, image: &str, transform: TransformDefinition) -> GeoCommand {
     GeoCommand::AddTransformed {
@@ -22,6 +22,28 @@ fn centered_transforms(center: &str) -> [TransformDefinition; 2] {
             to: label("c"),
         },
     ]
+}
+
+#[test]
+fn object_dependencies_include_transform_center_and_excluded_objects() {
+    let image = ObjectDefinition::Transformed {
+        object: label("p"),
+        transform: centered_transforms("a")[0].clone(),
+    };
+    assert_eq!(
+        image.dependencies(),
+        vec![&label("p"), &label("a"), &label("b"), &label("c")],
+    );
+    let intersection = ObjectDefinition::RemainingIntersection {
+        first: label("l"),
+        second: label("m"),
+        excluded: vec![label("p"), label("p")],
+        index: 1,
+    };
+    assert_eq!(
+        intersection.dependencies(),
+        vec![&label("l"), &label("m"), &label("p"), &label("p")],
+    );
 }
 
 #[test]
