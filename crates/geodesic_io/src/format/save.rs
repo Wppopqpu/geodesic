@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
@@ -17,7 +18,6 @@ use super::transform::write_transform;
 /// be put in dependency order, because of a dependency cycle or a reference to
 /// a label which is not in the construction.
 pub fn save(project: &Project) -> Result<String, ProjectError> {
-    let mut project = project.clone();
     let should_migrate = project
         .construction
         .intersection_branch_views()
@@ -29,8 +29,9 @@ pub fn save(project: &Project) -> Result<String, ProjectError> {
                     .any(|(slot, saved_slot)| slot != *saved_slot)
             })
         });
+    let mut project = Cow::Borrowed(project);
     if should_migrate {
-        let _ = project.construction.migrate_intersection_views();
+        let _ = project.to_mut().construction.migrate_intersection_views();
     }
     let mut output = format!("(geodesic {SCHEMA_VERSION}");
     write_definitions(&mut output, &project)?;

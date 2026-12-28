@@ -1470,8 +1470,13 @@ fn legacy_intersection_views_migrate_into_branch_numbers_without_resaving_views(
         (intersection_state c l (point 2 0 0 0 1 0) (point -2 0 0 0 1 0)) \
         (intersection_views c l (forward 2 1) (reverse 2 1) (remaining 2 1)))";
     let legacy = load(source).expect("legacy views");
+    let original = legacy.clone();
     let legacy_snapshot = legacy.construction.evaluate().expect("legacy snapshot");
     let saved = save(&legacy);
+    assert_eq!(
+        legacy, original,
+        "saving must not mutate the original project",
+    );
     assert!(!saved.contains("(intersection_views"), "{saved}");
     let reopened = load(&saved).expect("reopened migrated views");
     let reopened_snapshot = reopened.construction.evaluate().expect("reopened snapshot");
