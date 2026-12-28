@@ -376,7 +376,8 @@ fn show_preset_name_editor(
 ) {
     let draft_name = Label::parse(state.style_preset_name.trim()).ok();
     responsive_row(ui, platform, |ui| {
-        let response = ui.add(
+        let response = super::dimmed_hint_input(
+            ui,
             egui::TextEdit::singleline(&mut state.style_preset_name)
                 .min_size(touch::text_edit_min_size(platform))
                 .desired_width(90.0)
@@ -601,7 +602,8 @@ fn show_caption_editor(
         .get(&target.label)
         .cloned()
         .unwrap_or_default();
-    let response = ui.add(
+    let response = super::dimmed_hint_input(
+        ui,
         egui::TextEdit::singleline(&mut caption)
             .min_size(touch::text_edit_min_size(platform))
             .hint_text(r"e.g. \alpha + \beta")

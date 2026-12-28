@@ -41,6 +41,15 @@ use bevy_egui::{EguiContexts, egui};
 /// Corner radius shared by every chrome card.
 pub(super) const CARD_RADIUS: egui::CornerRadius = egui::CornerRadius::same(8);
 
+/// Draws an input with the theme's dimmed text color for its placeholder.
+fn dimmed_hint_input(ui: &mut egui::Ui, edit: egui::TextEdit<'_>) -> egui::Response {
+    ui.scope(|ui| {
+        ui.visuals_mut().weak_text_color = None;
+        ui.add(edit)
+    })
+    .inner
+}
+
 /// Floating card surface shared by the toolbar and the side panels.
 ///
 /// The card carries its own fill, a subtle border and shadow, and rounded
