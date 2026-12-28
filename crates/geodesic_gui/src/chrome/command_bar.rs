@@ -252,7 +252,7 @@ fn show_command_input(
     // The generic bridge shows the IME on focus, mirrors the text once per
     // change, and reopens it when the input is tapped after a dismissal.
     crate::soft_keyboard::focused_text_input(platform, &text_edit.response, &state.command);
-    let popup_open = text_edit.response.has_focus()
+    let popup_open = (text_edit.response.has_focus() || platform.shows_command_touch_ui())
         && !state.completion.dismissed
         && !completions.items.is_empty();
     navigate_command_history(state, completions, popup_open, &keys);
@@ -287,6 +287,9 @@ fn finish_command_input(
 ) {
     let accepted_from_popup = accepted.is_some();
     let cursor = accept_completion(state, accepted).or_else(|| state.command_cursor_request.take());
+    if accepted_from_popup && platform.shows_command_touch_ui() {
+        state.completion.dismissed = false;
+    }
     if let Some(cursor) = cursor {
         text_edit
             .state
@@ -442,18 +445,22 @@ fn show_touch_command_controls(
             let count = TouchCommandAction::ALL.len() as f32;
             let width = ((ui.available_width() - spacing * (count - 1.0)) / count).max(0.0);
             let mut clicked = None;
+            let mut pressed = false;
             for (label, action) in TouchCommandAction::ALL {
-                if ui
-                    .add_sized([width, TOUCH_CONTROL_HEIGHT], egui::Button::new(label))
-                    .clicked()
-                {
+                let response =
+                    ui.add_sized([width, TOUCH_CONTROL_HEIGHT], egui::Button::new(label));
+                pressed |= response.is_pointer_button_down_on();
+                if response.clicked() {
                     clicked = Some(action);
                 }
             }
-            clicked
+            (clicked, pressed)
         })
         .inner;
-    if let Some(action) = action {
+    if action.1 {
+        keep_command_mode_focused(ui.ctx(), state);
+    }
+    if let Some(action) = action.0 {
         apply_touch_command_action(ui.ctx(), state, completions, action);
     }
 }
@@ -989,5 +996,50 @@ mod tests {
                 "popup height grows: {heights:?}",
             );
         }
+    }
+
+    #[test]
+    fn touch_completion_accepts_a_row_across_press_and_release() {
+        let context = egui::Context::default();
+        let math = crate::math::MathTypesetting::load();
+        let mut state = GuiState {
+            command_bar_visible: true,
+            command_bar_focus_requested: true,
+            command: ":p".to_owned(),
+            ..GuiState::default()
+        };
+        let run = |state: &mut GuiState, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1200.0, 800.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                show_command_bar(ui, state, false, &math, TOUCH);
+            });
+            output.textures_delta.clear();
+        };
+        run(&mut state, Vec::new());
+        run(&mut state, Vec::new());
+        let rect = context
+            .memory(|memory| memory.area_rect(egui::Id::new("command_completions")))
+            .expect("completion popup");
+        let pos = rect.left_top() + egui::vec2(20.0, 20.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(
+            &mut state,
+            vec![egui::Event::PointerMoved(pos), button(true)],
+        );
+        run(&mut state, vec![button(false)]);
+        assert_ne!(state.command, ":p", "the tapped candidate was inserted");
+        assert!(!state.completion.dismissed, "touch completion remains open");
     }
 }

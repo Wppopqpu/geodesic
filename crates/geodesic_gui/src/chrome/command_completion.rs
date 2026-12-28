@@ -232,6 +232,9 @@ fn completion_row_interaction(
         completion_row_height(platform),
         platform,
     );
+    if platform.shows_command_touch_ui() && response.is_pointer_button_down_on() {
+        crate::soft_keyboard::refocus_last_text_input(ui.ctx());
+    }
     if response.hovered() {
         state.completion.index = index;
     }
