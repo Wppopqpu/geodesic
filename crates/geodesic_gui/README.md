@@ -26,41 +26,34 @@ general path fill/stroke tessellation. It does not enter the core dependency tre
 
 ## Appearance and ordering
 
-One reusable mesh asset contains the painter-ordered triangles: grid, axes,
-infinite lines, bounded straight objects, then points. Selection halos precede
-their object. Vertex colors retain alpha; the material uses alpha blending and
-the camera uses four-sample MSAA. There is no overlap between repeated parallel
-strokes to darken a wide line.
+Each canvas pane uses a mesh asset containing painter-ordered triangles for the
+visible geometry. Panes can share a mesh when their paint inputs match.
+Selection and tool halos precede their object. Vertex colors retain alpha; the
+material uses alpha blending and the canvas cameras use four-sample MSAA. There
+is no overlap between repeated parallel strokes to darken a wide line.
 
-Persisted style sizes retain the existing schema. `0.03` maps to one logical
-pixel of marker radius, or half a logical pixel of line width. Unstyled free
-points have radius 5 and dependent points radius 4; the point editor offers 1–9,
-and line thickness 1–13 (actual width 0.5–6.5 pixels). Opening the editor does not
-create a style override. SVG retains its existing view-box style units.
+Persisted point diameter and line width are measured in big points (`bp`) and
+converted to logical pixels for the canvas. The style editor accepts point
+diameters from 1.5 to 13.5 bp and line widths from 0.25 to 5 bp. Point radius
+is clamped to 1–9 logical pixels. Opening the editor does not create a style
+override.
 
 Behavior references, independently reimplemented from local GeoGebra sources:
 
-- `DrawPoint.java`: filled dot, black outline, selection radius `2*r+1`.
-- `Drawable.java::updateStrokes`: width `thickness/2`, selected line width
-  `2*max(width,1)+2`.
-- `GeoElement.java::getSelColor`: object-colored selection tint, alpha 0.2.
-  This adapter additionally respects the object's opacity.
+- `DrawPoint.java`, `Drawable.java::updateStrokes`, and
+  `GeoElement.java::getSelColor`: point, stroke, and selection rendering.
 - `DrawConic.java` and desktop/web `GGraphics2D` adapters: separate path fill and
   stroke operations, including Bezier curves and independent hyperbola branches.
 
-Segments, rays, vectors, midpoints, perpendicular bisectors and internal angle
-bisectors form the first bounded-object slice. Segments and vectors are clipped
-by the viewport raster boundary; rays calculate their forward viewport endpoint;
-vectors add a filled arrow head. Their input points must be distinct, real, and
-finite. The toolbar uses a compact typed input state and commits one
-`GeoCommand` after the required point selections; it does not reproduce
-GeoGebra's integer mode system.
+Segments and vectors are clipped by the viewport raster boundary; rays
+calculate their forward viewport endpoint, and vectors add a filled arrow head.
+The toolbar uses typed input state and submits `GeoCommand` values; it does not
+reproduce GeoGebra's integer mode system.
 
-Future circle/conic adapters must extract their real locus before building paths;
-real coefficients alone do not guarantee a real locus. They must clip branches
-and supply separate fill and stroke paths so a clipping boundary is never
-stroked as part of a curve. Labels preserve ASCII case and compare
-case-sensitively; `.ggb` import keeps their original spelling.
+Circles, arcs, sectors, polygons, and renderable conics are also drawn on the
+canvas. Conic rendering extracts a real locus: real coefficients alone do not
+guarantee one. Labels preserve ASCII case and compare case-sensitively;
+`.ggb` import keeps their original spelling.
 
 ## Verification
 

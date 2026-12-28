@@ -6,22 +6,21 @@ an egui interface, and targets desktop and Android tablets.
 
 ## Status
 
-First release (`0.1.0`). The desktop application is usable and the Android
-tablet build passes the host-side Rust and Java checks. The release quality gate
-passes, but physical-device behavior and GPU completion remain outside the
-automated checks.
+The workspace is at version `0.1.1`. The desktop application is usable, and an
+Android tablet build is available. The quality gate covers host-side Rust and
+Android build checks; it does not replace physical-device testing or GPU visual
+verification.
 
-## Release verification
+## Verification
 
-The first release passed `scripts/quality-gate.sh`:
+Run `scripts/quality-gate.sh` for the complete automated gate:
 
-- Rust formatting, Clippy and Dylint checks passed.
-- 38 Rust test suites passed: `915 passed, 0 failed, 8 ignored`.
-- Android Java debug unit tests passed.
-- Android Rust arm64/API 26 cross-compilation passed.
+- Rust formatting, Clippy, workspace tests, and Dylint.
+- Android Java debug unit tests.
+- Android Rust arm64/API 26 cross-compilation.
 
-These checks do not replace Android physical-device testing, GPU visual
-verification, release APK signing verification, or confirmation of the
+GPU capture tests are opt-in and require a display and a working GPU. The gate
+does not verify Android device behavior, release packaging or signing, or the
 redistribution rights for the embedded ETC archive.
 
 ## Features
@@ -35,13 +34,13 @@ redistribution rights for the embedded ETC archive.
   trimmed-away continuation can still be revealed on demand.
 - **Mark system.** Automatic and explicit incidence and tangency marks are
   visible and editable in the Style panel, with persisted kinds and undo.
-- **Full 2D construction set.** Points, lines, segments, rays, vectors, circles,
+- **2D constructions.** Points, lines, segments, rays, vectors, circles,
   arcs, sectors, conics, polygons, intersections, midpoints, parallels,
   perpendiculars, bisectors, reflections, rotations, translations, dilations and
   incidence marks.
-- **CLI and JSON automation.** `validate`, `import`, `render-svg` and
-  structured `eval` share the same validated command surface and support
-  human-readable or JSON output.
+- **CLI and JSON automation.** `validate`, `import`, `render-svg`, `render-png`,
+  `eval`, and `apply` support headless workflows. `eval` and `apply` also offer
+  JSON output.
 - **ETC triangle-center points.** ETC definitions can be evaluated as dependent
   points, including central and supported extraversion modes.
 - **Remaining intersections and remaining tangents.** Stable remaining
@@ -50,15 +49,17 @@ redistribution rights for the embedded ETC archive.
   documents independently, with document tabs and per-document editing state.
 - **Frosted-glass UI.** The canvas remains visible beneath the desktop chrome,
   including the toolbar and side panels.
-- **Deterministic SVG.** The renderer works from an immutable `GeometrySnapshot`
-  and is shared by the canvas preview, the CLI and export.
+- **SVG and PNG export.** Deterministic SVG rendering works from an immutable
+  `GeometrySnapshot`; the GUI and CLI can also rasterize the SVG to PNG.
 - **MCP/JSON-RPC adapter** over the same command surface.
 - **Versioned project documents.** S-expression format
   (`.geodesic.lisp`) with read-only `.ggb` import and a compatibility report.
 - **Embedded Steel scripting**, restricted to registered geometry primitives.
-- **Recovery v2.** Recovery snapshots include only documents with unsaved project
-  edits or pending/invalid Lisp drafts, retain desktop paths or Android URIs, and
-  restore ordinary Save to the retained location. Clean documents are omitted.
+- **Touch workspace recovery.** Snapshots include only documents with unsaved
+  project edits or pending/invalid Lisp drafts and retain their file locations.
+  Clean documents and undo/redo history are not included. Recovery is best
+  effort and cannot guarantee preservation after process termination or power
+  loss.
 - **Conic tangency.** `TangentAtPoint` creates the polar tangent for a verified
   incident point; Tangency marks are persisted and editable in the style panel.
 - **Unified polar construction.** A reference conic and target conic can produce
@@ -71,12 +72,19 @@ redistribution rights for the embedded ETC archive.
   context menu, touch tool HUD, Storage Access Framework file access, and
   system dark mode.
 
+Point-on-tangent parameters use the tangent's current orientation. Older
+projects containing points attached to tangents may show those points at
+different positions when opened; see
+[`docs/agents/architecture.md`](docs/agents/architecture.md) for the convention.
+
 ## Workspace
 
 | Crate | Responsibility |
 | --- | --- |
 | `geodesic_core` | Domain model, construction graph, evaluation, tolerances |
+| `geodesic_desktop_shared` | Shared desktop library for the GUI and CLI |
 | `geodesic_document` | Project model, styles, presets, captions |
+| `geodesic_etc` | ETC triangle-center data and expression evaluation |
 | `geodesic_presentation` | View geometry, axis labels, embedded math font |
 | `geodesic_io` | S-expression persistence and `.ggb` import |
 | `geodesic_lisp` | Steel scripting adapter and geometry primitives |
@@ -93,9 +101,11 @@ Requires a stable Rust toolchain (edition 2024).
 ```bash
 cargo run -p geodesic_gui      # desktop application
 cargo run -p geodesic_cli -- --help
+cargo qfmt
+cargo qcheck
 cargo qtest
 cargo qclippy
-cargo qdylint                       # extra lints (dylint + perfectionist)
+cargo qdylint                  # extra lints (dylint + perfectionist)
 ```
 
 For ordinary local checks, use the project-local aliases `qfmt`, `qcheck`,
@@ -105,7 +115,7 @@ commands to preserve warning and error capture.
 
 ### Android
 
-The tablet build needs an Android SDK/NDK and JDK 21.
+The tablet build needs an Android SDK/NDK, `cargo-ndk`, and JDK 21.
 
 ```bash
 scripts/android.sh build   # compile the cdylib and package the APK
@@ -119,9 +129,10 @@ To create Linux and Android distribution artifacts together:
 bash scripts/release.sh dist/geodesic-release
 ```
 
-The release script uses `~/.android/geodesic-release.jks` by default. Set
-`ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, and `ANDROID_KEY_PASSWORD`
-without putting them in the repository.
+The destination must not already exist. The release script uses
+`~/.android/geodesic-release.jks` by default; `ANDROID_KEYSTORE` overrides it.
+Provide `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, and
+`ANDROID_KEY_PASSWORD` through the environment, not in the repository.
 
 See `docs/agents/maintenance.md` for toolchain paths, environment variables
 and the manual commands.
