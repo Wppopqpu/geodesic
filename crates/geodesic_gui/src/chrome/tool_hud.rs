@@ -81,8 +81,59 @@ pub(super) fn show_tool_hud(context: &egui::Context, state: &mut GuiState, platf
 
 #[cfg(test)]
 mod tests {
-    use super::LatchControl;
+    use super::{LatchControl, show_tool_hud};
+    use crate::chrome::glass;
     use crate::state::{ActiveTool, GuiState, ModifierLatch, UiPlatform};
+    use bevy_egui::egui;
+
+    #[test]
+    fn startup_hud_paints_the_backdrop_without_input() {
+        let context = egui::Context::default();
+        let mut state = GuiState::default();
+        let texture = egui::TextureId::User(42);
+        let mut backdrop_painted = false;
+        for _ in 0..3 {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(800.0, 600.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    let ctx = ui.ctx();
+                    glass::publish(
+                        ctx,
+                        glass::GlassTextures {
+                            canvas: None,
+                            backdrop: Some(texture),
+                        },
+                    );
+                    show_tool_hud(ctx, &mut state, UiPlatform { touch: true });
+                    let layer =
+                        egui::LayerId::new(glass::FLOATING_ORDER, egui::Id::new("tool_hud_window"));
+                    ctx.layer_painter(layer).for_each_shape(|shape| {
+                        fn has_texture(shape: &egui::Shape, texture: egui::TextureId) -> bool {
+                            match shape {
+                                egui::Shape::Mesh(mesh) => mesh.texture_id == texture,
+                                egui::Shape::Vec(shapes) => {
+                                    shapes.iter().any(|shape| has_texture(shape, texture))
+                                }
+                                _ => false,
+                            }
+                        }
+                        backdrop_painted |= has_texture(&shape.shape, texture);
+                    });
+                },
+            );
+            output.textures_delta.clear();
+        }
+        assert!(
+            backdrop_painted,
+            "startup HUD must paint the blurred backdrop",
+        );
+    }
 
     #[test]
     fn the_tool_hud_is_only_visible_on_touch_platforms() {
