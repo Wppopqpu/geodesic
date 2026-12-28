@@ -545,18 +545,18 @@ fn tangent_latex(definition: &ObjectDefinition) -> String {
             conic,
             excluded,
             index,
-        } => remaining_tangent_latex("RemainingTangent", point, conic, excluded, *index),
+        } => remaining_latex("Tangent", point, conic, excluded, *index),
         ObjectDefinition::RemainingCommonTangent {
             first,
             second,
             excluded,
             index,
-        } => remaining_tangent_latex("RemainingCommonTangent", first, second, excluded, *index),
+        } => remaining_latex("CommonTangent", first, second, excluded, *index),
         _ => unreachable!("tangent_latex receives only tangent definitions"),
     }
 }
 
-fn remaining_tangent_latex(
+fn remaining_latex(
     name: &str,
     first: &Label,
     second: &Label,
@@ -568,12 +568,15 @@ fn remaining_tangent_latex(
         .map(label_latex)
         .collect::<Vec<_>>()
         .join(r",\ ");
+    let excluded = if excluded.is_empty() {
+        String::new()
+    } else {
+        format!(r"\setminus\left\{{{excluded}\right\}}")
+    };
     format!(
-        r"= \mathrm{{{name}}}\left({},\ {},\ {}; [{}]\right)",
+        r"= \mathrm{{{name}}}_{{\mathrm{{remaining}}}}\left({},\ {},\ {index}\right){excluded}",
         label_latex(first),
         label_latex(second),
-        index,
-        excluded,
     )
 }
 
@@ -617,7 +620,7 @@ fn intersection_definition_latex(definition: &ObjectDefinition) -> String {
             second,
             excluded,
             index,
-        } => remaining_intersection_latex(first, second, excluded, *index),
+        } => remaining_latex("Intersect", first, second, excluded, *index),
         _ => unreachable!("intersection_definition_latex receives only intersections"),
     }
 }
@@ -646,29 +649,6 @@ fn translated_polygon_definition_latex(definition: &ObjectDefinition) -> String 
 fn intersection_latex(first: &Label, second: &Label, branch: u32) -> String {
     format!(
         r"= \mathrm{{Intersect}}\left({},\ {},\ {branch}\right)",
-        label_latex(first),
-        label_latex(second),
-    )
-}
-
-fn remaining_intersection_latex(
-    first: &Label,
-    second: &Label,
-    excluded: &[Label],
-    index: u32,
-) -> String {
-    let excluded = excluded
-        .iter()
-        .map(label_latex)
-        .collect::<Vec<_>>()
-        .join(r",\ ");
-    let excluded = if excluded.is_empty() {
-        String::new()
-    } else {
-        format!(r"\setminus\left\{{{excluded}\right\}}")
-    };
-    format!(
-        r"= \mathrm{{Intersect}}_{{\mathrm{{remaining}}}}\left({},\ {},\ {index}\right){excluded}",
         label_latex(first),
         label_latex(second),
     )
@@ -900,6 +880,40 @@ mod tests {
             label_latex(&label("builtin::infinity_line")),
             r"\text{builtin::infinity\_line}",
         );
+    }
+
+    #[test]
+    fn remaining_tangents_use_intersection_exclusion_notation() {
+        for (common, name) in [(false, "Tangent"), (true, "CommonTangent")] {
+            for excluded in [vec![], vec![label("C"), label("line_d")]] {
+                let definition = if common {
+                    ObjectDefinition::RemainingCommonTangent {
+                        first: label("A"),
+                        second: label("B"),
+                        excluded: excluded.clone(),
+                        index: 2,
+                    }
+                } else {
+                    ObjectDefinition::RemainingTangentFromPoint {
+                        point: label("A"),
+                        conic: label("B"),
+                        excluded: excluded.clone(),
+                        index: 2,
+                    }
+                };
+                let suffix = if excluded.is_empty() {
+                    ""
+                } else {
+                    r"\setminus\left\{C,\ \text{line\_d}\right\}"
+                };
+                let expected = format!(
+                    r"= \mathrm{{{name}}}_{{\mathrm{{remaining}}}}\left(A,\ B,\ 2\right){suffix}",
+                );
+                let actual = super::tangent_latex(&definition);
+                assert_eq!(actual, expected);
+                latex_rust::parse(&actual).expect("remaining tangent formula parses");
+            }
+        }
     }
 
     #[test]
