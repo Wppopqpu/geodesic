@@ -9,6 +9,76 @@ fn transform(object: &str, image: &str, transform: TransformDefinition) -> GeoCo
     }
 }
 
+fn centered_transforms(center: &str) -> [TransformDefinition; 2] {
+    [
+        TransformDefinition::Rotate {
+            center: label(center),
+            from: label("b"),
+            to: label("c"),
+        },
+        TransformDefinition::Dilate {
+            center: label(center),
+            from: label("b"),
+            to: label("c"),
+        },
+    ]
+}
+
+#[test]
+fn centered_transforms_require_an_existing_point_center() {
+    for definition in centered_transforms("missing") {
+        let mut construction = Construction::new();
+        for name in ["b", "c", "p"] {
+            add_point(&mut construction, name, 0.0, 0.0);
+        }
+        assert!(
+            matches!(
+                construction.apply(transform("p", "image", definition)),
+                Err(crate::CommandError::UnknownLabel { label: missing }) if missing == label("missing")
+            ),
+            "missing center must be rejected",
+        );
+    }
+}
+
+#[test]
+fn centered_transforms_reject_a_non_point_center() {
+    for definition in centered_transforms("circle") {
+        let mut construction = Construction::new();
+        for name in ["b", "c", "p"] {
+            add_point(&mut construction, name, 0.0, 0.0);
+        }
+        construction
+            .apply(GeoCommand::AddCircleCenterPoint {
+                label: label("circle"),
+                center: label("b"),
+                point: label("c"),
+            })
+            .expect("circle");
+        assert!(
+            matches!(
+                construction.apply(transform("p", "image", definition)),
+                Err(crate::CommandError::WrongObjectKind { label: wrong, .. }) if wrong == label("circle")
+            ),
+            "non-point center must be rejected",
+        );
+    }
+}
+
+#[test]
+fn deleting_transform_center_removes_dependent_objects() {
+    for definition in centered_transforms("a") {
+        let mut construction = transform_construction(definition);
+        construction
+            .apply(GeoCommand::Remove { label: label("a") })
+            .expect("remove center");
+        assert!(
+            !construction.contains_label(&label("p_image")),
+            "image must be removed with its center",
+        );
+    }
+}
+
 #[test]
 fn transformed_points_follow_the_transform_objects() {
     let cases = [

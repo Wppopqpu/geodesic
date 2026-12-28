@@ -16,9 +16,11 @@ impl Construction {
         match transform {
             TransformDefinition::ReflectLine { axis } => self.require_supporting_line(axis),
             TransformDefinition::ReflectPoint { center } => self.require_point(center),
-            TransformDefinition::Translate { from, to }
-            | TransformDefinition::Rotate { from, to, .. }
-            | TransformDefinition::Dilate { from, to, .. } => self.require_points([from, to]),
+            TransformDefinition::Translate { from, to } => self.require_points([from, to]),
+            TransformDefinition::Rotate { center, from, to }
+            | TransformDefinition::Dilate { center, from, to } => {
+                self.require_points([center, from, to])
+            }
             TransformDefinition::RotatePairs {
                 first,
                 first_image,

@@ -52,9 +52,10 @@ impl TransformDefinition {
         match self {
             Self::ReflectLine { axis } => vec![axis],
             Self::ReflectPoint { center } => vec![center],
-            Self::Translate { from, to }
-            | Self::Rotate { from, to, .. }
-            | Self::Dilate { from, to, .. } => vec![from, to],
+            Self::Translate { from, to } => vec![from, to],
+            Self::Rotate { center, from, to } | Self::Dilate { center, from, to } => {
+                vec![center, from, to]
+            }
             Self::RotatePairs {
                 first,
                 first_image,

@@ -2568,6 +2568,23 @@ fn saves_definitions_in_dependency_order_before_their_dependents() {
 }
 
 #[test]
+fn saves_transform_centers_before_their_dependents() {
+    for kind in ["rotate", "dilate"] {
+        let source = format!(
+            "(geodesic {} (point Z 0 0) (point B 1 0) (point C 0 1) \
+             (point A 1 1) (transformed M A ({kind} Z B C)))",
+            crate::SCHEMA_VERSION,
+        );
+        let project = load(&source).expect("project");
+        let saved = save(&project);
+        let center = saved.find("(point Z ").expect("center");
+        let image = saved.find("(transformed M ").expect("image");
+        assert!(center < image, "{kind}: {saved}");
+        load(&saved).expect("saved project must reload");
+    }
+}
+
+#[test]
 fn round_trips_transformed_objects() {
     let source = "(geodesic 10 (point A 0 0) (point B 1 0) (point C 0 1) \
         (line_through axis A B) (circle_center_point c A B) \
