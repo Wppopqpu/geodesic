@@ -2,6 +2,7 @@
 name = "geodesic_presentation"
 version = "0.1.2"
 edition = "2024"
+license.workspace = true
 description = "Shared view geometry, axis labels, and embedded fonts for Geodesic renderers"
 
 [lints]

@@ -2,7 +2,7 @@
 
 ## Project Mission
 
-Geodesic is a non-commercial Rust rewrite inspired by GeoGebra Classic 6.
+Geodesic is a Rust rewrite inspired by GeoGebra Classic 6.
 It is a desktop-first dynamic geometry application with a strict separation
 between its geometric core and its adapters:
 
@@ -24,7 +24,13 @@ respecting the licensing constraints below.
 
 ## Product and License Constraints
 
-- This project is distributed only for non-commercial use.
+- Geodesic is licensed under AGPL-3.0-only. Every distribution must include the
+  `LICENSE` file. Releases up to v0.1.2 retain their original non-commercial
+  notice.
+- Network-facing adapters must offer Corresponding Source to remote users as
+  required by AGPL section 13.
+- Add only dependencies and external assets whose licenses are compatible with
+  AGPL-3.0-only, and record external assets in `assets/ASSET_MANIFEST.md`.
 - No GeoGebra UI assets are bundled. Toolbar icons are vector drawings generated
   from the geodesic sources in `crates/geodesic_gui/icons/`.
 - Do not add GeoGebra assets or language files without recording their source

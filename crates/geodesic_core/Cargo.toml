@@ -2,6 +2,7 @@
 name = "geodesic_core"
 version = "0.1.2"
 edition = "2024"
+license.workspace = true
 description = "Domain model and evaluation kernel for Geodesic"
 
 [dependencies]

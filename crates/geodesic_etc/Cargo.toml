@@ -2,6 +2,7 @@
 name = "geodesic_etc"
 version = "0.1.2"
 edition = "2024"
+license.workspace = true
 description = "External Encyclopedia of Triangle Centers data and ETC expression evaluation"
 
 [dependencies]

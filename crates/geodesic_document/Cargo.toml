@@ -2,6 +2,7 @@
 name = "geodesic_document"
 version = "0.1.2"
 edition = "2024"
+license.workspace = true
 description = "In-memory project document model and style semantics for Geodesic"
 
 [dependencies]

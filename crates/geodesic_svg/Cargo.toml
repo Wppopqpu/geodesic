@@ -2,6 +2,7 @@
 name = "geodesic_svg"
 version = "0.1.2"
 edition = "2024"
+license.workspace = true
 
 [features]
 # Opt-in PNG rasterization; GUI builds leave it off so they never link resvg.

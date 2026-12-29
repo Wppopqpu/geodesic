@@ -113,6 +113,7 @@ fi
 mkdir -- "$DEST"
 cp -- "$GUI" "$CLI" "$SHARED" "$STD" "$DEST/"
 cp -a -- "$ROOT/assets" "$DEST/assets"
+cp -- "$ROOT/LICENSE" "$DEST/LICENSE"
 mkdir -p -- \
     "$DEST/share/applications" \
     "$DEST/share/icons/hicolor/scalable/apps"

@@ -1,8 +1,8 @@
 # Geodesic
 
-A non-commercial dynamic geometry application in Rust, inspired by GeoGebra
-Classic 6. It pairs a projective geometry kernel with a Bevy-rendered canvas and
-an egui interface, and targets desktop and Android tablets.
+A dynamic geometry application in Rust, inspired by GeoGebra Classic 6. It pairs
+a projective geometry kernel with a Bevy-rendered canvas and an egui interface,
+and targets desktop and Android tablets.
 
 ## Status
 
@@ -159,7 +159,10 @@ redistribution approval.
 
 ## License and attribution
 
-Geodesic is distributed for non-commercial use only.
+Geodesic is licensed under the GNU Affero General Public License, version 3
+only (AGPL-3.0-only). See [`LICENSE`](LICENSE) for the full license text.
+Releases up to v0.1.2 retain their original non-commercial notice; releases
+after v0.1.2 are licensed under AGPL-3.0-only.
 
 It is not affiliated with or endorsed by GeoGebra. No GeoGebra UI assets are
 bundled. GeoGebra source code is used as an implementation reference under the

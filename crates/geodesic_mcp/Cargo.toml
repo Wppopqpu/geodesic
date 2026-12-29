@@ -2,6 +2,7 @@
 name = "geodesic_mcp"
 version = "0.1.2"
 edition = "2024"
+license.workspace = true
 
 [dependencies]
 geodesic_desktop_shared = { path = "../geodesic_desktop_shared" }

@@ -32,7 +32,9 @@ Triangle-center data used by `geodesic_etc`.
   from a compiled ETC center document. It is not a verbatim ETC asset.
 - **Attribution:** Center ids, names, formulas, and descriptions are Clark
   Kimberling's ETC material.
-- **Use:** Non-commercial use only, consistent with the Geodesic license.
+- **Use:** Redistribution rights unverified; see
+  `docs/reports/etc-data-quality-and-rights.md`. The Geodesic license does not
+  grant rights to this third-party data.
 - **Regenerate:** `cargo run -p geodesic_etc --example generate_archive -- <input.json> <output.zip>`
 
 | Geodesic file | SHA-256 |

@@ -2,6 +2,7 @@
 name = "geodesic_gui"
 version = "0.1.2"
 edition = "2024"
+license.workspace = true
 
 [features]
 mobile = []

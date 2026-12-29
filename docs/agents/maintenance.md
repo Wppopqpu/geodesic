@@ -58,9 +58,10 @@ to reject non-default targets selected by Cargo configuration. It explicitly
 selects dynamic linking for each executable through a workspace compiler wrapper
 while building both in a single Cargo invocation with unified dependency features.
 The directory contains both executables, their common
-`libgeodesic_desktop_shared.so`, the matching Rust standard-library dylib, and
-application assets. It also contains a freedesktop desktop entry under
-`share/applications/geodesic.desktop` and the generated scalable launcher icon
+`libgeodesic_desktop_shared.so`, the matching Rust standard-library dylib,
+application assets, and the `LICENSE` file. It also contains a freedesktop
+desktop entry under `share/applications/geodesic.desktop` and the generated
+scalable launcher icon
 under `share/icons/hicolor/scalable/apps/geodesic.svg`. The icon is rendered
 from `assets/main.geodesic.lisp` through the same SVG export path used by the
 Android launcher build. The ELF runpaths point to the executable/library directory,
@@ -83,8 +84,10 @@ bash scripts/release.sh NEW_DIRECTORY
 The script derives the version from the workspace, verifies that Android's
 `versionName` matches it, creates
 `geodesic-VERSION-linux-x86_64.tar.gz`, builds and signs the arm64 release APK,
-and writes `SHA256SUMS` plus `RELEASE-MANIFEST.txt`. The default keystore path
-is `~/.android/geodesic-release.jks`; set `ANDROID_KEYSTORE` to override it and
+and writes `SHA256SUMS` plus `RELEASE-MANIFEST.txt`. The Linux directory
+includes `LICENSE` at its root, and the Android APK bundles it as an asset. The
+default keystore path is `~/.android/geodesic-release.jks`; set
+`ANDROID_KEYSTORE` to override it and
 provide `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, and
 `ANDROID_KEY_PASSWORD` through the environment. Use
 `bash scripts/release.sh --debug-android NEW_DIRECTORY` only when a debug APK

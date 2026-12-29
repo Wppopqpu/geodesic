@@ -2,6 +2,7 @@
 name = "geodesic_desktop_shared"
 version = "0.1.2"
 edition = "2024"
+license.workspace = true
 description = "Desktop Rust dylib containing the shared Geodesic application crates"
 
 [lib]
