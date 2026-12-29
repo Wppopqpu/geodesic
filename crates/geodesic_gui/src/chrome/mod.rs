@@ -35,7 +35,7 @@ use crate::glass::GlassBackdrop;
 use crate::presentation::apply_theme;
 use crate::state::{GuiState, PaneSlot, UiPlatform};
 use bevy::ecs::error::Result;
-use bevy::prelude::{Query, Res, ResMut, Window, With};
+use bevy::prelude::{Assets, Query, Res, ResMut, Window, With};
 use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiContexts, egui};
 
@@ -188,6 +188,8 @@ pub(crate) fn application_chrome(
     math: Res<crate::math::MathTypesetting>,
     platform: Res<UiPlatform>,
     glass: Res<GlassBackdrop>,
+    etc_archive: Res<etc_browser::EtcArchiveAssets>,
+    etc_assets: Res<Assets<etc_browser::EtcArchiveAsset>>,
     mut files: ResMut<FileService>,
     mut recovery: ResMut<RecoveryPrompt>,
     mut state: ResMut<GuiState>,
@@ -199,6 +201,7 @@ pub(crate) fn application_chrome(
     // and only on touch so desktop keeps egui's defaults.
     touch::apply_touch_style(context, *platform);
     let view = current_view(&windows, system_theme, &state);
+    let etc_asset = etc_assets.get(&etc_archive.handle);
     show_chrome_dialogs(context, &mut state, *platform);
     let mut viewport_ui = viewport_ui(context);
     paint_canvas_backdrop(context, &viewport_ui, &glass);
@@ -214,7 +217,7 @@ pub(crate) fn application_chrome(
         &math,
         *platform,
     );
-    etc_browser::show(context, &mut state, *platform);
+    etc_browser::show(context, &mut state, *platform, etc_asset);
     dialogs::show_attribution_window(context, &mut state, *platform);
     tabs::show_close_prompt(context, &mut state, &mut files, *platform);
     context_menu::show_context_menu(context, &mut state, *platform);

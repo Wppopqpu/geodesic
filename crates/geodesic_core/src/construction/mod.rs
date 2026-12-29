@@ -33,6 +33,12 @@ use crate::{CommandError, Label, ProjectivePoint};
 use self::branch::BranchState;
 use self::builtin::BuiltinObject;
 
+pub(crate) fn install_etc_catalog(
+    catalog: geodesic_etc::CenterCatalog,
+) -> Result<(), geodesic_etc::CenterCatalog> {
+    etc::install_catalog(catalog)
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 struct BranchMemory {
     pairs: BTreeMap<(Label, Label), BranchState>,

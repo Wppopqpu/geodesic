@@ -6,10 +6,80 @@ use crate::geodesic_core::{
     Extraversion, GeoCommand, GeometricObject, GeometrySnapshot, Label, real_affine_point,
 };
 use crate::geodesic_etc::{Center, CenterCatalog, CenterDetail};
+use bevy::asset::io::Reader;
+use bevy::asset::{Asset, AssetLoader, AssetServer, Assets, Handle, LoadContext};
+use bevy::prelude::{Commands, Res, ResMut, Resource};
+use bevy::reflect::TypePath;
 use bevy_egui::egui;
 
 use super::{glass, touch};
 use crate::state::{ActiveTool, DocumentId, GuiState, TOUCH_TARGET, UiPlatform};
+
+#[derive(Asset, Debug, TypePath)]
+pub(crate) struct EtcArchiveAsset {
+    pub(crate) bytes: Vec<u8>,
+}
+
+#[derive(Default, TypePath)]
+pub(crate) struct EtcArchiveLoader;
+
+impl AssetLoader for EtcArchiveLoader {
+    type Asset = EtcArchiveAsset;
+    type Settings = ();
+    type Error = std::io::Error;
+
+    async fn load(
+        &self,
+        reader: &mut dyn Reader,
+        _settings: &Self::Settings,
+        _load_context: &mut LoadContext<'_>,
+    ) -> Result<Self::Asset, Self::Error> {
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await?;
+        Ok(EtcArchiveAsset { bytes })
+    }
+
+    fn extensions(&self) -> &[&str] {
+        &["zip"]
+    }
+}
+
+#[derive(Resource)]
+pub(crate) struct EtcArchiveAssets {
+    pub(crate) handle: Handle<EtcArchiveAsset>,
+    installed: bool,
+}
+
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Bevy startup systems receive resources through ECS wrappers."
+)]
+pub(crate) fn request_assets(mut commands: Commands, asset_server: Res<AssetServer>) {
+    commands.insert_resource(EtcArchiveAssets {
+        handle: asset_server.load("etc_centers.zip"),
+        installed: false,
+    });
+}
+
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Bevy update systems receive resources through ECS wrappers."
+)]
+pub(crate) fn install_assets(
+    mut archive_assets: ResMut<EtcArchiveAssets>,
+    assets: Res<Assets<EtcArchiveAsset>>,
+) {
+    if archive_assets.installed {
+        return;
+    }
+    let Some(archive) = assets.get(&archive_assets.handle) else {
+        return;
+    };
+    let _ = crate::geodesic_core::install_etc_catalog(
+        crate::geodesic_etc::CenterCatalog::from_bytes(archive.bytes.clone()),
+    );
+    archive_assets.installed = true;
+}
 
 enum Request {
     Filter(String),
@@ -52,12 +122,12 @@ fn matches_query(center: &Center, query: &str) -> bool {
     center.id.to_string().contains(id_query) || center.name.to_lowercase().contains(query)
 }
 
-fn start_worker(context: egui::Context) -> Result<Worker, String> {
+fn start_worker(context: egui::Context, bytes: Vec<u8>) -> Result<Worker, String> {
     let (requests, incoming) = mpsc::channel();
     let (outgoing, replies) = mpsc::channel();
     std::thread::Builder::new()
         .name("etc-browser".to_owned())
-        .spawn(move || run_worker(&context, &incoming, &outgoing))
+        .spawn(move || run_worker(&context, &incoming, &outgoing, bytes))
         .map_err(|error| format!("Could not start ETC browser: {error}"))?;
     Ok(Worker {
         requests,
@@ -69,8 +139,9 @@ fn run_worker(
     context: &egui::Context,
     incoming: &mpsc::Receiver<Request>,
     outgoing: &mpsc::Sender<Reply>,
+    bytes: Vec<u8>,
 ) {
-    let catalog = CenterCatalog::new();
+    let catalog = CenterCatalog::from_bytes(bytes);
     let centers = match catalog.centers() {
         Ok(centers) => Arc::new(centers),
         Err(error) => {
@@ -187,9 +258,12 @@ impl Browser {
         self.mode = Extraversion::Central;
     }
 
-    fn prepare(&mut self, context: &egui::Context) {
+    fn prepare(&mut self, context: &egui::Context, archive: Option<&EtcArchiveAsset>) {
         if self.worker.is_none() && self.error.is_none() {
-            match start_worker(context.clone()) {
+            let Some(archive) = archive else {
+                return;
+            };
+            match start_worker(context.clone(), archive.bytes.clone()) {
                 Ok(worker) => self.worker = Some(worker),
                 Err(error) => self.error = Some(error),
             }
@@ -227,7 +301,12 @@ impl Browser {
     }
 }
 
-pub(super) fn show(context: &egui::Context, state: &mut GuiState, platform: UiPlatform) {
+pub(super) fn show(
+    context: &egui::Context,
+    state: &mut GuiState,
+    platform: UiPlatform,
+    archive: Option<&EtcArchiveAsset>,
+) {
     if !state.etc_browser.open {
         return;
     }
@@ -245,7 +324,7 @@ pub(super) fn show(context: &egui::Context, state: &mut GuiState, platform: UiPl
         state.etc_browser = browser;
         return;
     }
-    browser.prepare(context);
+    browser.prepare(context, archive);
     show_window(context, &mut browser, state, platform);
     if !browser.open {
         state.tool_inputs.clear();
@@ -597,6 +676,7 @@ mod tests {
             &egui::Context::default(),
             &mut state,
             UiPlatform { touch: false },
+            None,
         );
         assert!(!state.etc_browser.open);
         assert_eq!(state.tool_inputs, []);

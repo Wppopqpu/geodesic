@@ -8,8 +8,16 @@ use crate::{
 };
 
 pub(super) fn catalog() -> &'static CenterCatalog {
+    catalog_storage().get_or_init(CenterCatalog::new)
+}
+
+pub(super) fn install_catalog(catalog: CenterCatalog) -> Result<(), CenterCatalog> {
+    catalog_storage().set(catalog)
+}
+
+fn catalog_storage() -> &'static OnceLock<CenterCatalog> {
     static CATALOG: OnceLock<CenterCatalog> = OnceLock::new();
-    CATALOG.get_or_init(CenterCatalog::new)
+    &CATALOG
 }
 
 pub(super) fn evaluate(

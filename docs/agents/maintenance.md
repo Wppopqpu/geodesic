@@ -72,7 +72,7 @@ including the matching Rust standard library. System libraries, including glibc,
 remain external and the build host determines their minimum compatible versions.
 This workflow is Linux-only; macOS and Windows packaging is not yet provided.
 The directory is a local staging artifact, not a redistribution approval:
-the embedded ETC archive's redistribution rights are still unverified.
+the external ETC archive's redistribution rights are still unverified.
 
 To create one distribution directory containing both platform artifacts, run:
 
@@ -197,7 +197,7 @@ The recent host-side changes have regression coverage for:
 These checks do not verify GPU completion or rendering on an Android physical
 device. Android touch, IME, SAF, lifecycle, and real-device GPU behavior remain
 unverified for release, even when the host-side quality gate passes. The
-embedded ETC archive's redistribution rights also remain unconfirmed; a
+external ETC archive's redistribution rights also remain unconfirmed; a
 successful build or package is not redistribution approval.
 
 ## Performance

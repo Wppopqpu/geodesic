@@ -1,7 +1,9 @@
-//! Embedded ETC archive, lazy index loading, and a shard cache.
+//! External ETC archive, lazy index loading, and a shard cache.
 
 use std::collections::{HashMap, VecDeque};
-use std::io::{Cursor, Read};
+use std::fs::File;
+use std::io::{Cursor, Read, Seek};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::Value;
@@ -31,7 +33,7 @@ pub fn shard_entry_name(shard: u32) -> String {
 
 const ARCHIVE_SCHEMA_VERSION: u64 = 1;
 const SHARD_CACHE_CAPACITY: usize = 4;
-const EMBEDDED_ARCHIVE: &[u8] = include_bytes!("../assets/etc_centers.zip");
+const ARCHIVE_FILE_NAME: &str = "etc_centers.zip";
 
 /// Reads named entries from an ETC archive.
 trait EntrySource: Send + Sync {
@@ -39,29 +41,91 @@ trait EntrySource: Send + Sync {
     fn read(&self, name: &str) -> Result<Option<Vec<u8>>, EtcError>;
 }
 
-/// The archive compiled into this crate.
-struct EmbeddedArchive;
+/// An archive stored in the external asset directory.
+struct FileArchive {
+    path: PathBuf,
+}
 
-impl EntrySource for EmbeddedArchive {
-    fn read(&self, name: &str) -> Result<Option<Vec<u8>>, EtcError> {
-        let cursor = Cursor::new(EMBEDDED_ARCHIVE);
-        let mut archive = ZipArchive::new(cursor)
-            .map_err(|error| EtcError::Archive(format!("cannot open embedded archive: {error}")))?;
-        let mut entry = match archive.by_name(name) {
-            Ok(entry) => entry,
-            Err(ZipError::FileNotFound) => return Ok(None),
-            Err(error) => {
-                return Err(EtcError::Archive(format!(
-                    "cannot read archive entry {name:?}: {error}",
-                )));
-            }
-        };
-        let mut bytes = Vec::new();
-        entry.read_to_end(&mut bytes).map_err(|error| {
-            EtcError::Archive(format!("cannot decompress archive entry {name:?}: {error}"))
-        })?;
-        Ok(Some(bytes))
+impl FileArchive {
+    fn new(path: PathBuf) -> Self {
+        Self { path }
     }
+}
+
+impl EntrySource for FileArchive {
+    fn read(&self, name: &str) -> Result<Option<Vec<u8>>, EtcError> {
+        let file = File::open(&self.path).map_err(|error| {
+            EtcError::Archive(format!(
+                "cannot open ETC archive {}: {error}",
+                self.path.display()
+            ))
+        })?;
+        read_entry(
+            ZipArchive::new(file).map_err(|error| {
+                EtcError::Archive(format!(
+                    "cannot open ETC archive {}: {error}",
+                    self.path.display()
+                ))
+            })?,
+            name,
+        )
+    }
+}
+
+/// An archive supplied by an adapter that already loaded the external asset.
+struct BytesArchive {
+    bytes: Arc<[u8]>,
+}
+
+impl EntrySource for BytesArchive {
+    fn read(&self, name: &str) -> Result<Option<Vec<u8>>, EtcError> {
+        let archive = ZipArchive::new(Cursor::new(self.bytes.as_ref())).map_err(|error| {
+            EtcError::Archive(format!("cannot open ETC archive from bytes: {error}"))
+        })?;
+        read_entry(archive, name)
+    }
+}
+
+fn read_entry<R: Read + Seek>(
+    mut archive: ZipArchive<R>,
+    name: &str,
+) -> Result<Option<Vec<u8>>, EtcError> {
+    let mut entry = match archive.by_name(name) {
+        Ok(entry) => entry,
+        Err(ZipError::FileNotFound) => return Ok(None),
+        Err(error) => {
+            return Err(EtcError::Archive(format!(
+                "cannot read archive entry {name:?}: {error}",
+            )));
+        }
+    };
+    let mut bytes = Vec::new();
+    entry.read_to_end(&mut bytes).map_err(|error| {
+        EtcError::Archive(format!("cannot decompress archive entry {name:?}: {error}"))
+    })?;
+    Ok(Some(bytes))
+}
+
+fn default_archive_path() -> PathBuf {
+    if let Ok(path) = std::env::var("GEODESIC_ETC_ARCHIVE") {
+        return PathBuf::from(path);
+    }
+    let candidates = [
+        PathBuf::from("assets").join(ARCHIVE_FILE_NAME),
+        PathBuf::from("../../assets").join(ARCHIVE_FILE_NAME),
+    ];
+    if let Some(path) = std::env::current_exe()
+        .ok()
+        .and_then(|executable| executable.parent().map(Path::to_owned))
+        .map(|directory| directory.join("assets").join(ARCHIVE_FILE_NAME))
+        .filter(|path| path.is_file())
+    {
+        return path;
+    }
+    candidates
+        .into_iter()
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("assets").join(ARCHIVE_FILE_NAME))
 }
 
 struct IndexEntry {
@@ -220,7 +284,7 @@ impl ShardCache {
     }
 }
 
-/// Embedded Encyclopedia of Triangle Centers data.
+/// External Encyclopedia of Triangle Centers data.
 ///
 /// The index is read from the archive on first use, and each shard is
 /// decompressed only when one of its centers is requested. A small
@@ -232,11 +296,29 @@ pub struct CenterCatalog {
 }
 
 impl CenterCatalog {
-    /// Creates a catalog over the archive embedded in this crate.
+    /// Creates a catalog over the default external ETC archive.
     #[must_use]
     pub fn new() -> Self {
+        Self::from_path(default_archive_path())
+    }
+
+    /// Creates a catalog over an archive file.
+    #[must_use]
+    pub fn from_path(path: impl Into<PathBuf>) -> Self {
         Self {
-            source: Box::new(EmbeddedArchive),
+            source: Box::new(FileArchive::new(path.into())),
+            index: OnceLock::new(),
+            cache: Mutex::new(ShardCache::default()),
+        }
+    }
+
+    /// Creates a catalog over archive bytes supplied by an asset adapter.
+    #[must_use]
+    pub fn from_bytes(bytes: Vec<u8>) -> Self {
+        Self {
+            source: Box::new(BytesArchive {
+                bytes: bytes.into(),
+            }),
             index: OnceLock::new(),
             cache: Mutex::new(ShardCache::default()),
         }
@@ -255,7 +337,7 @@ impl CenterCatalog {
     ///
     /// # Errors
     /// Returns [`EtcError::UnknownCenter`] when the id is not in the index, or
-    /// an archive error when the embedded data is malformed.
+    /// an archive error when the external data is malformed.
     pub fn center(&self, id: u32) -> Result<Center, EtcError> {
         let index = self.index()?;
         let entry = index.entries.get(&id).ok_or(EtcError::UnknownCenter(id))?;
@@ -268,7 +350,7 @@ impl CenterCatalog {
     /// Returns center summaries in ascending id order without loading details.
     ///
     /// # Errors
-    /// Returns an archive error when the embedded index is missing or malformed.
+    /// Returns an archive error when the external index is missing or malformed.
     pub fn centers(&self) -> Result<Vec<Center>, EtcError> {
         let index = self.index()?;
         let mut centers: Vec<_> = index
@@ -319,7 +401,7 @@ impl CenterCatalog {
             .ok_or_else(|| EtcError::Archive(format!("archive has no {INDEX_ENTRY:?}")))?;
         let index = Index::parse(&bytes)?;
         // A concurrent caller may have initialized the index first; both
-        // values were parsed from the same embedded bytes.
+        // values were parsed from the same archive bytes.
         let _ = self.index.set(index);
         self.index
             .get()
@@ -358,7 +440,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use super::{CenterCatalog, EmbeddedArchive, EntrySource, INDEX_ENTRY};
+    use super::{CenterCatalog, EntrySource, FileArchive, INDEX_ENTRY, default_archive_path};
     use crate::error::EtcError;
 
     #[derive(Default)]
@@ -377,7 +459,7 @@ mod tests {
             if name != INDEX_ENTRY {
                 self.counters.shard_reads.fetch_add(1, Ordering::SeqCst);
             }
-            EmbeddedArchive.read(name)
+            FileArchive::new(default_archive_path()).read(name)
         }
     }
 
@@ -397,6 +479,13 @@ mod tests {
         assert_eq!(center.name, "INCENTER");
         assert_eq!(counters.reads.load(Ordering::SeqCst), 1);
         assert_eq!(counters.shard_reads.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn catalog_can_read_archive_bytes_from_an_asset_adapter() {
+        let bytes = std::fs::read(default_archive_path()).expect("external ETC archive");
+        let catalog = CenterCatalog::from_bytes(bytes);
+        assert_eq!(catalog.center(1).expect("X(1)").name, "INCENTER");
     }
 
     #[test]

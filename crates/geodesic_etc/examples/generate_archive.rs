@@ -1,4 +1,4 @@
-//! Regenerates the embedded ETC archive from a compiled center JSON file.
+//! Regenerates the external ETC archive from a compiled center JSON file.
 //!
 //! ```text
 //! cargo run -p geodesic_etc --example generate_archive -- <input.json> <output.zip>

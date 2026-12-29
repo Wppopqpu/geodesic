@@ -1,7 +1,7 @@
 /// Failure while loading ETC data or evaluating a triangle-center expression.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EtcError {
-    /// The embedded archive or one of its entries is malformed.
+    /// The external archive or one of its entries is malformed.
     #[error("invalid ETC archive: {0}")]
     Archive(String),
     /// No center has the requested ETC index.

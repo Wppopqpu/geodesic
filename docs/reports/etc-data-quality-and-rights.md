@@ -148,7 +148,7 @@ evidence for the ETC contract:
 
 These tests cover the supported pathways and selected failure modes. They do
 not certify every indexed formula, every possible triangle, or the legal right
-to redistribute the embedded archive.
+to redistribute the external archive.
 
 ## Limitations and Follow-up
 

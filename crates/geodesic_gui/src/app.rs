@@ -12,6 +12,7 @@ use crate::canvas::{
     layout_panes, refresh_preview_snapshots, track_canvas_pointer, view_shortcuts,
 };
 use crate::chrome::application_chrome;
+use crate::chrome::etc_browser::{EtcArchiveAsset, EtcArchiveLoader};
 use crate::file_service::{FileBackend, FileService, apply_outcome};
 use crate::fonts::install_system_fonts;
 use crate::glass::{
@@ -58,6 +59,8 @@ pub(crate) fn build_app_with_winit(backend: Box<dyn FileBackend>, run_on_any_thr
         )
         .init_asset::<crate::localization::FluentText>()
         .init_asset_loader::<crate::localization::FluentTextLoader>()
+        .init_asset::<EtcArchiveAsset>()
+        .init_asset_loader::<EtcArchiveLoader>()
         .add_plugins(EguiPlugin::default());
     glass_plugin(&mut app);
     app.add_systems(
@@ -74,11 +77,16 @@ pub(crate) fn build_app_with_winit(backend: Box<dyn FileBackend>, run_on_any_thr
             setup_math_typesetting,
             load_recovery,
             crate::localization::request_assets,
+            crate::chrome::etc_browser::request_assets,
         ),
     );
     app.add_systems(
         Update,
-        crate::localization::install_assets.before(poll_file_outcomes),
+        (
+            crate::localization::install_assets,
+            crate::chrome::etc_browser::install_assets,
+        )
+            .before(poll_file_outcomes),
     );
     add_runtime_systems(&mut app);
     app

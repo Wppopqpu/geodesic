@@ -1,7 +1,7 @@
-//! Embedded Encyclopedia of Triangle Centers (ETC) data and ETC expression
+//! External Encyclopedia of Triangle Centers (ETC) data and ETC expression
 //! evaluation.
 //!
-//! The archive in `assets/etc_centers.zip` is derived from Clark Kimberling's
+//! The external archive in `assets/etc_centers.zip` is derived from Clark Kimberling's
 //! Encyclopedia of Triangle Centers, <https://faculty.evansville.edu/ck6/encyclopedia/etc.html>.
 //! It is distributed for non-commercial use only. The Geodesic asset manifest
 //! (`assets/ASSET_MANIFEST.md`) records the source, attribution, and license

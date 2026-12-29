@@ -9,7 +9,7 @@ intended responsibilities; adjust only with a documented reason.
 geodesic_core         <- domain model, construction graph, evaluation, tolerances
 geodesic_desktop_shared <- desktop-only Rust library for shared application crates
 geodesic_document     <- project document model, styles, presets, captions, visual constants
-geodesic_etc          <- embedded ETC triangle-center data and expression evaluation
+geodesic_etc          <- external ETC triangle-center data and expression evaluation
 geodesic_presentation <- view geometry, axis labels, embedded math font shared by renderers
 geodesic_io           <- S-expression persistence and read-only .ggb import/reporting
 geodesic_lisp         <- Steel adapter and registered geometry primitives
@@ -84,7 +84,7 @@ Rules:
   dependencies on the original crates, so its entry remains one `cdylib` and
   does not require the desktop Rust dylib.
 - `geodesic_core` depends on the platform-neutral `geodesic_etc` evaluator for
-  ETC definitions. A shared catalog lazily reads the embedded index and caches
+  ETC definitions. A shared catalog lazily reads the external index and caches
   a bounded number of shards; projects persist IDs, ordered vertices, and
   extraversion modes, not
   evaluated weights. Formula syntax is validated on insertion, while geometric

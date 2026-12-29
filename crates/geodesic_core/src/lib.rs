@@ -39,5 +39,19 @@ pub use projective::{
     perpendicular_through, real_affine_point, triangle_center,
 };
 
+/// Installs ETC data loaded by a platform asset adapter before construction.
+///
+/// The first catalog wins. A caller that has already evaluated an ETC center
+/// keeps the catalog it used, preserving the construction's data source.
+///
+/// # Errors
+///
+/// Returns the supplied catalog when another catalog was installed first.
+pub fn install_etc_catalog(
+    catalog: geodesic_etc::CenterCatalog,
+) -> Result<(), geodesic_etc::CenterCatalog> {
+    construction::install_etc_catalog(catalog)
+}
+
 /// Version of the domain kernel.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

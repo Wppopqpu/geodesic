@@ -1,4 +1,4 @@
-//! Public API checks against the embedded ETC archive.
+//! Public API checks against the external ETC archive.
 
 use geodesic_etc::{CenterCatalog, CenterKind, EtcError, ReferenceTriangle};
 

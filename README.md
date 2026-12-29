@@ -21,7 +21,7 @@ Run `scripts/quality-gate.sh` for the complete automated gate:
 
 GPU capture tests are opt-in and require a display and a working GPU. The gate
 does not verify Android device behavior, release packaging or signing, or the
-redistribution rights for the embedded ETC archive.
+redistribution rights for the external ETC archive.
 
 ## Features
 
@@ -143,7 +143,7 @@ Provide `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, and
 See `docs/agents/maintenance.md` for toolchain paths, environment variables
 and the manual commands.
 
-The embedded ETC archive is included as derived data, but its redistribution
+The external ETC archive is included as derived data, but its redistribution
 rights are not yet confirmed. The release workflow must not be treated as
 redistribution approval.
 
