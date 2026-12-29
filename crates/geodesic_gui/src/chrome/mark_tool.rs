@@ -15,7 +15,7 @@ pub(super) fn show_mark_window(
         return;
     }
     let id = egui::Id::new("mark_window");
-    let mut window = egui::Window::new("Mark incidences")
+    let mut window = egui::Window::new(state.text("mark-incidences"))
         .id(id)
         .frame(super::glass_window_frame(context))
         .resizable(false)
@@ -26,7 +26,7 @@ pub(super) fn show_mark_window(
     }
     glass::window_backdrop(context, id, window, |ui| {
         let mut contents = |ui: &mut egui::Ui| {
-            ui.label("Mark type");
+            ui.label(state.text("mark-type"));
             for kind in [
                 crate::geodesic_document::MarkKind::Ordinary,
                 crate::geodesic_document::MarkKind::Trivial,
@@ -36,12 +36,12 @@ pub(super) fn show_mark_window(
             }
             ui.separator();
             if let Some(pending) = &state.mark_pending {
-                ui.label(format!("Pending: {}", pending.label));
+                ui.label(state.text_args("pending-label", &[("label", pending.label.to_string())]));
             } else {
-                ui.weak("Click a point and a trajectory, or a tangent line and conic.");
+                ui.weak(state.text("mark-help"));
             }
-            ui.weak("Automatic marks come from the construction.");
-            if ui.button("Done").clicked() {
+            ui.weak(state.text("automatic-marks"));
+            if ui.button(state.text("done")).clicked() {
                 state.set_active_tool(ActiveTool::Move);
                 state.mark_pending = None;
             }

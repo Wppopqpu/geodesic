@@ -19,6 +19,7 @@ pub(crate) mod tabs;
 mod tool_hud;
 mod tool_icons;
 mod toolbar;
+mod toolbar_scroll;
 mod touch;
 mod view_controls;
 
@@ -214,7 +215,7 @@ pub(crate) fn application_chrome(
         *platform,
     );
     etc_browser::show(context, &mut state, *platform);
-    dialogs::show_attribution_window(context, &mut state.about_dialog, *platform);
+    dialogs::show_attribution_window(context, &mut state, *platform);
     tabs::show_close_prompt(context, &mut state, &mut files, *platform);
     context_menu::show_context_menu(context, &mut state, *platform);
     recovery_prompt::show_recovery_prompt(

@@ -11,6 +11,8 @@ mobile = []
 # unused dependency trees (audio also needs AAudio at link time).
 bevy = { version = "0.20.0", default-features = false, features = ["2d"] }
 bevy_egui = "0.43.1"
+# Fluent resources are loaded from the external assets directory at runtime.
+fluent-bundle = "0.16"
 # General path fill/stroke tessellation (including Bezier curves) is not
 # provided by Bevy's primitive meshes or gizmos. Kept inside the GUI adapter.
 lyon_tessellation = "1.0.22"
@@ -26,6 +28,9 @@ latex-rust = { version = "3.0.3", features = ["egui"] }
 # Recovery snapshots combine project text with workspace metadata.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Reads the active locale on desktop and Android without platform-specific GUI code.
+sys-locale = "0.3"
+unic-langid = { version = "0.9", features = ["macros"] }
 
 # Native desktop dialogs are required for user-selected project and SVG paths;
 # Bevy and egui intentionally do not provide an OS file-picker abstraction.

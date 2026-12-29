@@ -29,6 +29,25 @@ pub(super) fn show_recovery_prompt(
         return;
     };
     let object_count = project.construction.definitions().count();
+    let Some(choice) = show_recovery_modal(
+        context,
+        state,
+        prompt.document_count(),
+        object_count,
+        platform,
+    ) else {
+        return;
+    };
+    apply_recovery_choice(choice, prompt, state, files);
+}
+
+fn show_recovery_modal(
+    context: &egui::Context,
+    state: &GuiState,
+    document_count: usize,
+    object_count: usize,
+    platform: UiPlatform,
+) -> Option<RecoveryChoice> {
     let mut choice = None;
     let id = egui::Id::new("recovery_prompt");
     // Keep the prompt above the soft keyboard so both choices stay reachable.
@@ -39,19 +58,22 @@ pub(super) fn show_recovery_prompt(
         .backdrop_color(egui::Color32::TRANSPARENT)
         .show(context, |ui| {
             ui.set_max_width(420.0);
-            ui.heading("Recover unsaved work");
-            ui.label("Geodesic found unsaved work from an interrupted session.");
-            ui.weak(format!(
-                "{} document(s); {object_count} object(s) in the active document",
-                prompt.document_count(),
+            ui.heading(state.text("recover-unsaved-work"));
+            ui.label(state.text("recovery-found"));
+            ui.weak(state.text_args(
+                "recovery-documents",
+                &[
+                    ("documents", document_count.to_string()),
+                    ("objects", object_count.to_string()),
+                ],
             ));
-            ui.weak("Undo and redo history cannot be restored.");
+            ui.weak(state.text("recovery-history-not-restored"));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui
                     .add_sized(
                         [CHOICE_WIDTH, TOUCH_CONTROL_HEIGHT],
-                        egui::Button::new("Restore"),
+                        egui::Button::new(state.text("restore")),
                     )
                     .clicked()
                 {
@@ -60,7 +82,7 @@ pub(super) fn show_recovery_prompt(
                 if ui
                     .add_sized(
                         [CHOICE_WIDTH, TOUCH_CONTROL_HEIGHT],
-                        egui::Button::new("Discard"),
+                        egui::Button::new(state.text("discard")),
                     )
                     .clicked()
                 {
@@ -68,7 +90,5 @@ pub(super) fn show_recovery_prompt(
                 }
             });
         });
-    if let Some(choice) = choice {
-        apply_recovery_choice(choice, prompt, state, files);
-    }
+    choice
 }

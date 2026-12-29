@@ -17,7 +17,7 @@ pub(crate) fn apply_tool_label(state: &mut GuiState, label: Label, alt: bool) {
         ActiveTool::Move => state.select_only(label),
         ActiveTool::Visibility => state.toggle_visibility(&label),
         ActiveTool::Mark | ActiveTool::Point => {
-            "this tool takes its input from the canvas".clone_into(&mut state.message);
+            state.set_info("this tool takes its input from the canvas".to_owned());
         }
         ActiveTool::Intersection => apply_intersection_label(state, &snapshot, label),
         ActiveTool::Tangent => apply_tangent_label(state, &snapshot, label),
@@ -32,7 +32,7 @@ pub(crate) fn apply_tool_label(state: &mut GuiState, label: Label, alt: bool) {
 /// The intersection tool fed from the algebra panel.
 fn apply_intersection_label(state: &mut GuiState, snapshot: &GeometrySnapshot, label: Label) {
     if !is_intersectable(snapshot, &label) {
-        state.message = format!("{label} is not an intersectable object");
+        state.set_error(format!("{label} is not an intersectable object"));
         return;
     }
     let Some((first, second)) = collect_selection_pair(
@@ -57,7 +57,7 @@ fn apply_midpoint_label(
         create_conic_center(state, label);
     } else if accepts_parameter(state, snapshot, &label, NextParameter::Point, alt) {
         state.tool_inputs.push(label);
-        "select a second point".clone_into(&mut state.message);
+        state.set_info("select a second point".to_owned());
     }
 }
 
@@ -72,7 +72,7 @@ fn apply_filled_polygon_label(
         && !state.tool_inputs.contains(&label)
     {
         state.tool_inputs.push(label);
-        "select another vertex; close at the first vertex".clone_into(&mut state.message);
+        state.set_info("select another vertex; close at the first vertex".to_owned());
     }
 }
 

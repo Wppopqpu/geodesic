@@ -66,9 +66,17 @@ pub(super) fn show_view_overlay(
 fn view_buttons(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform, slot: PaneSlot) {
     ui.horizontal(|ui| {
         for (icon, request, hint) in [
-            (ViewIcon::ZoomOut, ViewRequest::ZoomOut, "Zoom out (-)"),
-            (ViewIcon::ZoomIn, ViewRequest::ZoomIn, "Zoom in (+)"),
-            (ViewIcon::Reset, ViewRequest::Reset, "Reset view (0)"),
+            (
+                ViewIcon::ZoomOut,
+                ViewRequest::ZoomOut,
+                state.text("zoom-out"),
+            ),
+            (ViewIcon::ZoomIn, ViewRequest::ZoomIn, state.text("zoom-in")),
+            (
+                ViewIcon::Reset,
+                ViewRequest::Reset,
+                state.text("reset-view"),
+            ),
         ] {
             if view_icon_button(ui, icon, platform)
                 .on_hover_text(hint)

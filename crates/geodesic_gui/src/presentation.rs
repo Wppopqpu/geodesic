@@ -1,5 +1,5 @@
 use crate::command::execute_project_command;
-use crate::state::GuiState;
+use crate::state::{GuiState, MessageType};
 use bevy::prelude::{Color, Query, Window, With};
 use bevy::window::{PrimaryWindow, WindowTheme};
 use bevy_egui::egui;
@@ -24,33 +24,41 @@ pub(crate) fn wrapped_text_height(
 
 pub(crate) fn submit_command(state: &mut GuiState) {
     if !state.project_is_editable() {
-        "error: resolve or discard the invalid Lisp draft first".clone_into(&mut state.message);
+        state.set_error(state.text("invalid-lisp-draft"));
         return;
     }
     let command = std::mem::take(&mut state.command);
     state.history_cursor = None;
     state.completion.query.clear();
     let input = command.trim().trim_start_matches(':');
-    state.message = match input {
+    let (message_type, message) = match input {
         "undo" => {
             if state.undo_last() {
-                "undone".to_owned()
+                (MessageType::Info, state.text("undone"))
             } else {
-                "error: nothing to undo".to_owned()
+                (MessageType::Error, state.text("nothing-to-undo"))
             }
         }
         "redo" => {
             if state.redo_last() {
-                "redone".to_owned()
+                (MessageType::Info, state.text("redone"))
             } else {
-                "error: nothing to redo".to_owned()
+                (MessageType::Error, state.text("nothing-to-redo"))
             }
         }
-        _ if input.split_whitespace().next() == Some("export") => request_export(state, input),
-        _ => execute_project_command(state, &command)
-            .unwrap_or_else(|error| format!("error: {error}")),
+        _ if input.split_whitespace().next() == Some("export") => {
+            (MessageType::Info, request_export(state, input))
+        }
+        _ => match execute_project_command(state, &command) {
+            Ok(message) => (MessageType::Info, message),
+            Err(error) => (
+                MessageType::Error,
+                state.text_args("error-prefix", &[("error", error)]),
+            ),
+        },
     };
-    if !state.message.starts_with("error:") {
+    state.set_message(message_type, message);
+    if state.message_type != MessageType::Error {
         state.sync_lisp_draft();
     }
     if !command.trim().is_empty() {
@@ -74,9 +82,9 @@ fn request_export(state: &mut GuiState, input: &str) -> String {
     match (format, target) {
         (Some(format), Some(target)) => {
             state.export_request = Some((format, target));
-            "export requested".to_owned()
+            state.text("export-requested")
         }
-        _ => "error: usage: :export svg|png [as]".to_owned(),
+        _ => state.text("export-usage"),
     }
 }
 

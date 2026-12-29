@@ -16,7 +16,7 @@ pub(super) fn show_polar_window(
         return;
     }
     let id = egui::Id::new("polar_conic_window");
-    let mut window = egui::Window::new("Conic polarity")
+    let mut window = egui::Window::new(state.text("conic-polarity"))
         .id(id)
         .frame(super::glass_window_frame(context))
         .resizable(false)
@@ -26,23 +26,25 @@ pub(super) fn show_polar_window(
         window = window.constrain_to(touch::available_rect(context, platform));
     }
     glass::window_backdrop(context, id, window, |ui| {
-        ui.label("Choose the conic-to-conic polarity");
+        ui.label(state.text("choose-conic-polarity"));
+        let polar_lines = state.text("polar-lines-target-conic");
+        let pole_locus = state.text("pole-locus-target-tangents");
         ui.radio_value(
             &mut state.polar_conic_mode,
             PolarConicMode::PolarLines,
-            "Polar lines of target conic",
+            polar_lines,
         );
         ui.radio_value(
             &mut state.polar_conic_mode,
             PolarConicMode::PoleLocus,
-            "Pole locus of target tangents",
+            pole_locus,
         );
         ui.separator();
         ui.horizontal(|ui| {
-            if ui.button("Cancel").clicked() {
+            if ui.button(state.text("cancel")).clicked() {
                 cancel_polar(state);
             }
-            if ui.button("Create").clicked() {
+            if ui.button(state.text("create")).clicked() {
                 create_polar_conic(state);
             }
         });
@@ -62,7 +64,7 @@ fn create_polar_conic(state: &mut GuiState) {
         return;
     };
     let Some(label) = next_tool_label(&state.project.construction, ActiveTool::Polar) else {
-        "error: unable to create an object label".clone_into(&mut state.message);
+        state.set_error(state.text("unable-create-label"));
         return;
     };
     let mode = state.polar_conic_mode;
@@ -75,11 +77,13 @@ fn create_polar_conic(state: &mut GuiState) {
         Ok(()) => {
             state.polar_conic_pending = None;
             state.select_only(label.clone());
-            state.message = format!("created polar conic {label}");
+            state.set_info(state.text_args("created-polar-conic", &[("label", label.to_string())]));
             state.sync_lisp_draft();
             state.select_tool(ActiveTool::Move);
         }
-        Err(error) => state.message = format!("error: {error}"),
+        Err(error) => {
+            state.set_error(state.text_args("error-prefix", &[("error", error.to_string())]));
+        }
     }
 }
 

@@ -34,6 +34,7 @@ mod fonts;
 mod glass;
 mod history;
 mod lifecycle;
+mod localization;
 mod math;
 mod pane;
 mod path_renderer;

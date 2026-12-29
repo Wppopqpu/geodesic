@@ -576,17 +576,17 @@ pub(super) fn show_close_prompt(
         .backdrop_color(egui::Color32::TRANSPARENT)
         .show(context, |ui| {
             ui.set_max_width(420.0);
-            ui.heading("Close document");
-            ui.label(format!("Save changes to {title} before closing?"));
+            ui.heading(state.text("close-document"));
+            ui.label(state.text_args("save-changes-before-closing", &[("title", title.clone())]));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if close_button(ui, "Save", platform).clicked() {
+                if close_button(ui, &state.text("save"), platform).clicked() {
                     choice = Some(CloseChoice::Save);
                 }
-                if close_button(ui, "Discard", platform).clicked() {
+                if close_button(ui, &state.text("discard"), platform).clicked() {
                     choice = Some(CloseChoice::Discard);
                 }
-                if close_button(ui, "Cancel", platform).clicked() {
+                if close_button(ui, &state.text("cancel"), platform).clicked() {
                     choice = Some(CloseChoice::Cancel);
                 }
             });

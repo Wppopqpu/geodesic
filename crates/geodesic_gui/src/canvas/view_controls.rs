@@ -187,7 +187,7 @@ fn pan_by_held_keys(keyboard: &ButtonInput<KeyCode>, delta_seconds: f32, view: &
 /// Applies undo or redo with the same messages as the command bar.
 fn apply_history_shortcut(state: &mut GuiState, redo: bool) {
     if !state.project_is_editable() {
-        "error: resolve or discard the invalid Lisp draft first".clone_into(&mut state.message);
+        state.set_error(state.text("invalid-lisp-draft"));
         return;
     }
     let changed = if redo {
@@ -195,12 +195,12 @@ fn apply_history_shortcut(state: &mut GuiState, redo: bool) {
     } else {
         state.undo_last()
     };
-    state.message = match (changed, redo) {
-        (true, false) => "undone".to_owned(),
-        (true, true) => "redone".to_owned(),
-        (false, false) => "error: nothing to undo".to_owned(),
-        (false, true) => "error: nothing to redo".to_owned(),
-    };
+    match (changed, redo) {
+        (true, false) => state.set_info(state.text("undone")),
+        (true, true) => state.set_info(state.text("redone")),
+        (false, false) => state.set_error(state.text("nothing-to-undo")),
+        (false, true) => state.set_error(state.text("nothing-to-redo")),
+    }
 }
 
 #[cfg(test)]

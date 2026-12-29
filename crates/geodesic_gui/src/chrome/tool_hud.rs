@@ -21,11 +21,11 @@ impl LatchControl {
     const ALL: [Self; 3] = [Self::Alt, Self::ExtendSelection, Self::Marquee];
 
     /// User-facing button text.
-    const fn label(self) -> &'static str {
+    fn label(self, state: &GuiState) -> String {
         match self {
-            Self::Alt => "Point value",
-            Self::ExtendSelection => "Extend selection",
-            Self::Marquee => "Marquee",
+            Self::Alt => state.text("point-value"),
+            Self::ExtendSelection => state.text("extend-selection"),
+            Self::Marquee => state.text("marquee"),
         }
     }
 
@@ -54,7 +54,7 @@ pub(super) fn show_tool_hud(context: &egui::Context, state: &mut GuiState, platf
         return;
     }
     let id = egui::Id::new("tool_hud_window");
-    let window = egui::Window::new("Tools")
+    let window = egui::Window::new(state.text("tools"))
         .id(id)
         .frame(super::glass_window_frame(context))
         .movable(true)
@@ -64,13 +64,13 @@ pub(super) fn show_tool_hud(context: &egui::Context, state: &mut GuiState, platf
         .default_width(240.0)
         .constrain_to(touch::available_rect(context, platform));
     glass::window_backdrop(context, id, window, |ui| {
-        ui.heading(state.active_tool.name());
+        ui.heading(state.tool_name(state.active_tool));
         ui.separator();
         for control in LatchControl::ALL {
             let selected = control.is_on(state.modifier_latch);
             let response = ui.add_sized(
                 [ui.available_width(), TOUCH_CONTROL_HEIGHT],
-                egui::Button::selectable(selected, control.label()),
+                egui::Button::selectable(selected, control.label(state)),
             );
             if response.clicked() {
                 control.toggle(&mut state.modifier_latch);

@@ -121,9 +121,13 @@ pub(super) fn show_style_panel(ui: &mut egui::Ui, state: &mut GuiState, platform
 /// Expanded Style panel: header, pinned actions, and the scrolling editor.
 fn show_style_contents(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
     ui.horizontal(|ui| {
-        ui.heading("Style");
+        ui.heading(state.text("style"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button("▶").on_hover_text("Collapse Style").clicked() {
+            if ui
+                .button("▶")
+                .on_hover_text(state.text("collapse-style"))
+                .clicked()
+            {
                 state.style_collapsed = true;
             }
         });
@@ -153,14 +157,14 @@ fn show_style_editor(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatfo
         show_visibility_toggle(ui, state, &target);
         show_preset_controls(ui, state, &target, platform);
         let mut style = crate::geodesic_document::effective_style(&state.project, &target.label);
-        let changed = show_style_controls(ui, &mut style, target.category, platform);
+        let changed = show_style_controls(ui, state, &mut style, target.category, platform);
         show_reset_button(ui, state, &target);
         show_caption_editor(ui, state, &target, platform);
         show_marks_section(ui, state, &target, platform);
         commit_style_changes(ui, state, &target, style, changed);
         finish_style_interaction(ui, state);
     } else {
-        ui.label("Select a geometric object to edit its style.");
+        ui.label(state.text("select-object-to-edit-style"));
     }
 }
 
@@ -181,7 +185,7 @@ fn show_style_rail(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform
             let size = egui::vec2(ui.available_width(), platform.tab_strip_height());
             if ui
                 .add_sized(size, egui::Button::new("◀"))
-                .on_hover_text("Expand Style")
+                .on_hover_text(state.text("expand-style"))
                 .clicked()
             {
                 state.style_collapsed = false;
@@ -197,8 +201,8 @@ fn show_delete_action(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatf
     } else {
         ui.spacing().interact_size.y
     };
-    let button =
-        egui::Button::new("Delete selected").min_size(egui::vec2(ui.available_width(), height));
+    let button = egui::Button::new(state.text("delete-selected"))
+        .min_size(egui::vec2(ui.available_width(), height));
     if ui
         .add_enabled(delete_action_enabled(state), button)
         .clicked()
@@ -214,11 +218,8 @@ fn delete_action_enabled(state: &GuiState) -> bool {
 
 /// Explains why style edits are blocked and offers to discard the draft.
 fn show_draft_warning(ui: &mut egui::Ui, state: &mut GuiState) {
-    ui.colored_label(
-        egui::Color32::RED,
-        "Style changes are disabled while the Lisp draft is unvalidated.",
-    );
-    if ui.button("Discard draft changes").clicked() {
+    ui.colored_label(egui::Color32::RED, state.text("style-draft-warning"));
+    if ui.button(state.text("discard-draft-changes")).clicked() {
         state.discard_lisp_draft();
     }
 }
@@ -234,7 +235,7 @@ fn show_selection_header(ui: &mut egui::Ui, target: &StyleEditTarget) {
 
 fn show_visibility_toggle(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
     let mut visible = state.project.is_visible(&target.label);
-    if ui.checkbox(&mut visible, "Visible").changed() {
+    if ui.checkbox(&mut visible, state.text("visible")).changed() {
         state.record_style_edit(false);
         state.project.set_visible(&target.label, visible);
         state.sync_lisp_draft();
@@ -256,7 +257,7 @@ fn show_preset_controls(
 
 fn show_preset_picker(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
     ui.horizontal(|ui| {
-        ui.label("Preset");
+        ui.label(state.text("preset"));
         if let Some(chosen) = preset_choices(ui, state, target) {
             state.record_style_edit(false);
             apply_preset_choice(state, target, chosen);
@@ -281,13 +282,13 @@ fn preset_choices(
     let selected_text = target
         .bound_preset
         .as_ref()
-        .map_or_else(|| "None".to_owned(), ToString::to_string);
+        .map_or_else(|| state.text("none"), ToString::to_string);
     let mut chosen = None;
     egui::ComboBox::from_id_salt("style_preset_picker")
         .selected_text(selected_text)
         .show_ui(ui, |ui| {
             if ui
-                .selectable_label(target.bound_preset.is_none(), "None")
+                .selectable_label(target.bound_preset.is_none(), state.text("none"))
                 .clicked()
             {
                 chosen = Some(PresetChoice::Unbind);
@@ -337,7 +338,11 @@ fn show_edited_preset(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEdi
     ));
     ui.horizontal(|ui| {
         if ui
-            .button(format!("Make {} default", target.category_name()))
+            .button(format!(
+                "{} {}",
+                state.text("make-default"),
+                target.category_name(),
+            ))
             .clicked()
         {
             state.record_style_edit(false);
@@ -347,7 +352,7 @@ fn show_edited_preset(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEdi
                 .insert(target.category, preset.clone());
             state.sync_lisp_draft();
         }
-        if ui.button("Detach").clicked() {
+        if ui.button(state.text("detach")).clicked() {
             let style = crate::geodesic_document::effective_style(&state.project, &target.label);
             state.record_style_edit(false);
             state.project.object_styles.insert(
@@ -375,21 +380,22 @@ fn show_preset_name_editor(
     platform: UiPlatform,
 ) {
     let draft_name = Label::parse(state.style_preset_name.trim()).ok();
+    let preset_name_hint = state.text("preset-name");
     responsive_row(ui, platform, |ui| {
         let response = super::dimmed_hint_input(
             ui,
             egui::TextEdit::singleline(&mut state.style_preset_name)
                 .min_size(touch::text_edit_min_size(platform))
                 .desired_width(90.0)
-                .hint_text("preset name"),
+                .hint_text(preset_name_hint),
         );
         crate::soft_keyboard::focused_text_input(platform, &response, &state.style_preset_name);
-        if ui.button("Create").clicked()
+        if ui.button(state.text("create")).clicked()
             && let Some(name) = draft_name.clone()
         {
             create_preset(state, &target.label, name);
         }
-        if ui.button("Rename").clicked()
+        if ui.button(state.text("rename")).clicked()
             && let Some(preset) = &target.edited_preset
             && let Some(name) = draft_name
         {
@@ -400,7 +406,10 @@ fn show_preset_name_editor(
             }
         }
         if ui
-            .add_enabled(target.edited_preset.is_some(), egui::Button::new("Delete"))
+            .add_enabled(
+                target.edited_preset.is_some(),
+                egui::Button::new(state.text("delete")),
+            )
             .clicked()
             && let Some(preset) = &target.edited_preset
         {
@@ -432,13 +441,14 @@ fn create_preset(state: &mut GuiState, label: &Label, name: Label) {
 /// Draws every style control and returns whether the style changed.
 fn show_style_controls(
     ui: &mut egui::Ui,
+    state: &GuiState,
     style: &mut crate::geodesic_document::ObjectStyle,
     category: crate::geodesic_document::StyleCategory,
     platform: UiPlatform,
 ) -> bool {
     let mut changed = show_color_controls(ui, style, platform);
-    changed |= show_metric_controls(ui, style, category);
-    changed |= show_shape_controls(ui, style, category);
+    changed |= show_metric_controls(ui, state, style, category);
+    changed |= show_shape_controls(ui, state, style, category);
     changed
 }
 
@@ -474,6 +484,7 @@ fn show_color_controls(
 
 fn show_metric_controls(
     ui: &mut egui::Ui,
+    state: &GuiState,
     style: &mut crate::geodesic_document::ObjectStyle,
     category: crate::geodesic_document::StyleCategory,
 ) -> bool {
@@ -482,7 +493,7 @@ fn show_metric_controls(
         crate::geodesic_document::StyleCategory::Point => {
             changed |= style_length_editor(
                 ui,
-                "Diameter",
+                &state.text("diameter"),
                 &mut style.point_diameter,
                 1.5..=13.5,
                 0.5,
@@ -493,7 +504,7 @@ fn show_metric_controls(
         | crate::geodesic_document::StyleCategory::Conic => {
             changed |= style_length_editor(
                 ui,
-                "Line width",
+                &state.text("line-width"),
                 &mut style.line_width,
                 0.25..=5.0,
                 0.25,
@@ -503,35 +514,40 @@ fn show_metric_controls(
         crate::geodesic_document::StyleCategory::Polygon => {}
     }
     changed |= ui
-        .add(egui::Slider::new(&mut style.opacity, 0.0..=1.0).text("Opacity"))
+        .add(egui::Slider::new(&mut style.opacity, 0.0..=1.0).text(state.text("opacity")))
         .changed();
     changed
 }
 
 fn show_shape_controls(
     ui: &mut egui::Ui,
+    state: &GuiState,
     style: &mut crate::geodesic_document::ObjectStyle,
     category: crate::geodesic_document::StyleCategory,
 ) -> bool {
     match category {
-        crate::geodesic_document::StyleCategory::Point => show_point_shape(ui, style),
+        crate::geodesic_document::StyleCategory::Point => show_point_shape(ui, state, style),
         crate::geodesic_document::StyleCategory::Line
-        | crate::geodesic_document::StyleCategory::Conic => show_line_pattern(ui, style),
+        | crate::geodesic_document::StyleCategory::Conic => show_line_pattern(ui, state, style),
         crate::geodesic_document::StyleCategory::Polygon => false,
     }
 }
 
-fn show_point_shape(ui: &mut egui::Ui, style: &mut crate::geodesic_document::ObjectStyle) -> bool {
+fn show_point_shape(
+    ui: &mut egui::Ui,
+    state: &GuiState,
+    style: &mut crate::geodesic_document::ObjectStyle,
+) -> bool {
     use crate::geodesic_document::PointShape;
     let previous = style.point_shape;
-    egui::ComboBox::from_label("Point shape")
-        .selected_text(format!("{:?}", style.point_shape))
+    egui::ComboBox::from_label(state.text("point-shape"))
+        .selected_text(point_shape_name(state, style.point_shape))
         .show_ui(ui, |ui| {
             for (shape, name) in [
-                (PointShape::Circle, "Circle"),
-                (PointShape::Square, "Square"),
-                (PointShape::Diamond, "Diamond"),
-                (PointShape::Triangle, "Triangle"),
+                (PointShape::Circle, state.text("circle")),
+                (PointShape::Square, state.text("square")),
+                (PointShape::Diamond, state.text("diamond")),
+                (PointShape::Triangle, state.text("triangle")),
             ] {
                 ui.selectable_value(&mut style.point_shape, shape, name);
             }
@@ -539,16 +555,30 @@ fn show_point_shape(ui: &mut egui::Ui, style: &mut crate::geodesic_document::Obj
     style.point_shape != previous
 }
 
-fn show_line_pattern(ui: &mut egui::Ui, style: &mut crate::geodesic_document::ObjectStyle) -> bool {
+fn point_shape_name(state: &GuiState, shape: crate::geodesic_document::PointShape) -> String {
+    use crate::geodesic_document::PointShape;
+    match shape {
+        PointShape::Circle => state.text("circle"),
+        PointShape::Square => state.text("square"),
+        PointShape::Diamond => state.text("diamond"),
+        PointShape::Triangle => state.text("triangle"),
+    }
+}
+
+fn show_line_pattern(
+    ui: &mut egui::Ui,
+    state: &GuiState,
+    style: &mut crate::geodesic_document::ObjectStyle,
+) -> bool {
     use crate::geodesic_document::LinePattern;
     let previous = style.line_pattern;
-    egui::ComboBox::from_label("Line pattern")
-        .selected_text(format!("{:?}", style.line_pattern))
+    egui::ComboBox::from_label(state.text("line-pattern"))
+        .selected_text(line_pattern_name(state, style.line_pattern))
         .show_ui(ui, |ui| {
             for (pattern, name) in [
-                (LinePattern::Solid, "Solid"),
-                (LinePattern::Dashed, "Dashed"),
-                (LinePattern::Dotted, "Dotted"),
+                (LinePattern::Solid, state.text("solid")),
+                (LinePattern::Dashed, state.text("dashed")),
+                (LinePattern::Dotted, state.text("dotted")),
             ] {
                 ui.selectable_value(&mut style.line_pattern, pattern, name);
             }
@@ -556,12 +586,21 @@ fn show_line_pattern(ui: &mut egui::Ui, style: &mut crate::geodesic_document::Ob
     style.line_pattern != previous
 }
 
+fn line_pattern_name(state: &GuiState, pattern: crate::geodesic_document::LinePattern) -> String {
+    use crate::geodesic_document::LinePattern;
+    match pattern {
+        LinePattern::Solid => state.text("solid"),
+        LinePattern::Dashed => state.text("dashed"),
+        LinePattern::Dotted => state.text("dotted"),
+    }
+}
+
 fn show_reset_button(ui: &mut egui::Ui, state: &mut GuiState, target: &StyleEditTarget) {
     if !ui
         .add_enabled(
             target.edited_preset.is_some()
                 || state.project.object_styles.contains_key(&target.label),
-            egui::Button::new("Reset to default"),
+            egui::Button::new(state.text("reset-to-default")),
         )
         .clicked()
     {
@@ -595,7 +634,7 @@ fn show_caption_editor(
         return;
     }
     ui.separator();
-    ui.label("Caption (LaTeX)");
+    ui.label(state.text("caption-latex"));
     let mut caption = state
         .project
         .captions
@@ -637,18 +676,20 @@ fn show_marks_section(
     platform: UiPlatform,
 ) {
     ui.separator();
-    ui.label("Marks");
+    ui.label(state.text("marks"));
     let rows = crate::geodesic_document::mark_rows(&state.project, &target.label);
     if rows.is_empty() {
-        ui.weak("No marks involve this object.");
+        ui.weak(state.text("no-marks"));
         return;
     }
     let (_, pending) = show_marks_rows(ui, &target.label, &rows, platform);
     if let Some(command) = pending {
-        state.message = match state.edit_mark(command) {
-            Ok(()) => "updated marks".to_owned(),
-            Err(error) => format!("error: {error}"),
-        };
+        match state.edit_mark(command) {
+            Ok(()) => state.set_info(state.text("updated-marks")),
+            Err(error) => {
+                state.set_error(state.text_args("error-prefix", &[("error", error.to_string())]));
+            }
+        }
     }
 }
 

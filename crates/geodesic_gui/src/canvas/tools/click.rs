@@ -51,7 +51,7 @@ pub(in crate::canvas) fn apply_tool_click(
     }
     let parameter = next_parameter(state);
     let Some(input) = select_tool_input(state, world, camera_scale, alt, parameter) else {
-        state.message = state.tool_hint().to_owned();
+        state.set_info(state.localized_tool_hint());
         return;
     };
     if state.active_tool == ActiveTool::FilledPolygon {
@@ -102,7 +102,7 @@ fn apply_filled_polygon_input(state: &mut GuiState, input: Label) {
     if state.tool_inputs.first() == Some(&input) && state.tool_inputs.len() >= 3 {
         let vertices = std::mem::take(&mut state.tool_inputs);
         let Some(label) = next_tool_label(&state.project.construction, state.active_tool) else {
-            "error: unable to create an object label".clone_into(&mut state.message);
+            state.set_error(state.text("unable-create-label"));
             return;
         };
         match state
@@ -114,23 +114,23 @@ fn apply_filled_polygon_input(state: &mut GuiState, input: Label) {
             }) {
             Ok(()) => {
                 state.select_only(label.clone());
-                state.message = format!("created polygon {label}");
+                state.set_info(format!("created polygon {label}"));
                 state.sync_lisp_draft();
             }
-            Err(error) => state.message = format!("error: {error}"),
+            Err(error) => state.set_error(format!("error: {error}")),
         }
     } else if state.tool_inputs.contains(&input) {
-        "select a new vertex or close at the first vertex".clone_into(&mut state.message);
+        state.set_info("select a new vertex or close at the first vertex".to_owned());
     } else {
         state.tool_inputs.push(input);
-        "select another vertex; close at the first vertex".clone_into(&mut state.message);
+        state.set_info("select another vertex; close at the first vertex".to_owned());
     }
 }
 
 /// Finishes the construction once its inputs are collected.
 pub(super) fn collect_tool_input(state: &mut GuiState, input: Label, world: Vec2) {
     if state.active_tool == ActiveTool::EtcCenter && state.tool_inputs.contains(&input) {
-        "select a different vertex".clone_into(&mut state.message);
+        state.set_info("select a different vertex".to_owned());
         return;
     }
     state.tool_inputs.push(input);
@@ -140,7 +140,7 @@ pub(super) fn collect_tool_input(state: &mut GuiState, input: Label, world: Vec2
 pub(super) fn finish_collected_inputs(state: &mut GuiState, world: Vec2) {
     let expected = required_inputs(state);
     if state.tool_inputs.len() < expected {
-        state.message = state.tool_hint().to_owned();
+        state.set_info(state.localized_tool_hint());
         return;
     }
     if state.active_tool == ActiveTool::EtcCenter {
@@ -161,7 +161,7 @@ fn apply_point_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
     if let Some(existing) =
         select_canvas_point(&state.project, world, camera_scale, state.selection_radius)
     {
-        state.message = format!("point {existing} already exists");
+        state.set_info(format!("point {existing} already exists"));
         return;
     }
     let snapshot = state.project.construction.evaluate().ok();
@@ -187,7 +187,7 @@ fn apply_point_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
         return;
     }
     let Some(label) = next_tool_label(&state.project.construction, ActiveTool::Point) else {
-        "error: unable to create an object label".clone_into(&mut state.message);
+        state.set_error(state.text("unable-create-label"));
         return;
     };
     match state.project.construction.apply(GeoCommand::AddPoint {
@@ -196,21 +196,21 @@ fn apply_point_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
     }) {
         Ok(()) => {
             state.select_only(label.clone());
-            state.message = format!("created point {label}");
+            state.set_info(format!("created point {label}"));
             state.sync_lisp_draft();
         }
-        Err(error) => state.message = format!("error: {error}"),
+        Err(error) => state.set_error(format!("error: {error}")),
     }
 }
 
 /// Creates a point constrained to a locus at the clicked parameter.
 fn create_point_on_locus(state: &mut GuiState, locus: Label, world: Vec2) {
     let Some(parameter) = locus_parameter(&state.project.construction, &locus, world) else {
-        "point on this locus is not supported".clone_into(&mut state.message);
+        state.set_error("point on this locus is not supported".to_owned());
         return;
     };
     let Some(label) = next_tool_label(&state.project.construction, ActiveTool::PointOnLocus) else {
-        "error: unable to create an object label".clone_into(&mut state.message);
+        state.set_error(state.text("unable-create-label"));
         return;
     };
     match state
@@ -223,10 +223,10 @@ fn create_point_on_locus(state: &mut GuiState, locus: Label, world: Vec2) {
         }) {
         Ok(()) => {
             state.select_only(label.clone());
-            state.message = format!("created point on object {label}");
+            state.set_info(format!("created point on object {label}"));
             state.sync_lisp_draft();
         }
-        Err(error) => state.message = format!("error: {error}"),
+        Err(error) => state.set_error(format!("error: {error}")),
     }
 }
 
@@ -235,7 +235,7 @@ pub(super) fn create_conic_center(state: &mut GuiState, conic: Label) {
     let Some(label) = next_prefixed_labels(&state.project.construction, "center", 1)
         .and_then(|labels| labels.first().cloned())
     else {
-        "error: unable to create an object label".clone_into(&mut state.message);
+        state.set_error(state.text("unable-create-label"));
         return;
     };
     match state
@@ -247,10 +247,10 @@ pub(super) fn create_conic_center(state: &mut GuiState, conic: Label) {
         }) {
         Ok(()) => {
             state.select_only(label.clone());
-            state.message = format!("created center {label}");
+            state.set_info(format!("created center {label}"));
             state.sync_lisp_draft();
         }
-        Err(error) => state.message = format!("error: {error}"),
+        Err(error) => state.set_error(format!("error: {error}")),
     }
 }
 

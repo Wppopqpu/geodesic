@@ -235,10 +235,18 @@ and broad Classic 6 tool parity are explicitly later milestones.
 
 ## Localization
 
-- Use Fluent for future localization, chosen after comparing it with
-  `rust-i18n`. This is a planned decision, not an existing integration.
-- The Rust crates, language coverage, system locale handling, runtime switching,
-  resource validation, and implementation milestones remain undecided.
+- The GUI loads external Fluent resources from `assets/locales` through
+  `fluent-bundle`; language text is not compiled into the application binary.
+- English (`en-US`) and Simplified Chinese (`zh-CN`) are supported. The active
+  system locale is selected at startup; `GEODESIC_LOCALE` provides a deterministic
+  override for development and tests. Unsupported locales fall back to English.
+- GUI chrome, tool names and documentation, dialogs, and transient status
+  messages are localized. Command keywords, geometric labels, LaTeX, project
+  contents, and CLI/MCP output remain language-neutral.
+- Message severity is explicit in `GuiState::MessageType`; the UI never infers
+  error styling from a translated string prefix.
+- Locale switching at runtime and a language preference control are not part of
+  this milestone.
 
 ## Touch layout
 

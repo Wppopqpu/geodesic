@@ -11,6 +11,7 @@ use crate::document;
 use crate::state::{DocumentId, GuiState};
 use bevy::prelude::Resource;
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 /// The kind of file interaction behind a request or outcome.
@@ -431,11 +432,11 @@ pub(crate) fn export_document(
     target: FileTarget,
 ) {
     if files.is_busy() {
-        "error: a file operation is already in progress".clone_into(&mut state.message);
+        state.set_error(state.text("file-operation-busy"));
         return;
     }
     if !state.project_is_editable() {
-        "error: resolve or discard the invalid Lisp draft first".clone_into(&mut state.message);
+        state.set_error(state.text("invalid-lisp-draft"));
         return;
     }
     let (rendered, name) = match format {
@@ -451,10 +452,12 @@ pub(crate) fn export_document(
     match rendered {
         Ok(contents) => {
             if !files.request_export(state.workspace.active_id(), format, name, contents, target) {
-                "error: a file operation is already in progress".clone_into(&mut state.message);
+                state.set_error(state.text("file-operation-busy"));
             }
         }
-        Err(error) => state.message = format!("error: {error}"),
+        Err(error) => {
+            state.set_error(state.text_args("error-prefix", &[("error", error)]));
+        }
     }
 }
 
@@ -475,12 +478,16 @@ pub(crate) fn apply_outcome(state: &mut GuiState, completion: FileCompletion) {
             location,
         } => match document::load_project(&name, &bytes) {
             Ok((project, message)) => state.open_document(project, name, location, message),
-            Err(error) => state.message = format!("error: {error}"),
+            Err(error) => {
+                state.set_error(state.text_args("error-prefix", &[("error", error)]));
+            }
         },
         FileOutcome::Saved { name, location } => {
             apply_saved(state, document, revision, &name, location);
         }
-        FileOutcome::Exported { name } => state.message = format!("exported {name}"),
+        FileOutcome::Exported { name } => {
+            state.set_info(state.text_args("exported", &[("name", name)]));
+        }
         FileOutcome::Cancelled { kind } => apply_interrupted_save(state, document, kind, None),
         FileOutcome::Failed { kind, message } => {
             apply_interrupted_save(state, document, kind, Some(&message));
@@ -497,7 +504,7 @@ fn apply_saved(
     location: FileLocation,
 ) {
     let Some(id) = document else {
-        state.message = format!("saved {name}");
+        state.set_info(state.text_args("saved", &[("name", name.to_owned())]));
         return;
     };
     if let Some(open) = state.workspace.document_mut(id) {
@@ -507,7 +514,7 @@ fn apply_saved(
         open.document_name = Some(name.to_owned());
         open.file_location = Some(location);
     }
-    state.message = format!("saved {name}");
+    state.set_info(state.text_args("saved", &[("name", name.to_owned())]));
     if state.close_after_save == Some(id) {
         state.close_after_save = None;
         match state
@@ -518,7 +525,10 @@ fn apply_saved(
             Some(false) => {
                 state.workspace.close(id);
             }
-            Some(true) => state.message.push_str("; kept newer changes"),
+            Some(true) => {
+                let suffix = state.text("kept-newer-changes");
+                let _ = write!(state.message, "; {suffix}");
+            }
             None => {}
         }
     }
@@ -532,7 +542,7 @@ fn apply_interrupted_save(
     error: Option<&str>,
 ) {
     if let Some(message) = error {
-        state.message = format!("error: {message}");
+        state.set_error(state.text_args("error-prefix", &[("error", message.to_owned())]));
     }
     if kind != FileKind::Save {
         return;
@@ -593,7 +603,7 @@ pub(crate) fn apply_close_choice(
         }
         CloseChoice::Save => {
             if files.is_busy() {
-                "wait for the current file operation before closing".clone_into(&mut state.message);
+                state.set_error(state.text("wait-for-file-before-close"));
             } else if save_document(state, files, id, false) {
                 if state.close_prompt == Some(id) {
                     state.close_prompt = None;
@@ -617,14 +627,14 @@ pub(crate) fn save_document(
         return false;
     };
     if !document.project_is_editable() {
-        "error: resolve or discard the Lisp draft before saving".clone_into(&mut state.message);
+        state.set_error(state.text("resolve-save-draft"));
         return false;
     }
     let suggested_name = document::project_file_name(document.document_name.as_deref());
     let contents = match document::save_project(&document.project) {
         Ok(contents) => contents,
         Err(error) => {
-            state.message = format!("error: {error}");
+            state.set_error(state.text_args("error-prefix", &[("error", error)]));
             return false;
         }
     };
@@ -640,7 +650,7 @@ pub(crate) fn save_document(
     if files.request_save_revision(id, suggested_name, contents, target, Some(revision)) {
         return true;
     }
-    "a file dialog is already open".clone_into(&mut state.message);
+    state.set_error(state.text("file-dialog-open"));
     false
 }
 

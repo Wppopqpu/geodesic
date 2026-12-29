@@ -5,6 +5,7 @@ use crate::geodesic_document::{MarkKind, Project};
 use bevy::prelude::{Resource, Vec2};
 
 use crate::history::History;
+use crate::localization::Localization;
 
 pub(crate) use crate::pane::{
     CanvasContextMenu, DragGesture, DragPreview, DragTarget, Marquee, Pane, PanePointer, PaneSlot,
@@ -63,6 +64,14 @@ pub(crate) struct CompletionUi {
     pub(crate) index: usize,
     /// Whether Escape hid the popup for the current text.
     pub(crate) dismissed: bool,
+}
+
+/// Semantic type of the transient message shown above the command bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum MessageType {
+    #[default]
+    Info,
+    Error,
 }
 
 /// Modifiers a touch interface has latched on, standing in for held keys.
@@ -256,6 +265,8 @@ pub(crate) enum ViewRequest {
     reason = "GuiState collects independent UI toggles; they are separate flags, not one state machine."
 )]
 pub(crate) struct GuiState {
+    /// Fluent messages for all user-facing GUI text.
+    pub(crate) localization: Localization,
     /// Every open document and the panes showing them.
     pub(crate) workspace: Workspace,
     pub(crate) command: String,
@@ -275,6 +286,7 @@ pub(crate) struct GuiState {
     /// Transient state of the command-bar completion popup.
     pub(crate) completion: CompletionUi,
     pub(crate) message: String,
+    pub(crate) message_type: MessageType,
     pub(crate) algebra_width: f32,
     pub(crate) style_width: f32,
     /// Screen-space picking tolerances derived from [`UiPlatform`].
@@ -328,6 +340,7 @@ pub(crate) struct GuiState {
 impl Default for GuiState {
     fn default() -> Self {
         Self {
+            localization: Localization::new(),
             workspace: Workspace::default(),
             command: String::new(),
             export_request: None,
@@ -339,6 +352,7 @@ impl Default for GuiState {
             history_cursor: None,
             completion: CompletionUi::default(),
             message: String::new(),
+            message_type: MessageType::Info,
             algebra_width: SIDE_PANEL_WIDTH,
             style_width: SIDE_PANEL_WIDTH,
             selection_radius: SelectionRadius::default(),
@@ -385,6 +399,44 @@ impl DerefMut for GuiState {
 }
 
 impl GuiState {
+    pub(crate) fn set_message(&mut self, message_type: MessageType, message: String) {
+        self.message_type = message_type;
+        self.message = message;
+    }
+
+    pub(crate) fn set_info(&mut self, message: String) {
+        self.set_message(MessageType::Info, message);
+    }
+
+    pub(crate) fn set_error(&mut self, message: String) {
+        self.set_message(MessageType::Error, message);
+    }
+
+    pub(crate) fn text(&self, id: &str) -> String {
+        self.localization.text(id)
+    }
+
+    pub(crate) fn text_args(&self, id: &str, values: &[(&str, String)]) -> String {
+        self.localization.text_args(id, values)
+    }
+
+    pub(crate) fn tool_name(&self, tool: ActiveTool) -> String {
+        self.localization.tool_name(tool)
+    }
+
+    pub(crate) fn tool_documentation(&self, tool: ActiveTool) -> String {
+        self.localization.tool_documentation(tool)
+    }
+
+    pub(crate) fn localized_tool_hint(&self) -> String {
+        self.localization.tool_hint(
+            self.active_tool,
+            self.tool_inputs.len(),
+            self.similarity_source,
+            self.tool_hint(),
+        )
+    }
+
     /// Pointer interaction state of the active pane.
     pub(crate) fn pointer(&self) -> &PanePointer {
         &self.workspace.panes().active().pointer
@@ -500,7 +552,7 @@ impl GuiState {
         self.tool_inputs.clear();
         self.mark_pending = None;
         self.polar_conic_pending = None;
-        self.message = self.tool_hint().to_owned();
+        self.set_info(self.localized_tool_hint());
     }
 
     /// Changes the active tool and drops latched modifiers that belonged to it.
@@ -598,7 +650,7 @@ impl GuiState {
                 self.tool_inputs.clear();
                 self.lisp_draft.state = LispDraftState::Clean;
                 self.mark_edited();
-                "applied Lisp draft".clone_into(&mut self.message);
+                self.set_info(self.text("applied-lisp-draft"));
             }
             Err(error) => self.lisp_draft.state = LispDraftState::Invalid(error.to_string()),
         }
@@ -621,7 +673,7 @@ impl GuiState {
     ) {
         self.workspace.open(project, name, location);
         self.clear_canvas_interaction();
-        self.message = message;
+        self.set_info(message);
     }
 
     /// Drops drag and context state from both panes after a document change.
@@ -642,7 +694,7 @@ impl GuiState {
     /// Abandons unvalidated source and restores the canonical formal document.
     pub(crate) fn discard_lisp_draft(&mut self) {
         self.sync_lisp_draft();
-        "discarded Lisp draft changes".clone_into(&mut self.message);
+        self.set_info(self.text("discarded-lisp-draft"));
     }
 }
 
@@ -650,18 +702,27 @@ impl GuiState {
     /// Shows or hides an object and records the change as its own undo unit.
     pub(crate) fn toggle_visibility(&mut self, label: &Label) {
         if !self.project_is_editable() {
-            "resolve or discard the Lisp draft before changing visibility"
-                .clone_into(&mut self.message);
+            self.set_error(self.text("resolve-visibility-draft"));
             return;
         }
         if self.project.construction.is_builtin(label) {
-            self.message = format!("built-in object {label} cannot be hidden");
+            self.set_error(self.text_args(
+                "builtin-object-cannot-hide",
+                &[("label", label.to_string())],
+            ));
             return;
         }
         self.record_style_edit(false);
         let visible = self.project.is_visible(label);
         self.project.set_visible(label, !visible);
-        self.message = format!("{} {label}", if visible { "hid" } else { "showed" });
+        self.set_info(self.text_args(
+            if visible {
+                "hid-object"
+            } else {
+                "showed-object"
+            },
+            &[("label", label.to_string())],
+        ));
         self.sync_lisp_draft();
     }
 
@@ -671,8 +732,7 @@ impl GuiState {
     /// the project but never change the construction.
     pub(crate) fn set_canvas(&mut self, canvas: crate::geodesic_document::CanvasSettings) {
         if !self.project_is_editable() {
-            "resolve or discard the Lisp draft before changing the view"
-                .clone_into(&mut self.message);
+            self.set_error(self.text("resolve-view-draft"));
             return;
         }
         if self.project.canvas == canvas {

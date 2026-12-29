@@ -78,14 +78,14 @@ fn show_lisp_status(ui: &mut egui::Ui, state: &mut GuiState) {
         .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 2)))
         .show(ui, |ui| match &state.lisp_draft.state {
             LispDraftState::Clean => {
-                ui.small("Validated and synchronized with the canvas.");
+                ui.small(state.text("lisp-validated"));
             }
             LispDraftState::Pending { .. } => {
-                ui.small("Validating Lisp draft…");
+                ui.small(state.text("lisp-validating"));
             }
             LispDraftState::Invalid(error) => {
                 ui.colored_label(egui::Color32::RED, error);
-                if ui.button("Discard draft changes").clicked() {
+                if ui.button(state.text("discard-draft-changes")).clicked() {
                     state.discard_lisp_draft();
                 }
             }
@@ -138,7 +138,7 @@ fn show_algebra_contents(
         ui.add_space(divider_half_height);
     }
     ui.horizontal(|ui| {
-        ui.heading("Algebra");
+        ui.heading(state.text("algebra"));
     });
     ui.separator();
     show_algebra_list(ui, state, math, platform);
@@ -184,7 +184,7 @@ fn show_algebra_header(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlat
     let mut header = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()));
     if header
         .put(button_rect, egui::Button::new("◀"))
-        .on_hover_text("Collapse Algebra")
+        .on_hover_text(state.text("collapse-algebra"))
         .clicked()
     {
         state.algebra_collapsed = true;
@@ -193,7 +193,10 @@ fn show_algebra_header(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlat
         egui::pos2(button_rect.right() + 8.0, button_rect.top()),
         egui::pos2(ui.max_rect().right(), button_rect.bottom()),
     );
-    header.put(title_rect, egui::Label::new("Project data (Lisp)"));
+    header.put(
+        title_rect,
+        egui::Label::new(state.text("project-data-lisp")),
+    );
     ui.allocate_space(egui::vec2(0.0, button_height - 6.0));
 }
 
@@ -256,7 +259,7 @@ fn show_algebra_rail(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatfo
             let size = egui::vec2(ui.available_width(), platform.tab_strip_height());
             if ui
                 .add_sized(size, egui::Button::new("▶"))
-                .on_hover_text("Expand Algebra")
+                .on_hover_text(state.text("expand-algebra"))
                 .clicked()
             {
                 state.algebra_collapsed = false;
@@ -302,7 +305,7 @@ fn show_algebra_entries(
             false,
             platform,
         );
-        ui.small("undefined");
+        ui.small(state.text("undefined"));
         ui.colored_label(egui::Color32::from_rgb(190, 55, 55), error.to_string());
     }
 }
@@ -410,7 +413,7 @@ fn show_algebra_row(
         select_algebra_row(ui, state, snapshot, label);
     }
     if !state.project.is_visible(label) {
-        ui.small("Hidden from canvas");
+        ui.small(state.text("hidden-from-canvas"));
     }
     if let Some(hint) = object_hint(object) {
         ui.small(hint);

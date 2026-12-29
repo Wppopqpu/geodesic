@@ -15,7 +15,7 @@ pub(super) fn show_similarity_window(
         return;
     }
     let id = egui::Id::new("similarity_window");
-    let mut window = egui::Window::new("Rotation input")
+    let mut window = egui::Window::new(state.text("rotation-input"))
         .id(id)
         .frame(super::glass_window_frame(context))
         .resizable(false)
@@ -29,12 +29,12 @@ pub(super) fn show_similarity_window(
         ui.radio_value(
             &mut choice,
             SimilaritySourceChoice::CenterPair,
-            "Center and one point pair",
+            state.text("center-and-one-point-pair"),
         );
         ui.radio_value(
             &mut choice,
             SimilaritySourceChoice::TwoPairs,
-            "Two point pairs",
+            state.text("two-point-pairs"),
         );
         if choice != state.similarity_source {
             state.similarity_source = choice;
@@ -42,12 +42,8 @@ pub(super) fn show_similarity_window(
         }
         ui.separator();
         match state.similarity_source {
-            SimilaritySourceChoice::CenterPair => {
-                ui.weak("Click the object, the center, a source point, and its image.")
-            }
-            SimilaritySourceChoice::TwoPairs => {
-                ui.weak("Click the object, then source and image points for two pairs.")
-            }
+            SimilaritySourceChoice::CenterPair => ui.weak(state.text("rotation-center-pair-help")),
+            SimilaritySourceChoice::TwoPairs => ui.weak(state.text("rotation-two-pairs-help")),
         };
     });
 }

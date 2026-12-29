@@ -27,12 +27,6 @@ const DOCUMENTATION_WIDTH: f32 = 280.0;
 const DOCUMENTATION_MIN_HEIGHT: f32 = 160.0;
 /// Height of the keyboard-shortcut footer inside the popup.
 const SHORTCUT_HINT_HEIGHT: f32 = 18.0;
-/// Completion keyboard shortcuts, repeated in the popup footer.
-const COMPLETION_SHORTCUTS: &str = "Ctrl+J/K: navigate · Ctrl+Y: accept · Esc: dismiss";
-/// Touch replacement for the keyboard shortcuts in the popup footer.
-const TOUCH_COMPLETION_SHORTCUTS: &str =
-    "Tap a row to insert · Prev/Next move · Accept inserts · Close dismisses";
-
 /// Bottom-left anchor and usable size of the completion popup.
 ///
 /// The command bar sits at the bottom of the window, so the popup always opens
@@ -163,9 +157,9 @@ fn completion_popup_content(
             .inner;
         ui.add_space(4.0);
         ui.small(if platform.shows_command_touch_ui() {
-            TOUCH_COMPLETION_SHORTCUTS
+            state.text("touch-completion-shortcuts")
         } else {
-            COMPLETION_SHORTCUTS
+            state.text("completion-shortcuts")
         });
         accepted
     })

@@ -10,8 +10,8 @@ use super::view::{
 };
 use crate::geodesic_core::GeoCommand;
 use crate::state::{
-    ActiveTool, DragGesture, GuiState, InputModifiers, Marquee, PanePointer, PaneSlot, PaneView,
-    UiPlatform,
+    ActiveTool, DragGesture, GuiState, InputModifiers, Marquee, MessageType, PanePointer, PaneSlot,
+    PaneView, UiPlatform,
 };
 use bevy::input::mouse::{MouseMotion, MouseWheel};
 use bevy::prelude::*;
@@ -675,8 +675,7 @@ fn begin_primary_press(
 ) -> bool {
     if state.active_tool != ActiveTool::Move {
         if !state.project_is_editable() {
-            "resolve or discard the Lisp draft before creating objects"
-                .clone_into(&mut state.message);
+            state.set_error(state.text("resolve-create-draft"));
             return true;
         }
         apply_tool_click(state, frame.world, frame.scale, modifiers.alt);
@@ -787,14 +786,20 @@ fn finish_primary_release(
     } else if let Some(gesture) = pointer.dragging.take()
         && gesture.active
     {
-        state.message = apply_drag(
+        let (message_type, message) = match apply_drag(
             &mut state.project.construction,
             gesture.target,
             frame.world,
             gesture.preview_construction.as_ref(),
-        )
-        .unwrap_or_else(|error| format!("error: {error}"));
-        if !state.message.starts_with("error:") {
+        ) {
+            Ok(message) => (MessageType::Info, message),
+            Err(error) => (
+                MessageType::Error,
+                state.text_args("error-prefix", &[("error", error)]),
+            ),
+        };
+        state.set_message(message_type, message);
+        if state.message_type != MessageType::Error {
             state.sync_lisp_draft();
         }
     }
@@ -953,7 +958,7 @@ pub(crate) fn delete_selection(state: &mut GuiState) {
         return;
     }
     if !state.project_is_editable() {
-        "resolve or discard the Lisp draft before deleting objects".clone_into(&mut state.message);
+        state.set_error(state.text("resolve-delete-draft"));
         return;
     }
     // A removed object also removes its dependents, so probe on a clone to keep
@@ -977,9 +982,11 @@ pub(crate) fn delete_selection(state: &mut GuiState) {
         Ok(()) => {
             crate::geodesic_document::prune_removed_object_data(&mut state.project);
             state.clear_selection();
-            "deleted selected objects".clone_into(&mut state.message);
+            state.set_info(state.text("deleted-selected"));
             state.sync_lisp_draft();
         }
-        Err(error) => state.message = format!("error: {error}"),
+        Err(error) => {
+            state.set_error(state.text_args("error-prefix", &[("error", error.to_string())]));
+        }
     }
 }

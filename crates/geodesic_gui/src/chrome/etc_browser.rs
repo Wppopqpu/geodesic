@@ -272,7 +272,7 @@ fn show_window(
     let mut close = false;
     let id = egui::Id::new("etc_browser");
     let available = touch::available_rect(context, platform);
-    let mut window = egui::Window::new("ETC centers")
+    let mut window = egui::Window::new(state.text("etc-centers"))
         .id(id)
         .frame(super::glass_window_frame(context))
         .default_pos(touch::window_default_pos(platform))
@@ -283,7 +283,7 @@ fn show_window(
         window = window.open(&mut open);
     }
     glass::window_backdrop(context, id, window, |ui| {
-        if platform.touch && ui.button("Close").clicked() {
+        if platform.touch && ui.button(state.text("close")).clicked() {
             close = true;
         }
         let reserved_height = if platform.touch { 130.0 } else { 80.0 };
@@ -305,7 +305,7 @@ fn browser_contents(
 ) {
     let response = ui.add_sized(
         [ui.available_width(), touch::text_edit_min_size(platform).y],
-        egui::TextEdit::singleline(&mut browser.query).hint_text("Search ID or name"),
+        egui::TextEdit::singleline(&mut browser.query).hint_text(state.text("search-id-name")),
     );
     crate::soft_keyboard::focused_text_input(platform, &response, &browser.query);
     if response.changed() {
@@ -317,19 +317,28 @@ fn browser_contents(
         return;
     }
     let Some(index) = &browser.index else {
-        ui.label("Loading ETC index...");
+        ui.label(state.text("loading-etc-index"));
         return;
     };
     let index = Arc::clone(index);
-    show_results(ui, browser, &index, platform);
+    show_results(ui, browser, &index, state, platform);
     let Some(id) = browser.selected else { return };
-    if show_detail(ui, browser, &index, id) {
+    if show_detail(ui, browser, &index, id, state) {
         construction_form(ui, browser, state, id);
     }
 }
 
-fn show_results(ui: &mut egui::Ui, browser: &mut Browser, index: &[Center], platform: UiPlatform) {
-    ui.label(format!("{} centers", browser.filtered.len()));
+fn show_results(
+    ui: &mut egui::Ui,
+    browser: &mut Browser,
+    index: &[Center],
+    state: &GuiState,
+    platform: UiPlatform,
+) {
+    ui.label(state.text_args(
+        "centers-count",
+        &[("count", browser.filtered.len().to_string())],
+    ));
     let row_height = if platform.touch { TOUCH_TARGET } else { 24.0 };
     let mut selected = None;
     result_rows(ui, row_height, browser.filtered.len(), |ui, rows| {
@@ -357,7 +366,13 @@ fn show_results(ui: &mut egui::Ui, browser: &mut Browser, index: &[Center], plat
     }
 }
 
-fn show_detail(ui: &mut egui::Ui, browser: &Browser, index: &[Center], id: u32) -> bool {
+fn show_detail(
+    ui: &mut egui::Ui,
+    browser: &Browser,
+    index: &[Center],
+    id: u32,
+    state: &GuiState,
+) -> bool {
     ui.separator();
     if let Ok(position) = index.binary_search_by_key(&id, |center| center.id) {
         let center = &index[position];
@@ -365,18 +380,18 @@ fn show_detail(ui: &mut egui::Ui, browser: &Browser, index: &[Center], id: u32) 
     }
     match &browser.detail {
         None => {
-            ui.label("Loading center details...");
+            ui.label(state.text("loading-center-details"));
             return false;
         }
         Some(Err(error)) => {
             ui.colored_label(
                 ui.visuals().error_fg_color,
-                format!("Details unavailable: {error}"),
+                state.text_args("details-unavailable", &[("error", error.clone())]),
             );
             return false;
         }
         Some(Ok((detail, unsupported))) => {
-            ui.label(format!("Coordinates: {}", detail.kind.as_str()));
+            ui.label(state.text_args("coordinates", &[("kind", detail.kind.as_str().to_owned())]));
             ui.label(&detail.coordinates);
             if let Some(description) = &detail.description {
                 ui.label(description);
@@ -384,7 +399,7 @@ fn show_detail(ui: &mut egui::Ui, browser: &Browser, index: &[Center], id: u32) 
             if let Some(error) = unsupported {
                 ui.colored_label(
                     ui.visuals().error_fg_color,
-                    format!("Unsupported formula: {error}"),
+                    state.text_args("unsupported-formula", &[("error", error.clone())]),
                 );
                 return false;
             }
@@ -396,10 +411,10 @@ fn show_detail(ui: &mut egui::Ui, browser: &Browser, index: &[Center], id: u32) 
 fn construction_form(ui: &mut egui::Ui, browser: &mut Browser, state: &mut GuiState, id: u32) {
     ui.horizontal_wrapped(|ui| {
         for (mode, label) in [
-            (Extraversion::Central, "Ordinary"),
-            (Extraversion::A, "A"),
-            (Extraversion::B, "B"),
-            (Extraversion::C, "C"),
+            (Extraversion::Central, state.text("ordinary")),
+            (Extraversion::A, "A".to_owned()),
+            (Extraversion::B, "B".to_owned()),
+            (Extraversion::C, "C".to_owned()),
         ] {
             ui.selectable_value(&mut browser.mode, mode, label);
         }
@@ -411,7 +426,7 @@ fn construction_form(ui: &mut egui::Ui, browser: &mut Browser, state: &mut GuiSt
     if ui
         .add_enabled(
             validation.is_ok() && state.project_is_editable(),
-            egui::Button::new("Create"),
+            egui::Button::new(state.text("create")),
         )
         .clicked()
         && let Ok((label, command)) = validation
@@ -420,7 +435,9 @@ fn construction_form(ui: &mut egui::Ui, browser: &mut Browser, state: &mut GuiSt
             Ok(()) => {
                 browser.open = false;
             }
-            Err(error) => state.message = format!("error: {error}"),
+            Err(error) => {
+                state.set_error(state.text_args("error-prefix", &[("error", error)]));
+            }
         }
     }
 }
@@ -453,7 +470,7 @@ fn commit_center(state: &mut GuiState, label: &Label, command: GeoCommand) -> Re
         .map_err(|error| error.to_string())?;
     state.select_only(label.clone());
     state.tool_inputs.clear();
-    state.message = format!("created ETC center {label}");
+    state.set_info(state.text_args("created-etc-center", &[("label", label.to_string())]));
     state.sync_lisp_draft();
     Ok(())
 }

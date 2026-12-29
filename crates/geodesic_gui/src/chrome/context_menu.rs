@@ -3,7 +3,7 @@ use bevy_egui::egui;
 
 use super::glass::{self, GlassSurface};
 use super::touch;
-use crate::state::{CanvasContextMenu, GuiState, UiPlatform};
+use crate::state::{CanvasContextMenu, GuiState, MessageType, UiPlatform};
 
 pub(crate) fn context_menu_lost_focus(
     menu_rect: egui::Rect,
@@ -133,7 +133,7 @@ fn show_alternatives(
     platform: UiPlatform,
 ) -> bool {
     let mut close = false;
-    glass::menu_button(ui, "Select Another", |ui| {
+    glass::menu_button(ui, &state.text("select-another"), |ui| {
         close = show_alternative_entries(ui, state, menu, platform);
     });
     close
@@ -168,14 +168,14 @@ fn show_properties_entry(
     state: &mut GuiState,
     menu: &CanvasContextMenu,
 ) -> bool {
-    if !ui.button("Properties").clicked() {
+    if !ui.button(state.text("properties")).clicked() {
         return false;
     }
     state.select_only(menu.target.clone());
-    state.message = format!(
-        "selected {}; edit its style in the Style panel",
-        menu.target,
-    );
+    state.set_info(state.text_args(
+        "selected-edit-style",
+        &[("target", menu.target.to_string())],
+    ));
     true
 }
 
@@ -185,7 +185,11 @@ fn show_visibility_entry(
     menu: &CanvasContextMenu,
 ) -> bool {
     let visible = state.project.is_visible(&menu.target);
-    let action = if visible { "Hide" } else { "Show" };
+    let action = if visible {
+        state.text("hide")
+    } else {
+        state.text("show")
+    };
     if !ui.button(format!("{action} {}", menu.target)).clicked() {
         return false;
     }
@@ -194,24 +198,37 @@ fn show_visibility_entry(
 }
 
 fn show_delete_entry(ui: &mut egui::Ui, state: &mut GuiState, menu: &CanvasContextMenu) -> bool {
-    if !ui.button(format!("Delete {}", menu.target)).clicked() {
+    if !ui
+        .button(format!("{} {}", state.text("delete"), menu.target))
+        .clicked()
+    {
         return false;
     }
     if state.project_is_editable() {
         delete_object(state, &menu.target);
     } else {
-        "resolve or discard the Lisp draft before deleting objects".clone_into(&mut state.message);
+        state.set_error(state.text("resolve-delete-draft"));
     }
     true
 }
 
 /// Removes the target and its dependents, syncing the draft on success.
 fn delete_object(state: &mut GuiState, target: &Label) {
-    state.message = state.remove_object(target.clone()).map_or_else(
-        |error| format!("error: {error}"),
-        |()| format!("deleted {target} and dependents"),
-    );
-    if !state.message.starts_with("error:") {
+    let (message_type, message) = match state.remove_object(target.clone()) {
+        Err(error) => (
+            MessageType::Error,
+            state.text_args("error-prefix", &[("error", error.to_string())]),
+        ),
+        Ok(()) => (
+            MessageType::Info,
+            state.text_args(
+                "deleted-object-dependents",
+                &[("target", target.to_string())],
+            ),
+        ),
+    };
+    state.set_message(message_type, message);
+    if state.message_type != MessageType::Error {
         state.clear_selection();
     }
 }

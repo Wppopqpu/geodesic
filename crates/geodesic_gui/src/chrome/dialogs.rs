@@ -1,23 +1,23 @@
 use bevy_egui::egui;
 
 use super::{glass, touch};
-use crate::state::{AboutDialog, ActiveTool, GuiState, UiPlatform};
+use crate::state::{ActiveTool, GuiState, UiPlatform};
 
 const REGULAR_POLYGON_MIN_SIDES: u32 = 3;
 const REGULAR_POLYGON_MAX_SIDES: u32 = 10_000;
 
 pub(super) fn show_attribution_window(
     context: &egui::Context,
-    about_dialog: &mut Option<AboutDialog>,
+    state: &mut GuiState,
     platform: UiPlatform,
 ) {
-    if about_dialog.is_none() {
+    if state.about_dialog.is_none() {
         return;
     }
     let mut open = true;
     let mut close_requested = false;
     let id = egui::Id::new("about_window");
-    let mut window = egui::Window::new("About Geodesic")
+    let mut window = egui::Window::new(state.text("about-geodesic"))
         .id(id)
         .frame(super::glass_window_frame(context))
         .resizable(false);
@@ -29,16 +29,16 @@ pub(super) fn show_attribution_window(
         window = window.open(&mut open);
     }
     glass::window_backdrop(context, id, window, |ui| {
-        ui.heading("Geodesic");
-        ui.label("Real affine canvas · complex projective kernel");
+        ui.heading(state.text("app-name"));
+        ui.label(state.text("real-affine-canvas"));
         ui.separator();
-        ui.small("Full asset provenance and checksums: assets/ASSET_MANIFEST.md");
-        if platform.touch && ui.button("Close").clicked() {
+        ui.small(state.text("asset-provenance"));
+        if platform.touch && ui.button(state.text("close")).clicked() {
             close_requested = true;
         }
     });
     if !open || close_requested {
-        *about_dialog = None;
+        state.about_dialog = None;
     }
 }
 
@@ -52,7 +52,7 @@ pub(super) fn show_regular_polygon_dialog(
     };
     let (mut submit, mut cancel) = (false, false);
     let id = egui::Id::new("regular_polygon_window");
-    let mut window = egui::Window::new("Regular polygon")
+    let mut window = egui::Window::new(state.text("regular-polygon"))
         .id(id)
         .frame(super::glass_window_frame(context))
         .collapsible(false)
@@ -69,10 +69,16 @@ pub(super) fn show_regular_polygon_dialog(
             create_regular_polygon(state, &first, &second);
             state.tool_inputs.clear();
         } else {
-            state.message = format!(
-                "error: number of vertices must be between {REGULAR_POLYGON_MIN_SIDES} and \
-                 {REGULAR_POLYGON_MAX_SIDES}",
-            );
+            state.set_error(state.text_args(
+                "error-prefix",
+                &[(
+                    "error",
+                    format!(
+                        "number of vertices must be between {REGULAR_POLYGON_MIN_SIDES} \
+                             and {REGULAR_POLYGON_MAX_SIDES}",
+                    ),
+                )],
+            ));
         }
     } else if cancel {
         state.tool_inputs.clear();
@@ -116,8 +122,8 @@ fn regular_polygon_dialog_controls(
     let mut submit = false;
     let mut cancel = false;
     ui.horizontal(|ui| {
-        submit = ui.button("Create").clicked();
-        cancel = ui.button("Cancel").clicked();
+        submit = ui.button(state.text("create")).clicked();
+        cancel = ui.button(state.text("cancel")).clicked();
     });
     (submit, cancel)
 }
@@ -161,13 +167,16 @@ fn create_regular_polygon(
     ) {
         Ok(vertices) => {
             state.select_only(label.clone());
-            state.message = format!(
-                "created regular polygon {label} with {} vertex points",
-                vertices.len(),
-            );
+            state.set_info(state.text_args(
+                "created-regular-polygon",
+                &[
+                    ("label", label.to_string()),
+                    ("count", vertices.len().to_string()),
+                ],
+            ));
             state.sync_lisp_draft();
         }
-        Err(error) => state.message = format!("error: {error}"),
+        Err(error) => state.set_error(state.text_args("error-prefix", &[("error", error)])),
     }
 }
 

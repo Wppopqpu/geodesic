@@ -4,7 +4,7 @@ use crate::command::{
 };
 use crate::presentation::submit_command;
 use crate::soft_keyboard::{keyboard_inset, keyboard_padding, request_soft_keyboard};
-use crate::state::{GuiState, MESSAGE_BAR_VERTICAL_PADDING, TOUCH_TARGET, UiPlatform};
+use crate::state::{GuiState, MESSAGE_BAR_VERTICAL_PADDING, MessageType, TOUCH_TARGET, UiPlatform};
 use bevy_egui::egui;
 
 use super::glass::GlassSurface;
@@ -183,7 +183,7 @@ fn show_command_launcher(
         |ui| {
             let response = ui.add_sized(
                 [ui.available_width(), TOUCH_LAUNCHER_HEIGHT],
-                egui::Button::new(":  Command"),
+                egui::Button::new(state.text("command")),
             );
             if response.clicked() {
                 // The keyboard follows the text input's focus.
@@ -419,13 +419,17 @@ enum TouchCommandAction {
 }
 
 impl TouchCommandAction {
-    /// Every control in display order, with its button label.
-    const ALL: [(&'static str, Self); 4] = [
-        ("Prev", Self::Previous),
-        ("Next", Self::Next),
-        ("Accept", Self::Accept),
-        ("Close", Self::Close),
-    ];
+    /// Every control in display order.
+    const ALL: [Self; 4] = [Self::Previous, Self::Next, Self::Accept, Self::Close];
+
+    fn label(self, state: &GuiState) -> String {
+        match self {
+            Self::Previous => state.text("previous"),
+            Self::Next => state.text("next"),
+            Self::Accept => state.text("accept"),
+            Self::Close => state.text("close"),
+        }
+    }
 }
 
 /// Large tap targets for the completion and command actions on touch screens.
@@ -446,7 +450,8 @@ fn show_touch_command_controls(
             let width = ((ui.available_width() - spacing * (count - 1.0)) / count).max(0.0);
             let mut clicked = None;
             let mut pressed = false;
-            for (label, action) in TouchCommandAction::ALL {
+            for action in TouchCommandAction::ALL {
+                let label = action.label(state);
                 let response =
                     ui.add_sized([width, TOUCH_CONTROL_HEIGHT], egui::Button::new(label));
                 pressed |= response.is_pointer_button_down_on();
@@ -542,10 +547,11 @@ pub(super) fn show_message_bar(ui: &mut egui::Ui, state: &mut GuiState) {
             .show_separator_line(false)
             .exact_size(panel_height),
         |ui| {
-            let text = if state.message.starts_with("error:") {
-                egui::RichText::new(&state.message).color(egui::Color32::from_rgb(190, 55, 55))
+            let text = egui::RichText::new(&state.message);
+            let text = if state.message_type == MessageType::Error {
+                text.color(egui::Color32::from_rgb(190, 55, 55))
             } else {
-                egui::RichText::new(&state.message)
+                text
             };
             ui.label(text);
         },

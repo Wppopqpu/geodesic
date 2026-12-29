@@ -16,7 +16,7 @@ use super::naming::{next_tool_label, next_tool_labels};
 /// turn define every branch.
 pub(super) fn apply_intersection_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
     let Ok(snapshot) = state.project.construction.evaluate() else {
-        "error: unable to evaluate the construction".clone_into(&mut state.message);
+        state.set_error("error: unable to evaluate the construction".to_owned());
         return;
     };
     let candidates: Vec<_> =
@@ -25,7 +25,7 @@ pub(super) fn apply_intersection_click(state: &mut GuiState, world: Vec2, camera
             .filter(|label| is_intersectable(&snapshot, label))
             .collect();
     let Some(input) = candidates.first().cloned() else {
-        "select a line, segment, ray, or circle".clone_into(&mut state.message);
+        state.set_info("select a line, segment, ray, or circle".to_owned());
         return;
     };
     if state.tool_inputs.is_empty()
@@ -71,12 +71,12 @@ pub(super) fn collect_selection_pair(
 ) -> Option<(Label, Label)> {
     if state.tool_inputs.contains(&input) {
         state.tool_inputs.clear();
-        clear_message.clone_into(&mut state.message);
+        state.set_info(clear_message.to_owned());
         return None;
     }
     state.tool_inputs.push(input);
     if state.tool_inputs.len() < 2 {
-        next_message.clone_into(&mut state.message);
+        state.set_info(next_message.to_owned());
         return None;
     }
     let mut inputs = std::mem::take(&mut state.tool_inputs);
@@ -189,19 +189,19 @@ pub(super) fn create_closest_intersection(
     if let Some((tangent, conic)) = matching_tangency_mark(&state.project, &first, &second) {
         if let Some(existing) = existing_tangent_point(&state.project, &tangent, &conic) {
             state.select_only(existing.clone());
-            state.message = format!("selected tangent point {existing}");
+            state.set_info(format!("selected tangent point {existing}"));
         } else {
             create_tangent_point(state, tangent, conic);
         }
         return;
     }
     let Some(point) = closest_intersection_point(&state.project, &first, &second, world) else {
-        "error: intersection is not defined here".clone_into(&mut state.message);
+        state.set_error("error: intersection is not defined here".to_owned());
         return;
     };
     if let Some(existing) = existing_intersection(&state.project, &first, &second, point) {
         state.select_only(existing.clone());
-        state.message = format!("selected intersection {existing}");
+        state.set_info(format!("selected intersection {existing}"));
         return;
     }
     let excluded = crate::geodesic_document::marked_intersections(&state.project, &first, &second);
@@ -282,7 +282,7 @@ pub(super) fn existing_tangent_point(
 
 fn create_tangent_point(state: &mut GuiState, tangent: Label, conic: Label) {
     let Some(label) = next_tool_label(&state.project.construction, ActiveTool::Point) else {
-        "error: unable to create an object label".clone_into(&mut state.message);
+        state.set_error("error: unable to create an object label".to_owned());
         return;
     };
     match state
@@ -295,10 +295,10 @@ fn create_tangent_point(state: &mut GuiState, tangent: Label, conic: Label) {
         }) {
         Ok(()) => {
             state.select_only(label.clone());
-            state.message = format!("created tangent point {label}");
+            state.set_info(format!("created tangent point {label}"));
             state.sync_lisp_draft();
         }
-        Err(error) => state.message = format!("error: {error}"),
+        Err(error) => state.set_error(format!("error: {error}")),
     }
 }
 
@@ -315,11 +315,11 @@ fn create_ordinary_at(state: &mut GuiState, first: Label, second: Label, point: 
         })
         .map(|(branch, _)| branch)
     else {
-        "error: intersection has no branch".clone_into(&mut state.message);
+        state.set_error("error: intersection has no branch".to_owned());
         return;
     };
     let Some(label) = next_tool_label(&state.project.construction, ActiveTool::Intersection) else {
-        "error: unable to create an object label".clone_into(&mut state.message);
+        state.set_error("error: unable to create an object label".to_owned());
         return;
     };
     let command = GeoCommand::AddIntersection {
@@ -347,11 +347,11 @@ fn create_remaining_at(
         .iter()
         .position(|(_, candidate)| candidate.is_equivalent_to(point))
     else {
-        "error: intersection has no remaining branch".clone_into(&mut state.message);
+        state.set_error("error: intersection has no remaining branch".to_owned());
         return;
     };
     let Some(label) = next_tool_label(&state.project.construction, ActiveTool::Intersection) else {
-        "error: unable to create an object label".clone_into(&mut state.message);
+        state.set_error("error: unable to create an object label".to_owned());
         return;
     };
     let command = GeoCommand::AddRemainingIntersection {
@@ -368,10 +368,10 @@ fn apply_single_intersection(state: &mut GuiState, label: &Label, command: GeoCo
     match state.project.construction.apply(command) {
         Ok(()) => {
             state.select_only(label.clone());
-            state.message = format!("created intersection {label}");
+            state.set_info(format!("created intersection {label}"));
             state.sync_lisp_draft();
         }
-        Err(error) => state.message = format!("error: {error}"),
+        Err(error) => state.set_error(format!("error: {error}")),
     }
 }
 
@@ -453,19 +453,19 @@ pub(super) fn create_all_intersections(state: &mut GuiState, first: Label, secon
     {
         Ok(remaining) => remaining,
         Err(error) => {
-            state.message = format!("error: {error}");
+            state.set_error(format!("error: {error}"));
             return;
         }
     };
     if remaining.is_empty() {
-        "all intersections already exist".clone_into(&mut state.message);
+        state.set_info("all intersections already exist".to_owned());
         return;
     }
     let count = u32::try_from(remaining.len()).unwrap_or(u32::MAX);
     let Some(labels) =
         next_tool_labels(&state.project.construction, ActiveTool::Intersection, count)
     else {
-        "error: unable to create object labels".clone_into(&mut state.message);
+        state.set_error("error: unable to create object labels".to_owned());
         return;
     };
     match state
@@ -478,7 +478,7 @@ pub(super) fn create_all_intersections(state: &mut GuiState, first: Label, secon
             excluded,
         }) {
         Ok(()) => finish_created_intersections(state, &labels),
-        Err(error) => state.message = format!("error: {error}"),
+        Err(error) => state.set_error(format!("error: {error}")),
     }
 }
 
@@ -490,12 +490,12 @@ fn create_all_intersections_exact(state: &mut GuiState, first: &Label, second: &
     {
         Ok(candidates) => candidates,
         Err(error) => {
-            state.message = format!("error: {error}");
+            state.set_error(format!("error: {error}"));
             return;
         }
     };
     if candidates.is_empty() {
-        "no intersection exists".clone_into(&mut state.message);
+        state.set_info("no intersection exists".to_owned());
         return;
     }
     let Some(labels) = next_tool_labels(
@@ -503,7 +503,7 @@ fn create_all_intersections_exact(state: &mut GuiState, first: &Label, second: &
         ActiveTool::Intersection,
         u32::try_from(candidates.len()).unwrap_or(u32::MAX),
     ) else {
-        "error: unable to create object labels".clone_into(&mut state.message);
+        state.set_error("error: unable to create object labels".to_owned());
         return;
     };
     match state
@@ -522,19 +522,19 @@ fn create_all_intersections_exact(state: &mut GuiState, first: &Label, second: &
                 }),
         ) {
         Ok(()) => finish_created_intersections(state, &labels),
-        Err(error) => state.message = format!("error: {error}"),
+        Err(error) => state.set_error(format!("error: {error}")),
     }
 }
 
 fn finish_created_intersections(state: &mut GuiState, labels: &[Label]) {
     state.select_many(labels.iter().cloned());
-    state.message = format!(
+    state.set_info(format!(
         "created intersections {}",
         labels
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(" "),
-    );
+    ));
     state.sync_lisp_draft();
 }

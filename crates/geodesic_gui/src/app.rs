@@ -56,6 +56,8 @@ pub(crate) fn build_app_with_winit(backend: Box<dyn FileBackend>, run_on_any_thr
                 })
                 .set(bevy::winit::WinitPlugin { run_on_any_thread }),
         )
+        .init_asset::<crate::localization::FluentText>()
+        .init_asset_loader::<crate::localization::FluentTextLoader>()
         .add_plugins(EguiPlugin::default());
     glass_plugin(&mut app);
     app.add_systems(
@@ -71,7 +73,12 @@ pub(crate) fn build_app_with_winit(backend: Box<dyn FileBackend>, run_on_any_thr
             install_system_fonts,
             setup_math_typesetting,
             load_recovery,
+            crate::localization::request_assets,
         ),
+    );
+    app.add_systems(
+        Update,
+        crate::localization::install_assets.before(poll_file_outcomes),
     );
     add_runtime_systems(&mut app);
     app

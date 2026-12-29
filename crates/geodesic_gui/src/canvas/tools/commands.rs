@@ -13,7 +13,7 @@ pub(super) fn finish_generic_tool(state: &mut GuiState, inputs: &[Label], world:
     if state.active_tool == ActiveTool::RegularPolygon {
         state.regular_polygon_sides = 4;
         "4".clone_into(&mut state.regular_polygon_sides_text);
-        "enter the number of vertices".clone_into(&mut state.message);
+        state.set_info("enter the number of vertices".to_owned());
         return;
     }
     if state.active_tool == ActiveTool::Polar
@@ -27,11 +27,11 @@ pub(super) fn finish_generic_tool(state: &mut GuiState, inputs: &[Label], world:
     {
         state.polar_conic_pending = Some((inputs[0].clone(), inputs[1].clone()));
         state.polar_conic_mode = crate::geodesic_core::PolarConicMode::PolarLines;
-        "choose the conic polarity mode".clone_into(&mut state.message);
+        state.set_info("choose the conic polarity mode".to_owned());
         return;
     }
     let Some(label) = next_tool_label(&state.project.construction, state.active_tool) else {
-        "error: unable to create an object label".clone_into(&mut state.message);
+        state.set_error(state.text("unable-create-label"));
         return;
     };
     let command = if let Some(command) = straight_tool_command(state.active_tool, &label, inputs) {
@@ -269,7 +269,7 @@ fn locus_tool_command(
         return None;
     }
     let Some(parameter) = locus_parameter(&state.project.construction, &inputs[0], world) else {
-        "point on this locus is not supported".clone_into(&mut state.message);
+        state.set_error("point on this locus is not supported".to_owned());
         return None;
     };
     Some(GeoCommand::AddPointOnLocus {
@@ -284,12 +284,12 @@ fn commit_tool_command(state: &mut GuiState, label: &Label, command: GeoCommand)
     match state.project.construction.apply(command) {
         Ok(()) => {
             state.select_only(label.clone());
-            state.message = format!(
+            state.set_info(format!(
                 "created {} {label}",
                 state.active_tool.name().to_lowercase(),
-            );
+            ));
             state.sync_lisp_draft();
         }
-        Err(error) => state.message = format!("error: {error}"),
+        Err(error) => state.set_error(format!("error: {error}")),
     }
 }

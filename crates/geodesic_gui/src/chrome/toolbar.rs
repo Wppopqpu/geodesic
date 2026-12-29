@@ -113,6 +113,7 @@ fn toolbar_menu_entry(
     ui: &mut egui::Ui,
     icons: &mut IconPainter,
     tool: ActiveTool,
+    label: &str,
     selected: bool,
     platform: UiPlatform,
 ) -> egui::Response {
@@ -131,7 +132,7 @@ fn toolbar_menu_entry(
     ui.painter().text(
         egui::pos2(rect.left() + text_left, rect.center().y),
         egui::Align2::LEFT_CENTER,
-        tool.name(),
+        label,
         egui::FontId::proportional(text_size),
         visuals.fg_stroke.color,
     );
@@ -196,15 +197,19 @@ enum ToolbarSymbol {
 }
 
 /// Tool name, what it does, and the Ex commands that cover it.
-fn tool_hover_text(tool: ActiveTool) -> String {
+fn tool_hover_text(tool: ActiveTool, state: &GuiState) -> String {
     let commands = crate::command::commands_for_tool(tool);
     if commands.is_empty() {
-        format!("{}\n{}", tool.name(), tool.documentation())
+        format!(
+            "{}\n{}",
+            state.tool_name(tool),
+            state.tool_documentation(tool),
+        )
     } else {
         format!(
             "{}\n{}\n:{}",
-            tool.name(),
-            tool.documentation(),
+            state.tool_name(tool),
+            state.tool_documentation(tool),
             commands.join("  :"),
         )
     }
@@ -223,7 +228,7 @@ fn tool_stack(
         .find(|tool| *tool == state.active_tool)
         .unwrap_or(tools[0]);
     if toolbar_tool_button(ui, icons, active, state.active_tool == active, platform)
-        .on_hover_text(tool_hover_text(active))
+        .on_hover_text(tool_hover_text(active, state))
         .clicked()
     {
         state.select_tool(active);
@@ -269,7 +274,8 @@ fn activate_tool_entry(
     tool: ActiveTool,
     platform: UiPlatform,
 ) {
-    if toolbar_menu_entry(ui, icons, tool, state.active_tool == tool, platform).clicked() {
+    let label = state.tool_name(tool);
+    if toolbar_menu_entry(ui, icons, tool, &label, state.active_tool == tool, platform).clicked() {
         state.select_tool(tool);
         ui.close();
     }
@@ -282,7 +288,7 @@ fn tool_contents(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) 
         ui.separator();
     }
     if toolbar_symbol_button(ui, ToolbarSymbol::Info, platform)
-        .on_hover_text("About Geodesic")
+        .on_hover_text(state.text("about-geodesic"))
         .clicked()
     {
         state.about_dialog = Some(AboutDialog);
@@ -298,14 +304,15 @@ fn file_menu(
     platform: UiPlatform,
 ) {
     clear_export_preview_on_release(ui, state, platform);
-    glass::menu_button(ui, "File", |ui| {
+    let file = state.text("file");
+    glass::menu_button(ui, &file, |ui| {
         touch::scrollable_menu(ui, platform, |ui| {
             let idle = !files.is_busy();
-            if new_entry(ui).clicked() {
+            if new_entry(ui, state).clicked() {
                 state.workspace.new_untitled();
                 ui.close();
             }
-            if open_entry(ui, idle) {
+            if open_entry(ui, idle, state) {
                 start_file_request(files.request_open(), state);
                 ui.close();
             }
@@ -352,25 +359,30 @@ fn clear_export_preview_on_release(ui: &egui::Ui, state: &mut GuiState, platform
 }
 
 /// Opens a fresh untitled document.
-fn new_entry(ui: &mut egui::Ui) -> egui::Response {
-    ui.add(egui::Button::new("New"))
+fn new_entry(ui: &mut egui::Ui, state: &GuiState) -> egui::Response {
+    ui.add(egui::Button::new(state.text("new")))
 }
 
 /// Saves every dirty document in tab order.
 fn save_all_entry(ui: &mut egui::Ui, state: &GuiState, idle: bool) -> bool {
     ui.add_enabled(
         idle && state.workspace.has_dirty(),
-        egui::Button::new("Save all"),
+        egui::Button::new(state.text("save-all")),
     )
     .clicked()
 }
 
-fn open_entry(ui: &mut egui::Ui, idle: bool) -> bool {
-    ui.add_enabled(idle, egui::Button::new("Open…")).clicked()
+fn open_entry(ui: &mut egui::Ui, idle: bool, state: &GuiState) -> bool {
+    ui.add_enabled(idle, egui::Button::new(state.text("open")))
+        .clicked()
 }
 
 fn save_entry(ui: &mut egui::Ui, state: &GuiState, idle: bool, choose_path: bool) -> bool {
-    let title = if choose_path { "Save as…" } else { "Save" };
+    let title = if choose_path {
+        state.text("save-as")
+    } else {
+        state.text("save")
+    };
     ui.add_enabled(
         idle && state.project_is_editable(),
         egui::Button::new(title),
@@ -393,7 +405,7 @@ fn export_entry_for_format(
     format: crate::ExportFormat,
 ) -> egui::Response {
     let enabled = !files.is_busy() && state.project_is_editable();
-    let export = ui.add_enabled(enabled, egui::Button::new(export_label(format)));
+    let export = ui.add_enabled(enabled, egui::Button::new(export_label(format, state)));
     if export.clicked() {
         export_document(state, files, view, format, FileTarget::New);
         ui.close();
@@ -409,10 +421,10 @@ fn export_entry_for_format(
     export
 }
 
-fn export_label(format: crate::ExportFormat) -> &'static str {
+fn export_label(format: crate::ExportFormat, state: &GuiState) -> String {
     match format {
-        crate::ExportFormat::Svg => "Export SVG…",
-        crate::ExportFormat::Png => "Export PNG…",
+        crate::ExportFormat::Svg => state.text("export-svg"),
+        crate::ExportFormat::Png => state.text("export-png"),
     }
 }
 
@@ -455,17 +467,18 @@ fn touch_export_preview_visible(
 
 /// Undo and redo, kept in the menu row above the tools.
 fn edit_menu(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
-    glass::menu_button(ui, "Edit", |ui| {
+    let edit = state.text("edit");
+    glass::menu_button(ui, &edit, |ui| {
         touch::scrollable_menu(ui, platform, |ui| {
             if ui
-                .add_enabled(state.can_undo(), egui::Button::new("Undo"))
+                .add_enabled(state.can_undo(), egui::Button::new(state.text("undo")))
                 .clicked()
             {
                 state.undo_last();
                 ui.close();
             }
             if ui
-                .add_enabled(state.can_redo(), egui::Button::new("Redo"))
+                .add_enabled(state.can_redo(), egui::Button::new(state.text("redo")))
                 .clicked()
             {
                 state.redo_last();
@@ -477,13 +490,14 @@ fn edit_menu(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
 
 /// Canvas display toggles, kept in the menu row above the tools.
 fn view_menu(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
-    glass::menu_button(ui, "View", |ui| {
+    let view = state.text("view");
+    glass::menu_button(ui, &view, |ui| {
         touch::scrollable_menu(ui, platform, |ui| {
             let mut split = state.right_pane_visible();
             if ui
                 .add_sized(
                     egui::vec2(ui.available_width().max(120.0), toggle_height(ui, platform)),
-                    egui::Checkbox::new(&mut split, "Show second pane"),
+                    egui::Checkbox::new(&mut split, state.text("show-second-pane")),
                 )
                 .changed()
             {
@@ -492,8 +506,14 @@ fn view_menu(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
             ui.separator();
             let mut canvas = state.project.canvas;
             let editable = state.project_is_editable();
-            let grid = ui.add_enabled(editable, egui::Checkbox::new(&mut canvas.grid, "Show grid"));
-            let axes = ui.add_enabled(editable, egui::Checkbox::new(&mut canvas.axes, "Show axes"));
+            let grid = ui.add_enabled(
+                editable,
+                egui::Checkbox::new(&mut canvas.grid, state.text("show-grid")),
+            );
+            let axes = ui.add_enabled(
+                editable,
+                egui::Checkbox::new(&mut canvas.axes, state.text("show-axes")),
+            );
             if grid.changed() || axes.changed() {
                 state.set_canvas(canvas);
             }
@@ -538,8 +558,8 @@ fn show_export_preview(
         (available.bottom() - card_size.y).max(available.top()),
     );
     let title = match format {
-        crate::ExportFormat::Svg => "SVG viewport",
-        crate::ExportFormat::Png => "PNG viewport",
+        crate::ExportFormat::Svg => state.text("svg-viewport"),
+        crate::ExportFormat::Png => state.text("png-viewport"),
     };
     glass::area_glass(
         ui.ctx(),
@@ -580,7 +600,7 @@ fn save_from_menu(state: &mut GuiState, files: &mut FileService, force_choose_pa
 /// Starts a request, keeping the reason visible when another picker is open.
 fn start_file_request(requested: bool, state: &mut GuiState) {
     if !requested {
-        "a file dialog is already open".clone_into(&mut state.message);
+        state.set_error(state.text("file-dialog-open"));
     }
 }
 
@@ -635,7 +655,12 @@ fn tool_row(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
             let layout = tool_scroll(ui, state, platform, false);
             sync_toolbar_overflow(state, layout.scroll_limit);
             scroll_right_button(ui, state, layout.scroll_limit, platform);
-            handle_toolbar_wheel(&context, state, layout.inner_rect, layout.scroll_limit);
+            super::toolbar_scroll::handle_toolbar_wheel(
+                &context,
+                state,
+                layout.inner_rect,
+                layout.scroll_limit,
+            );
         });
     } else {
         // The row fits: let the scroll area shrink to its content and center it.
@@ -744,31 +769,6 @@ fn scroll_button(ui: &mut egui::Ui, enabled: bool, label: &str, platform: UiPlat
         button = button.min_size(egui::vec2(size, size));
     }
     ui.add_enabled(enabled, button).clicked()
-}
-
-/// Turns a wheel gesture over the tool row into horizontal scrolling.
-fn handle_toolbar_wheel(
-    context: &egui::Context,
-    state: &mut GuiState,
-    inner_rect: egui::Rect,
-    scroll_limit: f32,
-) {
-    let pointer_inside = context
-        .pointer_latest_pos()
-        .is_some_and(|position| inner_rect.contains(position));
-    if !pointer_inside {
-        return;
-    }
-    let wheel_delta = context.input(|input| input.smooth_scroll_delta);
-    if wheel_delta == egui::Vec2::ZERO || scroll_limit <= 0.0 {
-        return;
-    }
-    state.toolbar_scroll_offset = shifted_toolbar_offset(
-        state.toolbar_scroll_offset,
-        -(wheel_delta.x + wheel_delta.y),
-        scroll_limit,
-    );
-    context.input_mut(|input| input.smooth_scroll_delta = egui::Vec2::ZERO);
 }
 
 #[cfg(test)]
@@ -901,11 +901,12 @@ mod tests {
 
     #[test]
     fn every_tool_has_hover_documentation() {
+        let state = GuiState::default();
         for tool in ActiveTool::ALL {
             assert!(!tool.documentation().is_empty(), "{tool:?}");
-            let text = tool_hover_text(tool);
-            assert!(text.contains(tool.name()), "{text}");
-            assert!(text.contains(tool.documentation()), "{text}");
+            let text = tool_hover_text(tool, &state);
+            assert!(text.contains(&state.tool_name(tool)), "{text}");
+            assert!(text.contains(&state.tool_documentation(tool)), "{text}");
         }
     }
 
