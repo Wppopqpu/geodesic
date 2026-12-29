@@ -35,9 +35,10 @@ pub(crate) const HORIZONTAL_BLUR_LAYER: usize = 3;
 pub(crate) const VERTICAL_BLUR_LAYER: usize = 4;
 /// Render layer of the egui camera, above every canvas and blur layer.
 pub(crate) const EGUI_LAYER: usize = 5;
-/// Extra frames the blur stays active after a change, so a pipeline that only
-/// becomes ready after the first dirty frame still draws the backdrop.
-const BLUR_WARMUP_FRAMES: u8 = 3;
+/// Extra frames the blur stays active after a change. The first render also
+/// needs time for the material pipeline and render-target textures to reach
+/// the render world before the cameras may be parked.
+const BLUR_WARMUP_FRAMES: u8 = 60;
 
 /// Size of the blurred backdrop for a window of `size` physical pixels.
 pub(crate) fn blur_size(size: UVec2) -> UVec2 {
