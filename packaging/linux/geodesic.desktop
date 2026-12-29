@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Geodesic
+Comment=Dynamic geometry application
+Exec=geodesic_gui %F
+TryExec=geodesic_gui
+Icon=geodesic
+Terminal=false
+Categories=Education;Math;
+Keywords=geometry;mathematics;

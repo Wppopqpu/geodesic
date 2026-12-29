@@ -59,7 +59,11 @@ selects dynamic linking for each executable through a workspace compiler wrapper
 while building both in a single Cargo invocation with unified dependency features.
 The directory contains both executables, their common
 `libgeodesic_desktop_shared.so`, the matching Rust standard-library dylib, and
-application assets. The ELF runpaths point to the executable/library directory,
+application assets. It also contains a freedesktop desktop entry under
+`share/applications/geodesic.desktop` and the generated scalable launcher icon
+under `share/icons/hicolor/scalable/apps/geodesic.svg`. The icon is rendered
+from `assets/main.geodesic.lisp` through the same SVG export path used by the
+Android launcher build. The ELF runpaths point to the executable/library directory,
 so the directory can be moved without setting `LD_LIBRARY_PATH`.
 
 The shared library and executables are one release unit: Rust's ABI is not

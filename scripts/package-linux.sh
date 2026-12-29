@@ -113,6 +113,17 @@ fi
 mkdir -- "$DEST"
 cp -- "$GUI" "$CLI" "$SHARED" "$STD" "$DEST/"
 cp -a -- "$ROOT/assets" "$DEST/assets"
+mkdir -p -- \
+    "$DEST/share/applications" \
+    "$DEST/share/icons/hicolor/scalable/apps"
+cp -- "$ROOT/packaging/linux/geodesic.desktop" \
+    "$DEST/share/applications/geodesic.desktop"
+env LD_LIBRARY_PATH="$BUILD:$("${RUSTC:-rustc}" --print target-libdir)" \
+    "$CLI" render-svg "$ROOT/assets/main.geodesic.lisp" \
+    --output "$DEST/share/icons/hicolor/scalable/apps/geodesic.svg" >/dev/null
+if command -v desktop-file-validate >/dev/null; then
+    desktop-file-validate "$DEST/share/applications/geodesic.desktop"
+fi
 for name in geodesic_gui geodesic_cli libgeodesic_desktop_shared.so; do
     patchelf --set-rpath '$ORIGIN' "$DEST/$name"
 done
