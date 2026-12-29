@@ -3,6 +3,12 @@ use steel::SteelErr;
 use steel::steel_vm::engine::Engine;
 use steel::steel_vm::register_fn::RegisterFn;
 
+macro_rules! register_commands {
+    ($engine:expr, $($name:literal => $handler:path),+ $(,)?) => {
+        $($engine.register_fn($name, $handler);)+
+    };
+}
+
 pub(super) fn validate_with_steel(source: String) -> Result<(), ScriptError> {
     validation_engine()
         .compile_and_run_raw_program(source)
@@ -19,73 +25,66 @@ fn validation_engine() -> Engine {
 }
 
 fn register_primitive_commands(engine: &mut Engine) {
-    engine.register_fn("geo::point", geo_point);
-    engine.register_fn("geo::point_complex", geo_point_complex);
-    engine.register_fn("geo::line_through", geo_relation);
-    engine.register_fn("geo::intersection", geo_relation);
-    engine.register_fn("geo::intersection", geo_relation_indexed);
-    engine.register_fn("geo::tangent", geo_relation_indexed);
-    engine.register_fn("geo::tangent_from_point", geo_relation_indexed);
-    engine.register_fn("geo::common_tangent", geo_relation_indexed);
-    engine.register_fn("geo::pole", geo_relation);
-    engine.register_fn("geo::pole_from_line", geo_relation);
-    engine.register_fn("geo::polar", geo_relation);
-    engine.register_fn("geo::polar_from_point", geo_relation);
-    engine.register_fn("geo::polar_conic", geo_polar_conic);
-    engine.register_fn("geo::tangent_point", geo_relation);
-    engine.register_fn("geo::tangent_at_point", geo_relation);
-    engine.register_fn("geo::parallel_through", geo_relation);
-    engine.register_fn("geo::perpendicular_through", geo_relation);
-    engine.register_fn("geo::perpendicular_foot", geo_relation);
-    engine.register_fn("geo::move_line", geo_move_line);
-    engine.register_fn("geo::point_on_locus", geo_point_on_locus);
-    engine.register_fn("geo::move_point_on_locus", geo_move_point_on_locus);
-    engine.register_fn("geo::point_on_locus_complex", geo_point_on_locus_complex);
-    engine.register_fn(
-        "geo::move_point_on_locus_complex",
-        geo_move_point_on_locus_complex,
+    register_commands!(
+        engine,
+        "geo::point" => geo_point,
+        "geo::point_complex" => geo_point_complex,
+        "geo::line_through" => geo_relation,
+        "geo::intersection" => geo_relation,
+        "geo::intersection" => geo_relation_indexed,
+        "geo::tangent" => geo_relation_indexed,
+        "geo::tangent_from_point" => geo_relation_indexed,
+        "geo::common_tangent" => geo_relation_indexed,
+        "geo::pole" => geo_relation,
+        "geo::pole_from_line" => geo_relation,
+        "geo::polar" => geo_relation,
+        "geo::polar_from_point" => geo_relation,
+        "geo::polar_conic" => geo_polar_conic,
+        "geo::tangent_point" => geo_relation,
+        "geo::tangent_at_point" => geo_relation,
+        "geo::parallel_through" => geo_relation,
+        "geo::perpendicular_through" => geo_relation,
+        "geo::perpendicular_foot" => geo_relation,
+        "geo::move_line" => geo_move_line,
+        "geo::point_on_locus" => geo_point_on_locus,
+        "geo::move_point_on_locus" => geo_move_point_on_locus,
+        "geo::point_on_locus_complex" => geo_point_on_locus_complex,
+        "geo::move_point_on_locus_complex" => geo_move_point_on_locus_complex,
+        "geo::translate_filled_polygon" => geo_move_line,
     );
-    engine.register_fn("geo::translate_filled_polygon", geo_move_line);
 }
 
 fn register_derived_commands(engine: &mut Engine) {
-    for name in [
-        "geo::segment",
-        "geo::ray",
-        "geo::vector",
-        "geo::midpoint",
-        "geo::perpendicular_bisector",
-        "geo::circle_center_point",
-        "geo::circle_diameter",
-        "geo::semicircle",
-    ] {
-        engine.register_fn(name, geo_relation);
-    }
-    engine.register_fn("geo::angle_bisector", geo_angle_bisector);
-    engine.register_fn("geo::filled_polygon", geo_angle_bisector);
-    engine.register_fn("geo::polygon_area", geo_polygon_area);
-    engine.register_fn("geo::translated_polygon", geo_translated_polygon);
-    engine.register_fn("geo::regular_polygon", geo_regular_polygon);
-    engine.register_fn("geo::circle_center_radius", geo_circle_radius);
-    for name in [
-        "geo::circle_three_points",
-        "geo::circular_arc",
-        "geo::circular_sector",
-    ] {
-        engine.register_fn(name, geo_angle_bisector);
-    }
-    engine.register_fn("geo::line_angle_bisectors", geo_line_angle_bisectors);
-    engine.register_fn("geo::triangle_center", geo_triangle_center);
-    engine.register_fn("geo::etc_center", geo_etc_center);
-    engine.register_fn("geo::etc_center_extraversion", geo_etc_center_extraversion);
-    for name in ["geo::reflect_line", "geo::reflect_point"] {
-        engine.register_fn(name, geo_relation);
-    }
-    engine.register_fn("geo::translate", geo_angle_bisector);
-    for name in ["geo::rotate", "geo::dilate"] {
-        engine.register_fn(name, geo_five_labels);
-    }
-    engine.register_fn("geo::rotate_pairs", geo_six_labels);
+    register_commands!(
+        engine,
+        "geo::segment" => geo_relation,
+        "geo::ray" => geo_relation,
+        "geo::vector" => geo_relation,
+        "geo::midpoint" => geo_relation,
+        "geo::perpendicular_bisector" => geo_relation,
+        "geo::circle_center_point" => geo_relation,
+        "geo::circle_diameter" => geo_relation,
+        "geo::semicircle" => geo_relation,
+        "geo::angle_bisector" => geo_angle_bisector,
+        "geo::filled_polygon" => geo_angle_bisector,
+        "geo::polygon_area" => geo_polygon_area,
+        "geo::translated_polygon" => geo_translated_polygon,
+        "geo::regular_polygon" => geo_regular_polygon,
+        "geo::circle_center_radius" => geo_circle_radius,
+        "geo::circle_three_points" => geo_angle_bisector,
+        "geo::circular_arc" => geo_angle_bisector,
+        "geo::circular_sector" => geo_angle_bisector,
+        "geo::line_angle_bisectors" => geo_line_angle_bisectors,
+        "geo::triangle_center" => geo_triangle_center,
+        "geo::etc_center" => geo_etc_center,
+        "geo::etc_center_extraversion" => geo_etc_center_extraversion,
+        "geo::reflect_line" => geo_relation,
+        "geo::reflect_point" => geo_relation,
+        "geo::translate" => geo_angle_bisector,
+        "geo::rotate" => geo_five_labels,
+        "geo::dilate" => geo_five_labels,
+        "geo::rotate_pairs" => geo_six_labels,
+    );
 }
 
 fn steel_error(error: &SteelErr) -> ScriptError {

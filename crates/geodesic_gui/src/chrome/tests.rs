@@ -1,5 +1,5 @@
 use super::style_panel::style_length_editor;
-use super::toolbar::{TOOL_STACKS, shifted_toolbar_offset, toolbar_scroll_limit};
+use super::toolbar::{shifted_toolbar_offset, toolbar_scroll_limit};
 use crate::state::{ActiveTool, CanvasContextMenu, GuiState, PaneSlot, UiPlatform};
 use bevy_egui::egui;
 
@@ -55,8 +55,15 @@ fn split_export_base_tracks_active_pane_and_empty_project_center() {
 
 #[test]
 fn tool_stacks_cover_each_available_tool_once() {
-    let mut tools: Vec<_> = TOOL_STACKS.into_iter().flatten().copied().collect();
-    tools.sort_by_key(|tool| *tool as u8);
+    let mut tools: Vec<_> = crate::tool::toolbar_stacks()
+        .into_iter()
+        .flatten()
+        .collect();
+    tools.sort_by_key(|tool| {
+        ActiveTool::ALL
+            .into_iter()
+            .position(|candidate| candidate == *tool)
+    });
     assert_eq!(tools, ActiveTool::ALL);
 }
 

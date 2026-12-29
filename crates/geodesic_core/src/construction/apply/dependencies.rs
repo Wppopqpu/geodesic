@@ -1,6 +1,6 @@
 use crate::Label;
 
-use super::super::ObjectDefinition;
+use super::super::object::{ObjectDefinition, ObjectDefinitionKind};
 
 impl ObjectDefinition {
     /// Returns the construction objects this definition reads.
@@ -14,51 +14,13 @@ impl ObjectDefinition {
 }
 
 pub(super) fn definition_dependencies(definition: &ObjectDefinition) -> Vec<&Label> {
-    match definition {
-        ObjectDefinition::FreePoint(_) | ObjectDefinition::FreeLine(_) => Vec::new(),
-        ObjectDefinition::FilledPolygon { .. }
-        | ObjectDefinition::PolygonArea { .. }
-        | ObjectDefinition::TranslatedPolygon { .. }
-        | ObjectDefinition::RegularPolygon { .. }
-        | ObjectDefinition::RegularPolygonVertex { .. } => polygon_dependencies(definition),
-        ObjectDefinition::LineThrough { .. }
-        | ObjectDefinition::Intersection { .. }
-        | ObjectDefinition::Segment { .. }
-        | ObjectDefinition::Vector { .. }
-        | ObjectDefinition::Midpoint { .. }
-        | ObjectDefinition::TriangleCenter { .. }
-        | ObjectDefinition::EtcCenter { .. }
-        | ObjectDefinition::PerpendicularBisector { .. }
-        | ObjectDefinition::AngleBisector { .. }
-        | ObjectDefinition::LineAngleBisector { .. }
-        | ObjectDefinition::ParallelThrough { .. }
-        | ObjectDefinition::PerpendicularThrough { .. }
-        | ObjectDefinition::PerpendicularFoot { .. }
-        | ObjectDefinition::Ray { .. }
-        | ObjectDefinition::PointOnLocus { .. } => straight_dependencies(definition),
-        ObjectDefinition::CircleCenterPoint { .. }
-        | ObjectDefinition::CircleDiameter { .. }
-        | ObjectDefinition::CircleCenterRadius { .. }
-        | ObjectDefinition::CircleThreePoints { .. }
-        | ObjectDefinition::ConicFivePoints { .. }
-        | ObjectDefinition::EllipseFociPoint { .. }
-        | ObjectDefinition::HyperbolaFociPoint { .. }
-        | ObjectDefinition::ParabolaFocusDirectrix { .. }
-        | ObjectDefinition::ConicCenter { .. }
-        | ObjectDefinition::PoleFromLine { .. }
-        | ObjectDefinition::PolarFromPoint { .. }
-        | ObjectDefinition::PolarConic { .. }
-        | ObjectDefinition::TangentAtPoint { .. }
-        | ObjectDefinition::TangentPoint { .. }
-        | ObjectDefinition::TangentFromPoint { .. }
-        | ObjectDefinition::CommonTangent { .. } => conic_dependencies(definition),
-        ObjectDefinition::CircularArc { .. }
-        | ObjectDefinition::CircularSector { .. }
-        | ObjectDefinition::Semicircle { .. } => curve_dependencies(definition),
-        ObjectDefinition::RemainingIntersection { .. }
-        | ObjectDefinition::RemainingTangentFromPoint { .. }
-        | ObjectDefinition::RemainingCommonTangent { .. }
-        | ObjectDefinition::Transformed { .. } => compound_dependencies(definition),
+    match definition.kind() {
+        ObjectDefinitionKind::Free => Vec::new(),
+        ObjectDefinitionKind::Polygon => polygon_dependencies(definition),
+        ObjectDefinitionKind::Straight => straight_dependencies(definition),
+        ObjectDefinitionKind::Conic => conic_dependencies(definition),
+        ObjectDefinitionKind::Curve => curve_dependencies(definition),
+        ObjectDefinitionKind::Compound => compound_dependencies(definition),
     }
 }
 

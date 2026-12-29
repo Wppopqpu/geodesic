@@ -28,165 +28,15 @@ pub(crate) enum IconPrimitive {
     Arrow { start: Vec2, end: Vec2 },
 }
 
-const SOURCES: &[(ActiveTool, &str)] = &[
-    (
-        ActiveTool::Move,
-        include_str!("../../icons/move.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Point,
-        include_str!("../../icons/point.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::PointOnLocus,
-        include_str!("../../icons/point_on_locus.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::EtcCenter,
-        include_str!("../../icons/etc_center.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Line,
-        include_str!("../../icons/line.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Intersection,
-        include_str!("../../icons/intersection.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Tangent,
-        include_str!("../../icons/tangent.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Polar,
-        include_str!("../../icons/polar.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Segment,
-        include_str!("../../icons/segment.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Ray,
-        include_str!("../../icons/ray.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Vector,
-        include_str!("../../icons/vector.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Parallel,
-        include_str!("../../icons/parallel.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Perpendicular,
-        include_str!("../../icons/perpendicular.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::PerpendicularFoot,
-        include_str!("../../icons/perpendicular_foot.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Midpoint,
-        include_str!("../../icons/midpoint.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::PerpendicularBisector,
-        include_str!("../../icons/perpendicular_bisector.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::AngleBisector,
-        include_str!("../../icons/angle_bisector.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::CircleCenterPoint,
-        include_str!("../../icons/circle_center_point.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::CircleDiameter,
-        include_str!("../../icons/circle_diameter.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::CircleThreePoints,
-        include_str!("../../icons/circle_three_points.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::ConicFivePoints,
-        include_str!("../../icons/conic_five_points.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Ellipse,
-        include_str!("../../icons/ellipse.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Hyperbola,
-        include_str!("../../icons/hyperbola.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Parabola,
-        include_str!("../../icons/parabola.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::CircularArc,
-        include_str!("../../icons/circular_arc.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::CircularSector,
-        include_str!("../../icons/circular_sector.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Semicircle,
-        include_str!("../../icons/semicircle.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::FilledPolygon,
-        include_str!("../../icons/filled_polygon.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::RegularPolygon,
-        include_str!("../../icons/regular_polygon.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Mark,
-        include_str!("../../icons/mark.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::ReflectLine,
-        include_str!("../../icons/reflect_line.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::ReflectPoint,
-        include_str!("../../icons/reflect_point.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Translate,
-        include_str!("../../icons/translate.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Rotate,
-        include_str!("../../icons/rotate.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Dilate,
-        include_str!("../../icons/dilate.geodesic.lisp"),
-    ),
-    (
-        ActiveTool::Visibility,
-        include_str!("../../icons/visibility.geodesic.lisp"),
-    ),
-];
-
 static ICONS: LazyLock<Vec<(ActiveTool, Vec<IconPrimitive>)>> = LazyLock::new(|| {
     ActiveTool::ALL
         .into_iter()
-        .filter_map(|tool| {
-            let source = SOURCES.iter().find(|(candidate, _)| *candidate == tool)?.1;
-            match icon_from_source(source) {
-                Ok(primitives) => Some((tool, primitives)),
-                Err(error) => {
-                    let name = tool.name();
-                    warn!("could not build {name} icon: {error}");
-                    None
-                }
+        .filter_map(|tool| match icon_from_source(tool.icon_source()) {
+            Ok(primitives) => Some((tool, primitives)),
+            Err(error) => {
+                let name = tool.name();
+                warn!("could not build {name} icon: {error}");
+                None
             }
         })
         .collect()
@@ -610,21 +460,17 @@ fn to_bevy_color(color: egui::Color32) -> Color {
 
 #[cfg(test)]
 mod tests {
-    use super::{IconPainter, IconPrimitive, SOURCES, tool_icon};
+    use super::{IconPainter, IconPrimitive, tool_icon};
     use crate::state::ActiveTool;
     use bevy_egui::egui;
 
     #[test]
     fn every_tool_has_one_source_and_drawable_geometry() {
         for tool in ActiveTool::ALL {
-            assert_eq!(
-                SOURCES
-                    .iter()
-                    .filter(|(candidate, _)| *candidate == tool)
-                    .count(),
-                1,
-                "{} needs exactly one icon source",
-                tool.name(),
+            assert!(
+                !tool.icon_source().is_empty(),
+                "{} needs an icon source",
+                tool.name()
             );
             assert!(
                 !tool_icon(tool).is_empty(),
@@ -717,16 +563,8 @@ mod tests {
 
     #[test]
     fn tangent_icon_is_independent_and_shows_two_tangent_segments() {
-        let tangent_source = SOURCES
-            .iter()
-            .find(|(tool, _)| *tool == ActiveTool::Tangent)
-            .expect("tangent icon source")
-            .1;
-        let intersection_source = SOURCES
-            .iter()
-            .find(|(tool, _)| *tool == ActiveTool::Intersection)
-            .expect("intersection icon source")
-            .1;
+        let tangent_source = ActiveTool::Tangent.icon_source();
+        let intersection_source = ActiveTool::Intersection.icon_source();
         assert_ne!(tangent_source, intersection_source);
 
         let primitives = tool_icon(ActiveTool::Tangent);

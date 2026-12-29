@@ -615,44 +615,7 @@ pub(crate) fn has_command(name: &str) -> bool {
 
 /// Command-bar names that cover a canvas tool.
 pub(crate) fn commands_for_tool(tool: ActiveTool) -> &'static [&'static str] {
-    match tool {
-        ActiveTool::Move => &["move"],
-        ActiveTool::Visibility => &["hide", "show"],
-        ActiveTool::Mark => &["mark", "unmark"],
-        ActiveTool::FilledPolygon => &["filled_polygon"],
-        ActiveTool::RegularPolygon => &["regular_polygon"],
-        ActiveTool::Point => &["point"],
-        ActiveTool::PointOnLocus => &["point_on_locus"],
-        ActiveTool::EtcCenter => &["etc_center"],
-        ActiveTool::Intersection => &["intersection"],
-        ActiveTool::Tangent => &["tangent"],
-        ActiveTool::Midpoint => &["midpoint", "center"],
-        ActiveTool::Line => &["line"],
-        ActiveTool::Segment => &["segment"],
-        ActiveTool::Ray => &["ray"],
-        ActiveTool::Vector => &["vector"],
-        ActiveTool::Parallel => &["parallel"],
-        ActiveTool::Perpendicular => &["perpendicular"],
-        ActiveTool::PerpendicularFoot => &["perpendicular_foot"],
-        ActiveTool::PerpendicularBisector => &["perpendicular_bisector"],
-        ActiveTool::AngleBisector => &["angle_bisector"],
-        ActiveTool::CircleCenterPoint => &["circle_center_point"],
-        ActiveTool::CircleDiameter => &["circle_diameter"],
-        ActiveTool::CircleThreePoints => &["circle_three_points"],
-        ActiveTool::ConicFivePoints => &["conic_five_points"],
-        ActiveTool::Polar => &["pole", "polar", "polar_conic"],
-        ActiveTool::Ellipse => &["ellipse"],
-        ActiveTool::Hyperbola => &["hyperbola"],
-        ActiveTool::Parabola => &["parabola"],
-        ActiveTool::CircularArc => &["circular_arc"],
-        ActiveTool::CircularSector => &["circular_sector"],
-        ActiveTool::Semicircle => &["semicircle"],
-        ActiveTool::ReflectLine => &["reflect_line"],
-        ActiveTool::ReflectPoint => &["reflect_point"],
-        ActiveTool::Translate => &["translate"],
-        ActiveTool::Rotate => &["rotate", "rotate_pairs"],
-        ActiveTool::Dilate => &["dilate"],
-    }
+    tool.commands()
 }
 
 pub(crate) fn command_hint(source: &str) -> &'static str {

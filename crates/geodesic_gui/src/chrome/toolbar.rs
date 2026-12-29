@@ -5,53 +5,6 @@ use crate::file_service::{FileService, FileTarget, export_document, save_all, sa
 use crate::state::{AboutDialog, ActiveTool, GuiState, UiPlatform};
 use bevy_egui::egui;
 
-pub(super) const TOOL_STACKS: [&[ActiveTool]; 9] = [
-    &[ActiveTool::Move],
-    &[ActiveTool::Visibility],
-    &[ActiveTool::FilledPolygon, ActiveTool::RegularPolygon],
-    &[
-        ActiveTool::Point,
-        ActiveTool::PointOnLocus,
-        ActiveTool::Intersection,
-        ActiveTool::Midpoint,
-        ActiveTool::PerpendicularFoot,
-        ActiveTool::EtcCenter,
-        ActiveTool::Mark,
-    ],
-    &[
-        ActiveTool::Line,
-        ActiveTool::Segment,
-        ActiveTool::Ray,
-        ActiveTool::Vector,
-    ],
-    &[
-        ActiveTool::Parallel,
-        ActiveTool::Perpendicular,
-        ActiveTool::PerpendicularBisector,
-        ActiveTool::AngleBisector,
-        ActiveTool::Tangent,
-    ],
-    &[ActiveTool::Polar],
-    &[
-        ActiveTool::CircleCenterPoint,
-        ActiveTool::CircleDiameter,
-        ActiveTool::CircleThreePoints,
-        ActiveTool::ConicFivePoints,
-        ActiveTool::Ellipse,
-        ActiveTool::Hyperbola,
-        ActiveTool::Parabola,
-        ActiveTool::CircularArc,
-        ActiveTool::CircularSector,
-        ActiveTool::Semicircle,
-    ],
-    &[
-        ActiveTool::ReflectLine,
-        ActiveTool::ReflectPoint,
-        ActiveTool::Rotate,
-        ActiveTool::Translate,
-        ActiveTool::Dilate,
-    ],
-];
 const TOOLBAR_SCROLL_STEP: f32 = 180.0;
 const TOOLBAR_SCROLL_BUTTON_WIDTH: f32 = 28.0;
 /// Height of the construction-tool row inside the two-row toolbar.
@@ -283,8 +236,8 @@ fn activate_tool_entry(
 
 fn tool_contents(ui: &mut egui::Ui, state: &mut GuiState, platform: UiPlatform) {
     let mut icons = IconPainter::default();
-    for tools in TOOL_STACKS {
-        tool_stack(ui, state, &mut icons, tools, platform);
+    for tools in crate::tool::toolbar_stacks() {
+        tool_stack(ui, state, &mut icons, &tools, platform);
         ui.separator();
     }
     if toolbar_symbol_button(ui, ToolbarSymbol::Info, platform)
@@ -912,7 +865,8 @@ mod tests {
 
     #[test]
     fn point_tools_include_etc_and_perpendicular_foot() {
-        let point_stack = super::TOOL_STACKS
+        let stacks = crate::tool::toolbar_stacks();
+        let point_stack = stacks
             .iter()
             .find(|stack| stack.contains(&ActiveTool::Point))
             .expect("point stack");

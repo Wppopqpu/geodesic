@@ -603,6 +603,69 @@ pub enum ObjectDefinition {
     },
 }
 
+/// Broad evaluation family shared by construction-definition adapters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ObjectDefinitionKind {
+    Free,
+    Polygon,
+    Straight,
+    Conic,
+    Curve,
+    Compound,
+}
+
+impl ObjectDefinition {
+    /// Classifies a definition without inspecting its label payload.
+    pub(crate) const fn kind(&self) -> ObjectDefinitionKind {
+        match self {
+            Self::FreePoint(_) | Self::FreeLine(_) => ObjectDefinitionKind::Free,
+            Self::FilledPolygon { .. }
+            | Self::PolygonArea { .. }
+            | Self::TranslatedPolygon { .. }
+            | Self::RegularPolygon { .. }
+            | Self::RegularPolygonVertex { .. } => ObjectDefinitionKind::Polygon,
+            Self::LineThrough { .. }
+            | Self::Intersection { .. }
+            | Self::ParallelThrough { .. }
+            | Self::PerpendicularThrough { .. }
+            | Self::PerpendicularFoot { .. }
+            | Self::Segment { .. }
+            | Self::Ray { .. }
+            | Self::Vector { .. }
+            | Self::PointOnLocus { .. }
+            | Self::Midpoint { .. }
+            | Self::TriangleCenter { .. }
+            | Self::EtcCenter { .. }
+            | Self::PerpendicularBisector { .. }
+            | Self::AngleBisector { .. }
+            | Self::LineAngleBisector { .. } => ObjectDefinitionKind::Straight,
+            Self::CircleCenterPoint { .. }
+            | Self::CircleDiameter { .. }
+            | Self::CircleCenterRadius { .. }
+            | Self::CircleThreePoints { .. }
+            | Self::ConicFivePoints { .. }
+            | Self::EllipseFociPoint { .. }
+            | Self::HyperbolaFociPoint { .. }
+            | Self::ParabolaFocusDirectrix { .. }
+            | Self::ConicCenter { .. }
+            | Self::PoleFromLine { .. }
+            | Self::PolarFromPoint { .. }
+            | Self::PolarConic { .. }
+            | Self::TangentAtPoint { .. }
+            | Self::TangentPoint { .. }
+            | Self::TangentFromPoint { .. }
+            | Self::CommonTangent { .. } => ObjectDefinitionKind::Conic,
+            Self::CircularArc { .. } | Self::CircularSector { .. } | Self::Semicircle { .. } => {
+                ObjectDefinitionKind::Curve
+            }
+            Self::RemainingIntersection { .. }
+            | Self::RemainingTangentFromPoint { .. }
+            | Self::RemainingCommonTangent { .. }
+            | Self::Transformed { .. } => ObjectDefinitionKind::Compound,
+        }
+    }
+}
+
 /// An evaluated geometric value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GeometricObject {
