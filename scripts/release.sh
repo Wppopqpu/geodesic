@@ -76,7 +76,7 @@ ANDROID_APK="geodesic-$VERSION-android-arm64.apk"
 mkdir -- "$STAGING"
 
 bash "$ROOT/scripts/package-linux.sh" "$LINUX_DIR"
-tar -C "$WORK" -czf "$STAGING/$LINUX_ARCHIVE" "$LINUX_NAME"
+tar -C "$LINUX_DIR" -czf "$STAGING/$LINUX_ARCHIVE" .
 
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 export ANDROID_NDK_ROOT="${ANDROID_NDK_ROOT:-$ANDROID_HOME/ndk/30.0.16248370}"
@@ -151,7 +151,8 @@ Linux artifact: $LINUX_ARCHIVE
 Android artifact: $ANDROID_APK
 Android signing: $ANDROID_SIGNING
 
-The Linux archive is a relocatable x86_64 desktop directory.
+The Linux archive is an x86_64 filesystem tree rooted at /usr.
+Install it with: sudo tar -xzf $LINUX_ARCHIVE -C /
 EOF
 
 (

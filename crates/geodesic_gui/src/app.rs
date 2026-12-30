@@ -5,6 +5,7 @@ use bevy_egui::{
     EguiGlobalSettings, EguiPlugin, EguiPreUpdateSet, EguiPrimaryContextPass, EguiStartupSet,
     PrimaryEguiContext,
 };
+use std::path::PathBuf;
 
 use crate::autosave::{AutosaveState, RecoveryPrompt, drive_autosave, load_recovery};
 use crate::canvas::{
@@ -52,7 +53,7 @@ pub(crate) fn build_app_with_winit(backend: Box<dyn FileBackend>, run_on_any_thr
         .add_plugins(
             DefaultPlugins
                 .set(AssetPlugin {
-                    file_path: "../../assets".into(),
+                    file_path: asset_directory(),
                     ..default()
                 })
                 .set(bevy::winit::WinitPlugin { run_on_any_thread }),
@@ -90,6 +91,31 @@ pub(crate) fn build_app_with_winit(backend: Box<dyn FileBackend>, run_on_any_thr
     );
     add_runtime_systems(&mut app);
     app
+}
+
+fn asset_directory() -> String {
+    if let Some(path) = std::env::var_os("GEODESIC_ASSET_DIR") {
+        return path.to_string_lossy().into_owned();
+    }
+
+    let mut candidates = Vec::new();
+    if let Ok(executable) = std::env::current_exe()
+        && let Some(directory) = executable.parent()
+    {
+        candidates.push(directory.join("assets"));
+        if let Some(prefix) = directory.parent() {
+            candidates.push(prefix.join("share/geodesic/assets"));
+        }
+    }
+    candidates.push(PathBuf::from("assets"));
+    candidates.push(PathBuf::from("../../assets"));
+
+    candidates
+        .into_iter()
+        .find(|path| path.is_dir())
+        .unwrap_or_else(|| PathBuf::from("../../assets"))
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Registers the per-frame systems once the application resources exist.

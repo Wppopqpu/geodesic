@@ -47,7 +47,7 @@ harness summary because Cargo aliases cannot redirect process output. Use the
 underlying command only when a package-specific filter or diagnostic output is
 required.
 
-## Linux desktop directory
+## Linux system package
 
 `bash scripts/package-linux.sh NEW_DIRECTORY` builds the desktop GUI and CLI
 together with the current Rust toolchain and lockfile. It requires `readelf`,
@@ -57,15 +57,16 @@ destination. A relative destination is resolved from the invoking directory.
 to reject non-default targets selected by Cargo configuration. It explicitly
 selects dynamic linking for each executable through a workspace compiler wrapper
 while building both in a single Cargo invocation with unified dependency features.
-The directory contains both executables, their common
-`libgeodesic_desktop_shared.so`, the matching Rust standard-library dylib,
-application assets, and the `LICENSE` file. It also contains a freedesktop
-desktop entry under `share/applications/geodesic.desktop` and the generated
-scalable launcher icon
-under `share/icons/hicolor/scalable/apps/geodesic.svg`. The icon is rendered
-from `assets/main.geodesic.lisp` through the same SVG export path used by the
-Android launcher build. The ELF runpaths point to the executable/library directory,
-so the directory can be moved without setting `LD_LIBRARY_PATH`.
+The destination is a filesystem tree containing
+`usr/bin/geodesic_gui`, `usr/bin/geodesic_cli`, the common
+`usr/lib/geodesic/libgeodesic_desktop_shared.so`, the matching Rust
+standard-library dylib, application assets under `usr/share/geodesic/assets`,
+the freedesktop desktop entry, the generated scalable launcher icon, and
+`usr/share/licenses/geodesic/LICENSE`. The icon is rendered from
+`assets/main.geodesic.lisp` through the same SVG export path used by the
+Android launcher build. The executable RPATH points from `usr/bin` to
+`usr/lib/geodesic`, and the application discovers assets from
+`usr/share/geodesic/assets`.
 
 The shared library and executables are one release unit: Rust's ABI is not
 stable across independently built versions. Rebuild and replace them together,
@@ -84,9 +85,11 @@ bash scripts/release.sh NEW_DIRECTORY
 The script derives the version from the workspace, verifies that Android's
 `versionName` matches it, creates
 `geodesic-VERSION-linux-x86_64.tar.gz`, builds and signs the arm64 release APK,
-and writes `SHA256SUMS` plus `RELEASE-MANIFEST.txt`. The Linux directory
-includes `LICENSE` at its root, and the Android APK bundles it as an asset. The
-default keystore path is `~/.android/geodesic-release.jks`; set
+and writes `SHA256SUMS` plus `RELEASE-MANIFEST.txt`. The Linux archive contains
+a filesystem tree rooted at `/usr`, so install it with
+`sudo tar -xzf geodesic-VERSION-linux-x86_64.tar.gz -C /`. The Android APK
+bundles the license as an asset. The default keystore path is
+`~/.android/geodesic-release.jks`; set
 `ANDROID_KEYSTORE` to override it and
 provide `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, and
 `ANDROID_KEY_PASSWORD` through the environment. Use

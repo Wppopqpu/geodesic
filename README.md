@@ -135,6 +135,9 @@ To create Linux and Android distribution artifacts together:
 bash scripts/release.sh dist/geodesic-release
 ```
 
+The Linux archive contains a standard `/usr` filesystem tree and can be
+installed with `sudo tar -xzf geodesic-VERSION-linux-x86_64.tar.gz -C /`.
+
 The destination must not already exist. The release script uses
 `~/.android/geodesic-release.jks` by default; `ANDROID_KEYSTORE` overrides it.
 Provide `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, and

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a relocatable Linux desktop directory without overwriting existing files.
+# Build a Linux filesystem tree without overwriting existing files.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -110,30 +110,38 @@ if [[ ! -f "$STD" ]]; then
     exit 1
 fi
 
-mkdir -- "$DEST"
-cp -- "$GUI" "$CLI" "$SHARED" "$STD" "$DEST/"
-cp -a -- "$ROOT/assets" "$DEST/assets"
-cp -- "$ROOT/LICENSE" "$DEST/LICENSE"
-mkdir -p -- \
-    "$DEST/share/applications" \
-    "$DEST/share/icons/hicolor/scalable/apps"
+BIN_DIR="$DEST/usr/bin"
+LIB_DIR="$DEST/usr/lib/geodesic"
+DATA_DIR="$DEST/usr/share/geodesic/assets"
+LICENSE_DIR="$DEST/usr/share/licenses/geodesic"
+ICON_DIR="$DEST/usr/share/icons/hicolor/scalable/apps"
+DESKTOP_DIR="$DEST/usr/share/applications"
+mkdir -p -- "$BIN_DIR" "$LIB_DIR" "$DATA_DIR" "$LICENSE_DIR" "$ICON_DIR" "$DESKTOP_DIR"
+cp -- "$GUI" "$CLI" "$BIN_DIR/"
+cp -- "$SHARED" "$STD" "$LIB_DIR/"
+cp -a -- "$ROOT/assets/." "$DATA_DIR/"
+cp -- "$ROOT/LICENSE" "$LICENSE_DIR/LICENSE"
 cp -- "$ROOT/packaging/linux/geodesic.desktop" \
-    "$DEST/share/applications/geodesic.desktop"
+    "$DESKTOP_DIR/geodesic.desktop"
 env LD_LIBRARY_PATH="$BUILD:$("${RUSTC:-rustc}" --print target-libdir)" \
     "$CLI" render-svg "$ROOT/assets/main.geodesic.lisp" \
-    --output "$DEST/share/icons/hicolor/scalable/apps/geodesic.svg" >/dev/null
+    --output "$ICON_DIR/geodesic.svg" >/dev/null
 if command -v desktop-file-validate >/dev/null; then
-    desktop-file-validate "$DEST/share/applications/geodesic.desktop"
+    desktop-file-validate "$DESKTOP_DIR/geodesic.desktop"
 fi
-for name in geodesic_gui geodesic_cli libgeodesic_desktop_shared.so; do
-    patchelf --set-rpath '$ORIGIN' "$DEST/$name"
+for name in geodesic_gui geodesic_cli; do
+    patchelf --set-rpath '$ORIGIN/../lib/geodesic' "$BIN_DIR/$name"
 done
-for name in geodesic_gui geodesic_cli libgeodesic_desktop_shared.so; do
-    if ! dependencies="$(env -u LD_LIBRARY_PATH -u LD_PRELOAD ldd "$DEST/$name")" ||
+patchelf --set-rpath '$ORIGIN' "$LIB_DIR/libgeodesic_desktop_shared.so"
+for file in \
+    "$BIN_DIR/geodesic_gui" \
+    "$BIN_DIR/geodesic_cli" \
+    "$LIB_DIR/libgeodesic_desktop_shared.so"; do
+    if ! dependencies="$(env -u LD_LIBRARY_PATH -u LD_PRELOAD ldd "$file")" ||
         [[ "$dependencies" == *"not found"* ]]; then
-        echo "unresolved dependencies for $name:" >&2
+        echo "unresolved dependencies for $file:" >&2
         echo "$dependencies" >&2
         exit 1
     fi
 done
-echo "Linux desktop directory created: $DEST"
+echo "Linux filesystem tree created: $DEST"

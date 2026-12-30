@@ -3,7 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::{Cursor, Read, Seek};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::Value;
@@ -110,18 +110,17 @@ fn default_archive_path() -> PathBuf {
     if let Ok(path) = std::env::var("GEODESIC_ETC_ARCHIVE") {
         return PathBuf::from(path);
     }
-    let candidates = [
-        PathBuf::from("assets").join(ARCHIVE_FILE_NAME),
-        PathBuf::from("../../assets").join(ARCHIVE_FILE_NAME),
-    ];
-    if let Some(path) = std::env::current_exe()
-        .ok()
-        .and_then(|executable| executable.parent().map(Path::to_owned))
-        .map(|directory| directory.join("assets").join(ARCHIVE_FILE_NAME))
-        .filter(|path| path.is_file())
+    let mut candidates = Vec::new();
+    if let Ok(executable) = std::env::current_exe()
+        && let Some(directory) = executable.parent()
     {
-        return path;
+        candidates.push(directory.join("assets").join(ARCHIVE_FILE_NAME));
+        if let Some(prefix) = directory.parent() {
+            candidates.push(prefix.join("share/geodesic/assets").join(ARCHIVE_FILE_NAME));
+        }
     }
+    candidates.push(PathBuf::from("assets").join(ARCHIVE_FILE_NAME));
+    candidates.push(PathBuf::from("../../assets").join(ARCHIVE_FILE_NAME));
     candidates
         .into_iter()
         .find(|path| path.is_file())
