@@ -24,7 +24,9 @@ const TAB_INACTIVE_INSET: f32 = 3.0;
 const TAB_TRAPEZOID_SKEW: f32 = 8.0;
 /// Narrowest tab, so a short title still leaves room for its close button.
 const TAB_MIN_WIDTH: f32 = 64.0;
-/// How far the active tab's shape reaches over its neighbours.
+/// Normal overlap between adjacent tabs, like a browser tab strip.
+const TAB_OVERLAP: f32 = 12.0;
+/// How far the active tab's shape reaches beyond its normal overlap.
 const TAB_OCCLUSION: f32 = 3.0;
 /// Horizontal step of the touch arrow buttons.
 const TAB_SCROLL_STEP: f32 = 160.0;
@@ -120,15 +122,7 @@ fn tab_strip_contents(
     let available_width = ui.available_width();
     let show_arrows = platform.touch
         && available_width > TOUCH_TARGET * 2.0
-        && touch_tabs_overflow(
-            tabs.iter()
-                .map(|tab| {
-                    let title = tab_title(ui, tab.title.clone());
-                    tab_width(&title, tab.dirty, touch::icon_button_size(platform))
-                })
-                .sum(),
-            available_width,
-        );
+        && touch_tabs_overflow(tab_content_width(ui, tabs, platform), available_width);
     // Floating bars draw over the tabs instead of shrinking the strip.
     ui.spacing_mut().scroll.floating = !platform.touch;
     let mut output = TabRowOutput::default();
@@ -156,6 +150,17 @@ fn tab_strip_contents(
 
 fn touch_tabs_overflow(content_width: f32, available_width: f32) -> bool {
     content_width > available_width
+}
+
+fn tab_content_width(ui: &egui::Ui, tabs: &[Tab], platform: UiPlatform) -> f32 {
+    let widths: f32 = tabs
+        .iter()
+        .map(|tab| {
+            let title = tab_title(ui, tab.title.clone());
+            tab_width(&title, tab.dirty, touch::icon_button_size(platform))
+        })
+        .sum();
+    widths - TAB_OVERLAP * tabs.len().saturating_sub(1) as f32
 }
 
 /// Records the document whose tab should be revealed, returning whether it
@@ -304,19 +309,35 @@ fn tab_row(
 ) -> TabRowOutput {
     let mut output = TabRowOutput::default();
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.spacing_mut().item_spacing.x = -TAB_OVERLAP;
         let slots: Vec<TabSlot> = tabs
             .iter()
             .map(|tab| layout_tab(ui, tab, platform, height))
             .collect();
         let dragging = update_tab_drag(ui, &slots, state, platform, &mut output);
+        let dragged_id = state
+            .tab_drag
+            .as_ref()
+            .filter(|drag| drag.is_dragging())
+            .map(TabDrag::id);
         // Inactive tabs first, the active one last: it overlaps its
         // neighbours and merges with the content region below.
-        for slot in slots.iter().filter(|slot| !slot.active) {
-            paint_tab(ui, slot, tab_drag_offset(state, slot.id));
+        for slot in slots
+            .iter()
+            .filter(|slot| !slot.active && Some(slot.id) != dragged_id)
+        {
+            paint_tab(ui, slot, tab_visual_offset(ui, &slots, state, slot.id));
         }
-        for slot in slots.iter().filter(|slot| slot.active) {
-            paint_tab(ui, slot, tab_drag_offset(state, slot.id));
+        for slot in slots
+            .iter()
+            .filter(|slot| slot.active && Some(slot.id) != dragged_id)
+        {
+            paint_tab(ui, slot, tab_visual_offset(ui, &slots, state, slot.id));
+        }
+        if let Some(id) = dragged_id
+            && let Some(slot) = slots.iter().find(|slot| slot.id == id)
+        {
+            paint_tab(ui, slot, tab_visual_offset(ui, &slots, state, id));
         }
         if dragging && let Some(drag) = state.tab_drag.as_ref() {
             tab_drag::paint_insertion_marker(ui, &slots, drag.id(), drag.position().x);
@@ -484,12 +505,62 @@ fn paint_tab(ui: &egui::Ui, slot: &TabSlot, offset: egui::Vec2) {
     );
 }
 
-fn tab_drag_offset(state: &GuiState, id: DocumentId) -> egui::Vec2 {
-    state
-        .tab_drag
-        .as_ref()
-        .filter(|drag| drag.id() == id && drag.is_dragging())
-        .map_or(egui::Vec2::ZERO, TabDrag::visual_offset)
+fn tab_visual_offset(
+    ui: &egui::Ui,
+    slots: &[TabSlot],
+    state: &GuiState,
+    id: DocumentId,
+) -> egui::Vec2 {
+    let Some(drag) = state.tab_drag.as_ref().filter(|drag| drag.is_dragging()) else {
+        return egui::Vec2::ZERO;
+    };
+    if drag.id() == id {
+        return drag.visual_offset();
+    }
+    let Some(drag_index) = slots.iter().position(|slot| slot.id == drag.id()) else {
+        return egui::Vec2::ZERO;
+    };
+    let Some(slot_index) = slots.iter().position(|slot| slot.id == id) else {
+        return egui::Vec2::ZERO;
+    };
+    let current = reorder_shift(slots, drag_index, slot_index, drag.insertion_index());
+    let previous = reorder_shift(
+        slots,
+        drag_index,
+        slot_index,
+        drag.previous_insertion_index(),
+    );
+    let progress = drag.transition_progress(ui.input(|input| input.time));
+    if progress < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    egui::vec2(previous + (current - previous) * progress, 0.0)
+}
+
+fn reorder_shift(
+    slots: &[TabSlot],
+    drag_index: usize,
+    slot_index: usize,
+    insertion_index: usize,
+) -> f32 {
+    if slot_index == drag_index {
+        return 0.0;
+    }
+    let drag_width = slots[drag_index].rect.width() - TAB_OVERLAP;
+    if drag_index < insertion_index {
+        if slot_index > drag_index && slot_index <= insertion_index {
+            -drag_width
+        } else {
+            0.0
+        }
+    } else if drag_index > insertion_index
+        && slot_index >= insertion_index
+        && slot_index < drag_index
+    {
+        drag_width
+    } else {
+        0.0
+    }
 }
 
 /// Background behind the tabs, a shade below the panel surface.
@@ -565,22 +636,6 @@ fn handle_tab_wheel(context: &egui::Context, strip: egui::Rect, state: &mut GuiS
     context.input_mut(|input| input.smooth_scroll_delta = egui::Vec2::ZERO);
 }
 
-#[cfg(test)]
-mod tab_title_tests {
-    use super::tab_document_title;
-
-    #[test]
-    fn tab_title_removes_only_the_compound_project_suffix() {
-        assert_eq!(tab_document_title("diagram.geodesic.lisp"), "diagram");
-        assert_eq!(
-            tab_document_title("diagram.geodesic.lisp.txt"),
-            "diagram.geodesic.lisp.txt",
-        );
-        assert_eq!(tab_document_title("diagram.lisp"), "diagram.lisp");
-        assert_eq!(tab_document_title("geodesic.lisp"), "geodesic.lisp");
-    }
-}
-
 /// Offers Save, Discard or Cancel for a dirty tab that is being closed.
 pub(super) fn show_close_prompt(
     context: &egui::Context,
@@ -625,7 +680,6 @@ pub(super) fn show_close_prompt(
     }
 }
 
-/// One prompt button, enlarged to a finger target on touch.
 fn close_button(ui: &mut egui::Ui, label: &str, platform: UiPlatform) -> egui::Response {
     let mut button = egui::Button::new(label);
     if platform.touch {
@@ -637,13 +691,23 @@ fn close_button(ui: &mut egui::Ui, label: &str, platform: UiPlatform) -> egui::R
 #[cfg(test)]
 mod tests {
     use super::{
-        Tab, reveal_tab_offset, shifted_tab_offset, tab_content_coordinate, tab_fill,
-        tab_paint_points, tab_scroll_arrows, tab_strip_contents, tab_strip_fill, tab_title,
-        tab_width, touch_tabs_overflow, wheel_tab_offset,
+        Tab, reveal_tab_offset, shifted_tab_offset, tab_content_coordinate, tab_content_width,
+        tab_document_title, tab_fill, tab_paint_points, tab_scroll_arrows, tab_strip_contents,
+        tab_strip_fill, touch_tabs_overflow, wheel_tab_offset,
     };
-    use crate::chrome::touch;
     use crate::state::{GuiState, UiPlatform};
     use bevy_egui::egui;
+
+    #[test]
+    fn tab_title_removes_only_the_compound_project_suffix() {
+        assert_eq!(tab_document_title("diagram.geodesic.lisp"), "diagram");
+        assert_eq!(
+            tab_document_title("diagram.geodesic.lisp.txt"),
+            "diagram.geodesic.lisp.txt",
+        );
+        assert_eq!(tab_document_title("diagram.lisp"), "diagram.lisp");
+        assert_eq!(tab_document_title("geodesic.lisp"), "geodesic.lisp");
+    }
 
     #[test]
     fn tab_scroll_arrows_follow_the_offset() {
@@ -722,16 +786,7 @@ mod tests {
             ..Default::default()
         };
         let mut frame = context.run_ui(input, |ui| {
-            measured = tabs
-                .iter()
-                .map(|tab| {
-                    tab_width(
-                        &tab_title(ui, tab.title.clone()),
-                        tab.dirty,
-                        touch::icon_button_size(platform),
-                    )
-                })
-                .sum();
+            measured = tab_content_width(ui, &tabs, platform);
             let output =
                 tab_strip_contents(ui, &tabs, state, platform, platform.tab_strip_height());
             if let Some(id) = output.activate {

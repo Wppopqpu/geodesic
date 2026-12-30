@@ -18,6 +18,9 @@ pub(crate) struct TabDrag {
     position: egui::Pos2,
     started: f64,
     dragging: bool,
+    insertion_index: usize,
+    previous_insertion_index: usize,
+    transition_started: f64,
 }
 
 impl TabDrag {
@@ -35,6 +38,18 @@ impl TabDrag {
 
     pub(super) fn position(&self) -> egui::Pos2 {
         self.position
+    }
+
+    pub(super) fn insertion_index(&self) -> usize {
+        self.insertion_index
+    }
+
+    pub(super) fn previous_insertion_index(&self) -> usize {
+        self.previous_insertion_index
+    }
+
+    pub(super) fn transition_progress(&self, time: f64) -> f32 {
+        ((time - self.transition_started) / 0.12).clamp(0.0, 1.0) as f32
     }
 
     /// Returns false when motion cancels a touch hold.
@@ -140,7 +155,13 @@ pub(super) fn update_tab_drag(
     }
     let dragging = drag.dragging;
     if dragging {
-        let index = paint_insertion_marker(ui, slots, drag.id, pos.x);
+        let index = insertion_index(slots, drag.id, pos.x);
+        if index != drag.insertion_index {
+            drag.previous_insertion_index = drag.insertion_index;
+            drag.insertion_index = index;
+            drag.transition_started = time;
+            ui.ctx().request_repaint();
+        }
         if released {
             output.reorder = Some((drag.id, index));
         }
@@ -167,7 +188,18 @@ fn pressed_tab(slots: &[TabSlot], pos: egui::Pos2, time: f64) -> Option<TabDrag>
             position: pos,
             started: time,
             dragging: false,
+            insertion_index: 0,
+            previous_insertion_index: 0,
+            transition_started: time,
         })
+}
+
+fn insertion_index(slots: &[TabSlot], id: DocumentId, x: f32) -> usize {
+    slots
+        .iter()
+        .filter(|slot| slot.id != id)
+        .filter(|slot| x > slot.rect.center().x)
+        .count()
 }
 
 pub(super) fn paint_insertion_marker(
@@ -177,10 +209,7 @@ pub(super) fn paint_insertion_marker(
     x: f32,
 ) -> usize {
     let others: Vec<_> = slots.iter().filter(|slot| slot.id != id).collect();
-    let index = others
-        .iter()
-        .filter(|slot| x > slot.rect.center().x)
-        .count();
+    let index = insertion_index(slots, id, x);
     let marker_x = others.get(index).map_or_else(
         || slots.last().map_or(x, |slot| slot.rect.right()),
         |slot| slot.rect.left(),
@@ -196,4 +225,3 @@ pub(super) fn paint_insertion_marker(
     }
     index
 }
-
