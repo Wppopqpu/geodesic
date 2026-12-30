@@ -15,6 +15,7 @@ const DRAG_SCROLL_SPEED: f32 = 240.0;
 pub(crate) struct TabDrag {
     id: DocumentId,
     origin: egui::Pos2,
+    position: egui::Pos2,
     started: f64,
     dragging: bool,
 }
@@ -22,6 +23,18 @@ pub(crate) struct TabDrag {
 impl TabDrag {
     pub(super) fn is_dragging(&self) -> bool {
         self.dragging
+    }
+
+    pub(super) fn id(&self) -> DocumentId {
+        self.id
+    }
+
+    pub(super) fn visual_offset(&self) -> egui::Vec2 {
+        self.position - self.origin
+    }
+
+    pub(super) fn position(&self) -> egui::Pos2 {
+        self.position
     }
 
     /// Returns false when motion cancels a touch hold.
@@ -33,6 +46,7 @@ impl TabDrag {
         touch: bool,
         time: f64,
     ) -> bool {
+        self.position = pos;
         if self.dragging {
             return true;
         }
@@ -140,6 +154,8 @@ pub(super) fn update_tab_drag(
 fn pressed_tab(slots: &[TabSlot], pos: egui::Pos2, time: f64) -> Option<TabDrag> {
     slots
         .iter()
+        .filter(|slot| slot.active)
+        .chain(slots.iter().filter(|slot| !slot.active).rev())
         .find(|slot| {
             slot.body.is_pointer_button_down_on()
                 && slot.rect.contains(pos)
@@ -148,12 +164,18 @@ fn pressed_tab(slots: &[TabSlot], pos: egui::Pos2, time: f64) -> Option<TabDrag>
         .map(|slot| TabDrag {
             id: slot.id,
             origin: pos,
+            position: pos,
             started: time,
             dragging: false,
         })
 }
 
-fn paint_insertion_marker(ui: &egui::Ui, slots: &[TabSlot], id: DocumentId, x: f32) -> usize {
+pub(super) fn paint_insertion_marker(
+    ui: &egui::Ui,
+    slots: &[TabSlot],
+    id: DocumentId,
+    x: f32,
+) -> usize {
     let others: Vec<_> = slots.iter().filter(|slot| slot.id != id).collect();
     let index = others
         .iter()
@@ -174,3 +196,4 @@ fn paint_insertion_marker(ui: &egui::Ui, slots: &[TabSlot], id: DocumentId, x: f
     }
     index
 }
+

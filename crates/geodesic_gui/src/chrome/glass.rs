@@ -147,6 +147,10 @@ pub(crate) fn backdrop_uv(surface: egui::Rect, viewport: egui::Rect) -> egui::Re
 /// the surface; the tint then goes over it. Without that replacement the sharp
 /// canvas would still show through the transparency and the surface would read
 /// as a plain translucent panel instead of frosted glass.
+#[allow(
+    dead_code,
+    reason = "The rectangular helper is retained for glass rendering tests."
+)]
 pub(crate) fn paint(
     painter: &egui::Painter,
     visuals: &egui::Visuals,
@@ -156,6 +160,56 @@ pub(crate) fn paint(
 ) {
     for shape in surface_shapes(painter.ctx(), visuals, rect, radius, surface) {
         painter.add(shape);
+    }
+}
+
+/// Paints a glass surface from a convex polygon instead of a rectangle.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "The tab surface is a small convex polygon with a bounded vertex count."
+)]
+pub(crate) fn paint_polygon(
+    painter: &egui::Painter,
+    visuals: &egui::Visuals,
+    points: &[egui::Pos2],
+    surface: GlassSurface,
+) {
+    if points.len() < 3 {
+        return;
+    }
+    let bounds = egui::Rect::from_points(points);
+    if let Some(texture) = textures(painter.ctx()).backdrop {
+        let uv = backdrop_uv(bounds, painter.ctx().viewport_rect());
+        let mut mesh = egui::Mesh {
+            texture_id: texture,
+            ..egui::Mesh::default()
+        };
+        for point in points {
+            push_vertex(
+                &mut mesh,
+                *point,
+                egui::pos2(
+                    uv.min.x + (point.x - bounds.min.x) / bounds.width() * uv.width(),
+                    uv.min.y + (point.y - bounds.min.y) / bounds.height() * uv.height(),
+                ),
+                egui::Color32::WHITE,
+            );
+        }
+        for index in 1..points.len() - 1 {
+            mesh.add_triangle(0, index as u32, (index + 1) as u32);
+        }
+        painter.add(egui::Shape::mesh(mesh));
+        painter.add(egui::Shape::convex_polygon(
+            points.to_vec(),
+            surface.tint(visuals),
+            egui::Stroke::NONE,
+        ));
+    } else {
+        painter.add(egui::Shape::convex_polygon(
+            points.to_vec(),
+            surface.base_color(visuals),
+            egui::Stroke::NONE,
+        ));
     }
 }
 
