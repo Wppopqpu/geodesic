@@ -49,21 +49,8 @@ pub(crate) fn build_app_with_winit(backend: Box<dyn FileBackend>, run_on_any_thr
         .init_resource::<AutosaveState>()
         .init_resource::<RecoveryPrompt>()
         .init_resource::<CanvasPointer>()
-        .init_resource::<TouchPointer>()
-        .add_plugins(
-            DefaultPlugins
-                .set(AssetPlugin {
-                    file_path: asset_directory(),
-                    ..default()
-                })
-                .set(bevy::winit::WinitPlugin { run_on_any_thread }),
-        )
-        .init_asset::<crate::localization::FluentText>()
-        .init_asset_loader::<crate::localization::FluentTextLoader>()
-        .init_asset::<EtcArchiveAsset>()
-        .init_asset_loader::<EtcArchiveLoader>()
-        .add_plugins(EguiPlugin::default());
-    glass_plugin(&mut app);
+        .init_resource::<TouchPointer>();
+    add_app_plugins(&mut app, run_on_any_thread);
     app.add_systems(
         PreStartup,
         (setup_camera, setup_glass_backdrop)
@@ -91,6 +78,23 @@ pub(crate) fn build_app_with_winit(backend: Box<dyn FileBackend>, run_on_any_thr
     );
     add_runtime_systems(&mut app);
     app
+}
+
+fn add_app_plugins(app: &mut App, run_on_any_thread: bool) {
+    app.add_plugins(
+        DefaultPlugins
+            .set(AssetPlugin {
+                file_path: asset_directory(),
+                ..default()
+            })
+            .set(bevy::winit::WinitPlugin { run_on_any_thread }),
+    )
+    .init_asset::<crate::localization::FluentText>()
+    .init_asset_loader::<crate::localization::FluentTextLoader>()
+    .init_asset::<EtcArchiveAsset>()
+    .init_asset_loader::<EtcArchiveLoader>()
+    .add_plugins(EguiPlugin::default());
+    glass_plugin(app);
 }
 
 fn asset_directory() -> String {

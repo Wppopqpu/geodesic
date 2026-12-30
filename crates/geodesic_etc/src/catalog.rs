@@ -57,14 +57,14 @@ impl EntrySource for FileArchive {
         let file = File::open(&self.path).map_err(|error| {
             EtcError::Archive(format!(
                 "cannot open ETC archive {}: {error}",
-                self.path.display()
+                self.path.display(),
             ))
         })?;
         read_entry(
             ZipArchive::new(file).map_err(|error| {
                 EtcError::Archive(format!(
                     "cannot open ETC archive {}: {error}",
-                    self.path.display()
+                    self.path.display(),
                 ))
             })?,
             name,

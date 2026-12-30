@@ -204,26 +204,7 @@ fn create_all_remaining_tangents(
         }
     });
     match state.project.construction.apply_batch(commands) {
-        Ok(()) => {
-            state.select_many(labels.iter().cloned());
-            state.set_info(
-                state.text_args(
-                    "created-objects",
-                    &[
-                        ("kind", state.text("tool-name-tangent")),
-                        (
-                            "labels",
-                            labels
-                                .iter()
-                                .map(ToString::to_string)
-                                .collect::<Vec<_>>()
-                                .join(" "),
-                        ),
-                    ],
-                ),
-            );
-            state.sync_lisp_draft();
-        }
+        Ok(()) => report_created_tangents(state, &labels),
         Err(error) => state.set_error(state.error_detail(&error)),
     }
 }
@@ -308,26 +289,7 @@ fn create_all_remaining_common_tangents(
             },
         );
     match state.project.construction.apply_batch(commands) {
-        Ok(()) => {
-            state.select_many(labels.iter().cloned());
-            state.set_info(
-                state.text_args(
-                    "created-objects",
-                    &[
-                        ("kind", state.text("tool-name-tangent")),
-                        (
-                            "labels",
-                            labels
-                                .iter()
-                                .map(ToString::to_string)
-                                .collect::<Vec<_>>()
-                                .join(" "),
-                        ),
-                    ],
-                ),
-            );
-            state.sync_lisp_draft();
-        }
+        Ok(()) => report_created_tangents(state, &labels),
         Err(error) => state.set_error(state.error_detail(&error)),
     }
 }
@@ -350,26 +312,7 @@ fn apply_common_tangent_slots(
                 index,
             });
     match state.project.construction.apply_batch(commands) {
-        Ok(()) => {
-            state.select_many(labels.iter().cloned());
-            state.set_info(
-                state.text_args(
-                    "created-objects",
-                    &[
-                        ("kind", state.text("tool-name-tangent")),
-                        (
-                            "labels",
-                            labels
-                                .iter()
-                                .map(ToString::to_string)
-                                .collect::<Vec<_>>()
-                                .join(" "),
-                        ),
-                    ],
-                ),
-            );
-            state.sync_lisp_draft();
-        }
+        Ok(()) => report_created_tangents(state, labels),
         Err(error) => state.set_error(state.error_detail(&error)),
     }
 }
@@ -619,28 +562,27 @@ fn apply_tangent_slots(
                 index,
             });
     match state.project.construction.apply_batch(commands) {
-        Ok(()) => {
-            state.select_many(labels.iter().cloned());
-            state.set_info(
-                state.text_args(
-                    "created-objects",
-                    &[
-                        ("kind", state.text("tool-name-tangent")),
-                        (
-                            "labels",
-                            labels
-                                .iter()
-                                .map(ToString::to_string)
-                                .collect::<Vec<_>>()
-                                .join(" "),
-                        ),
-                    ],
-                ),
-            );
-            state.sync_lisp_draft();
-        }
+        Ok(()) => report_created_tangents(state, labels),
         Err(error) => state.set_error(state.error_detail(&error)),
     }
+}
+
+fn report_created_tangents(state: &mut GuiState, labels: &[Label]) {
+    let labels_text = labels
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(" ");
+    state.select_many(labels.iter().cloned());
+    let message = state.text_args(
+        "created-objects",
+        &[
+            ("kind", state.text("tool-name-tangent")),
+            ("labels", labels_text),
+        ],
+    );
+    state.set_info(message);
+    state.sync_lisp_draft();
 }
 
 #[cfg(test)]

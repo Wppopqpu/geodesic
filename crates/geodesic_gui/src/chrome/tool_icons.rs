@@ -470,7 +470,7 @@ mod tests {
             assert!(
                 !tool.icon_source().is_empty(),
                 "{} needs an icon source",
-                tool.name()
+                tool.name(),
             );
             assert!(
                 !tool_icon(tool).is_empty(),

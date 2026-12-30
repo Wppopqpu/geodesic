@@ -1,6 +1,12 @@
 //! Global document tab strip and the dirty-close prompt.
 
+mod close_prompt;
+mod paint;
 pub(crate) mod tab_drag;
+#[cfg(test)]
+mod tab_title_tests;
+pub(super) use close_prompt::show_close_prompt;
+pub(super) use paint::{tab_fill, tab_strip_fill};
 
 use std::sync::Arc;
 
@@ -8,7 +14,7 @@ use bevy_egui::egui;
 
 use super::glass::{self, GlassSurface};
 use super::touch;
-use crate::file_service::{CloseChoice, FileService, apply_close_choice, request_close};
+use crate::file_service::request_close;
 use crate::state::{DocumentId, GuiState, TOUCH_TARGET, UiPlatform};
 use tab_drag::{TabDrag, scroll_during_tab_drag, update_tab_drag};
 
@@ -160,7 +166,8 @@ fn tab_content_width(ui: &egui::Ui, tabs: &[Tab], platform: UiPlatform) -> f32 {
             tab_width(&title, tab.dirty, touch::icon_button_size(platform))
         })
         .sum();
-    widths - TAB_OVERLAP * tabs.len().saturating_sub(1) as f32
+    let overlap_count = u16::try_from(tabs.len().saturating_sub(1)).unwrap_or(u16::MAX);
+    widths - TAB_OVERLAP * f32::from(overlap_count)
 }
 
 /// Records the document whose tab should be revealed, returning whether it
@@ -324,13 +331,15 @@ fn tab_row(
         // neighbours and merges with the content region below.
         for slot in slots
             .iter()
-            .filter(|slot| !slot.active && Some(slot.id) != dragged_id)
+            .filter(|slot| !slot.active)
+            .filter(|slot| Some(slot.id) != dragged_id)
         {
             paint_tab(ui, slot, tab_visual_offset(ui, &slots, state, slot.id));
         }
         for slot in slots
             .iter()
-            .filter(|slot| slot.active && Some(slot.id) != dragged_id)
+            .filter(|slot| slot.active)
+            .filter(|slot| Some(slot.id) != dragged_id)
         {
             paint_tab(ui, slot, tab_visual_offset(ui, &slots, state, slot.id));
         }
@@ -563,31 +572,6 @@ fn reorder_shift(
     }
 }
 
-/// Background behind the tabs, a shade below the panel surface.
-pub(super) fn tab_strip_fill(visuals: &egui::Visuals) -> egui::Color32 {
-    shade(visuals.panel_fill, 0.80)
-}
-
-/// Tab fill: the active tab matches the content region, inactive ones are darker.
-pub(super) fn tab_fill(visuals: &egui::Visuals, active: bool) -> egui::Color32 {
-    if active {
-        visuals.panel_fill
-    } else {
-        shade(visuals.panel_fill, 0.90)
-    }
-}
-
-/// Darkens a color by multiplying its channels.
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "Shaded channels are clamped to 0..=255 before the cast."
-)]
-fn shade(color: egui::Color32, factor: f32) -> egui::Color32 {
-    let channel = |value: u8| (f32::from(value) * factor).round().clamp(0.0, 255.0) as u8;
-    egui::Color32::from_rgb(channel(color.r()), channel(color.g()), channel(color.b()))
-}
-
 /// Horizontal offset after one arrow step, kept inside the scroll range.
 fn shifted_tab_offset(offset: f32, delta: f32, limit: f32) -> f32 {
     (offset + delta).clamp(0.0, limit)
@@ -636,78 +620,15 @@ fn handle_tab_wheel(context: &egui::Context, strip: egui::Rect, state: &mut GuiS
     context.input_mut(|input| input.smooth_scroll_delta = egui::Vec2::ZERO);
 }
 
-/// Offers Save, Discard or Cancel for a dirty tab that is being closed.
-pub(super) fn show_close_prompt(
-    context: &egui::Context,
-    state: &mut GuiState,
-    files: &mut FileService,
-    platform: UiPlatform,
-) {
-    let Some(document) = state.close_prompt else {
-        return;
-    };
-    let Some(open) = state.workspace.document(document) else {
-        state.close_prompt = None;
-        return;
-    };
-    let title = open.title().to_owned();
-    let mut choice = None;
-    let id = egui::Id::new("close_document_prompt");
-    let area = egui::Modal::default_area(id).constrain_to(touch::available_rect(context, platform));
-    glass::modal_backdrop(context, id);
-    egui::Modal::new(id)
-        .area(area)
-        .backdrop_color(egui::Color32::TRANSPARENT)
-        .show(context, |ui| {
-            ui.set_max_width(420.0);
-            ui.heading(state.text("close-document"));
-            ui.label(state.text_args("save-changes-before-closing", &[("title", title.clone())]));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if close_button(ui, &state.text("save"), platform).clicked() {
-                    choice = Some(CloseChoice::Save);
-                }
-                if close_button(ui, &state.text("discard"), platform).clicked() {
-                    choice = Some(CloseChoice::Discard);
-                }
-                if close_button(ui, &state.text("cancel"), platform).clicked() {
-                    choice = Some(CloseChoice::Cancel);
-                }
-            });
-        });
-    if let Some(choice) = choice {
-        apply_close_choice(state, files, document, choice);
-    }
-}
-
-fn close_button(ui: &mut egui::Ui, label: &str, platform: UiPlatform) -> egui::Response {
-    let mut button = egui::Button::new(label);
-    if platform.touch {
-        button = button.min_size(egui::vec2(120.0, TOUCH_TARGET));
-    }
-    ui.add(button)
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
         Tab, reveal_tab_offset, shifted_tab_offset, tab_content_coordinate, tab_content_width,
-        tab_document_title, tab_fill, tab_paint_points, tab_scroll_arrows, tab_strip_contents,
-        tab_strip_fill, touch_tabs_overflow, wheel_tab_offset,
+        tab_fill, tab_paint_points, tab_scroll_arrows, tab_strip_contents, tab_strip_fill,
+        touch_tabs_overflow, wheel_tab_offset,
     };
     use crate::state::{GuiState, UiPlatform};
     use bevy_egui::egui;
-
-    #[test]
-    fn tab_title_removes_only_the_compound_project_suffix() {
-        assert_eq!(tab_document_title("diagram.geodesic.lisp"), "diagram");
-        assert_eq!(
-            tab_document_title("diagram.geodesic.lisp.txt"),
-            "diagram.geodesic.lisp.txt",
-        );
-        assert_eq!(tab_document_title("diagram.lisp"), "diagram.lisp");
-        assert_eq!(tab_document_title("geodesic.lisp"), "geodesic.lisp");
-    }
 
     #[test]
     fn tab_scroll_arrows_follow_the_offset() {

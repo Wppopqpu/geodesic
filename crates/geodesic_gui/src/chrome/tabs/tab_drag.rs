@@ -48,6 +48,10 @@ impl TabDrag {
         self.previous_insertion_index
     }
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "The elapsed ratio is clamped to the exact f32 range 0..=1."
+    )]
     pub(super) fn transition_progress(&self, time: f64) -> f32 {
         ((time - self.transition_started) / 0.12).clamp(0.0, 1.0) as f32
     }
