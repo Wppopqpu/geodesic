@@ -14,13 +14,11 @@ fn conic_renderability_hint(
     use crate::geodesic_core::ConicRenderability;
     match classification {
         ConicRenderability::Renderable(_) => None,
-        ConicRenderability::NonReal => Some("Hidden: no supported real affine representation"),
-        ConicRenderability::NoRealPoints => Some("Hidden: no real affine points"),
-        ConicRenderability::AtInfinity => Some("Hidden: at infinity"),
-        ConicRenderability::Degenerate => Some("Hidden: degenerate conic"),
-        ConicRenderability::NumericallyUncertain => {
-            Some("Hidden: numerically uncertain real affine projection")
-        }
+        ConicRenderability::NonReal => Some("hidden-no-real-affine"),
+        ConicRenderability::NoRealPoints => Some("hidden-no-real-points"),
+        ConicRenderability::AtInfinity => Some("hidden-at-infinity"),
+        ConicRenderability::Degenerate => Some("hidden-degenerate-conic"),
+        ConicRenderability::NumericallyUncertain => Some("hidden-numerically-uncertain"),
     }
 }
 
@@ -30,11 +28,9 @@ fn renderability_hint<T: Copy>(
     use crate::geodesic_core::Renderability;
     match classification {
         Renderability::Renderable(_) => None,
-        Renderability::NonReal => Some("Hidden: no supported real affine representation"),
-        Renderability::AtInfinity => Some("Hidden: at infinity"),
-        Renderability::NumericallyUncertain => {
-            Some("Hidden: numerically uncertain real affine projection")
-        }
+        Renderability::NonReal => Some("hidden-no-real-affine"),
+        Renderability::AtInfinity => Some("hidden-at-infinity"),
+        Renderability::NumericallyUncertain => Some("hidden-numerically-uncertain"),
     }
 }
 
@@ -84,7 +80,7 @@ fn show_lisp_status(ui: &mut egui::Ui, state: &mut GuiState) {
                 ui.small(state.text("lisp-validating"));
             }
             LispDraftState::Invalid(error) => {
-                ui.colored_label(egui::Color32::RED, error);
+                ui.colored_label(egui::Color32::RED, state.error_detail(&error));
                 if ui.button(state.text("discard-draft-changes")).clicked() {
                     state.discard_lisp_draft();
                 }
@@ -222,7 +218,7 @@ fn show_algebra_list(
         .show(ui, |ui| match &snapshot {
             Ok(snapshot) => show_algebra_entries(ui, state, math, snapshot, platform),
             Err(error) => {
-                ui.colored_label(egui::Color32::RED, error);
+                ui.colored_label(egui::Color32::RED, state.error_detail(&error));
             }
         });
     if let Some(document) = state.workspace.document_mut(document_id) {
@@ -306,7 +302,10 @@ fn show_algebra_entries(
             platform,
         );
         ui.small(state.text("undefined"));
-        ui.colored_label(egui::Color32::from_rgb(190, 55, 55), error.to_string());
+        ui.colored_label(
+            egui::Color32::from_rgb(190, 55, 55),
+            state.error_detail(&error),
+        );
     }
 }
 
@@ -416,7 +415,7 @@ fn show_algebra_row(
         ui.small(state.text("hidden-from-canvas"));
     }
     if let Some(hint) = object_hint(object) {
-        ui.small(hint);
+        ui.small(state.text(hint));
     }
 }
 

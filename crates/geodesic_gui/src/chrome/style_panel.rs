@@ -645,7 +645,7 @@ fn show_caption_editor(
         ui,
         egui::TextEdit::singleline(&mut caption)
             .min_size(touch::text_edit_min_size(platform))
-            .hint_text(r"e.g. \alpha + \beta")
+            .hint_text(state.text("caption-latex-placeholder"))
             .desired_width(f32::INFINITY),
     );
     crate::soft_keyboard::focused_text_input(platform, &response, &caption);

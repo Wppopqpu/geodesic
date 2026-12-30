@@ -219,4 +219,88 @@ mod tests {
         );
         assert_eq!(chinese.text("app-name"), "Geodesic");
     }
+
+    #[test]
+    fn gui_message_keys_exist_in_both_locale_resources() {
+        let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let english_source = std::fs::read_to_string(assets.join("locales/en-US/main.ftl"))
+            .unwrap_or_else(|error| panic!("English resource: {error}"));
+        let chinese_source = std::fs::read_to_string(assets.join("locales/zh-CN/main.ftl"))
+            .unwrap_or_else(|error| panic!("Chinese resource: {error}"));
+        let keys = [
+            "error-unable-evaluate",
+            "error-unable-create-label",
+            "error-unable-create-labels",
+            "error-point-on-locus-unsupported",
+            "error-intersection-undefined",
+            "error-intersection-no-branch",
+            "error-intersection-no-remaining-branch",
+            "error-tangent-input",
+            "error-tangent-requires",
+            "error-not-intersectable",
+            "error-mark-not-incident",
+            "error-mark-not-tangent",
+            "error-mark-no-object",
+            "mark-cleared",
+            "mark-recorded",
+            "mark-select",
+            "mark-select-point",
+            "mark-select-trajectory",
+            "mark-select-one-each",
+            "mark-implied",
+            "mark-recorded-pair",
+            "mark-tangent-implied",
+            "mark-tangent-recorded",
+            "created-object",
+            "created-objects",
+            "selected-object",
+            "selected-intersection",
+            "selected-tangent-point",
+            "point-already-exists",
+            "select-from-canvas",
+            "select-second-point",
+            "select-another-vertex",
+            "select-new-vertex",
+            "select-different-vertex",
+            "select-intersection-object",
+            "select-second-object",
+            "selection-cleared",
+            "object-kind-intersection",
+            "object-kind-tangent",
+            "object-kind-center",
+            "all-intersections-exist",
+            "no-intersection-exists",
+            "all-tangents-exist",
+            "all-common-tangents-exist",
+            "enter-vertex-count",
+            "choose-polarity-mode",
+            "caption-latex-placeholder",
+            "hidden-no-real-affine",
+            "hidden-no-real-points",
+            "hidden-at-infinity",
+            "hidden-degenerate-conic",
+            "hidden-numerically-uncertain",
+            "restored-workspace",
+            "discarded-recovery-copy",
+            "recovery-discard-failed",
+            "recovery-copy-retained",
+            "recovery-write-blocked",
+        ];
+        for locale in [
+            Localization::from_sources(
+                unic_langid::langid!("en-US"),
+                &english_source,
+                &chinese_source,
+            ),
+            Localization::from_sources(
+                unic_langid::langid!("zh-CN"),
+                &english_source,
+                &chinese_source,
+            ),
+        ] {
+            for key in keys {
+                assert_ne!(locale.text(key), key, "missing localization key: {key}");
+            }
+        }
+    }
 }

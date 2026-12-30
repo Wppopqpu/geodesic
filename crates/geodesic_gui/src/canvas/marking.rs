@@ -177,7 +177,7 @@ pub(crate) fn handle_click(state: &mut GuiState, world: Vec2, scale: f32, alt: b
     let candidates = incidence_candidates(&state.project, &snapshot);
     let Some(label) = click_target(state, &snapshot, world, scale) else {
         state.mark_pending = None;
-        state.set_info("mark: no object at the cursor".to_owned());
+        state.set_info(state.text("error-mark-no-object"));
         return;
     };
     let is_point = is_point_target(&snapshot, &label, alt);
@@ -187,7 +187,7 @@ pub(crate) fn handle_click(state: &mut GuiState, world: Vec2, scale: f32, alt: b
     };
     if pending.label == label {
         state.mark_pending = None;
-        state.set_info("mark: cleared".to_owned());
+        state.set_info(state.text("mark-cleared"));
         return;
     }
     if !pending.is_point
@@ -195,12 +195,12 @@ pub(crate) fn handle_click(state: &mut GuiState, world: Vec2, scale: f32, alt: b
         && let Some((tangent, conic)) = line_conic_pair(&snapshot, &pending.label, &label)
     {
         if !is_tangent(&snapshot, &tangent, &conic) {
-            state.set_error("mark: the line is not tangent to the conic".to_owned());
+            state.set_error(state.text("error-mark-not-tangent"));
             return;
         }
         let relation = MarkRelation::tangency(tangent, conic);
         if let Some(origin) = merged_marks(&state.project).get(&relation).copied() {
-            state.set_info(tangency_origin_message(origin, &relation));
+            state.set_info(tangency_origin_message(state, origin, &relation));
             state.mark_pending = None;
             return;
         }
@@ -223,14 +223,17 @@ fn finish_mark(
     };
     let existing = candidates.iter().find(|candidate| candidate.key == pair);
     if let Some(origin) = existing.and_then(|candidate| candidate.origin) {
-        state.set_info(origin_message(origin, &pair));
+        state.set_info(origin_message(state, origin, &pair));
         state.mark_pending = None;
         return;
     }
     if existing.is_none() && !is_incident(snapshot, &pair) {
-        state.set_error(format!(
-            "mark: {} is not incident with {}",
-            pair.point, pair.track,
+        state.set_error(state.text_args(
+            "error-mark-not-incident",
+            &[
+                ("point", pair.point.to_string()),
+                ("track", pair.track.to_string()),
+            ],
         ));
         return;
     }
@@ -246,9 +249,19 @@ fn is_point_target(snapshot: &GeometrySnapshot, label: &Label, alt: bool) -> boo
 
 /// Stores the first half of a mark and prompts for the other half.
 fn begin_mark(state: &mut GuiState, label: Label, is_point: bool) {
-    state.set_info(format!(
-        "mark: selected {label}; click a {}",
-        if is_point { "trajectory" } else { "point" },
+    state.set_info(state.text_args(
+        "mark-select",
+        &[
+            ("label", label.to_string()),
+            (
+                "kind",
+                state.text(if is_point {
+                    "mark-select-trajectory"
+                } else {
+                    "mark-select-point"
+                }),
+            ),
+        ],
     ));
     state.mark_pending = Some(MarkPending { label, is_point });
 }
@@ -271,21 +284,25 @@ fn pending_pair(
             point: label,
         }),
         _ => {
-            state.set_info("mark: click one point and one trajectory".to_owned());
+            state.set_info(state.text("mark-select-one-each"));
             None
         }
     }
 }
 
 /// The message shown when the clicked pair is already known.
-fn origin_message(origin: MarkOrigin, pair: &MarkKey) -> String {
+fn origin_message(state: &GuiState, origin: MarkOrigin, pair: &MarkKey) -> String {
     let point = &pair.point;
     let track = &pair.track;
     match origin {
-        MarkOrigin::Automatic => {
-            format!("mark: {point} on {track} is implied by the construction")
-        }
-        MarkOrigin::Explicit(_) => format!("mark: {point} on {track} is already recorded"),
+        MarkOrigin::Automatic => state.text_args(
+            "mark-implied",
+            &[("point", point.to_string()), ("track", track.to_string())],
+        ),
+        MarkOrigin::Explicit(_) => state.text_args(
+            "mark-recorded-pair",
+            &[("point", point.to_string()), ("track", track.to_string())],
+        ),
     }
 }
 
@@ -316,17 +333,29 @@ fn is_tangent(snapshot: &GeometrySnapshot, tangent: &Label, conic: &Label) -> bo
     conic.tangent_point(line).is_ok()
 }
 
-fn tangency_origin_message(origin: MarkOrigin, relation: &MarkRelation) -> String {
+fn tangency_origin_message(
+    state: &GuiState,
+    origin: MarkOrigin,
+    relation: &MarkRelation,
+) -> String {
     let MarkRelation::Tangency { tangent, conic } = relation else {
-        return "mark: relation is already recorded".to_owned();
+        return state.text("mark-recorded");
     };
     match origin {
-        MarkOrigin::Automatic => {
-            format!("mark: {tangent} tangent to {conic} is implied by the construction")
-        }
-        MarkOrigin::Explicit(_) => {
-            format!("mark: {tangent} tangent to {conic} is already recorded")
-        }
+        MarkOrigin::Automatic => state.text_args(
+            "mark-tangent-implied",
+            &[
+                ("tangent", tangent.to_string()),
+                ("conic", conic.to_string()),
+            ],
+        ),
+        MarkOrigin::Explicit(_) => state.text_args(
+            "mark-tangent-recorded",
+            &[
+                ("tangent", tangent.to_string()),
+                ("conic", conic.to_string()),
+            ],
+        ),
     }
 }
 
@@ -350,8 +379,8 @@ fn record_mark(state: &mut GuiState, pair: MarkKey) {
         point: pair.point,
         kind,
     }) {
-        Ok(()) => state.set_info("mark: recorded".to_owned()),
-        Err(error) => state.set_error(format!("error: {error}")),
+        Ok(()) => state.set_info(state.text("mark-recorded")),
+        Err(error) => state.set_error(state.error_detail(&error)),
     }
     state.mark_pending = None;
 }
@@ -367,8 +396,8 @@ fn record_tangency(state: &mut GuiState, relation: MarkRelation) {
         conic,
         kind,
     }) {
-        Ok(()) => state.set_info("mark: recorded".to_owned()),
-        Err(error) => state.set_error(format!("error: {error}")),
+        Ok(()) => state.set_info(state.text("mark-recorded")),
+        Err(error) => state.set_error(state.error_detail(&error)),
     }
     state.mark_pending = None;
 }

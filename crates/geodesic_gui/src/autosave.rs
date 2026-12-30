@@ -389,20 +389,18 @@ pub(crate) fn apply_recovery_choice(
             if let Some(workspace) = prompt.workspace.take() {
                 state.workspace = workspace;
                 state.clear_canvas_interaction();
-                state.set_info(
-                    "restored workspace; save documents to persist recovered changes".to_owned(),
-                );
+                state.set_info(state.text("restored-workspace"));
                 prompt.blocked = false;
             }
         }
         RecoveryChoice::Discard => {
             if let Err(error) = files.discard_recovery() {
-                state.set_error(format!("error: could not discard recovery copy: {error}"));
+                state.set_error(state.text_args("recovery-discard-failed", &[("error", error)]));
                 return;
             }
             prompt.workspace = None;
             prompt.blocked = false;
-            state.set_info("discarded the recovery copy".to_owned());
+            state.set_info(state.text("discarded-recovery-copy"));
         }
     }
     prompt.visible = false;
@@ -422,7 +420,8 @@ pub(crate) fn load_recovery(
         Ok(None) => return,
         Err(error) => {
             prompt.blocked = true;
-            state.set_error(format!("error: {error}; recovery copy retained"));
+            let message = state.text_args("recovery-copy-retained", &[("error", error)]);
+            state.set_error(message);
             return;
         }
     };
@@ -442,7 +441,10 @@ pub(crate) fn load_recovery(
             prompt.workspace = Some(workspace);
             prompt.visible = true;
         }
-        Err(error) => state.set_error(format!("error: {error}; recovery copy retained")),
+        Err(error) => {
+            let message = state.text_args("recovery-copy-retained", &[("error", error)]);
+            state.set_error(message);
+        }
     }
 }
 
@@ -468,9 +470,8 @@ pub(crate) fn drive_autosave(
     autosave.requested = false;
     autosave.last_attempt = Instant::now();
     if prompt.blocked && !files.recovery_isolated() {
-        state.set_error(
-            "recovery copy retained; resolve recovery before writing a new snapshot".to_owned(),
-        );
+        let message = state.text("recovery-write-blocked");
+        state.set_error(message);
         crate::lifecycle::complete_autosave(autosave.lifecycle_sequence);
         return;
     }
@@ -485,7 +486,8 @@ pub(crate) fn drive_autosave(
             Ok(())
         });
     if let Err(error) = result {
-        state.set_error(format!("error: {error}"));
+        let message = state.error_detail(&error);
+        state.set_error(message);
     }
     crate::lifecycle::complete_autosave(autosave.lifecycle_sequence);
 }

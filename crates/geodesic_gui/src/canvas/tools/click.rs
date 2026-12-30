@@ -114,23 +114,29 @@ fn apply_filled_polygon_input(state: &mut GuiState, input: Label) {
             }) {
             Ok(()) => {
                 state.select_only(label.clone());
-                state.set_info(format!("created polygon {label}"));
+                state.set_info(state.text_args(
+                    "created-object",
+                    &[
+                        ("kind", state.text("regular-polygon")),
+                        ("label", label.to_string()),
+                    ],
+                ));
                 state.sync_lisp_draft();
             }
-            Err(error) => state.set_error(format!("error: {error}")),
+            Err(error) => state.set_error(state.error_detail(&error)),
         }
     } else if state.tool_inputs.contains(&input) {
-        state.set_info("select a new vertex or close at the first vertex".to_owned());
+        state.set_info(state.text("select-new-vertex"));
     } else {
         state.tool_inputs.push(input);
-        state.set_info("select another vertex; close at the first vertex".to_owned());
+        state.set_info(state.text("select-another-vertex"));
     }
 }
 
 /// Finishes the construction once its inputs are collected.
 pub(super) fn collect_tool_input(state: &mut GuiState, input: Label, world: Vec2) {
     if state.active_tool == ActiveTool::EtcCenter && state.tool_inputs.contains(&input) {
-        state.set_info("select a different vertex".to_owned());
+        state.set_info(state.text("select-different-vertex"));
         return;
     }
     state.tool_inputs.push(input);
@@ -161,7 +167,7 @@ fn apply_point_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
     if let Some(existing) =
         select_canvas_point(&state.project, world, camera_scale, state.selection_radius)
     {
-        state.set_info(format!("point {existing} already exists"));
+        state.set_info(state.text_args("point-already-exists", &[("label", existing.to_string())]));
         return;
     }
     let snapshot = state.project.construction.evaluate().ok();
@@ -196,17 +202,23 @@ fn apply_point_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
     }) {
         Ok(()) => {
             state.select_only(label.clone());
-            state.set_info(format!("created point {label}"));
+            state.set_info(state.text_args(
+                "created-object",
+                &[
+                    ("kind", state.text("tool-name-point")),
+                    ("label", label.to_string()),
+                ],
+            ));
             state.sync_lisp_draft();
         }
-        Err(error) => state.set_error(format!("error: {error}")),
+        Err(error) => state.set_error(state.error_detail(&error)),
     }
 }
 
 /// Creates a point constrained to a locus at the clicked parameter.
 fn create_point_on_locus(state: &mut GuiState, locus: Label, world: Vec2) {
     let Some(parameter) = locus_parameter(&state.project.construction, &locus, world) else {
-        state.set_error("point on this locus is not supported".to_owned());
+        state.set_error(state.text("error-point-on-locus-unsupported"));
         return;
     };
     let Some(label) = next_tool_label(&state.project.construction, ActiveTool::PointOnLocus) else {
@@ -223,10 +235,16 @@ fn create_point_on_locus(state: &mut GuiState, locus: Label, world: Vec2) {
         }) {
         Ok(()) => {
             state.select_only(label.clone());
-            state.set_info(format!("created point on object {label}"));
+            state.set_info(state.text_args(
+                "created-object",
+                &[
+                    ("kind", state.text("tool-name-point-on-object")),
+                    ("label", label.to_string()),
+                ],
+            ));
             state.sync_lisp_draft();
         }
-        Err(error) => state.set_error(format!("error: {error}")),
+        Err(error) => state.set_error(state.error_detail(&error)),
     }
 }
 
@@ -247,10 +265,16 @@ pub(super) fn create_conic_center(state: &mut GuiState, conic: Label) {
         }) {
         Ok(()) => {
             state.select_only(label.clone());
-            state.set_info(format!("created center {label}"));
+            state.set_info(state.text_args(
+                "created-object",
+                &[
+                    ("kind", state.text("object-kind-center")),
+                    ("label", label.to_string()),
+                ],
+            ));
             state.sync_lisp_draft();
         }
-        Err(error) => state.set_error(format!("error: {error}")),
+        Err(error) => state.set_error(state.error_detail(&error)),
     }
 }
 

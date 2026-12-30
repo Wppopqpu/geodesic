@@ -420,6 +420,10 @@ impl GuiState {
         self.localization.text_args(id, values)
     }
 
+    pub(crate) fn error_detail(&self, error: &impl ToString) -> String {
+        self.text_args("error-prefix", &[("error", error.to_string())])
+    }
+
     pub(crate) fn tool_name(&self, tool: ActiveTool) -> String {
         self.localization.tool_name(tool)
     }

@@ -18,7 +18,7 @@ use super::naming::next_tool_labels;
 /// selection, because the point may be intended for another conic.
 pub(super) fn apply_tangent_click(state: &mut GuiState, world: Vec2, camera_scale: f32) {
     let Ok(snapshot) = state.project.construction.evaluate() else {
-        state.set_error("error: unable to evaluate the construction".to_owned());
+        state.set_error(state.text("error-unable-evaluate"));
         return;
     };
     if state.tool_inputs.is_empty() {
@@ -42,12 +42,9 @@ pub(super) fn apply_tangent_click(state: &mut GuiState, world: Vec2, camera_scal
         state.set_info(state.localized_tool_hint());
         return;
     };
-    let Some((first, second)) = collect_selection_pair(
-        state,
-        input,
-        "tangent selection cleared",
-        "select the second object",
-    ) else {
+    let Some((first, second)) =
+        collect_selection_pair(state, input, "object-kind-tangent", "select-second-object")
+    else {
         return;
     };
     create_tangent_pair(state, &first, &second);
@@ -57,15 +54,12 @@ pub(super) fn apply_tangent_click(state: &mut GuiState, world: Vec2, camera_scal
 /// clicks. The second label selects point+conic versus conic+conic.
 pub(super) fn apply_tangent_label(state: &mut GuiState, snapshot: &GeometrySnapshot, label: Label) {
     if !tangent_input_allowed(snapshot, state.tool_inputs.first(), &label) {
-        state.set_error(format!("{label} is not a valid tangent input"));
+        state.set_error(state.text_args("error-tangent-input", &[("label", label.to_string())]));
         return;
     }
-    let Some((first, second)) = collect_selection_pair(
-        state,
-        label,
-        "tangent selection cleared",
-        "select the second object",
-    ) else {
+    let Some((first, second)) =
+        collect_selection_pair(state, label, "object-kind-tangent", "select-second-object")
+    else {
         return;
     };
     create_tangent_pair(state, &first, &second);
@@ -104,7 +98,7 @@ pub(super) fn tangent_input_allowed(
 
 fn create_tangent_pair(state: &mut GuiState, first: &Label, second: &Label) {
     let Ok(snapshot) = state.project.construction.evaluate() else {
-        state.set_error("error: unable to evaluate the construction".to_owned());
+        state.set_error(state.text("error-unable-evaluate"));
         return;
     };
     match (snapshot.object(first), snapshot.object(second)) {
@@ -126,7 +120,7 @@ fn create_tangent_pair(state: &mut GuiState, first: &Label, second: &Label) {
             create_all_common_tangents(state, first, second);
         }
         _ => {
-            state.set_error("tangent requires a point and conic, or two conics".to_owned());
+            state.set_error(state.text("error-tangent-requires"));
         }
     }
 }
@@ -139,24 +133,24 @@ pub(super) fn create_all_tangents(state: &mut GuiState, point: &Label, conic: &L
         return;
     }
     let Ok(snapshot) = state.project.construction.evaluate() else {
-        state.set_error("error: unable to evaluate the construction".to_owned());
+        state.set_error(state.text("error-unable-evaluate"));
         return;
     };
     let mut slots = match canonical_tangent_slots(&snapshot, point, conic) {
         Ok(slots) => slots,
         Err(error) => {
-            state.set_error(format!("error: {error}"));
+            state.set_error(state.error_detail(&error));
             return;
         }
     };
     if let Err(error) =
         remove_marked_tangent_slots(&mut slots, &snapshot, &state.project, point, conic)
     {
-        state.set_error(format!("error: {error}"));
+        state.set_error(state.error_detail(&error));
         return;
     }
     if slots.is_empty() {
-        state.set_info("all tangents already exist".to_owned());
+        state.set_info(state.text("all-tangents-exist"));
         return;
     }
     let Some(labels) = next_tool_labels(
@@ -164,7 +158,7 @@ pub(super) fn create_all_tangents(state: &mut GuiState, point: &Label, conic: &L
         ActiveTool::Tangent,
         u32::try_from(slots.len()).unwrap_or(u32::MAX),
     ) else {
-        state.set_error("error: unable to create object labels".to_owned());
+        state.set_error(state.text("error-unable-create-labels"));
         return;
     };
     apply_tangent_slots(state, &labels, slots, point, conic);
@@ -184,12 +178,12 @@ fn create_all_remaining_tangents(
     {
         Ok(slots) => slots,
         Err(error) => {
-            state.set_error(format!("error: {error}"));
+            state.set_error(state.error_detail(&error));
             return;
         }
     };
     if slots.is_empty() {
-        state.set_info("all tangents already exist".to_owned());
+        state.set_info(state.text("all-tangents-exist"));
         return;
     }
     let Some(labels) = next_tool_labels(
@@ -197,7 +191,7 @@ fn create_all_remaining_tangents(
         ActiveTool::Tangent,
         u32::try_from(slots.len()).unwrap_or(u32::MAX),
     ) else {
-        state.set_error("error: unable to create object labels".to_owned());
+        state.set_error(state.text("error-unable-create-labels"));
         return;
     };
     let commands = labels.iter().zip(slots).map(|(label, (index, _))| {
@@ -212,17 +206,25 @@ fn create_all_remaining_tangents(
     match state.project.construction.apply_batch(commands) {
         Ok(()) => {
             state.select_many(labels.iter().cloned());
-            state.set_info(format!(
-                "created tangents {}",
-                labels
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            ));
+            state.set_info(
+                state.text_args(
+                    "created-objects",
+                    &[
+                        ("kind", state.text("tool-name-tangent")),
+                        (
+                            "labels",
+                            labels
+                                .iter()
+                                .map(ToString::to_string)
+                                .collect::<Vec<_>>()
+                                .join(" "),
+                        ),
+                    ],
+                ),
+            );
             state.sync_lisp_draft();
         }
-        Err(error) => state.set_error(format!("error: {error}")),
+        Err(error) => state.set_error(state.error_detail(&error)),
     }
 }
 
@@ -234,24 +236,24 @@ pub(super) fn create_all_common_tangents(state: &mut GuiState, first: &Label, se
         return;
     }
     let Ok(snapshot) = state.project.construction.evaluate() else {
-        state.set_error("error: unable to evaluate the construction".to_owned());
+        state.set_error(state.text("error-unable-evaluate"));
         return;
     };
     let mut slots = match canonical_common_tangent_slots(&snapshot, first, second) {
         Ok(slots) => slots,
         Err(error) => {
-            state.set_error(format!("error: {error}"));
+            state.set_error(state.error_detail(&error));
             return;
         }
     };
     if let Err(error) =
         remove_marked_common_tangent_slots(&mut slots, &snapshot, &state.project, first, second)
     {
-        state.set_error(format!("error: {error}"));
+        state.set_error(state.error_detail(&error));
         return;
     }
     if slots.is_empty() {
-        state.set_info("all common tangents already exist".to_owned());
+        state.set_info(state.text("all-common-tangents-exist"));
         return;
     }
     let Some(labels) = next_tool_labels(
@@ -259,7 +261,7 @@ pub(super) fn create_all_common_tangents(state: &mut GuiState, first: &Label, se
         ActiveTool::Tangent,
         u32::try_from(slots.len()).unwrap_or(u32::MAX),
     ) else {
-        state.set_error("error: unable to create object labels".to_owned());
+        state.set_error(state.text("error-unable-create-labels"));
         return;
     };
     apply_common_tangent_slots(state, &labels, slots, first, second);
@@ -279,12 +281,12 @@ fn create_all_remaining_common_tangents(
     {
         Ok(slots) => slots,
         Err(error) => {
-            state.set_error(format!("error: {error}"));
+            state.set_error(state.error_detail(&error));
             return;
         }
     };
     if slots.is_empty() {
-        state.set_info("all common tangents already exist".to_owned());
+        state.set_info(state.text("all-common-tangents-exist"));
         return;
     }
     let Some(labels) = next_tool_labels(
@@ -292,7 +294,7 @@ fn create_all_remaining_common_tangents(
         ActiveTool::Tangent,
         u32::try_from(slots.len()).unwrap_or(u32::MAX),
     ) else {
-        state.set_error("error: unable to create object labels".to_owned());
+        state.set_error(state.text("error-unable-create-labels"));
         return;
     };
     let commands =
@@ -308,17 +310,25 @@ fn create_all_remaining_common_tangents(
     match state.project.construction.apply_batch(commands) {
         Ok(()) => {
             state.select_many(labels.iter().cloned());
-            state.set_info(format!(
-                "created tangents {}",
-                labels
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            ));
+            state.set_info(
+                state.text_args(
+                    "created-objects",
+                    &[
+                        ("kind", state.text("tool-name-tangent")),
+                        (
+                            "labels",
+                            labels
+                                .iter()
+                                .map(ToString::to_string)
+                                .collect::<Vec<_>>()
+                                .join(" "),
+                        ),
+                    ],
+                ),
+            );
             state.sync_lisp_draft();
         }
-        Err(error) => state.set_error(format!("error: {error}")),
+        Err(error) => state.set_error(state.error_detail(&error)),
     }
 }
 
@@ -342,17 +352,25 @@ fn apply_common_tangent_slots(
     match state.project.construction.apply_batch(commands) {
         Ok(()) => {
             state.select_many(labels.iter().cloned());
-            state.set_info(format!(
-                "created tangents {}",
-                labels
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            ));
+            state.set_info(
+                state.text_args(
+                    "created-objects",
+                    &[
+                        ("kind", state.text("tool-name-tangent")),
+                        (
+                            "labels",
+                            labels
+                                .iter()
+                                .map(ToString::to_string)
+                                .collect::<Vec<_>>()
+                                .join(" "),
+                        ),
+                    ],
+                ),
+            );
             state.sync_lisp_draft();
         }
-        Err(error) => state.set_error(format!("error: {error}")),
+        Err(error) => state.set_error(state.error_detail(&error)),
     }
 }
 
@@ -421,7 +439,7 @@ fn create_tangent_at_point(state: &mut GuiState, point: &Label, conic: &Label) {
         .map(IntoIterator::into_iter)
         .and_then(|mut labels| labels.next())
     else {
-        state.set_error("error: unable to create object labels".to_owned());
+        state.set_error(state.text("error-unable-create-labels"));
         return;
     };
     match state
@@ -434,10 +452,16 @@ fn create_tangent_at_point(state: &mut GuiState, point: &Label, conic: &Label) {
         }) {
         Ok(()) => {
             state.select_many([label.clone()]);
-            state.set_info(format!("created tangent {label}"));
+            state.set_info(state.text_args(
+                "created-object",
+                &[
+                    ("kind", state.text("tool-name-tangent")),
+                    ("label", label.to_string()),
+                ],
+            ));
             state.sync_lisp_draft();
         }
-        Err(error) => state.set_error(format!("error: {error}")),
+        Err(error) => state.set_error(state.error_detail(&error)),
     }
 }
 
@@ -597,17 +621,25 @@ fn apply_tangent_slots(
     match state.project.construction.apply_batch(commands) {
         Ok(()) => {
             state.select_many(labels.iter().cloned());
-            state.set_info(format!(
-                "created tangents {}",
-                labels
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            ));
+            state.set_info(
+                state.text_args(
+                    "created-objects",
+                    &[
+                        ("kind", state.text("tool-name-tangent")),
+                        (
+                            "labels",
+                            labels
+                                .iter()
+                                .map(ToString::to_string)
+                                .collect::<Vec<_>>()
+                                .join(" "),
+                        ),
+                    ],
+                ),
+            );
             state.sync_lisp_draft();
         }
-        Err(error) => state.set_error(format!("error: {error}")),
+        Err(error) => state.set_error(state.error_detail(&error)),
     }
 }
 
