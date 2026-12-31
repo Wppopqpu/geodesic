@@ -66,6 +66,7 @@ if [[ -z "$ANDROID_VERSION" || "$ANDROID_VERSION" != "$VERSION" ]]; then
 fi
 
 TMP_ROOT="${TMPDIR:-/tmp/opencode}"
+mkdir -p TMP_ROOT
 WORK="$(mktemp -d "$TMP_ROOT/geodesic-release.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 STAGING="$WORK/output"
