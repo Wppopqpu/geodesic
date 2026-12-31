@@ -12,10 +12,11 @@ use std::sync::Arc;
 
 use bevy_egui::egui;
 
-use super::glass::{self, GlassSurface};
+use super::glass::GlassSurface;
 use super::touch;
 use crate::file_service::request_close;
 use crate::state::{DocumentId, GuiState, TOUCH_TARGET, UiPlatform};
+use paint::paint_tabs;
 use tab_drag::{TabDrag, scroll_during_tab_drag, update_tab_drag};
 
 /// Horizontal padding inside one tab, between its edge and its title.
@@ -327,27 +328,7 @@ fn tab_row(
             .as_ref()
             .filter(|drag| drag.is_dragging())
             .map(TabDrag::id);
-        // Inactive tabs first, the active one last: it overlaps its
-        // neighbours and merges with the content region below.
-        for slot in slots
-            .iter()
-            .filter(|slot| !slot.active)
-            .filter(|slot| Some(slot.id) != dragged_id)
-        {
-            paint_tab(ui, slot, tab_visual_offset(ui, &slots, state, slot.id));
-        }
-        for slot in slots
-            .iter()
-            .filter(|slot| slot.active)
-            .filter(|slot| Some(slot.id) != dragged_id)
-        {
-            paint_tab(ui, slot, tab_visual_offset(ui, &slots, state, slot.id));
-        }
-        if let Some(id) = dragged_id
-            && let Some(slot) = slots.iter().find(|slot| slot.id == id)
-        {
-            paint_tab(ui, slot, tab_visual_offset(ui, &slots, state, id));
-        }
+        paint_tabs(ui, &slots, state, dragged_id);
         if dragging && let Some(drag) = state.tab_drag.as_ref() {
             tab_drag::paint_insertion_marker(ui, &slots, drag.id(), drag.position().x);
         }
@@ -468,52 +449,6 @@ fn tab_paint_points(rect: egui::Rect, active: bool) -> [egui::Pos2; 4] {
     ]
 }
 
-/// Paints one tab: its shape, title, dirty dot, and close glyph.
-fn paint_tab(ui: &egui::Ui, slot: &TabSlot, offset: egui::Vec2) {
-    let painter = ui.painter();
-    let visuals = ui.visuals();
-    let points: Vec<_> = slot
-        .paint_points
-        .iter()
-        .map(|point| *point + offset)
-        .collect();
-    glass::paint_polygon(
-        painter,
-        visuals,
-        &points,
-        if slot.active {
-            GlassSurface::ActiveTab
-        } else {
-            GlassSurface::InactiveTab
-        },
-    );
-    let text_color = if slot.active {
-        visuals.strong_text_color()
-    } else {
-        visuals.text_color()
-    };
-    painter.galley(slot.title_pos + offset, slot.title.clone(), text_color);
-    if let Some(center) = slot.dirty_center.map(|center| center + offset) {
-        painter.circle_filled(
-            center,
-            DIRTY_DOT_DIAMETER / 2.0,
-            visuals.strong_text_color(),
-        );
-    }
-    let close = ui.style().interact(&slot.close);
-    let close_rect = slot.close_rect.translate(offset);
-    if slot.close.hovered() {
-        painter.rect_filled(close_rect.shrink(4.0), 4.0, close.bg_fill);
-    }
-    painter.text(
-        close_rect.center(),
-        egui::Align2::CENTER_CENTER,
-        "×",
-        egui::FontId::proportional(TAB_CLOSE_FONT),
-        close.fg_stroke.color,
-    );
-}
-
 fn tab_visual_offset(
     ui: &egui::Ui,
     slots: &[TabSlot],
@@ -623,9 +558,9 @@ fn handle_tab_wheel(context: &egui::Context, strip: egui::Rect, state: &mut GuiS
 #[cfg(test)]
 mod tests {
     use super::{
-        Tab, reveal_tab_offset, shifted_tab_offset, tab_content_coordinate, tab_content_width,
-        tab_fill, tab_paint_points, tab_scroll_arrows, tab_strip_contents, tab_strip_fill,
-        touch_tabs_overflow, wheel_tab_offset,
+        Tab, paint, reveal_tab_offset, shifted_tab_offset, tab_content_coordinate,
+        tab_content_width, tab_fill, tab_paint_points, tab_scroll_arrows, tab_strip_contents,
+        tab_strip_fill, touch_tabs_overflow, wheel_tab_offset,
     };
     use crate::state::{GuiState, UiPlatform};
     use bevy_egui::egui;
@@ -1094,5 +1029,12 @@ mod tests {
         assert!(active[3].x < inactive[3].x);
         assert!(active[2].x > inactive[2].x);
         assert!(active[0].y < inactive[0].y);
+    }
+
+    #[test]
+    fn only_the_dragged_tab_gets_a_selection_outline() {
+        let visuals = egui::Visuals::light();
+        assert!(paint::dragged_tab_stroke(&visuals, true).is_some());
+        assert!(paint::dragged_tab_stroke(&visuals, false).is_none());
     }
 }

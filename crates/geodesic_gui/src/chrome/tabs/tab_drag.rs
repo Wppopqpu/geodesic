@@ -33,7 +33,7 @@ impl TabDrag {
     }
 
     pub(super) fn visual_offset(&self) -> egui::Vec2 {
-        self.position - self.origin
+        horizontal_offset(self.origin, self.position)
     }
 
     pub(super) fn position(&self) -> egui::Pos2 {
@@ -87,6 +87,10 @@ impl TabDrag {
         }
         true
     }
+}
+
+fn horizontal_offset(origin: egui::Pos2, position: egui::Pos2) -> egui::Vec2 {
+    egui::vec2(position.x - origin.x, 0.0)
 }
 
 /// Scrolls the strip while a dragged tab is held near either viewport edge.
@@ -228,4 +232,18 @@ pub(super) fn paint_insertion_marker(
         );
     }
     index
+}
+
+#[cfg(test)]
+mod tests {
+    use super::horizontal_offset;
+    use bevy_egui::egui;
+
+    #[test]
+    fn drag_visual_offset_is_horizontal_only() {
+        assert_eq!(
+            horizontal_offset(egui::pos2(100.0, 50.0), egui::pos2(145.0, 180.0)),
+            egui::vec2(45.0, 0.0),
+        );
+    }
 }
