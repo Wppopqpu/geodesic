@@ -2,7 +2,7 @@
 
 use bevy_egui::egui;
 
-use super::{TabRowOutput, TabSlot, shifted_tab_offset};
+use super::{TAB_OVERLAP, TabRowOutput, TabSlot, shifted_tab_offset, tab_visual_offset};
 use crate::state::{DocumentId, GuiState, UiPlatform};
 
 const HOLD_SECONDS: f64 = 0.5;
@@ -210,33 +210,63 @@ fn insertion_index(slots: &[TabSlot], id: DocumentId, x: f32) -> usize {
         .count()
 }
 
-pub(super) fn paint_insertion_marker(
+pub(super) fn paint_insertion_preview(
     ui: &egui::Ui,
     slots: &[TabSlot],
+    state: &GuiState,
     id: DocumentId,
     x: f32,
-) -> usize {
+) {
+    let Some(dragged) = slots.iter().find(|slot| slot.id == id) else {
+        return;
+    };
     let others: Vec<_> = slots.iter().filter(|slot| slot.id != id).collect();
     let index = insertion_index(slots, id, x);
-    let marker_x = others.get(index).map_or_else(
-        || slots.last().map_or(x, |slot| slot.rect.right()),
-        |slot| slot.rect.left(),
+    let visual_others: Vec<_> = others
+        .iter()
+        .map(|slot| (slot.rect, tab_visual_offset(ui, slots, state, slot.id).x))
+        .collect();
+    let drag_width = dragged.rect.width() - TAB_OVERLAP;
+    let preview_left = insertion_preview_left(
+        &visual_others,
+        index,
+        drag_width,
+        dragged.rect.left() + tab_visual_offset(ui, slots, state, id).x,
     );
-    if let Some(slot) = slots.first() {
-        ui.painter().line_segment(
-            [
-                egui::pos2(marker_x, slot.rect.top()),
-                egui::pos2(marker_x, slot.rect.bottom()),
-            ],
-            egui::Stroke::new(2.0, ui.visuals().selection.stroke.color),
-        );
+    let offset = egui::vec2(preview_left - dragged.rect.left(), 0.0);
+    let points: Vec<_> = dragged
+        .paint_points
+        .iter()
+        .map(|point| *point + offset)
+        .collect();
+    let visuals = ui.visuals();
+    ui.painter().add(egui::Shape::convex_polygon(
+        points,
+        visuals.selection.bg_fill,
+        visuals.selection.stroke,
+    ));
+}
+
+fn insertion_preview_left(
+    others: &[(egui::Rect, f32)],
+    index: usize,
+    drag_width: f32,
+    fallback: f32,
+) -> f32 {
+    if index == 0 {
+        others
+            .first()
+            .map_or(fallback, |(rect, offset)| rect.left() + offset - drag_width)
+    } else {
+        others.get(index - 1).map_or(fallback, |(rect, offset)| {
+            rect.right() + offset - TAB_OVERLAP
+        })
     }
-    index
 }
 
 #[cfg(test)]
 mod tests {
-    use super::horizontal_offset;
+    use super::{horizontal_offset, insertion_preview_left};
     use bevy_egui::egui;
 
     #[test]
@@ -245,5 +275,36 @@ mod tests {
             horizontal_offset(egui::pos2(100.0, 50.0), egui::pos2(145.0, 180.0)),
             egui::vec2(45.0, 0.0),
         );
+    }
+
+    #[test]
+    fn insertion_preview_follows_the_animated_gap() {
+        let middle = [
+            (
+                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(100.0, 40.0)),
+                0.0,
+            ),
+            (
+                egui::Rect::from_min_max(egui::pos2(88.0, 0.0), egui::pos2(188.0, 40.0)),
+                -88.0,
+            ),
+        ];
+        assert_eq!(insertion_preview_left(&middle, 1, 88.0, 200.0), 88.0);
+        let first = [(
+            egui::Rect::from_min_max(egui::pos2(88.0, 0.0), egui::pos2(188.0, 40.0)),
+            0.0,
+        )];
+        assert_eq!(insertion_preview_left(&first, 0, 88.0, 200.0), 0.0);
+        let end = [
+            (
+                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(100.0, 40.0)),
+                0.0,
+            ),
+            (
+                egui::Rect::from_min_max(egui::pos2(176.0, 0.0), egui::pos2(276.0, 40.0)),
+                -88.0,
+            ),
+        ];
+        assert_eq!(insertion_preview_left(&end, 2, 88.0, 200.0), 176.0);
     }
 }

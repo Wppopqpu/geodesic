@@ -2,7 +2,6 @@ use bevy_egui::egui;
 
 use crate::state::{DocumentId, GuiState};
 
-use super::super::glass::{self, GlassSurface};
 use super::{DIRTY_DOT_DIAMETER, TAB_CLOSE_FONT, TabSlot, tab_visual_offset};
 
 /// Background behind the tabs, a shade below the panel surface.
@@ -10,13 +9,14 @@ pub(crate) fn tab_strip_fill(visuals: &egui::Visuals) -> egui::Color32 {
     shade(visuals.panel_fill, 0.80)
 }
 
-/// Tab fill: the active tab matches the content region, inactive ones are darker.
+/// Tab tint: both tab states let the shared frosted strip show through.
 pub(crate) fn tab_fill(visuals: &egui::Visuals, active: bool) -> egui::Color32 {
-    if active {
-        visuals.panel_fill
+    let (color, alpha) = if active {
+        (visuals.panel_fill, 128)
     } else {
-        shade(visuals.panel_fill, 0.90)
-    }
+        (shade(visuals.panel_fill, 0.72), 56)
+    };
+    egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha)
 }
 
 pub(super) fn paint_tabs(
@@ -64,17 +64,15 @@ fn paint_tab(ui: &egui::Ui, slot: &TabSlot, offset: egui::Vec2, dragged: bool) {
         .iter()
         .map(|point| *point + offset)
         .collect();
-    glass::paint_polygon(
-        painter,
-        visuals,
-        &points,
-        if slot.active {
-            GlassSurface::ActiveTab
-        } else {
-            GlassSurface::InactiveTab
-        },
-    );
-    if let Some(stroke) = dragged_tab_stroke(visuals, dragged) {
+    let outline_points = dragged.then(|| points.clone());
+    painter.add(egui::Shape::convex_polygon(
+        points,
+        tab_fill(visuals, slot.active),
+        egui::Stroke::NONE,
+    ));
+    if let Some(stroke) = dragged_tab_stroke(visuals, dragged)
+        && let Some(points) = outline_points
+    {
         painter.add(egui::Shape::closed_line(points, stroke));
     }
     let text_color = if slot.active {

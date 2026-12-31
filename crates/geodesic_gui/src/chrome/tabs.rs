@@ -6,7 +6,9 @@ pub(crate) mod tab_drag;
 #[cfg(test)]
 mod tab_title_tests;
 pub(super) use close_prompt::show_close_prompt;
-pub(super) use paint::{tab_fill, tab_strip_fill};
+#[cfg(test)]
+pub(super) use paint::tab_fill;
+pub(super) use paint::tab_strip_fill;
 
 use std::sync::Arc;
 
@@ -330,7 +332,7 @@ fn tab_row(
             .map(TabDrag::id);
         paint_tabs(ui, &slots, state, dragged_id);
         if dragging && let Some(drag) = state.tab_drag.as_ref() {
-            tab_drag::paint_insertion_marker(ui, &slots, drag.id(), drag.position().x);
+            tab_drag::paint_insertion_preview(ui, &slots, state, drag.id(), drag.position().x);
         }
         output.active_rect = slots.iter().find(|slot| slot.active).map(|slot| slot.rect);
         if !dragging {
@@ -1014,8 +1016,9 @@ mod tests {
     #[test]
     fn the_active_tab_matches_the_content_and_the_others_are_darker() {
         let visuals = egui::Visuals::light();
-        assert_eq!(tab_fill(&visuals, true), visuals.panel_fill);
-        assert_ne!(tab_fill(&visuals, false), visuals.panel_fill);
+        assert_eq!(tab_fill(&visuals, true).a(), 128);
+        assert_eq!(tab_fill(&visuals, false).a(), 56);
+        assert_ne!(tab_fill(&visuals, true), tab_fill(&visuals, false));
         assert_ne!(tab_strip_fill(&visuals), tab_fill(&visuals, false));
     }
 

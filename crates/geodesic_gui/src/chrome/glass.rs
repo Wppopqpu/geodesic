@@ -80,10 +80,6 @@ pub(crate) enum GlassSurface {
     Toolbar,
     /// The document tab strip.
     Tabs,
-    /// The active document tab.
-    ActiveTab,
-    /// An inactive document tab.
-    InactiveTab,
     /// The full-window modal backdrop.
     Modal,
 }
@@ -100,9 +96,7 @@ impl GlassSurface {
             Self::Popup => 218,
             Self::Bar => 234,
             Self::Sidebar | Self::Toolbar => 242,
-            Self::Tabs => 236,
-            Self::ActiveTab => 246,
-            Self::InactiveTab => 230,
+            Self::Tabs => 204,
             Self::Modal => 120,
         }
     }
@@ -113,8 +107,6 @@ impl GlassSurface {
             Self::Modal => egui::Color32::BLACK,
             Self::Window | Self::Menu | Self::Popup => visuals.window_fill(),
             Self::Tabs => super::tabs::tab_strip_fill(visuals),
-            Self::ActiveTab => super::tabs::tab_fill(visuals, true),
-            Self::InactiveTab => super::tabs::tab_fill(visuals, false),
             _ => visuals.panel_fill,
         }
     }
@@ -160,56 +152,6 @@ pub(crate) fn paint(
 ) {
     for shape in surface_shapes(painter.ctx(), visuals, rect, radius, surface) {
         painter.add(shape);
-    }
-}
-
-/// Paints a glass surface from a convex polygon instead of a rectangle.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "The tab surface is a small convex polygon with a bounded vertex count."
-)]
-pub(crate) fn paint_polygon(
-    painter: &egui::Painter,
-    visuals: &egui::Visuals,
-    points: &[egui::Pos2],
-    surface: GlassSurface,
-) {
-    if points.len() < 3 {
-        return;
-    }
-    let bounds = egui::Rect::from_points(points);
-    if let Some(texture) = textures(painter.ctx()).backdrop {
-        let uv = backdrop_uv(bounds, painter.ctx().viewport_rect());
-        let mut mesh = egui::Mesh {
-            texture_id: texture,
-            ..egui::Mesh::default()
-        };
-        for point in points {
-            push_vertex(
-                &mut mesh,
-                *point,
-                egui::pos2(
-                    uv.min.x + (point.x - bounds.min.x) / bounds.width() * uv.width(),
-                    uv.min.y + (point.y - bounds.min.y) / bounds.height() * uv.height(),
-                ),
-                egui::Color32::WHITE,
-            );
-        }
-        for index in 1..points.len() - 1 {
-            mesh.add_triangle(0, index as u32, (index + 1) as u32);
-        }
-        painter.add(egui::Shape::mesh(mesh));
-        painter.add(egui::Shape::convex_polygon(
-            points.to_vec(),
-            surface.tint(visuals),
-            egui::Stroke::NONE,
-        ));
-    } else {
-        painter.add(egui::Shape::convex_polygon(
-            points.to_vec(),
-            surface.base_color(visuals),
-            egui::Stroke::NONE,
-        ));
     }
 }
 
@@ -698,7 +640,6 @@ mod tests {
             GlassSurface::Sidebar.opacity(),
             GlassSurface::Toolbar.opacity(),
         );
-        assert!(GlassSurface::ActiveTab.opacity() > GlassSurface::InactiveTab.opacity());
         assert!(GlassSurface::Modal.opacity() < GlassSurface::Window.opacity());
     }
 
