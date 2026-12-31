@@ -384,6 +384,15 @@ impl Default for GuiState {
     }
 }
 
+impl GuiState {
+    pub(crate) fn with_system_locale() -> Self {
+        Self {
+            localization: Localization::system(),
+            ..Self::default()
+        }
+    }
+}
+
 impl Deref for GuiState {
     type Target = Document;
 

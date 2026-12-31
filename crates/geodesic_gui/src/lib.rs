@@ -22,6 +22,7 @@ pub(crate) use geodesic_presentation;
 pub(crate) use geodesic_svg;
 
 mod app;
+mod assets;
 mod autosave;
 mod canvas;
 mod chrome;

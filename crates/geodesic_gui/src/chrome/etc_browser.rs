@@ -46,19 +46,42 @@ impl AssetLoader for EtcArchiveLoader {
 
 #[derive(Resource)]
 pub(crate) struct EtcArchiveAssets {
-    pub(crate) handle: Handle<EtcArchiveAsset>,
+    pub(crate) handle: Option<Handle<EtcArchiveAsset>>,
     installed: bool,
+}
+
+impl EtcArchiveAssets {
+    pub(crate) fn loaded<'assets>(
+        &self,
+        assets: &'assets Assets<EtcArchiveAsset>,
+    ) -> Option<&'assets EtcArchiveAsset> {
+        self.handle.as_ref().and_then(|handle| assets.get(handle))
+    }
 }
 
 #[allow(
     clippy::needless_pass_by_value,
     reason = "Bevy startup systems receive resources through ECS wrappers."
 )]
-pub(crate) fn request_assets(mut commands: Commands, asset_server: Res<AssetServer>) {
+pub(crate) fn initialize_assets(mut commands: Commands) {
     commands.insert_resource(EtcArchiveAssets {
-        handle: asset_server.load("etc_centers.zip"),
+        handle: None,
         installed: false,
     });
+}
+
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Bevy update systems receive resources through ECS wrappers."
+)]
+pub(crate) fn request_assets(
+    mut archive_assets: ResMut<EtcArchiveAssets>,
+    asset_server: Res<AssetServer>,
+    state: Res<GuiState>,
+) {
+    if state.etc_browser.open && archive_assets.handle.is_none() {
+        archive_assets.handle = Some(asset_server.load("etc_centers.zip"));
+    }
 }
 
 #[allow(
@@ -72,7 +95,7 @@ pub(crate) fn install_assets(
     if archive_assets.installed {
         return;
     }
-    let Some(archive) = assets.get(&archive_assets.handle) else {
+    let Some(archive) = archive_assets.loaded(&assets) else {
         return;
     };
     let _ = crate::geodesic_core::install_etc_catalog(

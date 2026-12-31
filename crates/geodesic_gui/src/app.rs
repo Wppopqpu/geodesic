@@ -5,7 +5,6 @@ use bevy_egui::{
     EguiGlobalSettings, EguiPlugin, EguiPreUpdateSet, EguiPrimaryContextPass, EguiStartupSet,
     PrimaryEguiContext,
 };
-use std::path::PathBuf;
 
 use crate::autosave::{AutosaveState, RecoveryPrompt, drive_autosave, load_recovery};
 use crate::canvas::{
@@ -43,7 +42,7 @@ pub(crate) fn build_app_with_winit(backend: Box<dyn FileBackend>, run_on_any_thr
             auto_create_primary_context: false,
             ..default()
         })
-        .insert_resource(GuiState::default())
+        .insert_resource(GuiState::with_system_locale())
         .insert_resource(FileService::new(backend))
         .insert_resource(UiPlatform::from_target())
         .init_resource::<AutosaveState>()
@@ -65,13 +64,14 @@ pub(crate) fn build_app_with_winit(backend: Box<dyn FileBackend>, run_on_any_thr
             setup_math_typesetting,
             load_recovery,
             crate::localization::request_assets,
-            crate::chrome::etc_browser::request_assets,
+            crate::chrome::etc_browser::initialize_assets,
         ),
     );
     app.add_systems(
         Update,
         (
             crate::localization::install_assets,
+            crate::chrome::etc_browser::request_assets,
             crate::chrome::etc_browser::install_assets,
         )
             .before(poll_file_outcomes),
@@ -84,7 +84,7 @@ fn add_app_plugins(app: &mut App, run_on_any_thread: bool) {
     app.add_plugins(
         DefaultPlugins
             .set(AssetPlugin {
-                file_path: asset_directory(),
+                file_path: crate::assets::directory().to_string_lossy().into_owned(),
                 ..default()
             })
             .set(bevy::winit::WinitPlugin { run_on_any_thread }),
@@ -95,31 +95,6 @@ fn add_app_plugins(app: &mut App, run_on_any_thread: bool) {
     .init_asset_loader::<EtcArchiveLoader>()
     .add_plugins(EguiPlugin::default());
     glass_plugin(app);
-}
-
-fn asset_directory() -> String {
-    if let Some(path) = std::env::var_os("GEODESIC_ASSET_DIR") {
-        return path.to_string_lossy().into_owned();
-    }
-
-    let mut candidates = Vec::new();
-    if let Ok(executable) = std::env::current_exe()
-        && let Some(directory) = executable.parent()
-    {
-        candidates.push(directory.join("assets"));
-        if let Some(prefix) = directory.parent() {
-            candidates.push(prefix.join("share/geodesic/assets"));
-        }
-    }
-    candidates.push(PathBuf::from("assets"));
-    candidates.push(PathBuf::from("../../assets"));
-
-    candidates
-        .into_iter()
-        .find(|path| path.is_dir())
-        .unwrap_or_else(|| PathBuf::from("../../assets"))
-        .to_string_lossy()
-        .into_owned()
 }
 
 /// Registers the per-frame systems once the application resources exist.

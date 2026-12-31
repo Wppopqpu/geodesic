@@ -201,7 +201,7 @@ pub(crate) fn application_chrome(
     // and only on touch so desktop keeps egui's defaults.
     touch::apply_touch_style(context, *platform);
     let view = current_view(&windows, system_theme, &state);
-    let etc_asset = etc_assets.get(&etc_archive.handle);
+    let etc_asset = etc_archive.loaded(&etc_assets);
     show_chrome_dialogs(context, &mut state, *platform);
     let mut viewport_ui = viewport_ui(context);
     paint_canvas_backdrop(context, &viewport_ui, &glass);

@@ -50,10 +50,7 @@ pub(crate) struct LocalizationAssets {
     reason = "Bevy startup systems receive resources through ECS wrappers."
 )]
 pub(crate) fn request_assets(mut commands: Commands, asset_server: Res<AssetServer>) {
-    let requested = std::env::var("GEODESIC_LOCALE")
-        .ok()
-        .or_else(sys_locale::get_locale)
-        .unwrap_or_else(|| "en-US".to_owned());
+    let requested = requested_locale();
     commands.insert_resource(LocalizationAssets {
         locale: locale_for(&requested),
         english: asset_server.load("locales/en-US/main.ftl"),
@@ -95,8 +92,16 @@ pub(crate) struct Localization {
 
 impl Localization {
     pub(crate) fn new() -> Self {
-        let requested = std::env::var("GEODESIC_LOCALE").unwrap_or_else(|_| "en-US".to_owned());
-        let locale = locale_for(&requested);
+        Self::from_requested("en-US")
+    }
+
+    pub(crate) fn system() -> Self {
+        let requested = requested_locale();
+        Self::from_requested(&requested)
+    }
+
+    fn from_requested(requested: &str) -> Self {
+        let locale = locale_for(requested);
         if let Some((english, chinese)) = load_external_sources() {
             Self::from_sources(locale, &english, &chinese)
         } else {
@@ -180,12 +185,18 @@ fn locale_for(requested: &str) -> LanguageIdentifier {
     }
 }
 
+fn requested_locale() -> String {
+    std::env::var("GEODESIC_LOCALE")
+        .ok()
+        .or_else(sys_locale::get_locale)
+        .unwrap_or_else(|| "en-US".to_owned())
+}
+
 fn load_external_sources() -> Option<(String, String)> {
-    ["assets", "../../assets"].into_iter().find_map(|root| {
-        let english = std::fs::read_to_string(format!("{root}/locales/en-US/main.ftl")).ok()?;
-        let chinese = std::fs::read_to_string(format!("{root}/locales/zh-CN/main.ftl")).ok()?;
-        Some((english, chinese))
-    })
+    let root = crate::assets::directory();
+    let english = std::fs::read_to_string(root.join("locales/en-US/main.ftl")).ok()?;
+    let chinese = std::fs::read_to_string(root.join("locales/zh-CN/main.ftl")).ok()?;
+    Some((english, chinese))
 }
 
 #[cfg(test)]
